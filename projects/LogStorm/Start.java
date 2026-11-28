@@ -58,7 +58,7 @@ public class Start {
                     "jbang", "LogEmitter.java");
 
             System.out.println("[BOOT] Opening Dashboard...\n");
-            Process dashboard = new ProcessBuilder("jbang", "Dashboard.java")
+            Process dashboard = new ProcessBuilder(Jbang.cmd("jbang", "Dashboard.java"))
                     .directory(dashboardDir)
                     .inheritIO()
                     .start();
@@ -85,7 +85,7 @@ public class Start {
     }
 
     void background(File dir, File log, String... cmd) throws IOException {
-        bg.add(new ProcessBuilder(cmd)
+        bg.add(new ProcessBuilder(Jbang.cmd(cmd))
                 .directory(dir)
                 .redirectOutput(ProcessBuilder.Redirect.to(log))
                 .redirectErrorStream(true)

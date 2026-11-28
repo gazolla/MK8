@@ -60,13 +60,6 @@ public class Smoke {
     }
 
     static boolean runDemo(Path root) throws Exception {
-        if (WINDOWS) {
-            // The Start.java launchers and plugin.json launch commands invoke plain `jbang`,
-            // which ProcessBuilder cannot resolve on Windows (jbang.cmd). Run this stage on
-            // Linux/macOS/WSL until the launchers become Windows-aware.
-            System.out.println("  SKIP  InterceptorsProject demo (launchers are not Windows-aware yet)");
-            return true;
-        }
         System.out.println("[SMOKE] Running InterceptorsProject demo...");
         var r = exec(root.resolve("projects/InterceptorsProject").toFile(), DEMO_TIMEOUT_MIN, JBANG, "Start.java");
         boolean ok = r.ok() && r.output().contains(DEMO_SUCCESS);

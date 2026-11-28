@@ -3,6 +3,7 @@
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
 //DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
 //SOURCES KernelEvent.java
+//SOURCES Jbang.java
 //SOURCES interceptors/plugin/PluginInterceptor.java
 //SOURCES interceptors/plugin/PluginBase.java
 //SOURCES interceptors/plugin/PluginConfig.java

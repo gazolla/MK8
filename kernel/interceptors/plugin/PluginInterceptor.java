@@ -553,7 +553,7 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
     private Process startProcess(String[] command, Path dir, String pluginId) throws Exception {
         logsDir.mkdirs();
         File logFile = new File(logsDir, pluginId + ".log");
-        return new ProcessBuilder(command)
+        return new ProcessBuilder(Jbang.cmd(command))
                 .directory(dir.toFile())
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(logFile))
                 .redirectErrorStream(true)

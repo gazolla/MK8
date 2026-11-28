@@ -63,7 +63,7 @@ public class Start {
             Thread.sleep(AGENT_WARMUP_MS);
 
             System.out.println("[BOOT] Starting Console...\n");
-            Process console = new ProcessBuilder("jbang", "ConsolePlugin.java")
+            Process console = new ProcessBuilder(Jbang.cmd("jbang", "ConsolePlugin.java"))
                     .directory(consoleDir)
                     .inheritIO()
                     .start();
@@ -94,7 +94,7 @@ public class Start {
     }
 
     private static void launchBackground(File dir, File logFile, String... cmd) throws IOException {
-        bg.add(new ProcessBuilder(cmd)
+        bg.add(new ProcessBuilder(Jbang.cmd(cmd))
                 .directory(dir)
                 .redirectOutput(ProcessBuilder.Redirect.to(logFile))
                 .redirectErrorStream(true)

@@ -108,7 +108,7 @@ public class Start {
     }
 
     private static void launchBackground(File dir, File logFile, String... cmd) throws IOException {
-        bg.add(new ProcessBuilder(cmd)
+        bg.add(new ProcessBuilder(Jbang.cmd(cmd))
                 .directory(dir)
                 .redirectOutput(ProcessBuilder.Redirect.to(logFile))
                 .redirectErrorStream(true)
@@ -116,7 +116,7 @@ public class Start {
     }
 
     private static int streamForeground(File dir, String... cmd) throws Exception {
-        Process p = new ProcessBuilder(cmd)
+        Process p = new ProcessBuilder(Jbang.cmd(cmd))
                 .directory(dir)
                 .redirectErrorStream(true)
                 .start();

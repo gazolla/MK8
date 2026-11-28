@@ -1,4 +1,5 @@
 // Shared file — included via //SOURCES in each project's Start.java. No JBang header.
+//SOURCES ../kernel/Jbang.java
 
 import java.io.*;
 import java.net.*;

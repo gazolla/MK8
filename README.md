@@ -235,7 +235,7 @@ jbang tests/Smoke.java         # builds every JBang entry point, then runs the I
 jbang tests/Smoke.java --no-build
 ```
 
-Both exit with code `0` on success. The smoke demo stage is skipped on Windows: the `Start.java` launchers and `plugin.json` launch commands call plain `jbang`, which Java's `ProcessBuilder` cannot resolve there (`jbang.cmd`) — run it on Linux, macOS or WSL.
+Both exit with code `0` on success, on Linux, macOS and Windows.
 
 ---
 

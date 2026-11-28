@@ -179,7 +179,7 @@ public class Boot {
     // ── Process management ───────────────────────────────────────────────────
 
     static void spawn(String name, File workDir, File logsDir, boolean interactive, String... cmd) throws Exception {
-        ProcessBuilder pb = new ProcessBuilder(cmd).directory(workDir);
+        ProcessBuilder pb = new ProcessBuilder(Jbang.cmd(cmd)).directory(workDir);
         if (interactive) {
             pb.inheritIO();
         } else {
@@ -194,7 +194,7 @@ public class Boot {
 
     static void prebuild(Path file) throws Exception {
         System.out.println("[BOOT] Pre-building " + file.getFileName() + "...");
-        int exit = new ProcessBuilder("jbang", "build", file.getFileName().toString())
+        int exit = new ProcessBuilder(Jbang.cmd("jbang", "build", file.getFileName().toString()))
                 .directory(file.getParent().toFile()).inheritIO().start().waitFor();
         if (exit != 0)
             System.out.println("[BOOT] WARNING: pre-build of " + file.getFileName() + " exited with code " + exit);
