@@ -16,7 +16,7 @@ import java.util.stream.Stream;
 
 /**
  * SkillLoader — loads .md files from skillsDir and builds the system prompt.
- * Also discovers tools dynamically by scanning plugin.json files.
+ * Also builds the tool list from the kernel catalog (system.capability.list).
  */
 public class SkillLoader {
 
@@ -150,67 +150,53 @@ public class SkillLoader {
 
     // ── Dynamic Tool Discovery ────────────────────────────────────────────────
 
-    public static DiscoveredTools discoverTools(AgentConfig selfConfig, OutputStream out) {
+    /**
+     * Builds the agent's tool list from the kernel catalog — the JSON array returned by the
+     * built-in capability system.capability.list. The agent never reads other plugins'
+     * plugin.json files: the kernel is the single source of truth for what exists.
+     */
+    public static DiscoveredTools discoverTools(AgentConfig selfConfig, String catalogJson) {
         List<ToolSpecification> list = new ArrayList<>();
-        Map<String, String> localMap = new HashMap<>();
-        Path root = findProjectRoot(Path.of(System.getProperty("user.dir")));
-        if (root == null) return new DiscoveredTools(list, localMap);
+        Map<String, String> localMap = new LinkedHashMap<>();
+        if (catalogJson == null || catalogJson.isBlank()) return new DiscoveredTools(list, localMap);
 
         try {
-            List<Path> pluginFiles = new ArrayList<>();
-            try (Stream<Path> walk = Files.walk(root)) {
-                walk.filter(p -> p.getFileName().toString().equals("plugin.json"))
-                    .sorted()
-                    .forEach(pluginFiles::add);
-            }
+            JsonNode catalog = KernelEvent.MAPPER.readTree(catalogJson);
+            if (!catalog.isArray()) return new DiscoveredTools(list, localMap);
 
             boolean canSeeInternal = selfConfig != null
                     && selfConfig.agent() != null
                     && selfConfig.agent().seeInternalToolsOrDefault();
+            List<String> agentTags = (selfConfig != null && selfConfig.agent() != null)
+                    ? selfConfig.agent().toolTagsOrDefault() : List.of();
+            boolean noTagFilter = agentTags.isEmpty() || agentTags.contains("*");
 
-            for (Path pf : pluginFiles) {
-                JsonNode json = KernelEvent.MAPPER.readTree(pf.toFile());
-                String id   = json.path("id").asText("");
-                String type = json.path("type").asText("");
+            for (JsonNode cap : catalog) {
+                String capName  = cap.path("capability").asText("");
+                String provider = cap.path("provider").asText("");
+                String type     = cap.path("type").asText("");
 
-                if (selfConfig != null && id.equals(selfConfig.id())) continue;
+                if (capName.isBlank()) continue;
+                if (selfConfig != null && provider.equals(selfConfig.id())) continue;
                 if (!"tool".equals(type) && !"agent".equals(type) && !"system".equals(type)) continue;
+                if (cap.path("internal").asBoolean(false) && !canSeeInternal) continue;
 
-                JsonNode caps = json.path("capabilities");
-                if (caps.isArray()) {
-                    List<String> agentTags = (selfConfig != null && selfConfig.agent() != null)
-                            ? selfConfig.agent().toolTagsOrDefault() : List.of();
-                    boolean noTagFilter = agentTags.isEmpty() || agentTags.contains("*");
-
-                    for (JsonNode cap : caps) {
-                        boolean isInternal = cap.path("internal").asBoolean(false);
-                        if (isInternal && !canSeeInternal) continue;
-
-                        String capName = cap.path("name").asText();
-
-                        if (!noTagFilter) {
-                            List<String> capTags = new ArrayList<>();
-                            cap.path("tags").forEach(t -> capTags.add(t.asText()));
-                            boolean matches = capTags.stream().anyMatch(agentTags::contains);
-                            if (!matches) continue;
-                        }
-
-                        String capDesc = cap.path("description").asText("").strip();
-
-                        // Translate dot to underscore for standard LLM tool schema requirements
-                        String toolName = capName.replace(".", "_");
-                        localMap.put(toolName, capName);
-
-                        JsonObjectSchema paramSchema = parseInputSchema(cap.path("inputSchema"));
-
-                        ToolSpecification spec = ToolSpecification.builder()
-                                .name(toolName)
-                                .description(capDesc)
-                                .parameters(paramSchema)
-                                .build();
-                        list.add(spec);
-                    }
+                if (!noTagFilter) {
+                    List<String> capTags = new ArrayList<>();
+                    cap.path("tags").forEach(t -> capTags.add(t.asText()));
+                    if (capTags.stream().noneMatch(agentTags::contains)) continue;
                 }
+
+                // Translate dot to underscore for standard LLM tool schema requirements.
+                // Several providers may offer one capability — the LLM sees it once.
+                String toolName = capName.replace(".", "_");
+                if (localMap.putIfAbsent(toolName, capName) != null) continue;
+
+                list.add(ToolSpecification.builder()
+                        .name(toolName)
+                        .description(cap.path("description").asText("").strip())
+                        .parameters(parseInputSchema(cap.path("inputSchema")))
+                        .build());
             }
         } catch (Exception e) {
             System.err.println("[SKILLLOADER] Error discovering tools: " + e.getMessage());
@@ -296,12 +282,14 @@ public class SkillLoader {
     SkillLoader(String skillsDir, AgentConfig config) throws Exception {
         this.instanceSkillsDir = skillsDir;
         this.instanceConfig    = config;
-        refresh(null);
+        this.cachedPrompt      = loadSystemPrompt(skillsDir, false, config);
+        this.cachedTools       = new DiscoveredTools(List.of(), Map.of()); // filled once connected
     }
 
-    void refresh(OutputStream out) throws Exception {
+    /** Reloads the skill files and rebuilds the tools from a fresh kernel catalog. */
+    void refresh(String catalogJson) throws Exception {
         this.cachedPrompt = loadSystemPrompt(instanceSkillsDir, false, instanceConfig);
-        this.cachedTools  = discoverTools(instanceConfig, out);
+        this.cachedTools  = discoverTools(instanceConfig, catalogJson);
     }
 
     String systemPrompt()      { return cachedPrompt; }

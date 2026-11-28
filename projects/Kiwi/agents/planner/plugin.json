@@ -56,7 +56,8 @@
   "subscribes": [
     "message.planner",
     "capability.bid.request",
-    "system.error"
+    "system.error",
+    "system.catalog.ready"
   ],
 
   "publishes": [

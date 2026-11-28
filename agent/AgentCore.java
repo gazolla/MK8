@@ -25,6 +25,8 @@ import java.util.concurrent.atomic.*;
  *   - Per-capability idempotency removed — the kernel's IdempotencyInterceptor
  *     now provides single-flight dedup at the bus level.
  *   - Background workflow handling (workflow.dag.*) dropped — no workflow engine in MK8.
+ *   - Tools come from the kernel catalog (system.capability.list), fetched on connect and
+ *     on every system.catalog.ready — never from other plugins' plugin.json files.
  *   - Logging goes to stdout/stderr (no Logger plugin in MK8).
  */
 public class AgentCore {
@@ -38,7 +40,8 @@ public class AgentCore {
     static final String EVT_CAPABILITY_ERROR        = "capability.error";
     static final String EVT_CAPABILITY_BID_REQUEST  = "capability.bid.request";
     static final String EVT_CAPABILITY_BID_RESPONSE = "capability.bid.response";
-    static final String EVT_PLUGIN_INSTALLED        = "plugin.installed";
+    static final String EVT_CATALOG_READY           = "system.catalog.ready";
+    static final String CAP_CATALOG_LIST            = "system.capability.list";
     static final String EVT_BLACKBOARD_READ_RESULT  = "blackboard.read.result";
     static final String EVT_AGENT_BUSY              = "agent.busy";
     static final String EVT_AGENT_IDLE             = "agent.idle";
@@ -136,18 +139,44 @@ public class AgentCore {
             store.prune(SESSION_TTL_DAYS, MAX_SESSIONS);
         }
 
-        String spawnCorrId = System.getenv(SPAWN_CORR_ENV);
-        if (spawnCorrId != null && !spawnCorrId.isBlank()) {
-            try {
-                String readyPayload = KernelEvent.MAPPER.writeValueAsString(
-                        Map.of("agentId", config.id(), "correlationId", spawnCorrId));
-                KernelEvent.writeFrame(out, KernelEvent.MAPPER.writeValueAsString(
-                        KernelEvent.withCorrelation(EVT_AGENT_READY, readyPayload,
-                                config.id(), spawnCorrId, null)));
-                log("published agent.ready corrId=" + spawnCorrId);
-            } catch (Exception e) {
-                logError("Failed to publish agent.ready: " + e.getMessage());
-            }
+        // The read loop starts after start() returns, so the catalog request must not block here.
+        Thread.ofVirtual().start(() -> refreshTools(out));
+        publishReady(out);
+    }
+
+    /**
+     * agent.ready announces the agent and its model, so observers (e.g. a dashboard) learn
+     * about it from the bus instead of reading its plugin.json. Carries the spawn
+     * correlationId when the agent was spawned for a specific request.
+     */
+    private void publishReady(OutputStream out) {
+        try {
+            String spawnCorrId = System.getenv(SPAWN_CORR_ENV);
+            var ready = new LinkedHashMap<String, Object>();
+            ready.put("agentId", config.id());
+            if (config.llm() != null) ready.put("model", config.llm().modelOrDefault());
+            if (spawnCorrId != null && !spawnCorrId.isBlank()) ready.put("correlationId", spawnCorrId);
+            PluginBase.publish(KernelEvent.withCorrelation(EVT_AGENT_READY,
+                    KernelEvent.MAPPER.writeValueAsString(ready), config.id(),
+                    spawnCorrId != null && !spawnCorrId.isBlank() ? spawnCorrId : null, null), out);
+            log("published agent.ready");
+        } catch (Exception e) {
+            logError("Failed to publish agent.ready: " + e.getMessage());
+        }
+    }
+
+    /** Rebuilds the tool list from the kernel catalog (system.capability.list). */
+    void refreshTools(OutputStream out) {
+        String catalog = router.invokeCapability(CAP_CATALOG_LIST, "{}", null, out);
+        if (catalog == null || catalog.startsWith("Error:")) {
+            logError("Catalog fetch failed: " + catalog);
+            return;
+        }
+        try {
+            skillLoader.refresh(catalog);
+            log("Tools refreshed from kernel catalog: " + skillLoader.tools().specs().size());
+        } catch (Exception e) {
+            logError("SkillLoader refresh failed: " + e.getMessage());
         }
     }
 
@@ -182,10 +211,7 @@ public class AgentCore {
                     case EVT_CAPABILITY_RESULT      -> router.resolveInvocation(event);
                     case EVT_CAPABILITY_ERROR       -> router.resolveInvocationError(event);
                     case EVT_CAPABILITY_BID_REQUEST -> handleCapabilityBidRequest(event, out);
-                    case EVT_PLUGIN_INSTALLED       -> {
-                        try { skillLoader.refresh(out); log("SkillLoader refreshed — new plugin available"); }
-                        catch (Exception e) { logError("SkillLoader refresh failed: " + e.getMessage()); }
-                    }
+                    case EVT_CATALOG_READY          -> refreshTools(out);
                     case EVT_BLACKBOARD_READ_RESULT -> blackboard.resolve(event);
                     default -> {
                         if (!type.startsWith(PREFIX_BLACKBOARD_UPDATED)) {

@@ -5,6 +5,7 @@
 //SOURCES ../../../../kernel/KernelEvent.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginConfig.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginBase.java
+//SOURCES ../../helpers/Workspace.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.OutputStream;
@@ -34,7 +35,7 @@ public class BrowserTool {
             "AppleWebKit/537.36 (KHTML, like Gecko) " +
             "Chrome/125.0.0.0 Safari/537.36";
 
-    static final Path    WORKSPACE = findWorkspace();
+    static final Path    WORKSPACE = Workspace.ROOT;
     static final HttpClient HTTP = HttpClient.newBuilder()
             .followRedirects(HttpClient.Redirect.NORMAL)
             .connectTimeout(Duration.ofSeconds(15))
@@ -64,7 +65,8 @@ public class BrowserTool {
             String result = switch (op) {
                 case "read"     -> opRead(url, input.path("maxChars").asInt(DEFAULT_MAX_CHARS));
                 case "fetch"    -> opFetch(url, input.path("maxChars").asInt(DEFAULT_MAX_CHARS));
-                case "download" -> opDownload(url, input.path("dest").asText(""));
+                case "download" -> opDownload(url, input.path("dest").asText(""),
+                        saved -> Workspace.announce(saved, event, "tool-browser", out));
                 default         -> throw new IllegalArgumentException(
                         "Unknown op: '" + op + "'. Use 'read' (JS-rendered Markdown), " +
                         "'fetch' (raw HTML), or 'download' (binary to workspace/)");
@@ -120,7 +122,8 @@ public class BrowserTool {
 
     // ── op: download ──────────────────────────────────────────────────────────
 
-    static String opDownload(String url, String dest) throws Exception {
+    static String opDownload(String url, String dest,
+                             java.util.function.Consumer<Path> onSaved) throws Exception {
         String filename = dest.isBlank() ? filenameFromUrl(url) : stripWorkspacePrefix(dest);
         Path target = WORKSPACE.resolve(filename).normalize();
         if (!target.startsWith(WORKSPACE))
@@ -160,6 +163,7 @@ public class BrowserTool {
         }
 
         long size = Files.size(target);
+        onSaved.accept(target);
         log("download → workspace/" + filename + " (" + size + " bytes)", null);
         return "saved " + filename + " (" + humanSize(size) + ") → workspace/" + filename;
     }
@@ -225,17 +229,6 @@ public class BrowserTool {
                    : ct.contains("pdf")  ? ".pdf"
                    : ".bin";
         return "download" + ext;
-    }
-
-    static Path findWorkspace() {
-        Path current = Path.of("").toAbsolutePath();
-        while (current != null) {
-            if (Files.exists(current.resolve("Boot.java")) ||
-                Files.exists(current.resolve("Start.java")))
-                return current.resolve("workspace").normalize();
-            current = current.getParent();
-        }
-        return Path.of("workspace").toAbsolutePath().normalize();
     }
 
     static void log(String msg, OutputStream out) {

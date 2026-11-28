@@ -13,11 +13,11 @@
     "workflow.dag", "workflow.dag.result", "workflow.dag.error",
     "workflow.dag.task.start", "workflow.dag.task.done", "workflow.dag.task.failed",
     "blackboard.write", "blackboard.query.result", "blackboard.read.result",
-    "plugin.register", "plugin.load", "plugin.ready",
+    "plugin.register", "plugin.load", "plugin.ready", "system.catalog.ready",
     "kernel.error", "health.response"
   ],
   "wildcardSubscribes": ["blackboard.updated.*", "log.*"],
-  "publishes": ["blackboard.query"],
+  "publishes": ["blackboard.query", "capability.invoke"],
 
   "launch": {
     "name": "Dashboard",

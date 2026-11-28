@@ -212,7 +212,7 @@ Uses `inFlight.compute(corrId, ...)` to atomically close the race window between
 Sits at position 1. Maintains the live capability registry and coordinates routing:
 
 - **`registrations`** — `ConcurrentHashMap<String, CopyOnWriteArrayList<Registration>>`: maps capability names to live provider registrations. A `Registration` holds `pluginId`, `triggerEvent` (null for agents), and `bidWeight`.
-- **`builtins`** — `Map<String, BuiltInHandler>`: built-in capability handlers resolved before the live registry. Currently contains `"system.capability.list"` → `buildCapabilityList()`.
+- **`builtins`** — `Map<String, BuiltInHandler>`: built-in capability handlers resolved before the live registry. Currently contains `"system.capability.list"` → `buildCapabilityList()`: one item per provider with `capability`, `provider`, `bidWeight`, `live` and — from the scanned catalog — the capability's public contract `type` (tool/agent/system), `description`, `inputSchema`, `tags`, `internal`. It is how agents and observers discover capabilities; nobody else reads `plugin.json` files.
 - **`pendingInvokes`** — queues `capability.invoke` events while an on-demand plugin is starting up. Drained when the plugin registers. A queued invoke never waits forever: it fails with `capability.error` when the provider reports `system.plugin.died` before registering (spawn failure, early exit), or after the on-demand timeout (default 120 s, `-Dmk8.onDemandTimeoutSeconds`).
 - **`localCatalog`** — local copy of the `PluginInterceptor` catalog. `system.catalog.entry` events fill a staging map that is swapped in on `system.catalog.ready`, so a refresh never exposes a half-built catalog and removed plugins disappear. Zero direct coupling to `PluginInterceptor`.
 - **`auctions`** — tracks in-flight bidding auctions. Resolved after a 500ms window or when all candidates have bid.
@@ -245,7 +245,7 @@ On `onStart()`, launches the initial catalog scan in a virtual thread. The scan 
 - **`supervised`** — per-plugin state (pid learned from `plugin.ready`, restart count, last-restart timestamp, an intentional-stop flag).
 - **Crash detection** — the Kernel emits `system.plugin.disconnected` whenever a connection drops (see Layer 1). The PluginInterceptor reacts: an intentional stop (idle reap / manual restart) is ignored; an unexpected drop of a `persistent` launchable triggers recovery.
 - **Restart policy** — exponential backoff (`1s, 2s, 4s…`), capped at 3 restarts per 60s; exceeding the cap publishes `system.plugin.crashed` and gives up. On-demand plugins are never auto-restarted. A plugin opts out with `"lifecycle": { "restart": "never" }`.
-- **Manual control** — the built-in `system.plugin.restart` capability kills and respawns a named plugin on request; `system.plugin.list` reports each plugin's pid, liveness, and restart count.
+- **Manual control** — the built-in `system.plugin.restart` capability kills and respawns a named plugin on request; `system.plugin.list` reports each plugin's pid, liveness, and restart count; the `system.plugin.stop {pluginId}` event stops any plugin — spawned on demand or launched by a boot script (known by the pid from `plugin.ready`) — suppresses its auto-restart and publishes `system.plugin.stopped`. Processes are stopped as a tree (descendants first), so the JVM behind a `jbang.cmd` shell on Windows is not orphaned.
 
 The Kernel and the PluginInterceptor stay fully decoupled: the Kernel only *announces* `system.plugin.disconnected` through the normal routing path, naming no listener; the PluginInterceptor subscribes like any other consumer.
 
@@ -306,6 +306,23 @@ Three distinct plugin profiles exist in the codebase:
 | **Tool** | `triggerEvent` subscription | `capability.result` / `capability.error` |
 | **Agent** | `message.<id>` direct frame | `capability.result` / `capability.error` |
 | **System** | broadcast subscription | domain-specific events (no capability result) |
+
+---
+
+## Decoupling Rules
+
+Every component depends only on the **protocol** (`KernelEvent` + length-prefixed frames, shipped as the plugin SDK `KernelEvent`/`PluginBase`/`PluginConfig`/`Log`) and on **contracts** (capability names and event types, always exchanged through the kernel). Concretely:
+
+| Rule | How it is enforced |
+|---|---|
+| The kernel knows no plugin and no project | No plugin id, project name or plugin-defined event appears in `kernel/`; the kernel does not even compile the plugin SDK `PluginBase`/`PluginConfig`. It only reacts to kernel-owned events (`system.*`, `capability.*`, `plugin.register/ready`). |
+| No plugin includes another plugin's code | `//SOURCES` point only at the SDK, the shared runtime `agent/`, or a project helper (`projects/<App>/helpers/`). |
+| No plugin reads another plugin's files | Capabilities are discovered through `system.capability.list`, never by walking `plugin.json` files. |
+| No plugin controls another plugin's process | Stopping/restarting goes through `system.plugin.stop` / `system.plugin.restart`; only the `PluginInterceptor` touches processes. |
+| Side effects are announced, not inferred | A plugin that produces a file publishes `workspace.file.updated`; consumers never watch a folder to guess what another plugin did. |
+| Catalog changes are kernel events | Installers publish `system.catalog.refresh`; consumers react to `system.catalog.ready`. |
+
+`tests/KernelTests.java` and `tests/AgentTests.java` cover the catalog contract, `system.plugin.stop` and the agent's catalog-based tool discovery.
 
 ---
 

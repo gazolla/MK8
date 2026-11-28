@@ -22,7 +22,7 @@ import java.util.regex.*;
  *   3. Resolves destination: tools/{name}/, agents/{name}/, system/{name}/
  *   4. Writes files (plugin.json, .java, persona.md)
  *   5. Pre-compiles Java source with `jbang build`
- *   6. Publishes plugin.installed → the kernel re-scans; the plugin spawns on-demand on first use
+ *   6. Publishes system.catalog.refresh → the kernel re-scans; the plugin spawns on-demand on first use
  *
  * (MK8: no explicit spawn — the PluginInterceptor owns lifecycle; the redundant MK7 spawn is gone.)
  *
@@ -76,8 +76,10 @@ public class PluginInstallerTool {
                     KernelEvent.MAPPER.writeValueAsString(Map.of("result", result)),
                     "plugin-installer", event.correlationId(), event.sessionId()),
                 out);
+            // Kernel-owned event: PluginInterceptor re-scans, then announces system.catalog.ready,
+            // on which agents and observers rebuild their view of the catalog.
             PluginBase.publish(
-                KernelEvent.of("plugin.installed",
+                KernelEvent.of("system.catalog.refresh",
                     KernelEvent.MAPPER.writeValueAsString(Map.of("name", name, "type", type)),
                     "plugin-installer"),
                 out);
@@ -151,7 +153,7 @@ public class PluginInstallerTool {
             prebuild(destDir, javaFile, out);
         }
 
-        // No explicit spawn — the plugin.installed event (published by the caller) triggers a
+        // No explicit spawn — the system.catalog.refresh event (published by the caller) triggers a
         // kernel catalog re-scan; on-demand plugins then spawn automatically on first invocation
         // (e.g. the creator's smoke test). This removes the MK7 redundant spawn step.
         return "installed " + projectRelative(destDir) + " (" + fileCount
@@ -335,18 +337,20 @@ public class PluginInstallerTool {
 
     // ── Overwrite helpers ─────────────────────────────────────────────────────
 
+    /**
+     * Asks the kernel to stop the plugin being replaced (system.plugin.stop). The kernel owns
+     * every plugin's lifecycle: it stops the process tree on any OS and suppresses the
+     * auto-restart that a plain kill would trigger.
+     */
     static void killPlugin(Path destDir, OutputStream out) throws Exception {
         Path pjPath = destDir.resolve("plugin.json");
         if (!Files.exists(pjPath)) return;
-        JsonNode pj = KernelEvent.MAPPER.readTree(pjPath.toFile());
-        String[] cmd = toArray(pj.path("launch").path("command"));
-        String javaFile = Arrays.stream(cmd)
-            .filter(s -> s.endsWith(".java"))
-            .findFirst().orElse(null);
-        if (javaFile == null) return;
-        new ProcessBuilder("pkill", "-f", javaFile).start().waitFor();
-        Thread.sleep(1500);
-        log("killed process matching " + javaFile, out);
+        String pluginId = KernelEvent.MAPPER.readTree(pjPath.toFile()).path("id").asText("");
+        if (pluginId.isBlank()) return;
+        PluginBase.publish(KernelEvent.of("system.plugin.stop",
+                KernelEvent.MAPPER.writeValueAsString(Map.of("pluginId", pluginId)), "plugin-installer"), out);
+        Thread.sleep(1500); // grace for the process to exit before its directory is replaced
+        log("requested stop of " + pluginId, out);
     }
 
     static void deleteDirectory(Path dir) throws Exception {

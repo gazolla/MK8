@@ -58,7 +58,8 @@
     "message.creator",
     "capability.bid.request",
     "capability.result",
-    "system.error"
+    "system.error",
+    "system.catalog.ready"
   ],
 
   "publishes": [

@@ -240,7 +240,7 @@ The collapsing logic uses an atomic `compute()` block on a `ConcurrentHashMap` t
 
 No central configuration file. No annotation scanning. No service registry.
 
-**Plugin discovery**: `PluginInterceptor` walks the project directory tree at boot looking for `plugin.json` files. Every file found is parsed and its capabilities are indexed. Hot reloading is triggered by `plugin.installed` or `system.catalog.refresh` events.
+**Plugin discovery**: `PluginInterceptor` walks the project directory tree at boot looking for `plugin.json` files. Every file found is parsed and its capabilities are indexed. Hot reloading is triggered by the kernel-owned `system.catalog.refresh` event (an installer publishes it after writing a plugin); when the scan finishes the kernel announces `system.catalog.ready`, and consumers re-read the catalog through `system.capability.list`.
 
 **Interceptor loading**: interceptors are named as positional CLI arguments. The Kernel loads them by class name via reflection, trying constructor signatures in order:
 

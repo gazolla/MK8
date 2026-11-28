@@ -148,7 +148,7 @@ Agents contain `llm`, `agent`, and `capabilities` blocks. The lifecycle mode can
     "message.assistant",
     "capability.result",
     "system.error",
-    "plugin.installed"
+    "system.catalog.ready"
   ],
 
   "publishes": [

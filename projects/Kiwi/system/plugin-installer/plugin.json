@@ -46,7 +46,9 @@
     "capability.register",
     "capability.result",
     "capability.error",
-    "capability.bid.response"
+    "capability.bid.response",
+    "system.plugin.stop",
+    "system.catalog.refresh"
   ],
 
   "launch": {

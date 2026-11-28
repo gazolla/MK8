@@ -30,7 +30,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  *
  * Contracts (mirrors plugin.json):
  *   Publishes:  chat.response, chat.typing, chat.thinking, capability.invoke
- *   Subscribes: chat.prompt, message.assistant, capability.result, system.error, plugin.installed
+ *   Subscribes: chat.prompt, message.assistant, capability.result, system.error, system.catalog.ready
  */
 public class Agent {
 
@@ -44,7 +44,6 @@ public class Agent {
     static final String EVT_CHAT_PROMPT      = "chat.prompt";
     static final String EVT_CAP_RESULT       = "capability.result";
     static final String EVT_SYSTEM_ERROR     = "system.error";
-    static final String EVT_PLUGIN_INSTALLED = "plugin.installed";
     // message.<id> handled via startsWith — prefix is dynamic per agent id
 
     // ── Parâmetros ────────────────────────────────────────────────────────────

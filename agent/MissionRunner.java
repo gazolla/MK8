@@ -58,9 +58,10 @@ public class MissionRunner {
         int maxToolCalls   = core.config.agent() != null ? core.config.agent().maxToolCallsOrDefault()   : DEFAULT_MAX_TOOL_CALLS;
         int maxDelegations = core.config.agent() != null ? core.config.agent().maxDelegationsOrDefault() : DEFAULT_MAX_DELEGATIONS;
 
-        // Use cached prompt and tools from SkillLoader instance (refreshed on plugin.installed)
+        // Use cached prompt and tools from SkillLoader instance (refreshed on system.catalog.ready)
         String staticSystemPrompt = core.skillLoader.systemPrompt();
 
+        if (core.skillLoader.tools().specs().isEmpty()) core.refreshTools(out); // first mission before the catalog arrived
         SkillLoader.DiscoveredTools dt = core.skillLoader.tools();
         List<ToolSpecification> allTools = dt.specs();
         localToolMap = dt.toolToCapability();

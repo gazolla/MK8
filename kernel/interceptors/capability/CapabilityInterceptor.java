@@ -10,17 +10,27 @@ import java.util.stream.StreamSupport;
 
 /**
  * CatalogEntry — one entry per capability declaration found in plugin.json.
+ *
+ * Besides routing/lifecycle data it carries the capability's public contract
+ * (pluginType, description, inputSchema, tags, internal), so consumers such as
+ * agents discover tools through system.capability.list instead of reading other
+ * plugins' plugin.json files from disk.
  */
 record CatalogEntry(
-        String   pluginId,
-        String   pluginDir,
-        String   capabilityName,
-        String   triggerEvent,       // null for agents (no triggerEvent field)
-        boolean  onDemand,           // lifecycle.mode == "on-demand"
-        boolean  persistent,         // lifecycle.mode == "persistent"
-        double   bidWeight,
-        int      idleTimeoutSeconds,
-        String[] launchCommand       // full launch.command array (e.g. ["jbang", "Tool.java"])
+        String       pluginId,
+        String       pluginDir,
+        String       capabilityName,
+        String       triggerEvent,       // null for agents (no triggerEvent field)
+        boolean      onDemand,           // lifecycle.mode == "on-demand"
+        boolean      persistent,         // lifecycle.mode == "persistent"
+        double       bidWeight,
+        int          idleTimeoutSeconds,
+        String[]     launchCommand,      // full launch.command array (e.g. ["jbang", "Tool.java"])
+        String       pluginType,         // "tool" | "agent" | "system"
+        String       description,
+        JsonNode     inputSchema,        // null when not declared
+        List<String> tags,
+        boolean      internal
 ) {}
 
 /** Checked-exception-safe handler for built-in capability invocations. */
@@ -86,6 +96,11 @@ class CapabilityInterceptor implements EventInterceptor {
     private static final String FC_BID_WEIGHT      = "bidWeight";
     private static final String FC_IDLE_TIMEOUT    = "idleTimeoutSeconds";
     private static final String FC_LAUNCH_CMD      = "launchCommand";
+    private static final String FC_PLUGIN_TYPE     = "pluginType";
+    private static final String FC_DESCRIPTION     = "description";
+    private static final String FC_INPUT_SCHEMA    = "inputSchema";
+    private static final String FC_TAGS            = "tags";
+    private static final String FC_INTERNAL        = "internal";
 
 
     // Configuração
@@ -214,7 +229,12 @@ class CapabilityInterceptor implements EventInterceptor {
                 p.path(FC_PERSISTENT).asBoolean(),
                 p.path(FC_BID_WEIGHT).asDouble(1.0),
                 p.path(FC_IDLE_TIMEOUT).asInt(300),
-                cmd);
+                cmd,
+                p.path(FC_PLUGIN_TYPE).asText(null),
+                p.path(FC_DESCRIPTION).asText(""),
+                p.hasNonNull(FC_INPUT_SCHEMA) ? p.get(FC_INPUT_SCHEMA) : null,
+                StreamSupport.stream(p.path(FC_TAGS).spliterator(), false).map(JsonNode::asText).toList(),
+                p.path(FC_INTERNAL).asBoolean(false));
         stagingCatalog.put(entry.capabilityName(), entry);
     }
 
@@ -438,6 +458,9 @@ class CapabilityInterceptor implements EventInterceptor {
     // ── system.capability.list ────────────────────────────────────────────────
 
     String buildCapabilityList() throws Exception {
+        try { catalogReady.get(CATALOG_AWAIT_MS, TimeUnit.MILLISECONDS); }
+        catch (TimeoutException ignored) {}
+
         var live = registrations.entrySet().stream()
                 .flatMap(e -> e.getValue().stream()
                         .map(r -> capEntryMap(e.getKey(), r.pluginId(), r.bidWeight(), true)));
@@ -455,12 +478,21 @@ class CapabilityInterceptor implements EventInterceptor {
         return KernelEvent.MAPPER.writeValueAsString(Stream.concat(live, offline).toList());
     }
 
+    /** One list item; the capability's public contract comes from the scanned catalog when known. */
     private Map<String, Object> capEntryMap(String capability, String provider, double weight, boolean live) {
         var m = new LinkedHashMap<String, Object>();
         m.put("capability", capability);
         m.put("provider",   provider);
         m.put(F_BID_WEIGHT, weight);
         m.put("live",       live);
+        CatalogEntry meta = localCatalog.get(capability);
+        if (meta != null) {
+            if (meta.pluginType() != null)  m.put("type",        meta.pluginType());
+            m.put(FC_DESCRIPTION, meta.description());
+            if (meta.inputSchema() != null) m.put(FC_INPUT_SCHEMA, meta.inputSchema());
+            if (!meta.tags().isEmpty())     m.put(FC_TAGS,        meta.tags());
+            if (meta.internal())            m.put(FC_INTERNAL,    true);
+        }
         return m;
     }
 

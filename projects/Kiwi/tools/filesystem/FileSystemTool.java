@@ -5,6 +5,7 @@
 //SOURCES ../../../../kernel/KernelEvent.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginConfig.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginBase.java
+//SOURCES ../../helpers/Workspace.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
@@ -31,7 +32,7 @@ import java.util.stream.Collectors;
  */
 public class FileSystemTool {
 
-    static final Path WORKSPACE    = findProjectWorkspace();
+    static final Path WORKSPACE    = Workspace.ROOT;
     static final Path PROJECT_ROOT = findProjectRoot();   // projects/Kiwi — relative-read base #2 + ls "."
     static final Path MK8_ROOT     = findMk8Root();        // repo root — read scope spans all of MK8
 
@@ -70,6 +71,9 @@ public class FileSystemTool {
                     KernelEvent.withCorrelation("capability.result", result, "tool-filesystem",
                             event.correlationId(), event.sessionId()),
                     out);
+            // Produced files are announced on the bus; interfaces decide whether to deliver them.
+            if (op.equals("write") || op.equals("append") || op.equals("touch"))
+                Workspace.announce(resolve(pathStr), event, "tool-filesystem", out);
             log("op=" + op + " path=" + pathStr, out);
 
         } catch (Exception e) {
@@ -160,9 +164,8 @@ public class FileSystemTool {
 
     /**
      * Touches a workspace file — updates its last-modified time to now.
-     * Used to signal the Telegram interface to send the file to the user:
-     * TelegramPlugin compares workspace snapshots before/after each request and
-     * automatically sends any file whose mtime increased during the request.
+     * Like write/append, a touch publishes workspace.file.updated; an interface such as
+     * Telegram delivers the announced files to the user when the request is answered.
      */
     static String opTouch(String pathStr) throws IOException {
         Path target = resolve(pathStr);
@@ -173,17 +176,6 @@ public class FileSystemTool {
     }
 
     // ── Project root discovery ────────────────────────────────────────────────
-
-    static Path findProjectWorkspace() {
-        Path current = Path.of("").toAbsolutePath();
-        while (current != null) {
-            if (java.nio.file.Files.exists(current.resolve("Start.java"))) {
-                return current.resolve("workspace").normalize();
-            }
-            current = current.getParent();
-        }
-        return Path.of("workspace").toAbsolutePath().normalize();
-    }
 
     static Path findProjectRoot() {
         Path current = Path.of("").toAbsolutePath();

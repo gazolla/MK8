@@ -39,6 +39,7 @@
   ],
 
   "publishes": [
+    "workspace.file.updated",
     "capability.register",
     "capability.result",
     "capability.error",

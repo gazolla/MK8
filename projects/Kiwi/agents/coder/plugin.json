@@ -125,7 +125,8 @@
     "message.coder",
     "capability.bid.request",
     "capability.result",
-    "system.error"
+    "system.error",
+    "system.catalog.ready"
   ],
   "wildcardSubscribes": [
     "blackboard.updated.session.research.*"

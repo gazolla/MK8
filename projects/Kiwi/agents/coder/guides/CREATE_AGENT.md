@@ -199,7 +199,7 @@ A persistent front-end agent (the `assistant`) additionally subscribes to `chat.
 
 ### Tool discovery
 
-The runtime calls `SkillLoader.discoverTools()` which walks every `plugin.json` under the **project root** (the directory containing `Start.java`) and offers each non-`internal` capability of type `tool`, `agent`, or `system` to the model as a function — filtered by this agent's `toolTags`. You do not wire tools manually; just place the tool's `plugin.json` in the project and tag it. The capability name `text.wordcount` is exposed to the model as the function `text_wordcount` (dots → underscores).
+On connect, and again on every `system.catalog.ready`, the runtime asks the kernel for its catalog (the built-in capability `system.capability.list`) and `SkillLoader.discoverTools()` offers each non-`internal` capability of type `tool`, `agent`, or `system` to the model as a function — filtered by this agent's `toolTags`, excluding the agent's own capabilities, one function per capability even when several plugins provide it. The agent never reads other plugins' `plugin.json` files: the kernel's scan is the single source of truth. You do not wire tools manually; just place the tool's `plugin.json` in the project and tag it. Agents must subscribe to `system.catalog.ready` to pick up tools installed at runtime. The capability name `text.wordcount` is exposed to the model as the function `text_wordcount` (dots → underscores).
 
 ### Invocation shape (canonical)
 

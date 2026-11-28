@@ -29,6 +29,7 @@ import java.util.stream.*;
 public class DashboardPlugin {
 
     private static final String SOCKET   = KernelEvent.DEFAULT_SOCKET;
+    private static final String ID       = "dashboard";   // this plugin's own id (plugin.json)
     private static final int    PORT     = 8080;
     // Loopback by default — the dashboard has no auth and exposes logs, blackboard and traces.
     // Set MK8_DASHBOARD_HOST=0.0.0.0 to deliberately expose it on the network.
@@ -132,9 +133,6 @@ public class DashboardPlugin {
         startHttpServer();
         startMetricsBroadcast();
 
-        // Discover and pre-populate all system plugins and agents
-        discoverAndRegisterPlugins();
-
         // PluginBase.run owns the UDS connection + event loop, registers capabilities, and
         // dispatches each frame to handle() on its own virtual thread (replaces the MK7
         // connectAndRun + manual executor).
@@ -180,6 +178,7 @@ public class DashboardPlugin {
             case "workflow.dag.task.failed"-> { onWorkflowTask(ev, "FAILED"); errorCount.incrementAndGet(); }
             case "blackboard.write"         -> onBbWrite(ev);
             case "blackboard.query.result"  -> onBbQueryResult(ev);
+            case "system.catalog.ready"     -> requestCatalog();
             case "kernel.error"             -> { errorCount.incrementAndGet(); lastActivity.set("Kernel error"); broadcastEvent(ev); }
             default -> {
                 if (t.startsWith("blackboard.updated.")) onBbUpdated(ev);
@@ -219,6 +218,7 @@ public class DashboardPlugin {
     private void onPluginReady(KernelEvent ev) {
         try {
             String id = ev.source() != null ? ev.source() : "?";
+            if (ID.equals(id)) requestCatalog(); // our own registration is live → ask the kernel what exists
             ObjectNode ps = pluginStates.computeIfAbsent(id, k -> {
                 ObjectNode n = KernelEvent.MAPPER.createObjectNode();
                 n.put("id", k).put("type", "system").put("eventCount", 0L);
@@ -331,6 +331,7 @@ public class DashboardPlugin {
                        : (ev.source() != null ? ev.source() : "?");
             ObjectNode card = agentCards.computeIfAbsent(id, this::initAgentCard);
             card.put("status", "IDLE").put("lastTs", System.currentTimeMillis());
+            if (p.hasNonNull("model")) card.put("model", p.get("model").asText());
             agentCards.put(id, card);
             broadcastMsg("agentUpdate", card);
             lastActivity.set("Agent ready: " + id);
@@ -939,43 +940,41 @@ public class DashboardPlugin {
         return s.length() <= max ? s : s.substring(0, max) + "…";
     }
 
-    private void discoverAndRegisterPlugins() {
-        Path root = projectRoot();
-        try (Stream<Path> walk = Files.walk(root)) {
-            walk.filter(p -> p.getFileName().toString().equals("plugin.json"))
-                .forEach(pf -> {
-                    try {
-                        JsonNode json = KernelEvent.MAPPER.readTree(pf.toFile());
-                        String id = json.path("id").asText("");
-                        String type = json.path("type").asText("system");
-                        if (!id.isEmpty()) {
-                            // Pre-populate pluginState
-                            ObjectNode ps = KernelEvent.MAPPER.createObjectNode();
-                            ps.put("id", id).put("type", type).put("status", "registered")
-                              .put("lastTs", System.currentTimeMillis()).put("eventCount", 0L);
-                            pluginStates.putIfAbsent(id, ps);
-
-                            // Pre-populate agentCard if it's an agent type
-                            if ("agent".equals(type)) {
-                                ObjectNode card = agentCards.computeIfAbsent(id, this::initAgentCard);
-                                if (json.has("llm") && json.get("llm").has("model")) {
-                                    card.put("model", json.get("llm").get("model").asText());
-                                }
-                            }
-                        }
-                    } catch (Exception ignored) {}
-                });
-        } catch (Exception ignored) {}
+    /**
+     * Pre-populates plugin and agent cards from the kernel catalog (system.capability.list)
+     * instead of reading other plugins' plugin.json files. Requested when this dashboard's
+     * own plugin.ready comes back from the bus, and again on every system.catalog.ready.
+     */
+    private void requestCatalog() {
+        OutputStream out = kernelOut;
+        if (out == null) return;
+        String corrId = UUID.randomUUID().toString();
+        var future = new CompletableFuture<String>();
+        pendingBbQueries.put(corrId, future);
+        future.orTimeout(10, TimeUnit.SECONDS)
+              .whenComplete((payload, err) -> {
+                  pendingBbQueries.remove(corrId);
+                  if (payload != null) applyCatalog(payload);
+              });
+        PluginBase.publishSafe(KernelEvent.withCorrelation("capability.invoke",
+                "{\"name\":\"system.capability.list\"}", ID, corrId, null), out);
     }
 
-    private Path projectRoot() {
-        Path dir = Path.of(System.getProperty("user.dir"));
-        if (dir.getFileName().toString().equals("dashboard") && dir.getParent().getFileName().toString().equals("system")) {
-            return dir.getParent().getParent();
-        }
-        if (dir.getFileName().toString().equals("system")) {
-            return dir.getParent();
-        }
-        return dir;
+    private void applyCatalog(String payload) {
+        try {
+            JsonNode p    = KernelEvent.MAPPER.readTree(payload);
+            JsonNode list = KernelEvent.MAPPER.readTree(p.path("result").asText("[]"));
+            for (JsonNode cap : list) {
+                String id   = cap.path("provider").asText("");
+                String type = cap.path("type").asText("");
+                if (id.isEmpty() || type.isEmpty()) continue;
+                ObjectNode ps = KernelEvent.MAPPER.createObjectNode();
+                ps.put("id", id).put("type", type).put("status", "registered")
+                  .put("lastTs", System.currentTimeMillis()).put("eventCount", 0L);
+                if (pluginStates.putIfAbsent(id, ps) == null) broadcastMsg("pluginUpdate", ps);
+                if ("agent".equals(type) && !agentCards.containsKey(id))
+                    broadcastMsg("agentUpdate", agentCards.computeIfAbsent(id, this::initAgentCard));
+            }
+        } catch (Exception ignored) {}
     }
 }

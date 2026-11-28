@@ -60,7 +60,7 @@
     "message.assistant",
     "capability.result",
     "system.error",
-    "plugin.installed"
+    "system.catalog.ready"
   ],
   "publishes": [
     "chat.response",

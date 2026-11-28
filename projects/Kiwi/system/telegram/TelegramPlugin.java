@@ -45,15 +45,13 @@ public class TelegramPlugin {
     static final String BOT_TOKEN   = System.getenv("TELEGRAM_BOT_TOKEN");
     static final String ALLOWED_ENV = System.getenv("TELEGRAM_ALLOWED_USERS");
 
-    // Plugin runs from system/telegram/, so ../../workspace = projects/Kiwi/workspace
-    static final Path WORKSPACE = Path.of(System.getProperty("user.dir"))
-            .resolve("../../workspace").normalize();
-
     static final Map<Long, String>            chatToSession = new ConcurrentHashMap<>();
     static final Map<String, Long>            sessionToChat = new ConcurrentHashMap<>();
     static final Map<Long, TypingLoop>        typingLoops   = new ConcurrentHashMap<>();
     static final Map<Long, Integer>           thinkingMsg   = new ConcurrentHashMap<>(); // chatId → status messageId
-    static final Map<Long, Map<String, Long>> wsSnapshots   = new ConcurrentHashMap<>();
+    // chatId → workspace files announced (workspace.file.updated) while its request runs;
+    // delivered together with the chat.response, so a draft deleted before the answer is not sent.
+    static final Map<Long, Set<Path>>         pendingFiles  = new ConcurrentHashMap<>();
     static final Map<Long, String>            awaitingSecret = new ConcurrentHashMap<>(); // chatId → secret key (out-of-band capture)
 
     static final Set<Long> allowedUsers = parseAllowedUsers();
@@ -101,7 +99,7 @@ public class TelegramPlugin {
         switch (ev.type()) {
             case "plugin.ready" -> {
                 if (polling.compareAndSet(false, true)) {
-                    log("Connected. workspace=" + WORKSPACE);
+                    log("Connected.");
                     Thread.ofVirtual().start(() -> pollLoop(out));
                 }
             }
@@ -150,7 +148,13 @@ public class TelegramPlugin {
                     log("← chat.response chatId=" + chatId);
                     sendMessage(chatId, response);
                 }
-                sendNewWorkspaceFiles(chatId, response);
+                sendPendingFiles(chatId, response);
+            }
+            case "workspace.file.updated" -> {
+                String path = readField(ev.payload(), "path", null);
+                if (path != null)
+                    pendingFiles.computeIfAbsent(chatId, k -> Collections.synchronizedSet(new LinkedHashSet<>()))
+                                .add(Path.of(path));
             }
             case "chat.command.result" -> {
                 stopTypingLoop(chatId);
@@ -232,7 +236,6 @@ public class TelegramPlugin {
             if (text.startsWith("/")) {
                 handleCommand(text, chatId, sessionId, out);
             } else {
-                wsSnapshots.put(chatId, snapshotWorkspace());
                 startTypingLoop(chatId);
                 String payload = KernelEvent.MAPPER.writeValueAsString(Map.of("text", text));
                 PluginBase.publishSafe(
@@ -263,7 +266,7 @@ public class TelegramPlugin {
                 String oldSession = chatToSession.put(chatId, newSession);
                 if (oldSession != null) sessionToChat.remove(oldSession);
                 sessionToChat.put(newSession, chatId);
-                wsSnapshots.remove(chatId);
+                pendingFiles.remove(chatId);
                 stopTypingLoop(chatId);
                 bot.execute(new SendMessage(chatId, "New session started."));
                 log("reset chatId=" + chatId + " newSession=" + newSession);
@@ -345,37 +348,19 @@ public class TelegramPlugin {
 
     // ── Workspace file detection ──────────────────────────────────────────────
 
-    static Map<String, Long> snapshotWorkspace() {
-        Map<String, Long> snap = new HashMap<>();
-        try {
-            if (Files.exists(WORKSPACE))
-                Files.list(WORKSPACE).forEach(p -> {
-                    try { snap.put(p.getFileName().toString(), Files.getLastModifiedTime(p).toMillis()); }
-                    catch (Exception ignored) {}
-                });
-        } catch (Exception ignored) {}
-        return snap;
-    }
-
-    static void sendNewWorkspaceFiles(long chatId, String text) {
-        if (text != null && text.contains("segundo plano")) return;
-        Map<String, Long> before = wsSnapshots.remove(chatId);
-        if (before == null) return;
-        try {
-            if (!Files.exists(WORKSPACE)) return;
-            Files.list(WORKSPACE).sorted().forEach(p -> {
+    static void sendPendingFiles(long chatId, String text) {
+        if (text != null && text.contains("segundo plano")) return; // background job — deliver with its final answer
+        Set<Path> files = pendingFiles.remove(chatId);
+        if (files == null) return;
+        synchronized (files) {
+            for (Path p : files) {
                 try {
-                    String name = p.getFileName().toString();
-                    if (name.startsWith(".")) return;
-                    long  nowMod  = Files.getLastModifiedTime(p).toMillis();
-                    Long  prevMod = before.get(name);
-                    if (prevMod == null || nowMod > prevMod) {
-                        log("→ sendFile " + name + " chatId=" + chatId);
-                        sendFile(chatId, p);
-                    }
+                    if (p.getFileName().toString().startsWith(".") || !Files.isRegularFile(p)) continue;
+                    log("→ sendFile " + p.getFileName() + " chatId=" + chatId);
+                    sendFile(chatId, p);
                 } catch (Exception e) { log("sendFile error: " + e.getMessage()); }
-            });
-        } catch (Exception e) { log("sendNewWorkspaceFiles error: " + e.getMessage()); }
+            }
+        }
     }
 
     static void sendFile(long chatId, Path file) {

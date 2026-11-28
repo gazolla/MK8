@@ -23,8 +23,9 @@ already exists. Go directly to `op:touch` (section 2) to deliver it.
 
 ## 2. Workspace file delivery (Telegram)
 
-The Telegram interface automatically sends any workspace file whose modification
-time changed during a request (snapshot comparison before/after each message).
+Writing, appending or touching a workspace file publishes a `workspace.file.updated`
+event; the Telegram interface sends every file announced during a request together
+with the answer.
 
 ### Default rule: any mention of a workspace file = delivery
 

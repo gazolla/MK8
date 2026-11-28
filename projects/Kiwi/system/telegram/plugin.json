@@ -32,6 +32,7 @@
     "chat.thinking",
     "chat.command.result",
     "secret.elicit",
+    "workspace.file.updated",
     "capability.bid.request",
     "capability.system.telegram.send"
   ],

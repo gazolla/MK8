@@ -71,7 +71,7 @@
     "capability.bid.request",
     "capability.result",
     "system.error",
-    "plugin.installed"
+    "system.catalog.ready"
   ],
 
   "publishes": [

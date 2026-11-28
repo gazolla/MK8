@@ -42,6 +42,9 @@ public class KernelTests {
         test("capability: catalog refresh drops removed plugins",   KernelTests::catalogRefreshSwaps);
         test("kernel: reconnect keeps the new connection",          KernelTests::reconnectKeepsNewConnection);
         test("kernel: on-demand spawn failure answers the caller",  KernelTests::spawnFailureAnswersCaller);
+        test("catalog: capability.list carries the public contract", KernelTests::capabilityListCarriesContract);
+        test("kernel: scanned plugin.json contract reaches callers", KernelTests::scannedContractReachesCallers);
+        test("kernel: system.plugin.stop stops a boot-launched plugin", KernelTests::stopRequestStopsPlugin);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -129,7 +132,67 @@ public class KernelTests {
         check(!list.contains("tool.old"), "removed capability no longer listed");
     }
 
+    static void capabilityListCarriesContract() throws Exception {
+        var bus = new FakeBus();
+        var ix  = new CapabilityInterceptor(bus, 60_000);
+        catalog(ix, """
+                {"pluginId":"wiki","capabilityName":"tool.wiki","pluginType":"tool",
+                 "description":"Looks things up","tags":["research"],
+                 "inputSchema":{"type":"object","properties":{"q":{"type":"string"}}}}
+                """);
+        ix.intercept(invokeCap("c8", "caller", "system.capability.list"), null);
+        JsonNode item = KernelEvent.MAPPER.readTree(
+                KernelEvent.MAPPER.readTree(bus.routedPayload("capability.result", "c8")).path("result").asText()).get(0);
+        check(item.path("type").asText().equals("tool"),              "provider type listed");
+        check(item.path("description").asText().equals("Looks things up"), "description listed");
+        check(item.path("inputSchema").path("properties").has("q"),   "inputSchema listed");
+        check(item.path("tags").get(0).asText().equals("research"),    "tags listed");
+    }
+
     // ── Integration tests (real Kernel over UDS) ──────────────────────────────
+
+    static void scannedContractReachesCallers() throws Exception {
+        Path scan = Files.createTempDirectory("mk8scan");
+        Path dir  = Files.createDirectories(scan.resolve("wiki"));
+        Files.writeString(dir.resolve("plugin.json"), """
+                {"id":"wiki","type":"tool","lifecycle":{"mode":"on-demand"},
+                 "launch":{"command":["jbang","Wiki.java"]},
+                 "capabilities":[{"name":"tool.wiki.lookup","triggerEvent":"capability.tool.wiki.lookup",
+                   "description":"Wikipedia lookup","internal":true,
+                   "inputSchema":{"type":"object","required":["query"]}}]}
+                """);
+        try (var k = TestKernel.start(List.of("IdempotencyInterceptor", "CapabilityInterceptor", "PluginInterceptor"), scan)) {
+            var caller = k.connect("caller");
+            caller.send(KernelEvent.withCorrelation("capability.invoke",
+                    "{\"name\":\"system.capability.list\"}", "caller", "c9", null));
+            KernelEvent reply = caller.await("capability.result", 5_000);
+            check(reply != null, "capability list answered");
+            String list = KernelEvent.MAPPER.readTree(reply.payload()).path("result").asText();
+            check(list.contains("Wikipedia lookup"), "description from plugin.json is in the catalog");
+            check(list.contains("\"required\":[\"query\"]"), "inputSchema from plugin.json is in the catalog");
+            check(list.contains("\"internal\":true"), "internal flag is in the catalog");
+        }
+    }
+
+    static void stopRequestStopsPlugin() throws Exception {
+        // A process the kernel did not spawn (as if a boot script launched it).
+        Path src = Files.createTempDirectory("mk8proc").resolve("Sleeper.java");
+        Files.writeString(src, "class Sleeper { public static void main(String[] a) throws Exception { Thread.sleep(120_000); } }");
+        String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        Process sleeper = new ProcessBuilder(java, src.toString()).start();
+        try (var k = TestKernel.start(List.of("PluginInterceptor"))) {
+            var observer = k.connect("observer", "system.plugin.stopped");
+            var worker   = k.connect("worker");
+            worker.send(KernelEvent.of("plugin.ready",
+                    "{\"id\":\"worker\",\"pid\":" + sleeper.pid() + "}", "worker"));
+            Thread.sleep(200);
+            observer.send(KernelEvent.of("system.plugin.stop", "{\"pluginId\":\"worker\"}", "observer"));
+            check(sleeper.waitFor(10, TimeUnit.SECONDS), "process stopped by the kernel");
+            check(observer.await("system.plugin.stopped", 3_000) != null, "system.plugin.stopped announced");
+        } finally {
+            sleeper.destroyForcibly();
+        }
+    }
 
     static void reconnectKeepsNewConnection() throws Exception {
         try (var k = TestKernel.start(List.of())) {

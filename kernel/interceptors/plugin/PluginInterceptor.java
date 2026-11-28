@@ -16,7 +16,9 @@ import java.util.stream.Stream;
  * CapabilityInterceptor maintains its own local copy — zero direct coupling between the two.
  *
  * Responds to system.plugin.spawn (on-demand launch), system.plugin.usage (idle tracking),
- * and system.catalog.refresh (hot-reload). Publishes system.plugin.spawned/died/stopped.
+ * system.catalog.refresh (hot-reload) and system.plugin.stop (stop any plugin by id, so no
+ * plugin ever has to kill another plugin's process itself). Publishes
+ * system.plugin.spawned/died/stopped. Every event it reacts to is owned by the kernel.
  */
 class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
 
@@ -31,7 +33,7 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
     private static final String EVT_PLUGIN_SPAWN    = "system.plugin.spawn";
     private static final String EVT_PLUGIN_USAGE    = "system.plugin.usage";
     private static final String EVT_CATALOG_REFRESH = "system.catalog.refresh";
-    private static final String EVT_INSTALLED       = "plugin.installed";
+    private static final String EVT_STOP_REQUEST    = "system.plugin.stop";
     private static final String EVT_LIST_REQUEST    = "system.plugin.list.request";
     // ── Supervision (folded-in lifecycle: crash detection + auto-restart) ──────
     private static final String EVT_PLUGIN_READY    = "plugin.ready";
@@ -121,7 +123,7 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
 
     @Override public Set<String> subscribes() {
         return Set.of(EVT_PLUGIN_SPAWN, EVT_PLUGIN_USAGE,
-                      EVT_CATALOG_REFRESH, EVT_INSTALLED, EVT_LIST_REQUEST,
+                      EVT_CATALOG_REFRESH, EVT_STOP_REQUEST, EVT_LIST_REQUEST,
                       EVT_PLUGIN_READY, EVT_DISCONNECTED, EVT_RESTART_REQUEST);
     }
 
@@ -132,7 +134,7 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
         return type.equals(EVT_PLUGIN_SPAWN)
             || type.equals(EVT_PLUGIN_USAGE)
             || type.equals(EVT_CATALOG_REFRESH)
-            || type.equals(EVT_INSTALLED)
+            || type.equals(EVT_STOP_REQUEST)
             || type.equals(EVT_LIST_REQUEST)
             || type.equals(EVT_PLUGIN_READY)
             || type.equals(EVT_DISCONNECTED)
@@ -148,8 +150,8 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
             case EVT_PLUGIN_READY    -> { bindPid(event);              yield false; }
             case EVT_DISCONNECTED    -> { handleDisconnected(event);    yield false; }
             case EVT_RESTART_REQUEST -> { handleRestartRequest(event);  yield true;  }
-            case EVT_CATALOG_REFRESH,
-                 EVT_INSTALLED       -> { System.out.println("[PLUGIN-MGR] Catalog refreshing...");
+            case EVT_STOP_REQUEST    -> { handleStopRequest(event);     yield true;  }
+            case EVT_CATALOG_REFRESH -> { System.out.println("[PLUGIN-MGR] Catalog refreshing...");
                                           Thread.ofVirtual().start(this::scan); yield false; }
             default                  ->                                           false;
         };
@@ -214,9 +216,15 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
                         if (triggerEvent != null && triggerEvent.isBlank()) triggerEvent = null;
                         double bidWeight = cap.path("bidWeight").asDouble(1.0);
 
+                        List<String> tags = new ArrayList<>();
+                        cap.path("tags").forEach(t -> tags.add(t.asText()));
+
                         CatalogEntry entry = new CatalogEntry(
                                 pluginId, pluginDir, capName, triggerEvent,
-                                onDemand, persistent, bidWeight, idleTimeout, launchCommand);
+                                onDemand, persistent, bidWeight, idleTimeout, launchCommand,
+                                type, cap.path("description").asText("").strip(),
+                                cap.hasNonNull("inputSchema") ? cap.get("inputSchema") : null,
+                                List.copyOf(tags), cap.path("internal").asBoolean(false));
 
                         capIndex.computeIfAbsent(capName, k -> new CopyOnWriteArrayList<>()).add(entry);
                         pluginIndex.computeIfAbsent(pluginId, k -> new CopyOnWriteArrayList<>()).add(entry);
@@ -399,6 +407,12 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
             m.put(F_BID_WEIGHT,   e.bidWeight());
             m.put(F_IDLE_TIMEOUT, e.idleTimeoutSeconds());
             if (e.launchCommand() != null) m.put(F_LAUNCH_CMD, e.launchCommand());
+            // Public contract of the capability — lets consumers discover it without reading plugin.json
+            m.put("pluginType",   e.pluginType());
+            m.put("description",  e.description());
+            if (e.inputSchema() != null) m.put("inputSchema", e.inputSchema());
+            if (!e.tags().isEmpty())     m.put("tags",        e.tags());
+            if (e.internal())            m.put("internal",    true);
             bus.route(KernelEvent.of(EVT_CATALOG_ENTRY,
                     KernelEvent.MAPPER.writeValueAsString(m), SOURCE));
         } catch (Exception ignored) {}
@@ -428,9 +442,7 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
         lastUsed.remove(pluginId);
         Supervision sv = supervised.get(pluginId);
         if (sv != null) sv.stopping = true; // intentional stop → no auto-restart on the ensuing disconnect
-        mp.process().destroy();
-        boolean exited = mp.process().waitFor(5, TimeUnit.SECONDS);
-        if (!exited) mp.process().destroyForcibly();
+        destroyTree(mp.process().toHandle(), 5);
         System.out.println("[PLUGIN-MGR] Stopped: " + pluginId + " pid=" + mp.pid() + " reason=" + reason);
         bus.route(KernelEvent.of(EVT_STOPPED,
                 KernelEvent.MAPPER.writeValueAsString(Map.of(
@@ -523,7 +535,7 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
                 } else {
                     Supervision s = supervised.computeIfAbsent(id, k -> new Supervision());
                     s.stopping = true;          // suppress auto-restart from the kill below
-                    if (s.pid > 0) ProcessHandle.of(s.pid).ifPresent(ProcessHandle::destroy);
+                    if (s.pid > 0) ProcessHandle.of(s.pid).ifPresent(h -> destroyTree(h, 3));
                     s.restarts = 0;             // manual restart resets the backoff window
                     Thread.sleep(500);          // grace for the old socket to drop
                     spawnLaunchable(l);
@@ -538,6 +550,45 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
                         SOURCE, event.correlationId(), event.sessionId()));
             } catch (Exception ignored) {}
         });
+    }
+
+    /**
+     * system.plugin.stop {pluginId} — stops a plugin whether the kernel spawned it (on-demand)
+     * or it was launched by a boot script (known by the pid announced in plugin.ready).
+     * Suppresses auto-restart and publishes system.plugin.stopped.
+     */
+    private void handleStopRequest(KernelEvent event) throws Exception {
+        JsonNode p  = KernelEvent.MAPPER.readTree(event.payload());
+        String   id = p.path(F_PLUGIN_ID).asText(p.path("id").asText(""));
+        if (id.isBlank()) return;
+        Thread.ofVirtual().start(() -> {
+            try {
+                if (managed.containsKey(id)) { terminatePlugin(id, "requested-stop"); return; }
+                Supervision s = supervised.get(id);
+                if (s == null || s.pid <= 0) {
+                    System.out.println("[PLUGIN-MGR] Stop requested for unknown plugin: " + id);
+                    return;
+                }
+                s.stopping = true; // intentional stop → no auto-restart on the ensuing disconnect
+                ProcessHandle.of(s.pid).ifPresent(h -> destroyTree(h, 5));
+                System.out.println("[PLUGIN-MGR] Stopped: " + id + " pid=" + s.pid + " reason=requested-stop");
+                bus.route(KernelEvent.of(EVT_STOPPED, KernelEvent.MAPPER.writeValueAsString(Map.of(
+                        F_PLUGIN_ID, id, "pid", s.pid, "reason", "requested-stop")), SOURCE));
+            } catch (Exception e) {
+                System.err.println("[PLUGIN-MGR] Stop failed for " + id + ": " + e.getMessage());
+            }
+        });
+    }
+
+    /**
+     * Graceful-then-forced stop of a process and its descendants. On Windows the launched
+     * process is the jbang.cmd shell; destroying only it would orphan the JVM it started.
+     */
+    private static void destroyTree(ProcessHandle h, long graceSeconds) {
+        var all = Stream.concat(h.descendants(), Stream.of(h)).toList();
+        all.forEach(ProcessHandle::destroy);
+        try { h.onExit().get(graceSeconds, TimeUnit.SECONDS); } catch (Exception ignored) {}
+        all.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
     }
 
     private void publishCrashed(String pluginId, String reason) {
