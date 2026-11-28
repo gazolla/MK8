@@ -2,20 +2,20 @@
   "id": "plugin-installer",
   "type": "system",
   "version": "1.0.0",
-  "description": "Installs a generated MK7 plugin: validates, writes files to the correct directory (tools/, agent/skills/, system/), compiles, and spawns the process. Access to the full MK7 project tree — not sandboxed to workspace/.",
+  "description": "Installs a generated plugin transactionally: validates, stages, compiles, runs a smoke gate on an isolated kernel, then replaces the installed version (with rollback). Writes into the Kiwi project tree — not sandboxed to workspace/.",
   "lifecycle": { "mode": "persistent" },
 
   "capabilities": [
     {
       "name": "tool.plugin.install",
-      "description": "Install a generated plugin from its artifacts. Writes plugin.json, Java source, and persona.md to the correct MK7 directory based on type, pre-compiles, and spawns the process.",
+      "description": "Install a generated plugin from its artifacts (plugin.json, Java source, persona.md). Builds it in a staging directory and, for tools, checks on an isolated kernel that it starts, registers and (with smokeTest) answers correctly. Only then does it replace the installed version; on any failure the previous version stays.",
       "version": "1.0.0",
       "triggerEvent": "capability.tool.plugin.install",
       "replyEvent": "capability.result",
       "internal": true,
       "inputSchema": {
         "required": ["type", "name", "pluginJson"],
-        "optional": ["javaCode", "javaFilePath", "personaMd", "overwrite"],
+        "optional": ["javaCode", "javaFilePath", "personaMd", "overwrite", "smokeTest", "skipSmokeTest", "skipReason"],
         "properties": {
           "type":         { "type": "string", "enum": ["tool", "agent", "system"] },
           "name":         { "type": "string", "description": "Plugin directory name, e.g. 'weather-tool'" },
@@ -23,12 +23,15 @@
           "javaCode":     { "type": "string", "description": "Java source inline (empty for agent type)" },
           "javaFilePath": { "type": "string", "description": "Filename of Java source already written to workspace/ (preferred over javaCode)" },
           "personaMd":    { "type": "string", "description": "Content of persona.md (agent type only)" },
-          "overwrite":    { "type": "boolean", "description": "If true, kill the running process, delete the existing directory, and reinstall. Default: false." }
+          "overwrite":    { "type": "boolean", "description": "If true, replace an installed plugin. The old version is stopped and kept as a backup until the new one is in place; on failure it is restored. Default: false." },
+          "smokeTest":    { "type": "string",  "description": "Tools: JSON object {\"capability\": \"<name>\", \"input\": {…}, \"timeoutSec\": 25} — invoked on an isolated kernel; the answer must be a non-empty capability.result. Omit to only check that the tool starts and registers." },
+          "skipSmokeTest":{ "type": "boolean", "description": "Dispense even the start-and-register check. Requires skipReason. Default: false." },
+          "skipReason":   { "type": "string",  "description": "Why the smoke gate is skipped (required with skipSmokeTest)." }
         }
       },
       "outputSchema": {
         "properties": {
-          "result": { "type": "string", "description": "e.g. 'installed tools/weather-tool/ (2 files, pid=1234)'" }
+          "result": { "type": "string", "description": "e.g. 'installed tools/weather-tool — smoke gate: passed (tool.weather.get answered …) — available after catalog refresh'" }
         }
       },
       "exclusive": false,

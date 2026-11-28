@@ -5,6 +5,10 @@
 //SOURCES ../../../../kernel/KernelEvent.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginConfig.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginBase.java
+//SOURCES ../../../../kernel/Jbang.java
+//SOURCES ../../../../kernel/ProcessTree.java
+//SOURCES ../../helpers/Workspace.java
+//SOURCES ../../helpers/KernelClient.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -14,24 +18,42 @@ import java.util.*;
 import java.util.regex.*;
 
 /**
- * PluginInstallerTool — installs generated Kiwi plugins.
+ * PluginInstallerTool — installs generated Kiwi plugins, transactionally.
  *
  * Capability: tool.plugin.install
- *   1. Validates plugin.json (required fields + launch block)
- *   2. Validates javaCode (JBang header for non-agent types)
- *   3. Resolves destination: tools/{name}/, agents/{name}/, system/{name}/
- *   4. Writes files (plugin.json, .java, persona.md)
- *   5. Pre-compiles Java source with `jbang build`
- *   6. Publishes system.catalog.refresh → the kernel re-scans; the plugin spawns on-demand on first use
+ *   1. Validates name (^[a-z0-9][a-z0-9-]{1,48}$), javaFilePath (must stay inside workspace/),
+ *      plugin.json (required fields + launch block) and javaCode (JBang header).
+ *   2. Writes the plugin into a staging directory next to its destination
+ *      (tools/_staging-<name>-<ts>/ — same depth, so relative //SOURCES resolve; the kernel scan
+ *      ignores directories starting with "_").
+ *   3. Builds it there with `jbang build`.
+ *   4. type=tool → smoke gate on a REAL, isolated kernel (own socket, own catalog):
+ *        minimal (always): the plugin starts and its capability shows up live;
+ *        full (smokeTest given): the capability is invoked and must answer a valid result.
+ *      skipSmokeTest=true + skipReason dispenses the gate.
+ *   5. Promotes: an existing plugin is stopped (system.plugin.stop) and moved aside to
+ *      _backup-<name>-<ts>/, the staging directory takes its place; any failure moves the
+ *      backup back (rollback). Failure in steps 1–4 never touches the installed plugin.
+ *   6. Deletes the workspace source file (javaFilePath) only after success, then publishes
+ *      system.catalog.refresh → the kernel re-scans; on-demand plugins spawn on first use.
  *
- * (MK8: no explicit spawn — the PluginInterceptor owns lifecycle; the redundant MK7 spawn is gone.)
- *
- * NOT sandboxed to workspace/ — has full access to the Kiwi project tree.
+ * NOT sandboxed to workspace/ — writes into the Kiwi project tree.
  * Marked internal:true — only visible to agents with seeInternalTools:true.
  */
 public class PluginInstallerTool {
 
-    static final Path KIWI_ROOT = findKiwiRoot();
+    static final Path KIWI_ROOT = Workspace.PROJECT_ROOT;
+    static final Path MK8_ROOT  = Workspace.MK8_ROOT;
+
+    static final Pattern NAME = Pattern.compile("^[a-z0-9][a-z0-9-]{1,48}$");
+
+    static final int  SMOKE_TIMEOUT_SEC  = 25;      // plugin start + register (+ invoke)
+    static final long SMOKE_KERNEL_MS    = 60_000;  // isolated kernel start (first run may compile it)
+
+    /** One install request (the capability input, normalized). */
+    record Request(String type, String name, String pluginJson, String javaCode, String javaFilePath,
+                   String personaMd, boolean overwrite, JsonNode smokeTest, boolean skipSmokeTest,
+                   String skipReason) {}
 
     public static void main(String[] args) throws Exception {
         log("Starting. Kiwi root: " + KIWI_ROOT, null);
@@ -46,30 +68,19 @@ public class PluginInstallerTool {
         try {
             JsonNode payload = KernelEvent.MAPPER.readTree(event.payload());
             JsonNode input   = payload.has("input") ? payload.get("input") : KernelEvent.MAPPER.createObjectNode();
+            Request  req     = new Request(
+                    input.path("type").asText("").trim(),
+                    input.path("name").asText("").trim(),
+                    input.path("pluginJson").asText("").trim(),
+                    input.path("javaCode").asText("").trim(),
+                    input.path("javaFilePath").asText("").trim(),
+                    input.path("personaMd").asText("").trim(),
+                    input.path("overwrite").asBoolean(false),
+                    smokeTestOf(input.get("smokeTest")),
+                    input.path("skipSmokeTest").asBoolean(false),
+                    input.path("skipReason").asText("").trim());
 
-            String type         = input.path("type").asText("").trim();
-            String name         = input.path("name").asText("").trim();
-            String pluginJson   = input.path("pluginJson").asText("").trim();
-            String javaCode     = input.path("javaCode").asText("").trim();
-            String javaFilePath = input.path("javaFilePath").asText("").trim();
-            String personaMd    = input.path("personaMd").asText("").trim();
-            boolean overwrite   = input.path("overwrite").asBoolean(false);
-
-            if (type.isBlank())       throw new IllegalArgumentException("'type' is required");
-            if (name.isBlank())       throw new IllegalArgumentException("'name' is required");
-            if (pluginJson.isBlank()) throw new IllegalArgumentException("'pluginJson' is required");
-
-            // If javaFilePath provided, read code from workspace file (preserves newlines)
-            if (!javaFilePath.isBlank()) {
-                Path srcPath = KIWI_ROOT.resolve("workspace").resolve(javaFilePath);
-                if (!Files.exists(srcPath))
-                    throw new IllegalArgumentException("javaFilePath not found: workspace/" + javaFilePath);
-                javaCode = Files.readString(srcPath);
-                Files.deleteIfExists(srcPath);
-                log("read " + javaFilePath + " from workspace (" + javaCode.length() + " chars)", out);
-            }
-
-            String result = install(type, name, pluginJson, javaCode, personaMd, overwrite, out);
+            String result = install(KIWI_ROOT, MK8_ROOT, req, out);
 
             PluginBase.publish(
                 KernelEvent.withCorrelation("capability.result",
@@ -80,7 +91,7 @@ public class PluginInstallerTool {
             // on which agents and observers rebuild their view of the catalog.
             PluginBase.publish(
                 KernelEvent.of("system.catalog.refresh",
-                    KernelEvent.MAPPER.writeValueAsString(Map.of("name", name, "type", type)),
+                    KernelEvent.MAPPER.writeValueAsString(Map.of("name", req.name(), "type", req.type())),
                     "plugin-installer"),
                 out);
             log("installed: " + result, out);
@@ -88,27 +99,53 @@ public class PluginInstallerTool {
         } catch (Exception e) {
             PluginBase.publish(
                 KernelEvent.withCorrelation("capability.error",
-                    KernelEvent.MAPPER.writeValueAsString(Map.of("reason", e.getMessage())),
+                    KernelEvent.MAPPER.writeValueAsString(Map.of("reason", String.valueOf(e.getMessage()))),
                     "plugin-installer", event.correlationId(), event.sessionId()),
                 out);
             log("ERROR: " + e.getMessage(), out);
         }
     }
 
+    /** smokeTest arrives as an object or — from LLM tool calls — as a JSON string. */
+    static JsonNode smokeTestOf(JsonNode node) throws Exception {
+        if (node == null || node.isNull()) return null;
+        if (node.isTextual()) return node.asText().isBlank() ? null : KernelEvent.MAPPER.readTree(node.asText());
+        return node;
+    }
+
     // ── Install pipeline ──────────────────────────────────────────────────────
 
-    static String install(String type, String name, String pluginJson,
-                          String javaCode, String personaMd, boolean overwrite,
-                          OutputStream out) throws Exception {
+    /**
+     * Installs {@code req} under {@code kiwiRoot}. Steps that can fail (validation, build, smoke)
+     * run on a staging copy; the installed plugin is replaced only once they all passed.
+     * {@code out} may be null (tests): then no stop request is published for a replaced plugin.
+     */
+    static String install(Path kiwiRoot, Path mk8Root, Request req, OutputStream out) throws Exception {
+        // 1 — Validate everything before touching the disk
+        if (req.type().isBlank())       throw new IllegalArgumentException("'type' is required");
+        if (!NAME.matcher(req.name()).matches())
+            throw new IllegalArgumentException("invalid name '" + req.name() + "' — use ^[a-z0-9][a-z0-9-]{1,48}$");
+        if (req.pluginJson().isBlank()) throw new IllegalArgumentException("'pluginJson' is required");
+        if (req.skipSmokeTest() && req.skipReason().isBlank())
+            throw new IllegalArgumentException("skipSmokeTest requires a skipReason");
 
-        // 1 — Validate and parse plugin.json
-        JsonNode pjNode = parseAndValidatePluginJson(pluginJson);
+        Path   workspace = kiwiRoot.resolve("workspace").normalize();
+        Path   srcFile   = null;
+        String javaCode  = req.javaCode();
+        if (!req.javaFilePath().isBlank()) {   // code handed over as a workspace file (preserves newlines)
+            srcFile = workspace.resolve(req.javaFilePath()).normalize();
+            if (!srcFile.startsWith(workspace))
+                throw new SecurityException("javaFilePath must stay inside workspace/: " + req.javaFilePath());
+            if (!Files.isRegularFile(srcFile))
+                throw new IllegalArgumentException("javaFilePath not found: workspace/" + req.javaFilePath());
+            javaCode = Files.readString(srcFile);
+        }
 
-        // 2 — Validate javaCode (required for tool and system; empty is OK for agent)
-        String javaFile = null;
-        if (!"agent".equals(type)) {
+        JsonNode pjNode   = parseAndValidatePluginJson(req.pluginJson());
+        String   javaFile = null;
+        if (!"agent".equals(req.type())) {
             if (javaCode.isBlank())
-                throw new IllegalArgumentException("javaCode is required for type=" + type);
+                throw new IllegalArgumentException("javaCode is required for type=" + req.type());
             javaCode = restoreNewlines(javaCode);
             javaCode = restoreQuotes(javaCode);
             javaCode = fixUnbalancedBraces(javaCode);
@@ -120,44 +157,75 @@ public class PluginInstallerTool {
             javaFile = extractClassName(javaCode) + ".java";
         }
 
-        // 3 — Resolve destination directory
-        Path destDir = resolveDestination(type, name);
-        if (Files.exists(destDir)) {
-            if (!overwrite)
-                throw new IllegalStateException("Directory already exists: " + projectRelative(destDir)
-                    + " — pass overwrite:true to reinstall");
-            killPlugin(destDir, out);
-            deleteDirectory(destDir);
-            log("overwrite: removed " + projectRelative(destDir), out);
-        }
-        Files.createDirectories(destDir);
+        Path destDir = resolveDestination(kiwiRoot, req.type(), req.name());
+        if (Files.exists(destDir) && !req.overwrite())
+            throw new IllegalStateException("Directory already exists: " + relative(kiwiRoot, destDir)
+                + " — pass overwrite:true to reinstall");
 
-        // 4 — Write files (use pjNode so any injected defaults are persisted)
-        int fileCount = 0;
-        Files.writeString(destDir.resolve("plugin.json"),
+        // 2 — Stage next to the destination (same depth → relative //SOURCES keep resolving)
+        String stamp   = req.name() + "-" + System.currentTimeMillis();
+        Path   staging = destDir.resolveSibling("_staging-" + stamp);
+        Files.createDirectories(staging);
+        String smoke;
+        try {
+            int fileCount = writeFiles(staging, pjNode, javaFile, javaCode, req.personaMd());
+            log("staged " + fileCount + " file(s) in " + relative(kiwiRoot, staging), out);
+
+            // 3 — Build (agents use the shared Agent.java — nothing to build)
+            if (javaFile != null) prebuild(staging, javaFile, out);
+
+            // 4 — Smoke gate (tools only)
+            smoke = !"tool".equals(req.type()) ? "smoke gate: not applicable to type=" + req.type()
+                  : req.skipSmokeTest()        ? "smoke gate: skipped (" + req.skipReason() + ")"
+                  : smokeGate(mk8Root, staging, pjNode, req.smokeTest(), out);
+
+            // 5 — Promote atomically, with rollback
+            promote(staging, destDir, "_backup-" + stamp, out);
+        } catch (Exception e) {
+            deleteDirectory(staging);
+            throw e;
+        }
+
+        // 6 — Only now is the handed-over source no longer needed
+        if (srcFile != null) Files.deleteIfExists(srcFile);
+
+        return "installed " + relative(kiwiRoot, destDir) + " — " + smoke + " — available after catalog refresh";
+    }
+
+    static int writeFiles(Path dir, JsonNode pjNode, String javaFile, String javaCode, String personaMd) throws Exception {
+        int count = 1;
+        Files.writeString(dir.resolve("plugin.json"),
             KernelEvent.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(pjNode));
-        fileCount++;
+        if (javaFile != null && !javaCode.isBlank()) { Files.writeString(dir.resolve(javaFile), javaCode); count++; }
+        if (!personaMd.isBlank())                    { Files.writeString(dir.resolve("persona.md"), personaMd); count++; }
+        return count;
+    }
 
-        if (javaFile != null && !javaCode.isBlank()) {
-            Files.writeString(destDir.resolve(javaFile), javaCode);
-            fileCount++;
+    /** Replaces {@code destDir} by {@code staging}; the previous version is restored on any failure. */
+    static void promote(Path staging, Path destDir, String backupName, OutputStream out) throws Exception {
+        Path backup = null;
+        if (Files.exists(destDir)) {
+            killPlugin(destDir, out);
+            backup = destDir.resolveSibling(backupName);
+            move(destDir, backup);
         }
-        if (!personaMd.isBlank()) {
-            Files.writeString(destDir.resolve("persona.md"), personaMd);
-            fileCount++;
+        try {
+            move(staging, destDir);
+        } catch (Exception e) {
+            if (backup != null && !Files.exists(destDir)) move(backup, destDir);   // rollback
+            throw new IllegalStateException("could not replace " + destDir.getFileName()
+                    + " (previous version kept): " + e.getMessage(), e);
         }
-        log("wrote " + fileCount + " file(s) to " + projectRelative(destDir), out);
+        if (backup != null) deleteDirectory(backup);
+        log("promoted → " + destDir.getFileName(), out);
+    }
 
-        // 5 — Pre-compile (skip for agent — uses shared Agent.java)
-        if (javaFile != null) {
-            prebuild(destDir, javaFile, out);
+    static void move(Path from, Path to) throws IOException {
+        try {
+            Files.move(from, to, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(from, to);
         }
-
-        // No explicit spawn — the system.catalog.refresh event (published by the caller) triggers a
-        // kernel catalog re-scan; on-demand plugins then spawn automatically on first invocation
-        // (e.g. the creator's smoke test). This removes the MK7 redundant spawn step.
-        return "installed " + projectRelative(destDir) + " (" + fileCount
-                + " file(s)) — available after catalog refresh";
     }
 
     // ── Validation ────────────────────────────────────────────────────────────
@@ -191,11 +259,11 @@ public class PluginInstallerTool {
 
     // ── Directory routing ─────────────────────────────────────────────────────
 
-    static Path resolveDestination(String type, String name) {
+    static Path resolveDestination(Path kiwiRoot, String type, String name) {
         return switch (type) {
-            case "tool"   -> KIWI_ROOT.resolve("tools").resolve(name);
-            case "agent"  -> KIWI_ROOT.resolve("agents").resolve(name);
-            case "system" -> KIWI_ROOT.resolve("system").resolve(name);
+            case "tool"   -> kiwiRoot.resolve("tools").resolve(name);
+            case "agent"  -> kiwiRoot.resolve("agents").resolve(name);
+            case "system" -> kiwiRoot.resolve("system").resolve(name);
             default       -> throw new IllegalArgumentException("Unknown plugin type: " + type);
         };
     }
@@ -204,15 +272,109 @@ public class PluginInstallerTool {
 
     static void prebuild(Path dir, String javaFile, OutputStream out) throws Exception {
         log("pre-building " + javaFile + "...", out);
-        Process p = new ProcessBuilder("jbang", "--fresh", "build", javaFile)
+        Process p = new ProcessBuilder(Jbang.cmd("jbang", "build", javaFile))
             .directory(dir.toFile())
             .redirectErrorStream(true)
             .start();
         String buildOut = new String(p.getInputStream().readAllBytes());
         int exit = p.waitFor();
         if (exit != 0)
-            throw new RuntimeException("jbang build failed (exit=" + exit + "): " + buildOut.trim());
+            throw new RuntimeException("jbang build failed (exit=" + exit + "): " + truncate(buildOut.trim(), 3000));
         log("build OK", out);
+    }
+
+    // ── Smoke gate ────────────────────────────────────────────────────────────
+
+    /**
+     * Starts a real kernel on a private socket, launches the staged plugin against it (env
+     * MK8_SOCKET is inherited) and checks — through public capabilities only — that its
+     * capability goes live; with {@code smokeTest} it also invokes it and validates the answer.
+     */
+    static String smokeGate(Path mk8Root, Path staging, JsonNode pjNode, JsonNode smokeTest,
+                            OutputStream out) throws Exception {
+        String capName = smokeTest != null && !smokeTest.path("capability").asText("").isBlank()
+                ? smokeTest.path("capability").asText()
+                : pjNode.path("capabilities").path(0).path("name").asText("");
+        if (capName.isBlank()) return "smoke gate: skipped (no capability declared)";
+        int timeoutSec = smokeTest != null ? smokeTest.path("timeoutSec").asInt(SMOKE_TIMEOUT_SEC) : SMOKE_TIMEOUT_SEC;
+
+        Path logs   = Files.createTempDirectory("mk8-smoke-");
+        Path socket = logs.resolve("k.sock");
+        Process kernel = null, plugin = null;
+        try {
+            log("smoke: starting isolated kernel on " + socket, out);
+            kernel = new ProcessBuilder(Jbang.cmd("jbang", mk8Root.resolve("kernel/Kernel.java").toString(),
+                            "--socket=" + socket, "--scan=" + staging, "--log-level=WARN", "CapabilityInterceptor"))
+                    .directory(mk8Root.resolve("kernel").toFile())
+                    .redirectErrorStream(true).redirectOutput(logs.resolve("kernel.log").toFile())
+                    .start();
+            if (!KernelSocket.awaitAlive(socket, SMOKE_KERNEL_MS))
+                throw new IllegalStateException("isolated kernel did not start\n" + tail(logs.resolve("kernel.log")));
+
+            var pb = new ProcessBuilder(Jbang.cmd(toArray(pjNode.path("launch").path("command"))))
+                    .directory(staging.toFile())
+                    .redirectErrorStream(true).redirectOutput(logs.resolve("plugin.log").toFile());
+            pb.environment().put("MK8_SOCKET", socket.toString());
+            plugin = pb.start();
+
+            long deadline = System.currentTimeMillis() + timeoutSec * 1000L;
+            while (!isLive(socket, capName)) {
+                if (!plugin.isAlive())
+                    throw new IllegalStateException("plugin exited (code " + plugin.exitValue() + ") before registering "
+                            + capName + "\n" + tail(logs.resolve("plugin.log")));
+                if (System.currentTimeMillis() > deadline)
+                    throw new IllegalStateException(capName + " did not register within " + timeoutSec + "s\n"
+                            + tail(logs.resolve("plugin.log")));
+                Thread.sleep(500);
+            }
+            if (smokeTest == null || !smokeTest.has("input"))
+                return "smoke gate: passed (starts and registers " + capName + ")";
+
+            KernelClient.Reply r = KernelClient.invoke(socket, capName, smokeTest.get("input"), timeoutSec * 1000L);
+            if (r == null)  throw new IllegalStateException(capName + " did not answer within " + timeoutSec + "s");
+            if (!r.ok())    throw new IllegalStateException(capName + " answered capability.error: " + r.payload());
+            validateSmokePayload(r.payload());
+            return "smoke gate: passed (" + capName + " answered " + truncate(r.payload(), 200) + ")";
+        } catch (Exception e) {
+            throw new IllegalStateException("smoke gate failed: " + e.getMessage(), e);
+        } finally {
+            var procs = new ArrayList<ProcessHandle>();
+            if (plugin != null) procs.add(plugin.toHandle());
+            if (kernel != null) procs.add(kernel.toHandle());
+            ProcessTree.stopAll(procs, 3_000);   // frees the staging dir before it is moved (Windows)
+            deleteDirectory(logs);
+        }
+    }
+
+    /** true when the isolated kernel lists {@code capName} as live. */
+    static boolean isLive(Path socket, String capName) throws Exception {
+        KernelClient.Reply r = KernelClient.invoke(socket, "system.capability.list", Map.of(), 5_000);
+        if (r == null || !r.ok()) return false;
+        JsonNode list = KernelEvent.MAPPER.readTree(KernelEvent.MAPPER.readTree(r.payload()).path("result").asText("[]"));
+        for (JsonNode c : list)
+            if (capName.equals(c.path("capability").asText()) && c.path("live").asBoolean()) return true;
+        return false;
+    }
+
+    /** A usable answer: valid JSON, no "error" field, a result that is not empty/null/{}. */
+    static void validateSmokePayload(String payload) throws Exception {
+        if (payload == null || payload.isBlank()) throw new IllegalStateException("empty smoke test payload");
+        JsonNode node = KernelEvent.MAPPER.readTree(payload);
+        if (node.has("error") && !node.get("error").asText("").isBlank())
+            throw new IllegalStateException("payload contains error: " + node.get("error"));
+        JsonNode res  = node.has("result") ? node.get("result") : node;
+        String   text = res.isTextual() ? res.asText().trim() : res.toString().trim();
+        if (text.isBlank() || "null".equalsIgnoreCase(text) || "{}".equals(text))
+            throw new IllegalStateException("smoke test returned an empty result: " + payload);
+    }
+
+    static String tail(Path log) {
+        try { return "--- output ---\n" + truncate(new String(Files.readAllBytes(log)), 1500); }
+        catch (Exception e) { return ""; }
+    }
+
+    static String truncate(String s, int max) {
+        return s.length() <= max ? s : "…" + s.substring(s.length() - max);
     }
 
     // ── Code formatting ───────────────────────────────────────────────────────
@@ -344,7 +506,7 @@ public class PluginInstallerTool {
      */
     static void killPlugin(Path destDir, OutputStream out) throws Exception {
         Path pjPath = destDir.resolve("plugin.json");
-        if (!Files.exists(pjPath)) return;
+        if (out == null || !Files.exists(pjPath)) return;
         String pluginId = KernelEvent.MAPPER.readTree(pjPath.toFile()).path("id").asText("");
         if (pluginId.isBlank()) return;
         PluginBase.publish(KernelEvent.of("system.plugin.stop",
@@ -354,24 +516,17 @@ public class PluginInstallerTool {
     }
 
     static void deleteDirectory(Path dir) throws Exception {
-        Files.walk(dir)
-            .sorted(Comparator.reverseOrder())
-            .forEach(p -> { try { Files.delete(p); } catch (Exception ignored) {} });
+        if (!Files.exists(dir)) return;
+        try (var walk = Files.walk(dir)) {
+            walk.sorted(Comparator.reverseOrder())
+                .forEach(p -> { try { Files.delete(p); } catch (Exception ignored) {} });
+        }
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    static Path findKiwiRoot() {
-        Path current = Path.of("").toAbsolutePath();
-        while (current != null) {
-            if (Files.exists(current.resolve("Start.java"))) return current;
-            current = current.getParent();
-        }
-        throw new RuntimeException("Cannot find Kiwi root (no Start.java found in ancestor dirs)");
-    }
-
-    static String projectRelative(Path p) {
-        try { return KIWI_ROOT.relativize(p).toString(); }
+    static String relative(Path root, Path p) {
+        try { return root.relativize(p).toString(); }
         catch (Exception e) { return p.toString(); }
     }
 

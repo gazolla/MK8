@@ -53,6 +53,7 @@ public class KernelTests {
         test("socket: a stale socket file is replaced",             KernelTests::replacesStaleSocket);
         test("socket: -Dmk8.socket, then MK8_SOCKET, then default", KernelTests::socketPathResolution);
         test("process tree: stopping a shim stops its child JVM",   KernelTests::processTreeStopsChildren);
+        test("scan: skips '.'/'_' dirs and --scan-exclude names",   KernelTests::scanSkipsExcludedDirs);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -236,6 +237,15 @@ public class KernelTests {
             check(reply != null, "caller receives capability.error instead of hanging");
             check(reply != null && reply.payload().contains("spawn failed"), "error explains the spawn failure");
         }
+    }
+
+    static void scanSkipsExcludedDirs() throws Exception {
+        Path root = Files.createTempDirectory("mk8scan");
+        for (String d : List.of("tools/real", "tools/_staging-real-1", "tools/_backup-real-1", ".git/hooks", "workspace/demo"))
+            Files.writeString(Files.createDirectories(root.resolve(d)).resolve("plugin.json"), "{}");
+        var ix = new PluginInterceptor(new FakeBus(), new KernelConfig(root, root.resolve("logs"), Set.of("workspace")));
+        var found = ix.findPluginFiles().stream().map(p -> root.relativize(p.getParent()).toString().replace('\\', '/')).toList();
+        check(found.equals(List.of("tools/real")), "only real plugins scanned: " + found);
     }
 
     static void refusesLiveSocket() throws Exception {

@@ -73,6 +73,7 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
     // ── Catalog fields ────────────────────────────────────────────────────────
 
     private final Path mk8Root;
+    private final Set<String> scanExclude;
     // Rebuilt by scan() into fresh maps and swapped in at the end, so lookups never see
     // a half-cleared catalog. A capability may have several providers (e.g. a fast and a
     // thorough one competing in an auction), hence lists on both sides.
@@ -102,6 +103,7 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
     PluginInterceptor(KernelBus bus, KernelConfig config) {
         this.bus     = bus;
         this.mk8Root = config.scanRoot();
+        this.scanExclude = config.scanExclude();
         this.logsDir = (config.logsOverride() != null
                 ? config.logsOverride()
                 : config.scanRoot().resolve("logs")).toFile();
@@ -167,12 +169,8 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
         int pluginCount = 0;
         int capCount    = 0;
 
-        try (Stream<Path> walk = Files.walk(mk8Root)) {
-            List<Path> pluginFiles = walk
-                    .filter(p -> p.getFileName().toString().equals("plugin.json"))
-                    .filter(p -> !p.startsWith(mk8Root.resolve("kernel")))
-                    .sorted()
-                    .toList();
+        try {
+            List<Path> pluginFiles = findPluginFiles();
 
             for (Path pf : pluginFiles) {
                 try {
@@ -269,6 +267,33 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
         // Signal CapabilityInterceptor that the catalog is ready
         try { bus.route(KernelEvent.of(EVT_CATALOG_READY, "{}", SOURCE)); }
         catch (Exception ignored) {}
+    }
+
+    /**
+     * Every plugin.json under the scan root. Never enters the kernel's own directory, directories
+     * whose name starts with "." or "_" (VCS, IDE, an installer's staging/backup copies), or the
+     * names given with --scan-exclude. Generic rules only — no project layout is known here.
+     */
+    List<Path> findPluginFiles() throws java.io.IOException {
+        List<Path> found = new ArrayList<>();
+        Path kernelDir = mk8Root.resolve("kernel");
+        Files.walkFileTree(mk8Root, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult preVisitDirectory(Path dir, java.nio.file.attribute.BasicFileAttributes a) {
+                if (dir.equals(mk8Root)) return FileVisitResult.CONTINUE;
+                String name = dir.getFileName().toString();
+                boolean skip = dir.equals(kernelDir) || name.startsWith(".") || name.startsWith("_")
+                        || scanExclude.contains(name);
+                return skip ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+            }
+            @Override
+            public FileVisitResult visitFile(Path file, java.nio.file.attribute.BasicFileAttributes a) {
+                if (file.getFileName().toString().equals("plugin.json")) found.add(file);
+                return FileVisitResult.CONTINUE;
+            }
+        });
+        found.sort(Comparator.naturalOrder());
+        return found;
     }
 
     // ── Intercept handlers ────────────────────────────────────────────────────

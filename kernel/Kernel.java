@@ -54,6 +54,10 @@ import java.util.concurrent.*;
  *       Default: <project-root>/logs (resolved via findProjectRoot heuristic).
  *       Pass the project's own logs/ folder so every log lands together.
  *
+ *   --scan-exclude=<name>[,<name>...]
+ *       Extra directory names (any depth) the plugin scan never enters. Directories whose
+ *       name starts with "." or "_" (VCS, IDE, staging, backups) are always skipped.
+ *
  *   --scan=<path>
  *       Root directory PluginInterceptor walks to discover plugin.json files.
  *       Default: auto-detected by walking up from cwd until a folder named
@@ -141,19 +145,23 @@ public class Kernel {
         // ── Parse flags; remaining positional args are interceptor names ──────
         Path logsOverride = null;
         Path scanOverride = null;
+        Set<String> scanExclude = new HashSet<>();
         var  names        = new ArrayList<String>();
 
         for (String arg : args) {
             if      (arg.startsWith("--socket="))    kernel.socketPath = Path.of(arg.substring(9));
             else if (arg.startsWith("--logs="))      logsOverride      = Path.of(arg.substring(7));
             else if (arg.startsWith("--scan="))      scanOverride      = Path.of(arg.substring(7));
+            else if (arg.startsWith("--scan-exclude=")) {
+                for (String n : arg.substring(15).split(",")) if (!n.isBlank()) scanExclude.add(n.strip());
+            }
             else if (arg.startsWith("--log-level=")) LOG_LEVEL         = LogLevel.of(arg.substring(12));
             else                                     names.add(arg);
         }
 
         var config = new KernelConfig(
                 scanOverride != null ? scanOverride : kernel.findProjectRoot(),
-                logsOverride);
+                logsOverride, Set.copyOf(scanExclude));
 
         // ── Discover and instantiate interceptors by convention ───────────────
         // Convention: CLI name = class name; constructor tried in order:
@@ -411,7 +419,9 @@ public class Kernel {
  * Interceptors declare this as their second constructor parameter to receive it:
  *   MyInterceptor(KernelBus bus, KernelConfig config) { ... }
  */
-record KernelConfig(Path scanRoot, Path logsOverride) {}
+record KernelConfig(Path scanRoot, Path logsOverride, Set<String> scanExclude) {
+    KernelConfig(Path scanRoot, Path logsOverride) { this(scanRoot, logsOverride, Set.of()); }
+}
 
 /**
  * Optional lifecycle hook for interceptors that need to start background work

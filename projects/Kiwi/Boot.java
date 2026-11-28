@@ -129,7 +129,7 @@ public class Boot {
             for (Plugin p : group) {
                 if (p.interactive) continue;
                 started.put(p, spawn(p.name, p.dir.toFile(), logsDir, false, p.command));
-                if (p.delayAfterMs > 0) sleep(p.delayAfterMs);
+                sleep(Math.max(p.delayAfterMs, LAUNCH_GAP_MS));   // never start two jbang runs at the same instant
             }
             relaunchEarlyFailures(started, logsDir);
         }
@@ -164,11 +164,12 @@ public class Boot {
 
     static final int  LAUNCH_ATTEMPTS = 3;
     static final long EARLY_EXIT_MS   = 3_000;
+    static final long LAUNCH_GAP_MS   = 750;
 
     /**
      * Relaunches plugins that died right after start with an error. Several `jbang` processes
-     * starting together can collide on JBang's cache files (seen on Windows); a later attempt
-     * succeeds. Plugins that run longer are supervised by the kernel's PluginInterceptor instead.
+     * starting together can collide on JBang's cache files (seen on Windows); a later, staggered
+     * attempt succeeds. Plugins that run longer are supervised by the kernel's PluginInterceptor instead.
      */
     static void relaunchEarlyFailures(Map<Plugin, Process> started, File logsDir) throws Exception {
         for (int attempt = 2; attempt <= LAUNCH_ATTEMPTS; attempt++) {
@@ -181,6 +182,7 @@ public class Boot {
                 System.out.println("[BOOT] " + pl.name + " exited early (code " + p.exitValue()
                         + ") — relaunching, attempt " + attempt + "/" + LAUNCH_ATTEMPTS);
                 e.setValue(spawn(pl.name, pl.dir.toFile(), logsDir, false, pl.command));
+                sleep(LAUNCH_GAP_MS * 2);   // one at a time — relaunching together would collide again
                 any = true;
             }
             if (!any) return;

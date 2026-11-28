@@ -3,7 +3,8 @@
 // (provided by the including plugin's //SOURCES).
 //
 // Two responsibilities, so no plugin has to know another plugin's conventions:
-//   1. ROOT — the one place that locates the Kiwi workspace directory.
+//   1. ROOT / PROJECT_ROOT / MK8_ROOT — the one place that locates the Kiwi workspace, the Kiwi
+//      project root (first ancestor with Start.java) and the MK8 repository root (kernel/Kernel.java).
 //   2. announce(...) — publishes "workspace.file.updated" after a file was written, so
 //      interfaces (Telegram, …) learn about it from the bus instead of watching the folder.
 //
@@ -21,8 +22,14 @@ public final class Workspace {
 
     public static final String EVT_FILE_UPDATED = "workspace.file.updated";
 
-    /** Kiwi workspace: <project root>/workspace, the project root being the first ancestor with Start.java. */
-    public static final Path ROOT = find();
+    /** Kiwi project root — the first ancestor of the working directory that holds Start.java. */
+    public static final Path PROJECT_ROOT = ancestorWith("Start.java", Path.of("").toAbsolutePath().normalize());
+
+    /** Kiwi workspace: <project root>/workspace. */
+    public static final Path ROOT = PROJECT_ROOT.resolve("workspace").normalize();
+
+    /** MK8 repository root — the first ancestor that holds kernel/Kernel.java. */
+    public static final Path MK8_ROOT = ancestorWith("kernel/Kernel.java", PROJECT_ROOT);
 
     private Workspace() {}
 
@@ -39,9 +46,9 @@ public final class Workspace {
         }
     }
 
-    private static Path find() {
+    private static Path ancestorWith(String marker, Path fallback) {
         for (Path p = Path.of("").toAbsolutePath(); p != null; p = p.getParent())
-            if (Files.exists(p.resolve("Start.java"))) return p.resolve("workspace").normalize();
-        return Path.of("workspace").toAbsolutePath().normalize();
+            if (Files.exists(p.resolve(marker))) return p.normalize();
+        return fallback;
     }
 }

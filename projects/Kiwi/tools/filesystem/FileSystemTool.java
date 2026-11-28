@@ -33,8 +33,8 @@ import java.util.stream.Collectors;
 public class FileSystemTool {
 
     static final Path WORKSPACE    = Workspace.ROOT;
-    static final Path PROJECT_ROOT = findProjectRoot();   // projects/Kiwi — relative-read base #2 + ls "."
-    static final Path MK8_ROOT     = findMk8Root();        // repo root — read scope spans all of MK8
+    static final Path PROJECT_ROOT = Workspace.PROJECT_ROOT;   // projects/Kiwi — relative-read base #2 + ls "."
+    static final Path MK8_ROOT     = Workspace.MK8_ROOT;        // repo root — read scope spans all of MK8
 
 
 
@@ -173,31 +173,6 @@ public class FileSystemTool {
         Files.setLastModifiedTime(target,
                 java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis()));
         return "touched " + pathStr;
-    }
-
-    // ── Project root discovery ────────────────────────────────────────────────
-
-    static Path findProjectRoot() {
-        Path current = Path.of("").toAbsolutePath();
-        while (current != null) {
-            if (java.nio.file.Files.exists(current.resolve("Start.java"))) {
-                return current.normalize();
-            }
-            current = current.getParent();
-        }
-        return Path.of("").toAbsolutePath().normalize();
-    }
-
-    /** MK8 repository root — identified by kernel/Kernel.java. Defines the read scope. */
-    static Path findMk8Root() {
-        Path current = Path.of("").toAbsolutePath();
-        while (current != null) {
-            if (java.nio.file.Files.exists(current.resolve("kernel/Kernel.java"))) {
-                return current.normalize();
-            }
-            current = current.getParent();
-        }
-        return PROJECT_ROOT;
     }
 
     // ── Path safety ───────────────────────────────────────────────────────────

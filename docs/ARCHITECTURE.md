@@ -95,7 +95,7 @@ Manages a single plugin's socket channel and outbound write queue. One `Connecti
 A lightweight record pairing a prefix string with its target `Connection`. During broadcast, the Kernel iterates `prefixRoutes` and enqueues events whose `type` starts with the stored prefix.
 
 #### `KernelConfig`
-A record `(Path scanRoot, Path logsOverride)` resolved at boot and passed to interceptor constructors. `scanRoot` is the project root for `plugin.json` discovery; `logsOverride` is an optional explicit log directory.
+A record `(Path scanRoot, Path logsOverride, Set<String> scanExclude)` resolved at boot and passed to interceptor constructors. `scanRoot` is the project root for `plugin.json` discovery; `logsOverride` is an optional explicit log directory; `scanExclude` holds the directory names given with `--scan-exclude=a,b` (a two-argument constructor keeps it empty).
 
 #### `KernelBus` / `KernelBusImpl`
 The interface interceptors use to inject events back into the Kernel without accessing it directly:
@@ -249,7 +249,7 @@ Sits at position 2. Single source of truth for plugin discovery and process life
 - **`spawning`** — `ConcurrentHashMap.newKeySet()`: guards against concurrent double-spawn of the same plugin. `spawning.add(pluginId)` is atomic; the entry is always removed in a `finally` block.
 - **Scheduler** — daemon `ScheduledExecutorService` running `checkIdlePlugins()` every 60 seconds.
 
-On `onStart()`, launches the initial catalog scan in a virtual thread. The scan walks the project tree, skips the `kernel/` directory, parses every `plugin.json`, publishes `system.catalog.entry` for each capability, registers `system.plugin.list` and `system.plugin.restart` as routable capabilities, and publishes `system.catalog.ready` on completion.
+On `onStart()`, launches the initial catalog scan in a virtual thread. The scan walks the project tree (`findPluginFiles`) and never enters the `kernel/` directory, directories whose name starts with `.` or `_` (VCS, IDE, an installer's `_staging-*` / `_backup-*` copies) or the `--scan-exclude` names — generic rules only, no project layout is known to the kernel. It parses every `plugin.json`, publishes `system.catalog.entry` for each capability, registers `system.plugin.list` and `system.plugin.restart` as routable capabilities, and publishes `system.catalog.ready` on completion.
 
 **Supervision (folded-in crash recovery).** The PluginInterceptor also owns plugin *resilience*, since it already owns process lifecycle:
 

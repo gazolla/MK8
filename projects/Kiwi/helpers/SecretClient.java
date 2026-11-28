@@ -9,6 +9,7 @@
 // It opens a short-lived UDS connection to the kernel, invokes the vault's secret.get
 // capability, returns the value (cached after first fetch). Returns null if the secret
 // is absent — the tool should then publish a capability.error telling the user to provide it.
+//SOURCES KernelClient.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -44,39 +45,9 @@ public final class SecretClient {
     }
 
     private static String fetch(String key) throws Exception {
-        var addr = UnixDomainSocketAddress.of(Path.of(KernelEvent.DEFAULT_SOCKET));
-        try (SocketChannel ch = SocketChannel.open(addr)) {
-            OutputStream out = Channels.newOutputStream(ch);
-            InputStream  in  = Channels.newInputStream(ch);
-            String id = "secret-client-" + ProcessHandle.current().pid();
-
-            // First frame must be a registration (kernel routes the targeted result back to us).
-            ObjectNode cfg = KernelEvent.MAPPER.createObjectNode();
-            cfg.put("id", id);
-            cfg.putArray("subscribes"); // none needed — capability.result returns targeted by corrId
-            KernelEvent.writeFrame(out, KernelEvent.MAPPER.writeValueAsString(
-                    KernelEvent.of("plugin.register", KernelEvent.MAPPER.writeValueAsString(cfg), id)));
-
-            String corrId  = UUID.randomUUID().toString();
-            String payload = KernelEvent.MAPPER.writeValueAsString(
-                    Map.of("name", "secret.get", "input", Map.of("key", key)));
-            KernelEvent.writeFrame(out, KernelEvent.MAPPER.writeValueAsString(
-                    KernelEvent.withCorrelation("capability.invoke", payload, id, corrId, null)));
-
-            long deadline = System.currentTimeMillis() + TIMEOUT_MS;
-            String json;
-            while ((json = KernelEvent.readFrame(in)) != null) {
-                KernelEvent ev = KernelEvent.MAPPER.readValue(json, KernelEvent.class);
-                if (corrId.equals(ev.correlationId())) {
-                    if ("capability.result".equals(ev.type())) {
-                        JsonNode p = KernelEvent.MAPPER.readTree(ev.payload());
-                        return p.has("result") ? p.get("result").asText() : null;
-                    }
-                    if ("capability.error".equals(ev.type())) return null;
-                }
-                if (System.currentTimeMillis() > deadline) return null;
-            }
-            return null;
-        }
+        KernelClient.Reply r = KernelClient.invoke("secret.get", Map.of("key", key), TIMEOUT_MS);
+        if (r == null || !r.ok()) return null;
+        JsonNode p = KernelEvent.MAPPER.readTree(r.payload());
+        return p.has("result") ? p.get("result").asText() : null;
     }
 }

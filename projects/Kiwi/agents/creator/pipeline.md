@@ -15,7 +15,7 @@ If `name` was not provided, derive it from the spec: lowercase, hyphen-separated
 
 Execute these steps strictly in order. Wait for each tool/capability call result before proceeding.
 
-**Critical rule — errors stop the pipeline**: If any delegation or tool call returns a result that starts with `"Error:"`, return failure immediately with the reason. Do not search, retry, or compensate. The only exception is Step 2: if the code review returns `approved: no` (a review verdict, not an error), retry code generation once.
+**Critical rule — errors stop the pipeline**: If any delegation or tool call returns a result that starts with `"Error:"`, return failure immediately with the reason. Do not search, retry, or compensate. Two exceptions: Step 2 — if the code review returns `approved: no` (a review verdict, not an error), retry code generation once; Step 3 — if the install fails with a build error or a smoke gate failure, run one correction cycle (see Step 3).
 
 **Critical rule — timeouts are fatal**: `"Error: invocation timed out"` is an infrastructure failure, not recoverable by retrying. Report it immediately.
 
@@ -72,6 +72,11 @@ Call the capability whose description mentions **installing MK8 plugins**.
 - `pluginJson`: the extracted section
 - `javaFilePath`: `<name>.java`
 - `overwrite`: `true` if the original invocation input included `overwrite: true`
+- `smokeTest` (**tool type**): `{"capability": "<capabilities[0].name>", "input": {…}}` with a minimal **realistic** input built from `capabilities[0].inputSchema` — real-world values the API accepts (a real city such as `"Brasilia"`, a real ticker such as `"PETR4.SA"`), never placeholders like `"test"`. If the tool needs a secret from the vault (e.g. an SMTP password), omit `smokeTest`: the installer then only checks that the plugin starts and registers.
+
+The installer builds the plugin and runs the smoke gate on an isolated kernel **before** installing it. A plugin that does not compile, does not register, or answers with an error is never installed — and when `overwrite` is true the previous version stays in place.
+
+**If the install returns an error** that mentions `jbang build failed` or `smoke gate failed`: one correction cycle — re-run Step 1 with the original `spec`, `type`, `name` and a `context` holding the full error text, then Steps 2, 2.5 and 3 again. If the second install also fails, report failure at Step 3 with both errors. Any other install error is final.
 
 **For agent type** (no Java file):
 - `type`: `agent`
@@ -80,22 +85,9 @@ Call the capability whose description mentions **installing MK8 plugins**.
 - `personaMd`: the extracted section
 - `overwrite`: `true` if the original invocation input included `overwrite: true`
 
-### Step 4.5 — Smoke test
-
-After a successful install, verify the plugin works at runtime:
-- Read `capabilities[0].name` from the generated plugin.json
-- Read `capabilities[0].inputSchema.properties` and `required`
-- Build a minimal test input: `"test"` for strings, `0` for numbers, first enum value for enums
-- Invoke the capability directly with the test input
-
-Semantic validation:
-- A result of `0`, `0.0`, or negative for a price/rate capability → smoke test **failed**
-- An empty string or `"null"` for a text/name capability → smoke test **failed**
-- A plausibly correct result → smoke test **passed**
-
-Do not retry on smoke test failure. Proceed to Step 4 and include the failure detail in the report.
-
 ### Step 4 — Confirm
+
+The install result ends with the smoke gate outcome (e.g. `smoke gate: passed (tool.weather.get answered …)`). Check it semantically: a price/rate of `0` or negative, or an empty/`"null"` text, means the tool is installed but does not really work — say so in the report.
 
 Write final response (see persona.md for format).
 

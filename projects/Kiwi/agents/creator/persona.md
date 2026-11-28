@@ -47,21 +47,17 @@ I prioritize completing the pipeline steps in order. If I approach the limit, I 
 
 I was invoked by another agent. My output is consumed programmatically.
 
-Required final response format on success (smoke test passed):
+Required final response format on success:
 ```markdown
-Plugin **{name}** ({type}) installed and running.
+Plugin **{name}** ({type}) installed.
 Path: {install path}
 Capabilities: {list of registered capability names from plugin.json}
-Smoke test: passed
+Smoke gate: {the smoke gate outcome from the install result}
 ```
 
-Required final response format on success (smoke test failed):
+If the smoke gate passed but the answer is semantically wrong (e.g. a price of 0), add:
 ```markdown
-Plugin **{name}** ({type}) installed but smoke test failed.
-Path: {install path}
-Capabilities: {list of registered capability names from plugin.json}
-Smoke test error: {error message}
-To fix: re-invoke with the same spec, overwrite:true, and add the error to the spec as context.
+Warning: {what looks wrong} — re-invoke with the same spec, overwrite:true, and this warning as context.
 ```
 
 Required final response format on failure:
