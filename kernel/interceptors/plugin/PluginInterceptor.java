@@ -71,8 +71,11 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
     // ── Catalog fields ────────────────────────────────────────────────────────
 
     private final Path mk8Root;
-    private final ConcurrentHashMap<String, CatalogEntry>       byCapName  = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, List<CatalogEntry>> byPluginId = new ConcurrentHashMap<>();
+    // Rebuilt by scan() into fresh maps and swapped in at the end, so lookups never see
+    // a half-cleared catalog. A capability may have several providers (e.g. a fast and a
+    // thorough one competing in an auction), hence lists on both sides.
+    private volatile Map<String, List<CatalogEntry>> byCapName  = Map.of();
+    private volatile Map<String, List<CatalogEntry>> byPluginId = Map.of();
 
     // ── Lifecycle fields ──────────────────────────────────────────────────────
 
@@ -155,9 +158,9 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
     // ── Catalog scan ──────────────────────────────────────────────────────────
 
     void scan() {
-        byCapName.clear();
-        byPluginId.clear();
-        launchables.clear();
+        var capIndex    = new ConcurrentHashMap<String, List<CatalogEntry>>();
+        var pluginIndex = new ConcurrentHashMap<String, List<CatalogEntry>>();
+        var launchIndex = new HashMap<String, Launchable>();
 
         int pluginCount = 0;
         int capCount    = 0;
@@ -196,7 +199,7 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
                     if (launchCommand != null) {
                         boolean autoRestart = persistent
                                 && !"never".equals(json.path("lifecycle").path("restart").asText(""));
-                        launchables.put(pluginId, new Launchable(
+                        launchIndex.put(pluginId, new Launchable(
                                 pluginId, Path.of(pluginDir), launchCommand, persistent, autoRestart));
                     }
 
@@ -215,8 +218,8 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
                                 pluginId, pluginDir, capName, triggerEvent,
                                 onDemand, persistent, bidWeight, idleTimeout, launchCommand);
 
-                        byCapName.put(capName, entry);
-                        byPluginId.computeIfAbsent(pluginId, k -> new CopyOnWriteArrayList<>()).add(entry);
+                        capIndex.computeIfAbsent(capName, k -> new CopyOnWriteArrayList<>()).add(entry);
+                        pluginIndex.computeIfAbsent(pluginId, k -> new CopyOnWriteArrayList<>()).add(entry);
 
                         // Publish catalog entry so CapabilityInterceptor builds its local copy
                         publishCatalogEntry(entry);
@@ -229,6 +232,11 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
         } catch (Exception e) {
             System.err.println("[PLUGIN-MGR] Walk error: " + e.getMessage());
         }
+
+        byCapName  = capIndex;
+        byPluginId = pluginIndex;
+        launchables.keySet().retainAll(launchIndex.keySet());
+        launchables.putAll(launchIndex);
 
         // Register system.plugin.list as a routable capability
         try {
@@ -296,19 +304,30 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
     // ── Lifecycle ─────────────────────────────────────────────────────────────
 
     private void trackUsage(String capName) {
-        CatalogEntry entry = byCapName.get(capName);
-        if (entry == null) return;
-        if (managed.containsKey(entry.pluginId()))
-            lastUsed.put(entry.pluginId(), System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        for (CatalogEntry entry : byCapName.getOrDefault(capName, List.of()))
+            if (managed.containsKey(entry.pluginId())) lastUsed.put(entry.pluginId(), now);
     }
 
-    private void spawnOnDemand(String capName) throws Exception {
-        CatalogEntry entry = byCapName.get(capName);
-        if (entry == null || !entry.onDemand()) {
+    /** Spawns every on-demand provider of capName — several providers can then bid in an auction. */
+    private void spawnOnDemand(String capName) {
+        var entries = byCapName.getOrDefault(capName, List.of()).stream()
+                .filter(CatalogEntry::onDemand).toList();
+        if (entries.isEmpty()) {
             System.err.println("[PLUGIN-MGR] No on-demand plugin found for: " + capName);
             return;
         }
+        for (CatalogEntry entry : entries) {
+            try {
+                spawnEntry(entry, capName);
+            } catch (Exception e) {
+                System.err.println("[PLUGIN-MGR] Spawn failed for " + entry.pluginId() + ": " + e.getMessage());
+                publishDied(entry.pluginId(), -1, -1, "spawn failed: " + e.getMessage());
+            }
+        }
+    }
 
+    private void spawnEntry(CatalogEntry entry, String capName) throws Exception {
         String pluginId  = entry.pluginId();
         Path   pluginDir = Path.of(entry.pluginDir());
 
@@ -325,10 +344,8 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
 
         try {
             String[] command = entry.launchCommand();
-            if (command == null || command.length == 0) {
-                System.err.println("[PLUGIN-MGR] No launch.command for: " + pluginId);
-                return;
-            }
+            if (command == null || command.length == 0)
+                throw new IllegalStateException("no launch.command in plugin.json");
 
             Process process = startProcess(command, pluginDir, pluginId);
 
@@ -344,12 +361,7 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
                 lastUsed.remove(pluginId);
                 int exitCode = p2.exitValue();
                 System.out.println("[PLUGIN-MGR] Plugin died unexpectedly: " + pluginId + " exitCode=" + exitCode);
-                try {
-                    bus.route(KernelEvent.of(EVT_DIED,
-                            KernelEvent.MAPPER.writeValueAsString(Map.of(
-                                    F_PLUGIN_ID, pluginId, "pid", pid, "exitCode", exitCode)),
-                            SOURCE));
-                } catch (Exception ignored) {}
+                publishDied(pluginId, pid, exitCode, "exited with code " + exitCode);
             });
         } finally {
             spawning.remove(pluginId);
@@ -389,6 +401,15 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
             if (e.launchCommand() != null) m.put(F_LAUNCH_CMD, e.launchCommand());
             bus.route(KernelEvent.of(EVT_CATALOG_ENTRY,
                     KernelEvent.MAPPER.writeValueAsString(m), SOURCE));
+        } catch (Exception ignored) {}
+    }
+
+    private void publishDied(String pluginId, long pid, int exitCode, String reason) {
+        try {
+            bus.route(KernelEvent.of(EVT_DIED,
+                    KernelEvent.MAPPER.writeValueAsString(Map.of(
+                            F_PLUGIN_ID, pluginId, "pid", pid, "exitCode", exitCode, "reason", reason)),
+                    SOURCE));
         } catch (Exception ignored) {}
     }
 

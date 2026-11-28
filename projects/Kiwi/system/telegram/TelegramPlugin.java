@@ -36,7 +36,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * chat.response={response}, chat.command.result={result}; chat.prompt is published as {text}.
  *
  * Required env: TELEGRAM_BOT_TOKEN
- * Optional env: TELEGRAM_ALLOWED_USERS — comma-separated Telegram user IDs
+ * Access env:   TELEGRAM_ALLOWED_USERS — comma-separated Telegram user IDs allowed to talk to the bot.
+ *               Deny-by-default: when unset/empty nobody is allowed (the bot replies with the
+ *               sender's user id so the owner can add it). Use "*" to deliberately open it to anyone.
  */
 public class TelegramPlugin {
 
@@ -55,6 +57,7 @@ public class TelegramPlugin {
     static final Map<Long, String>            awaitingSecret = new ConcurrentHashMap<>(); // chatId → secret key (out-of-band capture)
 
     static final Set<Long> allowedUsers = parseAllowedUsers();
+    static final boolean   allowAll     = ALLOWED_ENV != null && ALLOWED_ENV.trim().equals("*");
 
     static volatile TelegramBot  bot;
     static volatile String       pluginId = "telegram";
@@ -193,7 +196,12 @@ public class TelegramPlugin {
             long   userId = msg.from() != null ? msg.from().id() : chatId;
             String text   = msg.text().trim();
 
-            if (!isAllowed(userId)) { bot.execute(new SendMessage(chatId, "Access denied.")); return; }
+            if (!isAllowed(userId)) {
+                bot.execute(new SendMessage(chatId, "Access denied. Your Telegram user id is " + userId
+                        + " — add it to TELEGRAM_ALLOWED_USERS to enable access."));
+                log("denied user " + userId);
+                return;
+            }
 
             // Out-of-band secret capture: this message is the secret value, not a chat prompt.
             // It goes straight to the vault and is deleted — it never reaches the LLM.
@@ -421,7 +429,7 @@ public class TelegramPlugin {
     }
 
     static boolean isAllowed(long userId) {
-        return allowedUsers.isEmpty() || allowedUsers.contains(userId);
+        return allowAll || allowedUsers.contains(userId);
     }
 
     static Set<Long> parseAllowedUsers() {

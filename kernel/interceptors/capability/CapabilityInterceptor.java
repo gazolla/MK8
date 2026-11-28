@@ -91,6 +91,10 @@ class CapabilityInterceptor implements EventInterceptor {
     // Configuração
     private static final long   AUCTION_TIMEOUT_MS = 500;
     private static final long   CATALOG_AWAIT_MS   = 500;
+    // How long an invoke waits for an on-demand provider to spawn and register.
+    // Generous by default: a first `jbang` run may compile and download dependencies.
+    private static final long   ON_DEMAND_TIMEOUT_MS =
+            Long.getLong("mk8.onDemandTimeoutSeconds", 120) * 1000;
     private static final String SOURCE_KERNEL      = "kernel";
 
     // ── Inner types ───────────────────────────────────────────────────────────
@@ -135,13 +139,23 @@ class CapabilityInterceptor implements EventInterceptor {
     private final Map<String, List<KernelEvent>>  pendingInvokes = new ConcurrentHashMap<>();
     private final Map<String, AuctionContext>      auctions       = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, CatalogEntry> localCatalog = new ConcurrentHashMap<>();
+    // Entries of the scan in progress; swapped into localCatalog on system.catalog.ready,
+    // so a refresh never exposes a half-built catalog and removed plugins disappear.
+    private final ConcurrentHashMap<String, CatalogEntry> stagingCatalog = new ConcurrentHashMap<>();
     private final CompletableFuture<Void>          catalogReady   = new CompletableFuture<>();
+    private final long                             onDemandTimeoutMs;
 
     // ── Construction ──────────────────────────────────────────────────────────
 
     CapabilityInterceptor(KernelBus bus) {
-        this.bus      = bus;
-        this.builtins = Map.of(CAP_LIST, e -> buildCapabilityList());
+        this(bus, ON_DEMAND_TIMEOUT_MS);
+    }
+
+    /** Explicit on-demand timeout — used by tests to keep it short. */
+    CapabilityInterceptor(KernelBus bus, long onDemandTimeoutMs) {
+        this.bus               = bus;
+        this.onDemandTimeoutMs = onDemandTimeoutMs;
+        this.builtins          = Map.of(CAP_LIST, e -> buildCapabilityList());
     }
 
     @Override public Set<String> publishes() {
@@ -176,7 +190,7 @@ class CapabilityInterceptor implements EventInterceptor {
             case EVT_BID_RESPONSE                      -> { handleBidResponse(event);     yield true;  }
             case EVT_QUERY                             -> { handleQuery(event);           yield true;  }
             case EVT_CATALOG_ENTRY                     -> { handleCatalogEntry(event);    yield false; }
-            case EVT_CATALOG_READY                     -> { catalogReady.complete(null);  yield false; }
+            case EVT_CATALOG_READY                     -> { handleCatalogReady();         yield false; }
             case EVT_PLUGIN_DIED, EVT_PLUGIN_STOPPED   -> { handlePluginDied(event);      yield false; }
             default                                    ->                                       false;
         };
@@ -201,7 +215,14 @@ class CapabilityInterceptor implements EventInterceptor {
                 p.path(FC_BID_WEIGHT).asDouble(1.0),
                 p.path(FC_IDLE_TIMEOUT).asInt(300),
                 cmd);
-        localCatalog.put(entry.capabilityName(), entry);
+        stagingCatalog.put(entry.capabilityName(), entry);
+    }
+
+    private void handleCatalogReady() {
+        localCatalog.keySet().retainAll(stagingCatalog.keySet());
+        localCatalog.putAll(stagingCatalog);
+        stagingCatalog.clear();
+        catalogReady.complete(null);
     }
 
     // ── Registration ──────────────────────────────────────────────────────────
@@ -306,10 +327,38 @@ class CapabilityInterceptor implements EventInterceptor {
     }
 
     private void queueOnDemand(String capName, KernelEvent event) throws Exception {
-        pendingInvokes.computeIfAbsent(capName, k -> new CopyOnWriteArrayList<>()).add(event);
+        pendingInvokes.compute(capName, (k, list) -> {
+            var l = list != null ? list : new CopyOnWriteArrayList<KernelEvent>();
+            l.add(event);
+            return l;
+        });
+        CompletableFuture.delayedExecutor(onDemandTimeoutMs, TimeUnit.MILLISECONDS)
+                .execute(() -> expirePending(capName, event));
         String payload = KernelEvent.MAPPER.writeValueAsString(Map.of(F_CAP_NAME, capName));
         bus.route(KernelEvent.of(EVT_PLUGIN_SPAWN, payload, SOURCE_KERNEL));
         System.out.println("[CAP-IDX] Queued on-demand invoke for: " + capName);
+    }
+
+    /** The provider never registered in time — answer the caller instead of leaving it hanging. */
+    private void expirePending(String capName, KernelEvent event) {
+        boolean[] removed = {false};
+        pendingInvokes.computeIfPresent(capName, (k, list) -> {
+            removed[0] = list.remove(event);
+            return list.isEmpty() ? null : list;
+        });
+        if (removed[0]) {
+            System.out.println("[CAP-IDX] On-demand timeout for: " + capName);
+            publishError(event, "timeout: provider for " + capName
+                    + " did not register within " + onDemandTimeoutMs + "ms");
+        }
+    }
+
+    /** Fails every queued invoke for capName (e.g. its provider died before registering). */
+    private void failPending(String capName, String reason) {
+        List<KernelEvent> pending = pendingInvokes.remove(capName);
+        if (pending == null) return;
+        System.out.println("[CAP-IDX] Failing " + pending.size() + " queued invoke(s) for " + capName + ": " + reason);
+        pending.forEach(e -> publishError(e, reason));
     }
 
     // ── Auction ───────────────────────────────────────────────────────────────
@@ -427,6 +476,14 @@ class CapabilityInterceptor implements EventInterceptor {
                 .sum() > 0;
         if (removed)
             System.out.println("[CAP-IDX] Cleaned registrations for dead plugin: " + pluginId);
+
+        // Invokes still queued for a capability this plugin was spawned to serve will never be answered.
+        String reason = "provider " + pluginId + " exited before registering"
+                + (p.hasNonNull("reason") ? " (" + p.path("reason").asText() + ")" : "");
+        localCatalog.values().stream()
+                .filter(e -> e.pluginId().equals(pluginId))
+                .filter(e -> registrations.getOrDefault(e.capabilityName(), List.of()).isEmpty())
+                .forEach(e -> failPending(e.capabilityName(), reason));
     }
 
     // ── capability.query ──────────────────────────────────────────────────────

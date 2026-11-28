@@ -12,3 +12,8 @@ target/
 *.class
 *.jar
 .DS_Store
+
+# Runtime state — session databases and agent workspaces are per-machine
+projects/*/data/
+projects/*/workspace/*
+!projects/*/workspace/.gitkeep

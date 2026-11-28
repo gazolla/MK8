@@ -1,0 +1,336 @@
+///usr/bin/env jbang "$0" "$@" ; exit $?
+//JAVA 21+
+//SOURCES ../kernel/Kernel.java
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.StandardProtocolFamily;
+import java.net.UnixDomainSocketAddress;
+import java.nio.channels.Channels;
+import java.nio.channels.SocketChannel;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.*;
+import java.util.concurrent.*;
+
+/**
+ * KernelTests — dependency-free regression tests for the MK8 kernel layer.
+ *
+ * Run from anywhere:   jbang tests/KernelTests.java
+ * Exit code 0 = all passed, 1 = at least one failure.
+ *
+ * Two kinds of tests:
+ *   - unit:        interceptors driven directly through a recording FakeBus (no sockets);
+ *   - integration: a real Kernel bound to a throw-away socket, plugins as raw UDS clients.
+ */
+public class KernelTests {
+
+    static int passed = 0, failed = 0;
+
+    public static void main(String[] args) throws Exception {
+        Kernel.LOG_LEVEL = Kernel.LogLevel.WARN;
+
+        test("frame: rejects corrupt length header",               KernelTests::frameRejectsBadLength);
+        test("idempotency: result cached, duplicate collapsed",     KernelTests::idempotencyCachesAndCollapses);
+        test("idempotency: errors delivered but not cached",        KernelTests::idempotencyDoesNotCacheErrors);
+        test("idempotency: in-flight expires with error",           KernelTests::idempotencyInFlightExpires);
+        test("capability: on-demand invoke times out with error",   KernelTests::onDemandTimesOut);
+        test("capability: provider death fails queued invokes",     KernelTests::providerDeathFailsPending);
+        test("capability: catalog refresh drops removed plugins",   KernelTests::catalogRefreshSwaps);
+        test("kernel: reconnect keeps the new connection",          KernelTests::reconnectKeepsNewConnection);
+        test("kernel: on-demand spawn failure answers the caller",  KernelTests::spawnFailureAnswersCaller);
+
+        System.out.println("\n" + passed + " passed, " + failed + " failed");
+        System.exit(failed == 0 ? 0 : 1);
+    }
+
+    // ── Unit tests ────────────────────────────────────────────────────────────
+
+    static void frameRejectsBadLength() throws Exception {
+        byte[] huge = {(byte) 0x7F, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF};
+        expectThrows(IOException.class, () -> KernelEvent.readFrame(new ByteArrayInputStream(huge)));
+        byte[] negative = {(byte) 0xFF, 0, 0, 0};
+        expectThrows(IOException.class, () -> KernelEvent.readFrame(new ByteArrayInputStream(negative)));
+    }
+
+    static void idempotencyCachesAndCollapses() throws Exception {
+        var bus = new FakeBus();
+        var ix  = new IdempotencyInterceptor(bus, 60_000, 60_000);
+
+        check(!ix.intercept(invoke("c1", "a"), null), "first invoke must pass through");
+        check(ix.intercept(invoke("c1", "b"), null),  "concurrent duplicate must be collapsed");
+
+        var result = event("capability.result", "c1", "provider");
+        check(ix.intercept(result, json(result)), "result must be consumed");
+        check(bus.sentTo("a") == 1 && bus.sentTo("b") == 1, "both callers answered once");
+
+        check(ix.intercept(invoke("c1", "c"), null), "later invoke must hit the cache");
+        check(bus.sentTo("c") == 1, "cache hit answered");
+    }
+
+    static void idempotencyDoesNotCacheErrors() throws Exception {
+        var bus = new FakeBus();
+        var ix  = new IdempotencyInterceptor(bus, 60_000, 60_000);
+
+        ix.intercept(invoke("c2", "a"), null);
+        var error = event("capability.error", "c2", "kernel");
+        check(ix.intercept(error, json(error)), "error must be consumed");
+        check(bus.sentTo("a") == 1, "caller received the error");
+        check(!ix.intercept(invoke("c2", "a"), null), "retry after an error must be forwarded again");
+    }
+
+    static void idempotencyInFlightExpires() throws Exception {
+        var bus = new FakeBus();
+        var ix  = new IdempotencyInterceptor(bus, 60_000, 100);
+
+        ix.intercept(invoke("c3", "a"), null);
+        ix.intercept(invoke("c3", "b"), null);
+        Thread.sleep(400);
+
+        check(bus.sentTo("a") == 1 && bus.sentTo("b") == 1, "every waiting caller gets an error");
+        check(bus.lastSentType("a").equals("capability.error"), "timeout delivered as capability.error");
+        check(!ix.intercept(invoke("c3", "a"), null), "corrId released after expiry");
+    }
+
+    static void onDemandTimesOut() throws Exception {
+        var bus = new FakeBus();
+        var ix  = new CapabilityInterceptor(bus, 100);
+        catalog(ix, entry("slow-tool", "tool.slow", true));
+
+        ix.intercept(invokeCap("c4", "caller", "tool.slow"), null);
+        check(bus.routed("system.plugin.spawn") == 1, "spawn requested");
+        Thread.sleep(400);
+        check(bus.routedError("c4").contains("timeout"), "caller gets a timeout error");
+    }
+
+    static void providerDeathFailsPending() throws Exception {
+        var bus = new FakeBus();
+        var ix  = new CapabilityInterceptor(bus, 60_000);
+        catalog(ix, entry("dying-tool", "tool.dying", true));
+
+        ix.intercept(invokeCap("c5", "caller", "tool.dying"), null);
+        ix.intercept(KernelEvent.of("system.plugin.died",
+                "{\"pluginId\":\"dying-tool\",\"reason\":\"spawn failed\"}", "plugin-lifecycle"), null);
+        check(bus.routedError("c5").contains("dying-tool"), "queued invoke failed immediately");
+    }
+
+    static void catalogRefreshSwaps() throws Exception {
+        var bus = new FakeBus();
+        var ix  = new CapabilityInterceptor(bus, 60_000);
+        catalog(ix, entry("old", "tool.old", true));
+        catalog(ix, entry("new", "tool.new", true));   // second scan: "old" was removed
+
+        ix.intercept(invokeCap("c6", "caller", "system.capability.list"), null);
+        String list = bus.routedPayload("capability.result", "c6");
+        check(list.contains("tool.new"),  "new capability listed");
+        check(!list.contains("tool.old"), "removed capability no longer listed");
+    }
+
+    // ── Integration tests (real Kernel over UDS) ──────────────────────────────
+
+    static void reconnectKeepsNewConnection() throws Exception {
+        try (var k = TestKernel.start(List.of())) {
+            var observer = k.connect("observer", "system.plugin.disconnected");
+            var oldConn  = k.connect("worker");
+            var newConn  = k.connect("worker");
+            var sender   = k.connect("sender");
+            oldConn.close();
+            Thread.sleep(300);
+
+            sender.send(KernelEvent.of("message.worker", "{\"hello\":1}", "sender"));
+            check(newConn.await("message.worker", 2_000) != null, "new connection still receives direct messages");
+            check(observer.await("system.plugin.disconnected", 300) == null,
+                    "stale drop is not announced as a disconnect (would trigger a restart)");
+        }
+    }
+
+    static void spawnFailureAnswersCaller() throws Exception {
+        Path scan = Files.createTempDirectory("mk8scan");
+        Path dir  = Files.createDirectories(scan.resolve("broken-tool"));
+        Files.writeString(dir.resolve("plugin.json"), """
+                {"id":"broken-tool","type":"tool",
+                 "lifecycle":{"mode":"on-demand"},
+                 "launch":{"command":["mk8-command-that-does-not-exist"]},
+                 "capabilities":[{"name":"tool.broken","triggerEvent":"capability.tool.broken"}]}
+                """);
+        try (var k = TestKernel.start(List.of("IdempotencyInterceptor", "CapabilityInterceptor", "PluginInterceptor"), scan)) {
+            Thread.sleep(500); // let the catalog scan finish
+            var caller = k.connect("caller");
+            caller.send(KernelEvent.withCorrelation("capability.invoke",
+                    "{\"name\":\"tool.broken\"}", "caller", "c7", null));
+            KernelEvent reply = caller.await("capability.error", 5_000);
+            check(reply != null, "caller receives capability.error instead of hanging");
+            check(reply != null && reply.payload().contains("spawn failed"), "error explains the spawn failure");
+        }
+    }
+
+    // ── Test helpers ──────────────────────────────────────────────────────────
+
+    interface Body { void run() throws Exception; }
+
+    static void test(String name, Body body) {
+        try {
+            body.run();
+            passed++;
+            System.out.println("  PASS  " + name);
+        } catch (Throwable t) {
+            failed++;
+            System.out.println("  FAIL  " + name + " → " + t.getMessage());
+        }
+    }
+
+    static void check(boolean cond, String what) {
+        if (!cond) throw new AssertionError(what);
+    }
+
+    static void expectThrows(Class<? extends Throwable> type, Body body) {
+        try { body.run(); }
+        catch (Throwable t) { if (type.isInstance(t)) return; throw new AssertionError("expected " + type.getSimpleName() + " got " + t); }
+        throw new AssertionError("expected " + type.getSimpleName());
+    }
+
+    static KernelEvent event(String type, String corrId, String source) {
+        return KernelEvent.withCorrelation(type, "{}", source, corrId, null);
+    }
+
+    static KernelEvent invoke(String corrId, String source) {
+        return KernelEvent.withCorrelation("capability.invoke", "{\"name\":\"x\"}", source, corrId, null);
+    }
+
+    static KernelEvent invokeCap(String corrId, String source, String cap) {
+        return KernelEvent.withCorrelation("capability.invoke", "{\"name\":\"" + cap + "\"}", source, corrId, null);
+    }
+
+    static String json(KernelEvent e) throws Exception { return KernelEvent.MAPPER.writeValueAsString(e); }
+
+    static String entry(String pluginId, String cap, boolean onDemand) {
+        return "{\"pluginId\":\"" + pluginId + "\",\"capabilityName\":\"" + cap + "\",\"onDemand\":" + onDemand + "}";
+    }
+
+    /** Simulates one PluginInterceptor scan: catalog entries followed by catalog.ready. */
+    static void catalog(CapabilityInterceptor ix, String... entries) throws Exception {
+        for (String e : entries) ix.intercept(KernelEvent.of("system.catalog.entry", e, "plugin-lifecycle"), null);
+        ix.intercept(KernelEvent.of("system.catalog.ready", "{}", "plugin-lifecycle"), null);
+    }
+
+    /** KernelBus that records everything instead of delivering it. */
+    static class FakeBus implements KernelBus {
+        final List<String[]>     sent    = new CopyOnWriteArrayList<>(); // {pluginId, json}
+        final List<KernelEvent>  routed  = new CopyOnWriteArrayList<>();
+        final Map<String,String> pending = new ConcurrentHashMap<>();
+
+        public void   sendTo(String pluginId, String json)      { sent.add(new String[]{pluginId, json}); }
+        public void   route(KernelEvent event)                  { routed.add(event); }
+        public void   addPendingRoute(String corrId, String id) { pending.put(corrId, id); }
+        public String removePendingRoute(String corrId)         { return pending.remove(corrId); }
+
+        long sentTo(String id) { return sent.stream().filter(s -> s[0].equals(id)).count(); }
+
+        String lastSentType(String id) throws Exception {
+            String json = sent.stream().filter(s -> s[0].equals(id)).reduce((a, b) -> b).orElseThrow()[1];
+            return KernelEvent.MAPPER.readTree(json).path("type").asText();
+        }
+
+        long routed(String type) { return routed.stream().filter(e -> e.type().equals(type)).count(); }
+
+        String routedPayload(String type, String corrId) {
+            return routed.stream()
+                    .filter(e -> e.type().equals(type) && corrId.equals(e.correlationId()))
+                    .map(KernelEvent::payload).findFirst().orElse("");
+        }
+
+        String routedError(String corrId) { return routedPayload("capability.error", corrId); }
+    }
+
+    /** A real Kernel on a private socket, plus raw UDS clients. */
+    static class TestKernel implements AutoCloseable {
+        final Kernel kernel = new Kernel();
+        final Path   dir;
+        final List<Client> clients = new CopyOnWriteArrayList<>();
+        Thread thread;
+
+        TestKernel(Path dir) { this.dir = dir; }
+
+        static TestKernel start(List<String> interceptors) throws Exception {
+            return start(interceptors, Files.createTempDirectory("mk8scan"));
+        }
+
+        static TestKernel start(List<String> interceptors, Path scanRoot) throws Exception {
+            var tk = new TestKernel(Files.createTempDirectory("mk8t"));
+            tk.kernel.socketPath = tk.dir.resolve("k.sock");
+            var bus    = new KernelBusImpl(tk.kernel);
+            var config = new KernelConfig(scanRoot, tk.dir.resolve("logs"));
+            var list   = new ArrayList<EventInterceptor>();
+            for (String name : interceptors) {
+                var ix = Kernel.instantiate(Class.forName(name).asSubclass(EventInterceptor.class), bus, config);
+                if (ix instanceof InterceptorLifecycle lc) lc.onStart();
+                list.add(ix);
+            }
+            tk.thread = Thread.ofVirtual().start(() -> {
+                try { tk.kernel.start(list); } catch (Exception ignored) {}
+            });
+            long deadline = System.currentTimeMillis() + 5_000;
+            while (!Files.exists(tk.kernel.socketPath)) {
+                if (System.currentTimeMillis() > deadline) throw new IllegalStateException("kernel did not start");
+                Thread.sleep(20);
+            }
+            Thread.sleep(100); // bind() creates the file just before accept() starts
+            return tk;
+        }
+
+        Client connect(String id, String... subscribes) throws Exception {
+            var c = new Client(kernel.socketPath, id, subscribes);
+            clients.add(c);
+            Thread.sleep(100); // let the kernel process the registration frame
+            return c;
+        }
+
+        @Override public void close() {
+            clients.forEach(Client::close);
+            thread.interrupt();
+        }
+    }
+
+    static class Client implements AutoCloseable {
+        final SocketChannel ch;
+        final OutputStream  out;
+        final BlockingQueue<KernelEvent> inbox = new LinkedBlockingQueue<>();
+
+        Client(Path socket, String id, String... subscribes) throws Exception {
+            ch  = SocketChannel.open(StandardProtocolFamily.UNIX);
+            ch.connect(UnixDomainSocketAddress.of(socket));
+            out = Channels.newOutputStream(ch);
+            InputStream in = Channels.newInputStream(ch);
+            String reg = KernelEvent.MAPPER.writeValueAsString(Map.of("id", id, "subscribes", List.of(subscribes)));
+            send(KernelEvent.of("plugin.register", reg, id));
+            Thread.ofVirtual().start(() -> {
+                try {
+                    String json;
+                    while ((json = KernelEvent.readFrame(in)) != null)
+                        inbox.add(KernelEvent.MAPPER.readValue(json, KernelEvent.class));
+                } catch (Exception ignored) {}
+            });
+        }
+
+        synchronized void send(KernelEvent e) throws Exception {
+            KernelEvent.writeFrame(out, KernelEvent.MAPPER.writeValueAsString(e));
+        }
+
+        /** Next event of the given type within timeoutMs, or null. */
+        KernelEvent await(String type, long timeoutMs) throws InterruptedException {
+            long deadline = System.currentTimeMillis() + timeoutMs;
+            for (long left; (left = deadline - System.currentTimeMillis()) > 0; ) {
+                KernelEvent e = inbox.poll(left, TimeUnit.MILLISECONDS);
+                if (e != null && e.type().equals(type)) return e;
+            }
+            return null;
+        }
+
+        @Override public void close() {
+            try { ch.close(); } catch (IOException ignored) {}
+        }
+    }
+}

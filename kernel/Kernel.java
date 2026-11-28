@@ -268,11 +268,17 @@ public class Kernel {
     }
 
     void unregister(Connection conn) {
-        byPluginId.remove(conn.pluginId);
+        // remove(key, value): if the plugin already reconnected under the same id, the
+        // new connection stays routable and this stale drop is not announced as a crash.
+        boolean current = byPluginId.remove(conn.pluginId, conn);
         exactRoutes.values().forEach(list -> list.remove(conn));
         prefixRoutes.removeIf(pr -> pr.conn() == conn);
-        pendingRoutes.entrySet().removeIf(e -> e.getValue().equals(conn.pluginId));
         conn.shutdown(); // signal writer thread to exit gracefully
+        if (!current) {
+            log(LogLevel.INFO, "[KERNEL] Dropped stale connection: " + conn.pluginId);
+            return;
+        }
+        pendingRoutes.entrySet().removeIf(e -> e.getValue().equals(conn.pluginId));
         log(LogLevel.INFO, "[KERNEL] Unregistered: " + conn.pluginId);
         emitDisconnected(conn.pluginId);
     }

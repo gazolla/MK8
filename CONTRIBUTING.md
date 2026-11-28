@@ -32,7 +32,7 @@ You can contribute directly to the core kernel logic inside the `kernel/` folder
 1. Fork the repository.
 2. Create a branch for your feature (`git checkout -b feature/amazing-plugin`).
 3. Format your Java code conforming to standard conventions.
-4. Verify your changes compile and pass verification tests by running `jbang Start.java`.
+4. Verify your changes: `jbang tests/KernelTests.java` (kernel regression tests) and `jbang tests/Smoke.java` (builds every entry point and runs a demo end-to-end). Kernel changes should come with a test in `tests/KernelTests.java`.
 5. Commit your changes (`git commit -m 'feat: add image resizing tool plugin'`).
 6. Push to the branch (`git push origin feature/amazing-plugin`).
 7. Open a Pull Request.

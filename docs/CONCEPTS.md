@@ -168,7 +168,7 @@ Interceptors are **completely decoupled**: they never import each other. They co
 When **multiple plugins** offer the same capability, the Kernel does not choose arbitrarily. It runs a **real-time auction**:
 
 1. Broadcasts `capability.bid.request` to all registered candidates
-2. Each candidate replies with its `score` (configured bid weight) and `load` (current busyness)
+2. Each candidate replies with its `score` (configured bid weight) and `load` (current busyness, `0.0`–`1.0`; `PluginBase` reports `0.0` by default, so out of the box the highest `bidWeight` wins — a plugin that answers bids itself can report real load)
 3. The Kernel computes the **effective score**: `score × (1 − load)`
 4. Routes the invocation to the winner
 
@@ -204,6 +204,8 @@ pendingInvokes queue drained → all waiting requests delivered
 PluginInterceptor kills the process
 ```
 
+If the provider cannot start (bad `launch.command`, crash before registering) or does not register within the on-demand timeout (default 120 s), the queued callers receive a `capability.error` instead of waiting forever.
+
 This saves memory and CPU for tools that are rarely used. The idle check runs every 60 seconds.
 
 ---
@@ -216,7 +218,7 @@ Two classic distributed systems problems, solved at the kernel level:
 
 If the same request arrives twice with the same `correlationId` — whether due to a retry, a network hiccup, or a bug — the second request is answered instantly from cache. Real processing happens only once.
 
-Cache entries expire after a 5-minute TTL managed by a background scheduler.
+Cache entries expire after a 5-minute TTL managed by a background scheduler. Only successful results are cached — errors are delivered but not cached, so a retry gets a fresh attempt. The key is the `correlationId` alone: use a new one for every logically distinct request.
 
 ### Single-Flight Collapsing
 
@@ -227,6 +229,8 @@ Request #1 ──────────────── processing ───
 Request #2 (duplicate) ──┘  (collapsed, waits)         ► same result
 Request #3 (later)     ──── cache hit ─────────────────► result in < 1ms
 ```
+
+An in-flight request that never gets an outcome (provider crashed) expires after a timeout (default 10 min): all waiting callers receive a `capability.error` and the `correlationId` is released.
 
 The collapsing logic uses an atomic `compute()` block on a `ConcurrentHashMap` to close the race window between a cache miss and an in-flight registration — no explicit locks required.
 

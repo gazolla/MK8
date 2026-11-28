@@ -161,12 +161,17 @@ public record KernelEvent(
 
     // ── Frame protocol ────────────────────────────────────────────────────────
 
+    /** Upper bound for one frame; override with -Dmk8.maxFrameBytes. Guards against corrupt length headers. */
+    public static final int MAX_FRAME_BYTES = Integer.getInteger("mk8.maxFrameBytes", 64 * 1024 * 1024);
+
     /** Reads one length-prefixed frame. Returns null on EOF. */
     public static String readFrame(InputStream in) throws IOException {
         byte[] lenBuf = in.readNBytes(4);
         if (lenBuf.length < 4) return null;
         int len = ((lenBuf[0] & 0xFF) << 24) | ((lenBuf[1] & 0xFF) << 16)
                 | ((lenBuf[2] & 0xFF) << 8)  |  (lenBuf[3] & 0xFF);
+        if (len < 0 || len > MAX_FRAME_BYTES)
+            throw new IOException("Invalid frame length: " + len + " (max " + MAX_FRAME_BYTES + ")");
         byte[] payload = in.readNBytes(len);
         if (payload.length < len) return null;
         return new String(payload, StandardCharsets.UTF_8);

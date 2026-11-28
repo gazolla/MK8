@@ -78,7 +78,7 @@ The UDS server and connection manager. Accepts plugin connections, runs the inte
 - `start(interceptors)` — binds the UDS socket and enters the accept loop.
 - `handleClient(channel)` — one virtual thread per plugin; reads frames and calls `route()`.
 - `register(event, channel)` — creates a `Connection`, registers routes from the `plugin.register` payload.
-- `unregister(connection)` — removes all routes for a dropped connection and announces `system.plugin.disconnected` through the normal routing path (naming no listener), letting any interceptor react to the loss.
+- `unregister(connection)` — removes all routes for a dropped connection and announces `system.plugin.disconnected` through the normal routing path (naming no listener), letting any interceptor react to the loss. Uses `byPluginId.remove(id, conn)`: if the plugin already reconnected under the same id, the new connection stays routable and the stale drop is **not** announced (it would otherwise trigger a spurious auto-restart).
 - `route(event, json, source)` — runs the interceptor chain, then broadcasts if not consumed.
 - `findProjectRoot()` — walks up from `user.dir` looking for `kernel/Kernel.java` to locate the project root.
 
@@ -110,7 +110,7 @@ bus.removePendingRoute(corrId)           // retrieve and clean up
 #### `KernelEvent`
 The universal event envelope — an immutable Java record shared by all components. Defines the frame protocol, factory methods, and logging infrastructure.
 
-- **Frame protocol** — `readFrame()` / `writeFrame()`: 4-byte big-endian length header followed by UTF-8 JSON payload.
+- **Frame protocol** — `readFrame()` / `writeFrame()`: 4-byte big-endian length header followed by UTF-8 JSON payload. `readFrame()` rejects negative lengths or lengths above `MAX_FRAME_BYTES` (64 MB, `-Dmk8.maxFrameBytes`) with an `IOException`, which drops the offending connection.
 - **Factory methods** — `of()`, `withCorrelation()`, `reply()` for constructing common event patterns.
 - **`TimestampPrintStream`** — inner class that decorates `System.out` and `System.err` to prepend `[yyyy-MM-dd HH:mm:ss.SSS]` to every output line. Installed via `initLogging()`, guarded by a system property so it is safe to call multiple times.
 - **`CURRENT_TRACE_ID` / `CURRENT_SPAN_ID`** — `ThreadLocal<String>` values set by `PluginBase` on every virtual thread dispatching an incoming event, and cleared after the handler returns.
@@ -197,10 +197,13 @@ sits last only by convention.
 
 ### `IdempotencyInterceptor`
 
-Sits at position 0 in the chain. Eliminates redundant processing with two mechanisms:
+Sits at position 0 in the chain. Eliminates redundant processing with three mechanisms:
 
-- **Sliding-window cache** — stores `capability.result` and `capability.error` events keyed by `correlationId`. Results expire after a 5-minute TTL managed by a daemon scheduler.
+- **Sliding-window cache** — stores `capability.result` events keyed by `correlationId`. Results expire after a 5-minute TTL managed by a daemon scheduler. `capability.error` events are delivered to every waiting caller but **not cached**, so a retry with the same `correlationId` gets a fresh attempt.
 - **Single-flight collapsing** — if an identical request arrives while the first is still in-flight, the duplicate is added to the in-flight callers list. When the single result arrives, all callers receive it simultaneously.
+- **In-flight expiry** — if no outcome arrives within the in-flight timeout (default 600 s, `-Dmk8.idempotency.inFlightSeconds`), every waiting caller receives a `capability.error` and the `correlationId` is released. A crashed provider can no longer leave a `correlationId` collapsed forever.
+
+The idempotency key is the `correlationId` alone — callers must use a fresh one for every logically distinct request.
 
 Uses `inFlight.compute(corrId, ...)` to atomically close the race window between a cache miss and an in-flight registration — no explicit locks.
 
@@ -210,8 +213,8 @@ Sits at position 1. Maintains the live capability registry and coordinates routi
 
 - **`registrations`** — `ConcurrentHashMap<String, CopyOnWriteArrayList<Registration>>`: maps capability names to live provider registrations. A `Registration` holds `pluginId`, `triggerEvent` (null for agents), and `bidWeight`.
 - **`builtins`** — `Map<String, BuiltInHandler>`: built-in capability handlers resolved before the live registry. Currently contains `"system.capability.list"` → `buildCapabilityList()`.
-- **`pendingInvokes`** — queues `capability.invoke` events while an on-demand plugin is starting up. Drained when the plugin registers.
-- **`localCatalog`** — local copy of the `PluginInterceptor` catalog, populated via `system.catalog.entry` events. Zero direct coupling to `PluginInterceptor`.
+- **`pendingInvokes`** — queues `capability.invoke` events while an on-demand plugin is starting up. Drained when the plugin registers. A queued invoke never waits forever: it fails with `capability.error` when the provider reports `system.plugin.died` before registering (spawn failure, early exit), or after the on-demand timeout (default 120 s, `-Dmk8.onDemandTimeoutSeconds`).
+- **`localCatalog`** — local copy of the `PluginInterceptor` catalog. `system.catalog.entry` events fill a staging map that is swapped in on `system.catalog.ready`, so a refresh never exposes a half-built catalog and removed plugins disappear. Zero direct coupling to `PluginInterceptor`.
 - **`auctions`** — tracks in-flight bidding auctions. Resolved after a 500ms window or when all candidates have bid.
 - **`catalogReady`** — a `CompletableFuture<Void>` completed on `system.catalog.ready`. Used to wait briefly before declaring a capability unavailable.
 
@@ -228,7 +231,7 @@ Routing decision for `capability.invoke`:
 
 Sits at position 2. Single source of truth for plugin discovery and process lifecycle:
 
-- **`byCapName`** / **`byPluginId`** — indexes built during directory scans.
+- **`byCapName`** / **`byPluginId`** — indexes built into fresh maps during each directory scan and swapped in at the end (no half-cleared window). A capability may list several providers; `system.plugin.spawn` starts **every** on-demand provider of the capability so they can compete in an auction. A failed spawn publishes `system.plugin.died` with a `reason`.
 - **`managed`** — `Map<String, ManagedProcess>`: tracks running child processes with their PID and `Process` handle.
 - **`lastUsed`** — `Map<String, Long>`: timestamps updated on every `system.plugin.usage` event.
 - **`spawning`** — `ConcurrentHashMap.newKeySet()`: guards against concurrent double-spawn of the same plugin. `spawning.add(pluginId)` is atomic; the entry is always removed in a `finally` block.

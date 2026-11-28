@@ -30,6 +30,10 @@ public class DashboardPlugin {
 
     private static final String SOCKET   = KernelEvent.DEFAULT_SOCKET;
     private static final int    PORT     = 8080;
+    // Loopback by default — the dashboard has no auth and exposes logs, blackboard and traces.
+    // Set MK8_DASHBOARD_HOST=0.0.0.0 to deliberately expose it on the network.
+    private static final String HOST     = Optional.ofNullable(System.getenv("MK8_DASHBOARD_HOST"))
+                                                   .filter(h -> !h.isBlank()).orElse("127.0.0.1");
     private static final Path   LOGS_DIR = Path.of("logs");
     private static final long   START_TS = System.currentTimeMillis();
 
@@ -586,7 +590,7 @@ public class DashboardPlugin {
     // ─────────────────────────────────────────────────────────────────────────
 
     private void startHttpServer() throws Exception {
-        HttpServer server = HttpServer.create(new InetSocketAddress(PORT), 32);
+        HttpServer server = HttpServer.create(new InetSocketAddress(HOST, PORT), 32);
         server.createContext("/",              this::serveIndex);
         server.createContext("/events",        this::serveSSE);
         server.createContext("/log-events",    this::serveLogSSE);
@@ -597,7 +601,7 @@ public class DashboardPlugin {
         server.createContext("/api/export",    this::serveExport);
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         server.start();
-        System.out.println("[DASHBOARD] HTTP ready → http://localhost:" + PORT);
+        System.out.println("[DASHBOARD] HTTP ready → http://" + HOST + ":" + PORT);
     }
 
     private void serveIndex(HttpExchange ex) throws IOException {

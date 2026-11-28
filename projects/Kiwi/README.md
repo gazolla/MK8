@@ -43,9 +43,9 @@ The kernel passes events through five interceptors:
 System plugins are located in the `system/` directory and execute continuously in persistent mode:
 
 * **Console (`system/console`)**: Provides a terminal user interface. It reads standard input, publishes `chat.prompt` events, and displays `chat.response` messages. It handles slash commands such as `/quit` and `/exit`.
-* **Dashboard (`system/dashboard`)**: Starts an HTTP server on port 8080. It serves an HTML interface and uses Server-Sent Events to show status updates, logs, blackboard entries, trace spans, and performance metrics.
+* **Dashboard (`system/dashboard`)**: Starts an HTTP server on `127.0.0.1:8080` (loopback only — it has no authentication; set `MK8_DASHBOARD_HOST=0.0.0.0` to deliberately expose it on the network). It serves an HTML interface and uses Server-Sent Events to show status updates, logs, blackboard entries, trace spans, and performance metrics.
 * **Plugin Installer (`system/plugin-installer`)**: Provides the `tool.plugin.install` capability. It writes `plugin.json` files, Java files, and persona files to directories, compiles them, and starts their execution.
-* **Telegram Bot Gateway (`system/telegram`)**: Connects to the Telegram Bot API using long-polling. It maps messages from Telegram to `chat.prompt` events and returns replies to the chat.
+* **Telegram Bot Gateway (`system/telegram`)**: Connects to the Telegram Bot API using long-polling. It maps messages from Telegram to `chat.prompt` events and returns replies to the chat. Access is **deny-by-default**: only the user ids listed in `TELEGRAM_ALLOWED_USERS` (comma-separated) may talk to the bot. A denied user receives their own user id so the owner can add it; `TELEGRAM_ALLOWED_USERS=*` opens the bot to anyone (not recommended — the agents can install plugins and read vault secrets).
 * **Vault (`system/vault`)**: Manages credentials. It stores and retrieves credentials from an AES-256-GCM encrypted file (`~/.kiwi/secrets.enc`). Requesters can invoke `secret.request` to prompt the user for input without exposing credentials to large language models.
 * **Workflow Engine (`system/workflow`)**: Parses and executes Directed Acyclic Graphs (DAGs) of tasks. It supports parallel task execution, data binding of outputs to inputs, retries, and task-skipping policies.
 
@@ -82,7 +82,7 @@ Tools are plugins that run on-demand to provide specific capabilities. They comp
 * JBang installation
 * OpenRouter API key configured in the environment (`OPENROUTER_API_KEY`)
 * Brave API key (`BRAVE_API_KEY`) for web search
-* Telegram Token (`TELEGRAM_BOT_TOKEN`) for Telegram bot functionality (optional)
+* Telegram Token (`TELEGRAM_BOT_TOKEN`) for Telegram bot functionality (optional), plus `TELEGRAM_ALLOWED_USERS` with your Telegram user id
 
 ### Booting the System
 

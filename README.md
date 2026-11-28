@@ -210,8 +210,12 @@ MK8/
 │       ├── processor/
 │       │   └── ProcessorTool.java       # Shared tool code (used by both processor instances)
 │       ├── processor-fast/              # on-demand, bidWeight: 1.5, ~5ms — wins most auctions
-│       ├── processor-thorough/          # on-demand, bidWeight: 0.8, ~20ms — wins under load
+│       ├── processor-thorough/          # on-demand, bidWeight: 0.8, ~20ms — lower bid, backup provider
 │       └── dashboard/                   # JavaFX plugin: live metrics, animated event bus, rate slider
+│
+├── tests/                               # jbang tests/KernelTests.java · jbang tests/Smoke.java
+│   ├── KernelTests.java                 # Kernel/interceptor regression tests (no external deps)
+│   └── Smoke.java                       # Builds every entry point + runs a demo end-to-end
 │
 └── docs/                                # Documentation
     ├── CONCEPTS.md                      # Core design patterns and system concepts
@@ -220,6 +224,18 @@ MK8/
     ├── CREATE_PLUGIN.md                 # Guide to building a custom plugin
     └── PLUGIN_SCHEMAS.md               # plugin.json field reference for all plugin types
 ```
+
+---
+
+## Testing
+
+```bash
+jbang tests/KernelTests.java   # fast regression tests: interceptors (fake bus) + a real Kernel over UDS
+jbang tests/Smoke.java         # builds every JBang entry point, then runs the InterceptorsProject demo
+jbang tests/Smoke.java --no-build
+```
+
+Both exit with code `0` on success. The smoke demo stage is skipped on Windows: the `Start.java` launchers and `plugin.json` launch commands call plain `jbang`, which Java's `ProcessBuilder` cannot resolve there (`jbang.cmd`) — run it on Linux, macOS or WSL.
 
 ---
 
