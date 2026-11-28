@@ -71,7 +71,8 @@ public class SkillLoader {
         if (config.description() != null)
             s.append("- **Description**: ").append(config.description()).append("\n");
         s.append("- **Runtime**: Java 21 + JBang, MK8 microkernel (LangChain4j low-level function calling)\n");
-        s.append("- **Communication**: Unix Domain Socket `/tmp/mk8/kernel.sock`, length-prefixed JSON frames\n");
+        s.append("- **Communication**: Unix Domain Socket `").append(KernelEvent.DEFAULT_SOCKET)
+         .append("`, length-prefixed JSON frames\n");
 
         if (skillsDirPath != null) {
             Path absSkills = skillsDirPath.toAbsolutePath().normalize();

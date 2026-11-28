@@ -25,7 +25,7 @@ import java.util.*;
  */
 public class Health {
 
-    static final Path SOCKET = Path.of("/tmp/mk8/kernel.sock");
+    static final Path SOCKET = Path.of(KernelEvent.DEFAULT_SOCKET);
     static final String CLIENT_ID = "health-check";
 
     // ANSI colours
@@ -79,7 +79,7 @@ public class Health {
     // ── Kernel ────────────────────────────────────────────────────────────────
 
     static boolean checkKernel() {
-        if (!Files.exists(SOCKET)) {
+        if (!KernelSocket.isAlive(SOCKET)) {
             System.out.println(R + "✗ Kernel" + X + "  socket not found — run: jbang Start.java");
             return false;
         }

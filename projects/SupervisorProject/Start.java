@@ -28,7 +28,7 @@ import java.util.concurrent.TimeUnit;
  */
 public class Start {
 
-    private static final Path SOCKET_PATH       = Path.of("/tmp/mk8/kernel.sock");
+    private static final Path SOCKET_PATH       = Path.of(KernelSocket.PATH);
     private static final long SOCKET_TIMEOUT_MS = 5_000;
     private static final long HEARTBEAT_WARMUP_MS = 1_000;
     private static final long DRAIN_MS          = 800;
@@ -52,7 +52,7 @@ public class Start {
         Runtime.getRuntime().addShutdownHook(new Thread(Start::cleanup));
 
         try {
-            Files.deleteIfExists(SOCKET_PATH);
+            KernelSocket.claim(SOCKET_PATH);   // refuses a live kernel, removes a stale socket
 
             System.out.println("=======================================================");
             System.out.println("     MK8 SupervisorProject — Crash / Auto-restart       ");
@@ -144,8 +144,7 @@ public class Start {
             if (p.isAlive()) {
                 try {
                     long pid = p.pid();
-                    p.destroy();
-                    if (!p.waitFor(3, TimeUnit.SECONDS)) p.destroyForcibly();
+                    ProcessTree.stop(p, 3000);   // whole tree: no orphaned JVM behind the jbang shim
                     System.out.println("[BOOT] Terminated PID=" + pid);
                 } catch (Exception ignored) {}
             }

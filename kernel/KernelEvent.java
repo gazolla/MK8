@@ -1,5 +1,6 @@
 // Shared file — included via //SOURCES in all plugins and the kernel.
 // No JBang header (not an entry point).
+//SOURCES KernelSocket.java
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -28,7 +29,7 @@ import java.util.UUID;
  * Static factories simplify building common patterns like direct requests, sessions,
  * trace context transmission, and replies. Also redirects standard stdout and
  * stderr streams to prepend microsecond timestamps for unified kernel logging.
- * The default socket path (/tmp/mk8/kernel.sock) can be configured at boot time.
+ * The socket path follows KernelSocket: -Dmk8.socket, then env MK8_SOCKET, then /tmp/mk8/kernel.sock.
  */
 public record KernelEvent(
         String id,
@@ -50,9 +51,8 @@ public record KernelEvent(
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
             .setSerializationInclusion(JsonInclude.Include.NON_NULL);
 
-    /** Override at runtime with -Dmk8.socket=/path/to/kernel.sock */
-    public static final String DEFAULT_SOCKET =
-            System.getProperty("mk8.socket", "/tmp/mk8/kernel.sock");
+    /** Kernel socket path — -Dmk8.socket, then env MK8_SOCKET, then /tmp/mk8/kernel.sock (see KernelSocket). */
+    public static final String DEFAULT_SOCKET = KernelSocket.PATH;
 
     public static final ThreadLocal<String> CURRENT_TRACE_ID = new ThreadLocal<>();
     public static final ThreadLocal<String> CURRENT_SPAN_ID  = new ThreadLocal<>();

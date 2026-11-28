@@ -75,7 +75,7 @@ The UDS server and connection manager. Accepts plugin connections, runs the inte
 - `pendingRoutes` — maps `correlationId` to the source plugin ID for async reply routing.
 
 **Key methods:**
-- `start(interceptors)` — binds the UDS socket and enters the accept loop.
+- `start(interceptors)` — claims the socket path (`KernelSocket.claim`: refuses with `IllegalStateException` if a live kernel already listens there, removes a stale file left by a crash), binds it and enters the accept loop. `main` turns the refusal into exit code 1.
 - `handleClient(channel)` — one virtual thread per plugin; reads frames and calls `route()`.
 - `register(event, channel)` — creates a `Connection`, registers routes from the `plugin.register` payload.
 - `unregister(connection)` — removes all routes for a dropped connection and announces `system.plugin.disconnected` through the normal routing path (naming no listener), letting any interceptor react to the loss. Uses `byPluginId.remove(id, conn)`: if the plugin already reconnected under the same id, the new connection stays routable and the stale drop is **not** announced (it would otherwise trigger a spurious auto-restart).
@@ -107,11 +107,23 @@ bus.addPendingRoute(corrId, pluginId)    // register who is waiting for this rep
 bus.removePendingRoute(corrId)           // retrieve and clean up
 ```
 
+#### `KernelSocket`
+The single rule for the socket path and its state, shared by the kernel, the SDK (`KernelEvent` includes it), every launcher (via `BootHelper`) and the Kiwi `dev/` tools. Dependency-free.
+
+- **`PATH`** — `-Dmk8.socket`, then the environment variable `MK8_SOCKET`, then `/tmp/mk8/kernel.sock`. The environment variable is inherited by child processes, so a kernel started on a private socket hands it to every plugin it (or its launcher) starts.
+- **`isAlive(path)`** — tells a kernel that accepts connections from a stale socket file.
+- **`claim(path)`** — refuses a live kernel, removes a stale file. Every starter calls it before launching a kernel.
+- **`awaitAlive(path, timeout)`** — waits until a kernel accepts connections.
+
+#### `ProcessTree`
+Stops a process **with its descendants**: polite `destroy()` on the whole tree, a grace period, then `destroyForcibly()` on survivors. Launch commands go through a shim (`jbang`, or `jbang.cmd` → `cmd.exe` on Windows) that starts the real JVM as a child; stopping only the shim would orphan the JVM. Used by the `PluginInterceptor` (idle stop, `system.plugin.stop`, restart), the Kiwi `Boot` and every project launcher. On Windows `destroy()` is already forcible.
+
 #### `KernelEvent`
 The universal event envelope — an immutable Java record shared by all components. Defines the frame protocol, factory methods, and logging infrastructure.
 
 - **Frame protocol** — `readFrame()` / `writeFrame()`: 4-byte big-endian length header followed by UTF-8 JSON payload. `readFrame()` rejects negative lengths or lengths above `MAX_FRAME_BYTES` (64 MB, `-Dmk8.maxFrameBytes`) with an `IOException`, which drops the offending connection.
 - **Factory methods** — `of()`, `withCorrelation()`, `reply()` for constructing common event patterns.
+- **`DEFAULT_SOCKET`** — `KernelSocket.PATH`; plugins connect there unless told otherwise.
 - **`TimestampPrintStream`** — inner class that decorates `System.out` and `System.err` to prepend `[yyyy-MM-dd HH:mm:ss.SSS]` to every output line. Installed via `initLogging()`, guarded by a system property so it is safe to call multiple times.
 - **`CURRENT_TRACE_ID` / `CURRENT_SPAN_ID`** — `ThreadLocal<String>` values set by `PluginBase` on every virtual thread dispatching an incoming event, and cleared after the handler returns.
 

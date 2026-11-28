@@ -1,6 +1,7 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
+//SOURCES ../../../kernel/KernelSocket.java
 
 import com.fasterxml.jackson.databind.*;
 import java.nio.file.*;
@@ -18,7 +19,7 @@ import java.util.*;
 public class Stop {
 
     static final ObjectMapper MAPPER = new ObjectMapper();
-    static final Path SOCKET = Path.of("/tmp/mk8/kernel.sock");
+    static final Path SOCKET = Path.of(KernelSocket.PATH);
 
     public static void main(String[] args) throws Exception {
         System.out.println("[STOP] Stopping Kiwi...");

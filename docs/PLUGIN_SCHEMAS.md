@@ -250,7 +250,7 @@ For agents sharing `Agent.java`:
 | `order` | integer | Yes | Boot orchestration tier level |
 | `delayAfterMs` | integer | No (0) | Milliseconds of wait time allocated *after* initialization completes |
 | `interactive` | boolean | No (false) | `true` maps to `inheritIO` stream processing; bypassed in `--dev` execution mode |
-| `prebuild` | string | No (null) | Path to a source file pre-compiled prior to initializing the tier level |
+| `prebuild` | string | No (null) | Source file pre-compiled before the tier starts. When absent, the Kiwi `Boot` pre-compiles the launch command's first `.java` argument — tiers are always built one script at a time before their plugins start |
 
 ### Boot Tier Order Convention (`launch.order`)
 

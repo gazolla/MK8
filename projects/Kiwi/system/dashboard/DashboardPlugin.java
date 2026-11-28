@@ -30,7 +30,9 @@ public class DashboardPlugin {
 
     private static final String SOCKET   = KernelEvent.DEFAULT_SOCKET;
     private static final String ID       = "dashboard";   // this plugin's own id (plugin.json)
-    private static final int    PORT     = 8080;
+    // Port 8080 by default; MK8_DASHBOARD_PORT overrides it (e.g. when another app already uses 8080).
+    private static final int    PORT     = Optional.ofNullable(System.getenv("MK8_DASHBOARD_PORT"))
+                                                   .filter(s -> s.matches("\\d+")).map(Integer::parseInt).orElse(8080);
     // Loopback by default — the dashboard has no auth and exposes logs, blackboard and traces.
     // Set MK8_DASHBOARD_HOST=0.0.0.0 to deliberately expose it on the network.
     private static final String HOST     = Optional.ofNullable(System.getenv("MK8_DASHBOARD_HOST"))

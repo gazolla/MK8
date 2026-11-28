@@ -23,6 +23,11 @@ import java.util.*;
  *   jbang Boot.java --reset-memory — delete session DBs before starting
  * Flags combine: jbang Boot.java --dev --clean
  *
+ * Socket: follows KernelSocket (-Dmk8.socket, env MK8_SOCKET, /tmp/mk8/kernel.sock). A live kernel
+ * on that socket aborts the boot; a stale socket file left by a crash is removed.
+ * Shutdown (Ctrl+C, Console /quit, kernel death): plugins first, then the kernel — each as a whole
+ * process tree, politely and then forcibly after a grace period.
+ *
  * Adding a plugin? Just give its plugin.json a "launch" block — no change here.
  */
 public class Boot {
@@ -30,7 +35,13 @@ public class Boot {
     static final ObjectMapper MAPPER = new ObjectMapper();
     static final List<Process> children = new ArrayList<>();
 
-    static final Path SOCKET = Path.of("/tmp/mk8/kernel.sock");
+    static final Path SOCKET            = Path.of(KernelSocket.PATH);
+    static final long KERNEL_READY_MS   = 30_000;  // first run may compile the kernel
+    static final long PLUGIN_GRACE_MS   = 3_500;
+    static final long KERNEL_GRACE_MS   = 2_000;
+
+    static volatile Process kernelProcess;       // its death ends the boot (exit 1)
+    static volatile Process interactiveProcess;  // the Console; its exit ends the boot (exit 0)
 
     /** The Kiwi interceptor stack, passed to the Kernel as launch args. */
     static final String[] INTERCEPTORS = {
@@ -74,19 +85,18 @@ public class Boot {
         System.out.printf("[BOOT] Starting Kiwi (%s) from %s%n", dev ? "headless" : "interactive", projectDir);
         System.out.println("[BOOT] Logs → " + logsDir.getAbsolutePath() + "/");
 
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            System.out.println("\n[BOOT] Shutting down...");
-            children.forEach(Process::destroyForcibly);
-            try { Files.deleteIfExists(SOCKET); } catch (Exception ignored) {}
-        }));
-
-        // Guard: a live socket means another instance is up — a second one causes duplicate
-        // subscribers and silently wrong responses.
-        if (Files.exists(SOCKET)) {
-            System.err.println("[BOOT] ERROR: kernel socket already exists at " + SOCKET);
-            System.err.println("[BOOT] Another instance appears to be running. Run dev/Stop.java first.");
+        // Guard BEFORE the shutdown hook exists: a live kernel means another instance is up (a
+        // second one causes duplicate subscribers and silently wrong responses), and exiting here
+        // must not delete that instance's socket. A stale file from a crash is simply removed.
+        try {
+            KernelSocket.claim(SOCKET);
+        } catch (IllegalStateException e) {
+            System.err.println("[BOOT] ERROR: " + e.getMessage());
+            System.err.println("[BOOT] Another instance is running. Run dev/Stop.java first.");
             System.exit(1);
         }
+
+        Runtime.getRuntime().addShutdownHook(new Thread(Boot::shutdown));
 
         // ── Kernel (hardcoded — receives the interceptor stack as args) ──────────
         List<String> kernelCmd = new ArrayList<>(List.of(
@@ -94,8 +104,11 @@ public class Boot {
                 "--logs=" + logsDir.getAbsolutePath(),
                 "--scan=" + projectDir.toFile().getAbsolutePath()));
         kernelCmd.addAll(Arrays.asList(INTERCEPTORS));
-        spawn("Kernel", kernelDir, logsDir, false, kernelCmd.toArray(new String[0]));
-        sleep(1500); // wait for socket
+        kernelProcess = spawn("Kernel", kernelDir, logsDir, false, kernelCmd.toArray(new String[0]));
+        if (!KernelSocket.awaitAlive(SOCKET, KERNEL_READY_MS)) {
+            System.err.println("[BOOT] ERROR: kernel did not open " + SOCKET + " — see logs/Kernel.log");
+            System.exit(1);
+        }
 
         // ── Everything else — discovered from plugin.json "launch" blocks ────────
         List<Plugin> plugins = discover(projectDir);
@@ -104,17 +117,21 @@ public class Boot {
         for (int tier : tiers) {
             List<Plugin> group = plugins.stream().filter(p -> p.order == tier).toList();
 
+            // Build every entry script of the tier one at a time BEFORE spawning it: concurrent
+            // `jbang` compilations (e.g. right after an SDK change) collide on JBang's cache and
+            // the losers never start. A cached build is a no-op, so this is cheap on later boots.
             Set<Path> built = new LinkedHashSet<>();
             for (Plugin p : group) {
-                if (p.prebuild == null) continue;
-                Path abs = p.dir.resolve(p.prebuild).normalize();
-                if (built.add(abs)) prebuild(abs);
+                Path src = p.prebuild != null ? p.dir.resolve(p.prebuild) : entryScript(p);
+                if (src != null && built.add(src.normalize())) prebuild(src.normalize(), logsDir);
             }
+            Map<Plugin, Process> started = new LinkedHashMap<>();
             for (Plugin p : group) {
                 if (p.interactive) continue;
-                spawn(p.name, p.dir.toFile(), logsDir, false, p.command);
+                started.put(p, spawn(p.name, p.dir.toFile(), logsDir, false, p.command));
                 if (p.delayAfterMs > 0) sleep(p.delayAfterMs);
             }
+            relaunchEarlyFailures(started, logsDir);
         }
 
         // Interactive plugins (Console) last — only in interactive mode.
@@ -122,7 +139,7 @@ public class Boot {
             plugins.stream().filter(Plugin::interactive)
                     .sorted(Comparator.comparingInt(Plugin::order))
                     .forEach(p -> {
-                        try { spawn(p.name, p.dir.toFile(), logsDir, true, p.command); }
+                        try { interactiveProcess = spawn(p.name, p.dir.toFile(), logsDir, true, p.command); }
                         catch (Exception e) { System.err.println("[BOOT] ERROR spawning " + p.name + ": " + e); }
                     });
         }
@@ -130,15 +147,53 @@ public class Boot {
         System.out.println("[BOOT] All components started."
                 + (dev ? " Waiting for Ctrl+C..." : " Ctrl+C to stop."));
 
-        if (dev) {
-            Thread.currentThread().join();   // headless: stay alive
-        } else {
-            while (true) {                   // interactive: exit when a child dies (e.g. Console /quit)
-                for (Process p : children)
-                    if (!p.isAlive()) { System.out.println("[BOOT] A component exited. Shutting down."); System.exit(0); }
-                sleep(1000);
+        // Other plugins may die and come back — the kernel's PluginInterceptor supervises and
+        // restarts them (the new process is not our child). Only the kernel and the Console end the boot.
+        while (true) {
+            if (!kernelProcess.isAlive()) {
+                System.err.println("[BOOT] Kernel exited unexpectedly. Shutting down.");
+                System.exit(1);
             }
+            if (interactiveProcess != null && !interactiveProcess.isAlive()) {
+                System.out.println("[BOOT] Console exited. Shutting down.");
+                System.exit(0);
+            }
+            sleep(1000);
         }
+    }
+
+    static final int  LAUNCH_ATTEMPTS = 3;
+    static final long EARLY_EXIT_MS   = 3_000;
+
+    /**
+     * Relaunches plugins that died right after start with an error. Several `jbang` processes
+     * starting together can collide on JBang's cache files (seen on Windows); a later attempt
+     * succeeds. Plugins that run longer are supervised by the kernel's PluginInterceptor instead.
+     */
+    static void relaunchEarlyFailures(Map<Plugin, Process> started, File logsDir) throws Exception {
+        for (int attempt = 2; attempt <= LAUNCH_ATTEMPTS; attempt++) {
+            sleep(EARLY_EXIT_MS);
+            boolean any = false;
+            for (var e : started.entrySet()) {
+                Process p = e.getValue();
+                if (p.isAlive() || p.exitValue() == 0) continue;
+                Plugin pl = e.getKey();
+                System.out.println("[BOOT] " + pl.name + " exited early (code " + p.exitValue()
+                        + ") — relaunching, attempt " + attempt + "/" + LAUNCH_ATTEMPTS);
+                e.setValue(spawn(pl.name, pl.dir.toFile(), logsDir, false, pl.command));
+                any = true;
+            }
+            if (!any) return;
+        }
+    }
+
+    /** Plugins first (the kernel stays up while they disconnect), then the kernel. */
+    static void shutdown() {
+        System.out.println("\n[BOOT] Shutting down...");
+        ProcessTree.stopAll(children.stream().filter(p -> p != kernelProcess)
+                .map(Process::toHandle).toList(), PLUGIN_GRACE_MS);
+        if (kernelProcess != null) ProcessTree.stop(kernelProcess, KERNEL_GRACE_MS);
+        try { Files.deleteIfExists(SOCKET); } catch (Exception ignored) {}
     }
 
     // ── Plugin discovery ─────────────────────────────────────────────────────
@@ -169,6 +224,12 @@ public class Boot {
         return result;
     }
 
+    /** The first .java argument of the launch command (the script jbang runs), resolved to the plugin dir. */
+    static Path entryScript(Plugin p) {
+        return Arrays.stream(p.command).filter(a -> a.endsWith(".java")).findFirst()
+                .map(p.dir::resolve).orElse(null);
+    }
+
     static String[] toArray(JsonNode arr) {
         if (!arr.isArray()) return new String[0];
         String[] r = new String[arr.size()];
@@ -178,7 +239,7 @@ public class Boot {
 
     // ── Process management ───────────────────────────────────────────────────
 
-    static void spawn(String name, File workDir, File logsDir, boolean interactive, String... cmd) throws Exception {
+    static Process spawn(String name, File workDir, File logsDir, boolean interactive, String... cmd) throws Exception {
         ProcessBuilder pb = new ProcessBuilder(Jbang.cmd(cmd)).directory(workDir);
         if (interactive) {
             pb.inheritIO();
@@ -190,14 +251,25 @@ public class Boot {
         children.add(p);
         System.out.printf("[BOOT] Launched %-14s (pid=%-6d) %s%n",
                 name, p.pid(), interactive ? "[interactive]" : "→ logs/" + name + ".log");
+        return p;
     }
 
-    static void prebuild(Path file) throws Exception {
+    static final int PREBUILD_ATTEMPTS = 3;   // a fresh JBang cache file can be briefly locked (e.g. by antivirus on Windows)
+
+    static void prebuild(Path file, File logsDir) throws Exception {
         System.out.println("[BOOT] Pre-building " + file.getFileName() + "...");
-        int exit = new ProcessBuilder(Jbang.cmd("jbang", "build", file.getFileName().toString()))
-                .directory(file.getParent().toFile()).inheritIO().start().waitFor();
+        int exit = -1;
+        for (int attempt = 1; attempt <= PREBUILD_ATTEMPTS && exit != 0; attempt++) {
+            if (attempt > 1) sleep(1000L * attempt);
+            exit = new ProcessBuilder(Jbang.cmd("jbang", "build", file.getFileName().toString()))
+                    .directory(file.getParent().toFile())
+                    .redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.appendTo(new File(logsDir, "prebuild.log")))
+                    .start().waitFor();
+        }
         if (exit != 0)
-            System.out.println("[BOOT] WARNING: pre-build of " + file.getFileName() + " exited with code " + exit);
+            System.out.println("[BOOT] WARNING: pre-build of " + file.getFileName() + " exited with code "
+                    + exit + " — see logs/prebuild.log");
     }
 
     static void sleep(long ms) throws InterruptedException { Thread.sleep(ms); }

@@ -580,15 +580,9 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
         });
     }
 
-    /**
-     * Graceful-then-forced stop of a process and its descendants. On Windows the launched
-     * process is the jbang.cmd shell; destroying only it would orphan the JVM it started.
-     */
+    /** Graceful-then-forced stop of a process and its descendants (see ProcessTree). */
     private static void destroyTree(ProcessHandle h, long graceSeconds) {
-        var all = Stream.concat(h.descendants(), Stream.of(h)).toList();
-        all.forEach(ProcessHandle::destroy);
-        try { h.onExit().get(graceSeconds, TimeUnit.SECONDS); } catch (Exception ignored) {}
-        all.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
+        ProcessTree.stop(h, graceSeconds * 1000);
     }
 
     private void publishCrashed(String pluginId, String reason) {

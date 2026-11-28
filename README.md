@@ -42,6 +42,8 @@ Every plugin is an independent OS process. The Kernel is the only meeting point.
 - **JDK 21+**
 - **[JBang](https://www.jbang.dev/download/)** on your PATH
 
+**Kernel socket.** All components meet on one Unix Domain Socket: `-Dmk8.socket`, else the environment variable `MK8_SOCKET`, else `/tmp/mk8/kernel.sock` (`C:\tmp\mk8\kernel.sock` on Windows). Set `MK8_SOCKET` to run several systems side by side — launchers pass it on to every process they start. A launcher refuses to start when a live kernel already listens on the socket, and silently replaces a stale socket file left by a crash.
+
 ### Option 1 — Local clone
 
 ```bash
@@ -171,6 +173,9 @@ MK8/
 ├── kernel/                              # Core infrastructure (Layers 1 & 2)
 │   ├── Kernel.java                      # UDS server, routing tables, interceptor chain
 │   ├── KernelEvent.java                 # Universal event envelope, frame protocol, logging
+│   ├── KernelSocket.java                # Socket path rule (-Dmk8.socket / MK8_SOCKET) + live/stale check
+│   ├── ProcessTree.java                 # Stops a process with its descendants (no orphaned JVMs)
+│   ├── Jbang.java                       # jbang → jbang.cmd on Windows
 │   ├── BootHelper.java                  # Project root resolution + GitHub download fallback
 │   └── interceptors/
 │       ├── capability/

@@ -78,7 +78,8 @@ public class Smoke {
                 .redirectErrorStream(true).redirectOutput(log.toFile()).start();
         boolean done = p.waitFor(timeoutMin, TimeUnit.MINUTES);
         if (!done) p.destroyForcibly();
-        String out = Files.readString(log);
+        // Lenient decode: child tools may print in the OS code page (e.g. Windows messages).
+        String out = new String(Files.readAllBytes(log), java.nio.charset.StandardCharsets.UTF_8);
         Files.deleteIfExists(log);
         return new Result(done && p.exitValue() == 0, done ? out : out + "\n[timeout after " + timeoutMin + " min]");
     }

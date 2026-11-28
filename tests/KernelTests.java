@@ -31,6 +31,10 @@ public class KernelTests {
     static int passed = 0, failed = 0;
 
     public static void main(String[] args) throws Exception {
+        if (args.length > 0 && args[0].equals("--print-socket")) {   // child-process probe for the socket test
+            System.out.println(KernelSocket.PATH);
+            return;
+        }
         Kernel.LOG_LEVEL = Kernel.LogLevel.WARN;
 
         test("frame: rejects corrupt length header",               KernelTests::frameRejectsBadLength);
@@ -45,6 +49,10 @@ public class KernelTests {
         test("catalog: capability.list carries the public contract", KernelTests::capabilityListCarriesContract);
         test("kernel: scanned plugin.json contract reaches callers", KernelTests::scannedContractReachesCallers);
         test("kernel: system.plugin.stop stops a boot-launched plugin", KernelTests::stopRequestStopsPlugin);
+        test("socket: a second kernel refuses a live socket",       KernelTests::refusesLiveSocket);
+        test("socket: a stale socket file is replaced",             KernelTests::replacesStaleSocket);
+        test("socket: -Dmk8.socket, then MK8_SOCKET, then default", KernelTests::socketPathResolution);
+        test("process tree: stopping a shim stops its child JVM",   KernelTests::processTreeStopsChildren);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -230,6 +238,76 @@ public class KernelTests {
         }
     }
 
+    static void refusesLiveSocket() throws Exception {
+        try (var k = TestKernel.start(List.of())) {
+            var second = new Kernel();
+            second.socketPath = k.kernel.socketPath;
+            expectThrows(IllegalStateException.class, () -> second.start(List.of()));
+            var client = k.connect("still-here");
+            client.send(KernelEvent.of("message.still-here", "{}", "still-here"));
+            check(client.await("message.still-here", 2_000) != null, "first kernel keeps its socket");
+        }
+    }
+
+    static void replacesStaleSocket() throws Exception {
+        Path socket = Files.createTempDirectory("mk8t").resolve("k.sock");
+        Files.writeString(socket, "left over by a crashed kernel");
+        check(!KernelSocket.isAlive(socket), "a plain file is not a live kernel");
+        try (var k = TestKernel.startAt(List.of(), Files.createTempDirectory("mk8scan"), socket)) {
+            check(KernelSocket.isAlive(socket), "kernel took over the stale path");
+        }
+    }
+
+    static void socketPathResolution() throws Exception {
+        check(probeSocket(Map.of(), List.of()).equals(KernelSocket.DEFAULT), "default path");
+        check(probeSocket(Map.of("MK8_SOCKET", "/tmp/env.sock"), List.of()).equals("/tmp/env.sock"),
+                "MK8_SOCKET is inherited by child processes");
+        check(probeSocket(Map.of("MK8_SOCKET", "/tmp/env.sock"), List.of("-Dmk8.socket=/tmp/prop.sock"))
+                .equals("/tmp/prop.sock"), "-Dmk8.socket wins over MK8_SOCKET");
+    }
+
+    /** Runs this test class in a child JVM and returns the socket path it resolves. */
+    static String probeSocket(Map<String, String> env, List<String> jvmArgs) throws Exception {
+        var cmd = new ArrayList<String>();
+        cmd.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+        cmd.addAll(jvmArgs);
+        cmd.addAll(List.of("-cp", System.getProperty("java.class.path"), "KernelTests", "--print-socket"));
+        var pb = new ProcessBuilder(cmd).redirectErrorStream(true);
+        pb.environment().remove("MK8_SOCKET");
+        pb.environment().putAll(env);
+        Process p = pb.start();
+        String out = new String(p.getInputStream().readAllBytes()).strip();
+        p.waitFor(30, TimeUnit.SECONDS);
+        String[] lines = out.split("\\R");
+        return lines[lines.length - 1].replaceFirst("^\\[[^]]*] ", ""); // drop the timestamp prefix
+    }
+
+    static void processTreeStopsChildren() throws Exception {
+        Path dir = Files.createTempDirectory("mk8proc");
+        String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        Files.writeString(dir.resolve("Sleeper.java"),
+                "class Sleeper { public static void main(String[] a) throws Exception { Thread.sleep(120_000); } }");
+        Files.writeString(dir.resolve("Shim.java"), """
+                class Shim { public static void main(String[] a) throws Exception {
+                    new ProcessBuilder(a[0], a[1]).inheritIO().start(); Thread.sleep(120_000); } }
+                """);
+        Process shim = new ProcessBuilder(java, dir.resolve("Shim.java").toString(),
+                java, dir.resolve("Sleeper.java").toString()).start();
+        try {
+            long deadline = System.currentTimeMillis() + 20_000;
+            while (shim.descendants().findAny().isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(100);
+            var child = shim.descendants().findAny();
+            check(child.isPresent(), "shim started a child JVM");
+            ProcessTree.stop(shim, 3_000);
+            Thread.sleep(300);
+            check(!shim.isAlive(), "shim stopped");
+            check(!child.get().isAlive(), "child JVM stopped too (no orphan)");
+        } finally {
+            shim.descendants().forEach(ProcessHandle::destroyForcibly);
+            shim.destroyForcibly();
+        }
+    }
+
     // ── Test helpers ──────────────────────────────────────────────────────────
 
     interface Body { void run() throws Exception; }
@@ -322,8 +400,13 @@ public class KernelTests {
         }
 
         static TestKernel start(List<String> interceptors, Path scanRoot) throws Exception {
-            var tk = new TestKernel(Files.createTempDirectory("mk8t"));
-            tk.kernel.socketPath = tk.dir.resolve("k.sock");
+            Path dir = Files.createTempDirectory("mk8t");
+            return startAt(interceptors, scanRoot, dir.resolve("k.sock"));
+        }
+
+        static TestKernel startAt(List<String> interceptors, Path scanRoot, Path socket) throws Exception {
+            var tk = new TestKernel(socket.getParent());
+            tk.kernel.socketPath = socket;
             var bus    = new KernelBusImpl(tk.kernel);
             var config = new KernelConfig(scanRoot, tk.dir.resolve("logs"));
             var list   = new ArrayList<EventInterceptor>();
@@ -335,12 +418,7 @@ public class KernelTests {
             tk.thread = Thread.ofVirtual().start(() -> {
                 try { tk.kernel.start(list); } catch (Exception ignored) {}
             });
-            long deadline = System.currentTimeMillis() + 5_000;
-            while (!Files.exists(tk.kernel.socketPath)) {
-                if (System.currentTimeMillis() > deadline) throw new IllegalStateException("kernel did not start");
-                Thread.sleep(20);
-            }
-            Thread.sleep(100); // bind() creates the file just before accept() starts
+            if (!KernelSocket.awaitAlive(socket, 5_000)) throw new IllegalStateException("kernel did not start");
             return tk;
         }
 

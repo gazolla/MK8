@@ -45,7 +45,7 @@ import java.util.*;
  */
 public class Dev {
 
-    static final Path SOCKET                 = Path.of("/tmp/mk8/kernel.sock");
+    static final Path SOCKET                 = Path.of(KernelEvent.DEFAULT_SOCKET);
     static final int  DEFAULT_TIMEOUT_PROMPT = 600;
     static final int  DEFAULT_TIMEOUT_WAIT   = 60;
     static final String CLIENT_ID            = "dev-client";
@@ -57,7 +57,7 @@ public class Dev {
         // background and then drive it as a client; without actions, just boot headless and block.
         // (When Dev boots the system, its JVM exit triggers Boot's shutdown hook → the system is
         //  torn down after the test. When the system is already up, Dev only connects to it.)
-        if (!Files.exists(SOCKET)) {
+        if (!KernelSocket.isAlive(SOCKET)) {
             if (a.hasAction()) {
                 startBackground(a.clean);
                 waitReady(a.timeout(DEFAULT_TIMEOUT_WAIT));
@@ -89,7 +89,7 @@ public class Dev {
     static void waitReady(int timeoutSec) throws Exception {
         System.out.println("[DEV] Waiting for kernel socket (up to " + timeoutSec + "s)...");
         long deadline = System.currentTimeMillis() + timeoutSec * 1000L;
-        while (!Files.exists(SOCKET)) {
+        while (!KernelSocket.isAlive(SOCKET)) {
             if (System.currentTimeMillis() > deadline)
                 throw new RuntimeException("Kernel socket did not appear after " + timeoutSec + "s");
             Thread.sleep(500);

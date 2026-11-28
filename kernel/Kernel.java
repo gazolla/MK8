@@ -4,6 +4,7 @@
 //DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
 //SOURCES KernelEvent.java
 //SOURCES Jbang.java
+//SOURCES ProcessTree.java
 //SOURCES interceptors/plugin/PluginInterceptor.java
 //SOURCES interceptors/capability/CapabilityInterceptor.java
 //SOURCES interceptors/idempotency/IdempotencyInterceptor.java
@@ -43,9 +44,10 @@ import java.util.concurrent.*;
  *
  *   --socket=<path>
  *       Unix Domain Socket path the Kernel will bind to.
- *       Default: /tmp/mk8/kernel.sock (or -Dmk8.socket system property).
+ *       Default: -Dmk8.socket, then env MK8_SOCKET, then /tmp/mk8/kernel.sock.
  *       Use distinct paths to run multiple Kernel instances in parallel,
- *       e.g. for isolated integration tests.
+ *       e.g. for isolated integration tests. Refuses to start when a live
+ *       kernel already listens on the path; a stale file is replaced.
  *
  *   --logs=<path>
  *       Absolute directory where PluginInterceptor writes on-demand plugin logs.
@@ -176,7 +178,12 @@ public class Kernel {
                 System.err.println("[KERNEL] Failed to instantiate '" + name + "': " + e.getMessage());
             }
         }
-        kernel.start(interceptorList);
+        try {
+            kernel.start(interceptorList);
+        } catch (IllegalStateException e) {
+            System.err.println("[KERNEL] Cannot start: " + e.getMessage());
+            System.exit(1);
+        }
     }
 
     void start(List<EventInterceptor> interceptorList) throws Exception {
@@ -184,7 +191,7 @@ public class Kernel {
         log(LogLevel.INFO, "[KERNEL] Starting MK8...");
 
         Files.createDirectories(socketPath.getParent());
-        Files.deleteIfExists(socketPath);
+        KernelSocket.claim(socketPath);   // live kernel → IllegalStateException; stale file → removed
 
         var address = UnixDomainSocketAddress.of(socketPath);
         try (var server = ServerSocketChannel.open(StandardProtocolFamily.UNIX)) {

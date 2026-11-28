@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit;
  */
 public class Start {
 
-    final Path   SOCKET_PATH       = Path.of("/tmp/mk8/kernel.sock");
+    final Path   SOCKET_PATH       = Path.of(KernelSocket.PATH);
     final long   SOCKET_TIMEOUT_MS = 8_000;
 
     final List<Process> bg = new ArrayList<>();
@@ -42,7 +42,7 @@ public class Start {
         Runtime.getRuntime().addShutdownHook(new Thread(this::cleanup));
 
         try {
-            Files.deleteIfExists(SOCKET_PATH);
+            KernelSocket.claim(SOCKET_PATH);   // refuses a live kernel, removes a stale socket
 
             System.out.println("[BOOT] Starting Kernel...");
             background(kernelDir, new File(logsDir, "kernel.log"),
@@ -98,8 +98,7 @@ public class Start {
         for (Process p : bg) {
             if (p.isAlive()) {
                 try {
-                    p.destroy();
-                    if (!p.waitFor(3, TimeUnit.SECONDS)) p.destroyForcibly();
+                    ProcessTree.stop(p, 3000);   // whole tree: no orphaned JVM behind the jbang shim
                 } catch (Exception ignored) {}
             }
         }
