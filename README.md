@@ -33,6 +33,26 @@ Plugin C ──UDS───►  │  │  [CapabilityInterceptor]          │ �
 
 Every plugin is an independent OS process. The Kernel is the only meeting point. Events flow in, are filtered, routed, cached, and delivered — and each plugin sees only what it subscribed to.
 
+### Three layers
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│ projects/        applications — plugin.json + code/personas          │
+│   Kiwi/          full multi-agent system: agents, tools, workflow,   │
+│                  installer, Telegram, dashboard, vault               │
+│   ChatAI/ Agents/ LogStorm/ … smaller demos                          │
+├──────────────────────────────────────────────────────────────────────┤
+│ agent/           shared LLM agent runtime (an agent = a folder with  │
+│                  plugin.json + persona .md files, no Java of its own)│
+├──────────────────────────────────────────────────────────────────────┤
+│ kernel/          UDS bus, event envelope, interceptor chain,         │
+│                  plugin SDK (PluginBase) — knows no project/plugin   │
+└──────────────────────────────────────────────────────────────────────┘
+          dependencies point down only; plugins talk only through the bus
+```
+
+A lower layer never names anything above it: the kernel holds no plugin or project id, the agent runtime discovers tools from the kernel catalog (`system.capability.list`), and plugins never read each other's files. See the [decoupling rules](docs/ARCHITECTURE.md#decoupling-rules).
+
 ---
 
 ## Quick Start
@@ -56,7 +76,31 @@ jbang projects/PluginProject/Start.java
 jbang projects/InterceptorsProject/Start.java
 jbang projects/ChatAI/Start.java
 jbang projects/LogStorm/Start.java
+jbang projects/Kiwi/Start.java        # full multi-agent system (see below)
 ```
+
+### Kiwi — the full multi-agent system
+
+```bash
+jbang projects/Kiwi/Start.java                    # boot everything + interactive console
+jbang projects/Kiwi/Boot.java --dev               # headless; stays up until Ctrl+C
+jbang projects/Kiwi/Start.java --clean            # clear logs first
+jbang projects/Kiwi/Start.java --reset-memory     # delete the agents' session databases first
+jbang projects/Kiwi/dev/Stop.java                 # stop a running system
+```
+
+Flags combine (`--dev --clean`). Environment:
+
+| Variable | Purpose |
+|---|---|
+| `OPENROUTER_API_KEY` | LLM access for the agents (required for real answers) |
+| `TELEGRAM_BOT_TOKEN` | Enables the Telegram gateway (optional) |
+| `TELEGRAM_ALLOWED_USERS` | Comma-separated Telegram user ids allowed to talk to the bot — **deny-by-default**; `*` opens it to anyone (not recommended) |
+| `MK8_SOCKET` | Kernel socket path; set it to run a second system side by side |
+| `MK8_DASHBOARD_HOST` / `MK8_DASHBOARD_PORT` | Dashboard bind address (default `127.0.0.1:8080`; it has no authentication) |
+| `MK8_WORKFLOW_DB` | Workflow database path (default `projects/Kiwi/data/workflows.db`) |
+
+Details: [projects/Kiwi/README.md](projects/Kiwi/README.md).
 
 ### Option 2 — Directly from GitHub (no clone required)
 
@@ -165,6 +209,18 @@ LogStorm opens a live dashboard window with an animated event bus. It exercises 
 
 ---
 
+## Guarantees
+
+| Area | What holds | Where |
+|---|---|---|
+| Socket | One kernel per socket: a live one is refused, a stale file left by a crash is replaced; shutdown stops whole process trees (no orphaned JVMs) | `KernelSocket`, `ProcessTree`, launchers |
+| Plugin install | Transactional: validated before touching disk, built in staging, smoke-tested on an isolated kernel, swapped with backup and rollback — a broken build never replaces a working plugin | Kiwi `system/plugin-installer` |
+| Idempotency | Retries with the same `correlationId` are answered from cache; capabilities declaring `"idempotent": true` also share one execution across callers (key = name + canonical input), each caller answered under its own `correlationId` | `IdempotencyInterceptor` |
+| Workflows | Durable (SQLite WAL); on restart, finished tasks keep their outputs and an interrupted task re-runs only if idempotent or `retryTask` — otherwise it fails, so side effects never repeat; late answers are ignored | Kiwi `system/workflow` |
+| Single voice | A workflow's outcome is told to the user by the agent that submitted it (`eventTriggers`), in the same conversation history | `agent/` + Kiwi `assistant` |
+
+---
+
 ## Project Structure
 
 ```
@@ -176,16 +232,31 @@ MK8/
 │   ├── KernelSocket.java                # Socket path rule (-Dmk8.socket / MK8_SOCKET) + live/stale check
 │   ├── ProcessTree.java                 # Stops a process with its descendants (no orphaned JVMs)
 │   ├── Jbang.java                       # jbang → jbang.cmd on Windows
-│   ├── BootHelper.java                  # Project root resolution + GitHub download fallback
+│   ├── Log.java                         # Leveled logging to stdout and the bus
 │   └── interceptors/
+│       ├── CatalogView.java                 # Staged/swapped view of the scanned catalog (shared helper)
 │       ├── capability/
 │       │   └── CapabilityInterceptor.java   # Live registry, auctions, capability routing
 │       ├── idempotency/
-│       │   └── IdempotencyInterceptor.java  # Cache, Single-Flight collapsing
+│       │   └── IdempotencyInterceptor.java  # Cache, Single-Flight collapsing, semantic keys
+│       ├── blackboard/
+│       │   └── BlackboardInterceptor.java   # Shared KV store: scopes, TTL, versioning
+│       ├── log/
+│       │   └── LogInterceptor.java          # Consolidated log sink
 │       └── plugin/
 │           ├── PluginBase.java              # Plugin connection framework (UDS + event loop)
 │           ├── PluginConfig.java            # Typed plugin.json accessors
 │           └── PluginInterceptor.java       # Plugin discovery, catalog, process lifecycle
+│
+├── agent/                               # Shared LLM agent runtime (Layer 2)
+│   ├── Agent.java                       # Entry point: jbang agent/Agent.java <persona dir>
+│   ├── AgentCore.java                   # Dispatch, conversation turns, eventTriggers
+│   ├── MissionRunner.java               # Tool-calling loop per mission
+│   ├── SkillLoader.java                 # Tools from system.capability.list
+│   └── …                                # AgentConfig, CapabilityRouter, BlackboardClient, SessionStore
+│
+├── helpers/
+│   └── BootHelper.java                  # Project root resolution + GitHub download fallback
 │
 ├── projects/                            # Runnable examples (Layer 3)
 │   ├── SimpleProject/                   # Raw UDS producer/consumer — no PluginBase
@@ -208,6 +279,17 @@ MK8/
 │   │   ├── Start.java
 │   │   ├── agent/                       # Persistent LLM agent (reads config from plugin.json)
 │   │   └── console/                     # System plugin — stdin → chat.prompt → display
+│   │
+│   ├── Kiwi/                            # Full multi-agent system
+│   │   ├── Start.java · Boot.java       # Interactive / headless boot
+│   │   ├── agents/                      # assistant, researcher, planner, writer, coder, creator (personas)
+│   │   ├── tools/                       # search, wikipedia, weather, rss, browser, filesystem, email, …
+│   │   ├── system/                      # console, dashboard, telegram, vault, workflow, plugin-installer
+│   │   ├── helpers/                     # Workspace, KernelClient, SecretClient (shared via //SOURCES)
+│   │   ├── dev/                         # Dev, Stop, Health, DevClient
+│   │   └── docs/steward-design.md       # Next step: the autonomous Steward
+│   │
+│   ├── Agents/ · BlackboardProject/ · SupervisorProject/   # Smaller demos
 │   │
 │   └── LogStorm/                        # JavaFX load test — auctions, idempotency, on-demand lifecycle
 │       ├── Start.java
@@ -258,4 +340,7 @@ All exit with code `0` on success, on Linux, macOS and Windows. The [decoupling 
 | [System Architecture](docs/ARCHITECTURE.md) | Three-layer design, all class responsibilities, end-to-end invocation flow |
 | [Creating an Interceptor](docs/CREATE_INTERCEPTOR.md) | `EventInterceptor` contract, constructor conventions, thread safety, templates |
 | [Creating a Plugin](docs/CREATE_PLUGIN.md) | `plugin.json` schema, Tool/Agent/System templates, routing patterns, checklist |
-| [Plugin Schemas](docs/PLUGIN_SCHEMAS.md) | Full `plugin.json` field reference: `tool`, `agent`, `system`, `launch`, `llm`, `capabilities` |
+| [Plugin Schemas](docs/PLUGIN_SCHEMAS.md) | Full `plugin.json` field reference: `tool`, `agent`, `system`, `launch`, `llm`, `capabilities`, `eventTriggers`, `workflow.dag.*` |
+| [Creating an Agent](docs/CREATE_AGENT.md) | Persona files, agent `plugin.json`, tool discovery, delegation, `eventTriggers` |
+| [Kiwi](projects/Kiwi/README.md) | The multi-agent system: services, agents, tools, boot behaviour |
+| [Steward design](projects/Kiwi/docs/steward-design.md) | Roadmap for the autonomous Steward agent (pt-BR) |

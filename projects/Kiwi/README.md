@@ -116,6 +116,7 @@ jbang Start.java --reset-memory
 * **One instance per socket.** If a live kernel already listens on the socket, `Boot` exits with code 1 ("run `dev/Stop.java` first"). A socket file left behind by a crash is removed and the boot continues.
 * **Socket and ports.** The socket follows `MK8_SOCKET` (default `/tmp/mk8/kernel.sock`); every component inherits it. The dashboard listens on `127.0.0.1:8080`; override with `MK8_DASHBOARD_PORT` (and `MK8_DASHBOARD_HOST`).
 * **Reliable start.** Each tier's entry scripts are pre-compiled one at a time (output in `logs/prebuild.log`) before the tier starts, plugins are launched at least 750 ms apart, and a plugin that dies within a few seconds of starting is relaunched (one at a time) up to twice — concurrent `jbang` runs can collide on JBang's cache, notably on Windows.
+* **Scan rules.** Both the kernel catalog and Boot's launch list skip `workspace/`, `data/`, `logs/` and any folder starting with `.` or `_` (e.g. the installer's `_staging-…`/`_backup-…`), so agent drafts and leftovers of an interrupted install are never loaded.
 * **Supervision.** `Boot` only ends when the kernel dies (exit 1) or, in interactive mode, when the Console exits (exit 0). Other plugins that crash are restarted by the kernel's `PluginInterceptor`.
 * **Shutdown.** Plugins are stopped first, then the kernel — each with its whole process tree (no orphaned JVMs), politely and then forcibly after a grace period — and the socket is removed.
 
@@ -125,6 +126,8 @@ To stop active processes and delete the kernel socket file:
 ```bash
 jbang dev/Stop.java
 ```
+
+`Boot` records its pid next to the socket (`<socket>.pid`); `Stop` ends that process with its whole tree (kernel, plugins, on-demand children) — only the system on this `MK8_SOCKET`, on any OS. Without a pid file it falls back to matching command lines (not available on Windows). The socket is removed only when no kernel listens on it any more.
 
 ## Diagnostics and Testing
 

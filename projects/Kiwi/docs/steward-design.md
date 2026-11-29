@@ -18,6 +18,43 @@
 
 ---
 
+## 0.1 Pré-requisitos atendidos (Hardening v2)
+
+O hardening do MK8/Kiwi (nov/2026) entregou, de forma **genérica** (nada nomeia o Steward), tudo
+o que o Steward precisa do substrato. A partir daqui, o princípio 1 vale literalmente: o
+Steward é construído **100% dentro de `projects/Kiwi/`**, sem tocar `kernel/` nem `agent/`.
+
+| # | Pré-requisito | Onde | O que o Steward ganha |
+|---|---|---|---|
+| 1 | **`WorkflowEngine` durável** — SQLite WAL (`data/workflows.db`); recovery seguro (tarefa interrompida só reexecuta se a capability for `idempotent` ou o DAG pedir `retryTask`, senão `FAILED` — e-mail nunca sai duas vezes); respostas atrasadas ignoradas; `system.workflow.cancel`; `system.workflow.status` sobrevive a restarts (7 dias) | `system/workflow/` | pode submeter DAGs longos e "dormir"; o resultado não se perde se algo reiniciar; a reconciliação do Goal.md (§5.1) pode **cancelar** um workflow |
+| 2 | **`eventTriggers` no runtime de agente** — eventos do barramento viram turnos de conversa, declarados no `plugin.json`; `filterEquals: "$self"`; `respondToChat: false` para turnos silenciosos; o payload entra como bloco de dados delimitado (não obedecido) | `agent/` (genérico) | assina `steward.tick` e `workflow.dag.*` **sem Java novo** (exemplo abaixo) |
+| 3 | **Voz única** — `workflow.dag.{result,partial,error}` trazem `originAgent`, `status`, `summary`; o engine só fala no chat se quem submeteu não é agente | `system/workflow/` + persona do assistant | os DAGs do Steward voltam **para o Steward**, não para o chat do usuário (respeita a regra de ouro do §1) |
+| 4 | **Instalador transacional** — validação antes do disco, staging, build, smoke gate num kernel isolado, troca com backup e rollback | `system/plugin-installer/` | base segura para a auto-evolução aditiva (Fase 5 do roadmap, D3) |
+| 5 | **Idempotência semântica** — capabilities `"idempotent": true` colapsam e cacheiam chamadas iguais entre chamadores | kernel | ciclos repetidos do Steward não refazem a mesma pesquisa |
+| 6 | **Descoberta só pelo catálogo** (`system.capability.list`, com `type`, `tags`, `internal`, `idempotent`); `system.plugin.stop`; `workspace.file.updated` | kernel + helpers | o Steward conhece as capacidades sem ler arquivos de outros plugins; para processos e observa arquivos produzidos só por contratos |
+
+### Esboço dos triggers do Steward (Fase 1/3 do roadmap)
+
+```json
+"subscribes": ["message.steward", "capability.bid.request", "capability.result", "system.error",
+               "system.catalog.ready", "steward.tick",
+               "workflow.dag.result", "workflow.dag.partial", "workflow.dag.error"],
+"eventTriggers": [
+  { "event": "steward.tick", "sessionField": "session", "respondToChat": false,
+    "promptTemplate": "Heartbeat for goal {{goalId}}. Run one cycle: SENSE, DECIDE, ACT (propose only at D0), JOURNAL." },
+  { "event": "workflow.dag.result", "filterField": "originAgent", "filterEquals": "$self",
+    "sessionField": "sessionId", "respondToChat": false,
+    "promptTemplate": "Workflow {{workflowId}} you commissioned finished with status {{status}}. EVALUATE it against Goal.md and JOURNAL the outcome." }
+]
+```
+
+- `respondToChat: false` mantém a regra de ouro: o Steward pensa e jornaliza; quem fala com o usuário é o Assistant.
+- O `heartbeat` (Fase 3) publica `steward.tick` com `{"goalId": …, "session": "steward-<goalId>"}` — a sessão própria do §6 sai de graça do `sessionField`.
+- Regra (docs/CREATE_AGENT.md): todo agente que enxerga `system.workflow.submit` precisa declarar os triggers de `workflow.dag.*`, senão o resultado dos seus DAGs não chega a ninguém. Repetir os de `partial`/`error` no Steward.
+- Ao submeter um DAG, o Steward deve usar a sua sessão (`steward-<goalId>`) — é ela que volta no `sessionId` do resultado.
+
+---
+
 ## 1. Atores e altitudes
 
 ```
@@ -248,7 +285,8 @@ olha pra frente (o que falta), (b) olha pra trás (o que já fiz e vale virar ca
 - **Isolamento de processo:** cada plugin = processo próprio (spawn on-demand). Steward, Assistant, workflow, tools não disputam memória.
 - **Virtual threads:** plugins despacham trabalho em threads virtuais (ex.: Telegram poll loop; Dashboard processa cada frame numa virtual thread).
 - **Workflow com camadas paralelas:** DAG já executa tarefas concorrentes e até o fim.
-- **Barramento assíncrono + idempotência (por corrId) + blackboard versionado** (`task.context v1/v2/v3`).
+- **Barramento assíncrono + idempotência (por corrId, e semântica para tools `idempotent`) + blackboard versionado** (`task.context v1/v2/v3`).
+- **Workflow durável** (SQLite, recovery seguro, cancel) e resultados devolvidos ao agente de origem — ver §0.1.
 
 ⇒ O Steward submeter workflow **não bloqueia** o Assistant: fluxos de evento independentes, `sessionId`/`corrId` distintos.
 

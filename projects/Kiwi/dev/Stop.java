@@ -2,16 +2,20 @@
 //JAVA 21+
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
 //SOURCES ../../../kernel/KernelSocket.java
+//SOURCES ../../../kernel/ProcessTree.java
 
 import com.fasterxml.jackson.databind.*;
 import java.nio.file.*;
 import java.util.*;
 
 /**
- * Stop — kills all running Kiwi components and removes the kernel socket.
+ * Stop — stops the Kiwi system on this kernel socket (MK8_SOCKET) and removes the socket.
  *
- * Discovers which Java files to match by reading all plugin.json files in the
- * project that contain a "launch" block — no hardcoded class names.
+ * Primary path: Boot records its pid next to the socket (KernelSocket.pidFile); Stop ends that
+ * process with its whole tree (kernel, plugins, on-demand children) — only that system, on any OS.
+ * Fallback (no pid file, e.g. a boot from an older version): kill processes whose command line
+ * names a Kiwi entry point, discovered from the plugin.json "launch" blocks — this needs readable
+ * command lines, which Windows does not provide.
  *
  * Works from any directory (projects/Kiwi/ or projects/Kiwi/dev/).
  * Usage: jbang Stop.java
@@ -24,10 +28,42 @@ public class Stop {
     public static void main(String[] args) throws Exception {
         System.out.println("[STOP] Stopping Kiwi...");
 
+        Path pidFile = KernelSocket.pidFile(SOCKET);
+        long killed = Files.exists(pidFile) ? stopBootTree(pidFile) : stopByCommandLine();
+
+        if (KernelSocket.isAlive(SOCKET)) {
+            System.out.println("[STOP] A kernel is still listening at " + SOCKET + " — socket left in place.");
+            System.exit(1);
+        }
+        if (Files.deleteIfExists(SOCKET))
+            System.out.println("[STOP] Removed " + SOCKET);
+
+        if (killed == 0)
+            System.out.println("[STOP] No Kiwi processes found.");
+        else
+            System.out.println("[STOP] Stopped " + killed + " process(es). Done.");
+    }
+
+    /** Ends the recorded Boot process and all its descendants. */
+    static long stopBootTree(Path pidFile) throws Exception {
+        long pid = Long.parseLong(Files.readString(pidFile).strip());
+        Files.deleteIfExists(pidFile);
+        var boot = ProcessHandle.of(pid).filter(ProcessHandle::isAlive);
+        if (boot.isEmpty()) {
+            System.out.println("[STOP] Boot pid " + pid + " is not running (stale pid file removed).");
+            return 0;
+        }
+        long count = 1 + boot.get().descendants().count();
+        System.out.println("[STOP] Stopping Boot pid=" + pid + " and " + (count - 1) + " descendant process(es)...");
+        ProcessTree.stop(boot.get(), 5_000);
+        return count;
+    }
+
+    static long stopByCommandLine() {
         Path root = projectRoot();
         Set<String> patterns = discoverPatterns(root);
 
-        long killed = ProcessHandle.allProcesses()
+        return ProcessHandle.allProcesses()
             .filter(p -> {
                 String cmd = p.info().commandLine().orElse("");
                 if (cmd.isEmpty()) {
@@ -50,14 +86,6 @@ public class Stop {
             })
             .peek(ProcessHandle::destroyForcibly)
             .count();
-
-        if (Files.deleteIfExists(SOCKET))
-            System.out.println("[STOP] Removed " + SOCKET);
-
-        if (killed == 0)
-            System.out.println("[STOP] No Kiwi processes found.");
-        else
-            System.out.println("[STOP] Stopped " + killed + " process(es). Done.");
     }
 
     /** Reads all plugin.json "launch.command" arrays and collects .java filenames. */

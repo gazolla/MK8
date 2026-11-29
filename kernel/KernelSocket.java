@@ -51,6 +51,15 @@ final class KernelSocket {
             System.err.println("[MK8] Removed stale kernel socket left by a previous run: " + socket);
     }
 
+    /**
+     * File next to the socket where a launcher records its own pid ("&lt;socket&gt;.pid"), so a stop
+     * tool can end exactly the system on that socket — command lines of other processes are not
+     * readable on every OS (Windows).
+     */
+    static Path pidFile(Path socket) {
+        return socket.resolveSibling(socket.getFileName() + ".pid");
+    }
+
     /** Waits until a kernel accepts connections at {@code socket}; false on timeout. */
     static boolean awaitAlive(Path socket, long timeoutMs) throws InterruptedException {
         long deadline = System.currentTimeMillis() + timeoutMs;

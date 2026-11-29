@@ -49,6 +49,13 @@ public class Boot {
         "BlackboardInterceptor", "LogInterceptor"
     };
 
+    /**
+     * Folders that never hold installed plugins: agent drafts (workspace), runtime state.
+     * One list for both scans — the kernel's catalog (--scan-exclude) and Boot's launch list —
+     * which also both skip names starting with "." or "_" (e.g. the installer's _staging/_backup).
+     */
+    static final List<String> SCAN_EXCLUDE = List.of("workspace", "data", "logs");
+
     record Plugin(String name, Path dir, String[] command,
                   int order, int delayAfterMs, boolean interactive, String prebuild) {}
 
@@ -97,12 +104,16 @@ public class Boot {
         }
 
         Runtime.getRuntime().addShutdownHook(new Thread(Boot::shutdown));
+        // dev/Stop.java ends this boot's process tree through this pid (see KernelSocket.pidFile).
+        Files.createDirectories(SOCKET.toAbsolutePath().getParent());
+        Files.writeString(KernelSocket.pidFile(SOCKET), Long.toString(ProcessHandle.current().pid()));
 
         // ── Kernel (hardcoded — receives the interceptor stack as args) ──────────
         List<String> kernelCmd = new ArrayList<>(List.of(
                 "jbang", "Kernel.java",
                 "--logs=" + logsDir.getAbsolutePath(),
-                "--scan=" + projectDir.toFile().getAbsolutePath()));
+                "--scan=" + projectDir.toFile().getAbsolutePath(),
+                "--scan-exclude=" + String.join(",", SCAN_EXCLUDE)));
         kernelCmd.addAll(Arrays.asList(INTERCEPTORS));
         kernelProcess = spawn("Kernel", kernelDir, logsDir, false, kernelCmd.toArray(new String[0]));
         if (!KernelSocket.awaitAlive(SOCKET, KERNEL_READY_MS)) {
@@ -196,15 +207,26 @@ public class Boot {
                 .map(Process::toHandle).toList(), PLUGIN_GRACE_MS);
         if (kernelProcess != null) ProcessTree.stop(kernelProcess, KERNEL_GRACE_MS);
         try { Files.deleteIfExists(SOCKET); } catch (Exception ignored) {}
+        try { Files.deleteIfExists(KernelSocket.pidFile(SOCKET)); } catch (Exception ignored) {}
     }
 
     // ── Plugin discovery ─────────────────────────────────────────────────────
+
+    /** Same rule as the kernel scan: no folder starting with "." or "_", none in SCAN_EXCLUDE. */
+    static boolean excluded(Path relativeDir) {
+        for (Path part : relativeDir) {
+            String n = part.toString();
+            if (n.startsWith(".") || n.startsWith("_") || SCAN_EXCLUDE.contains(n)) return true;
+        }
+        return false;
+    }
 
     static List<Plugin> discover(Path projectDir) throws Exception {
         List<Plugin> result = new ArrayList<>();
         List<Path> pluginFiles;
         try (var walk = Files.walk(projectDir)) {
             pluginFiles = walk.filter(p -> p.getFileName().toString().equals("plugin.json"))
+                              .filter(p -> !excluded(projectDir.relativize(p.getParent())))
                               .sorted().toList();
         }
         for (Path pf : pluginFiles) {
