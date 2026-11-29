@@ -1,0 +1,79 @@
+{
+  "id": "steward",
+  "type": "agent",
+  "version": "1.0.0",
+  "description": "Deliberative goal keeper. Keeps the owner's long-term goal (Goal.md) and its journal, reports progress and proposes the next steps. Autonomy level D0: it only proposes, never executes.",
+
+  "lifecycle": {
+    "mode": "on-demand",
+    "idleTimeoutSeconds": 600
+  },
+
+  "llm": {
+    "model": "google/gemini-3.5-flash",
+    "baseUrl": "https://openrouter.ai/api/v1",
+    "apiKeyEnv": "OPENROUTER_API_KEY",
+    "maxTokens": 4096,
+    "temperature": 0.2
+  },
+
+  "agent": {
+    "skillsDir": ".",
+    "maxRounds": 8,
+    "maxDelegations": 1,
+    "maxToolCalls": 6,
+    "maxConcurrentMissions": 1,
+    "seeInternalTools": false,
+    "toolTags": ["context", "planning"]
+  },
+
+  "capabilities": [
+    {
+      "name": "agent.steward",
+      "description": "The owner's long-term goal keeper. action=set_goal: record a new or changed goal (goal = what the owner wants, criteria = how success is measured, optional). action=status: how the goal is going, with the next proposed step. action=propose: a concrete step-by-step plan for the goal. It only proposes; it never executes the plan.",
+      "version": "1.0.0",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "required": ["action"],
+        "optional": ["goal", "criteria", "notes"],
+        "properties": {
+          "action":   { "type": "string", "enum": ["set_goal", "status", "propose"] },
+          "goal":     { "type": "string", "description": "set_goal: the goal in the owner's words" },
+          "criteria": { "type": "string", "description": "set_goal: how success is measured" },
+          "notes":    { "type": "string", "description": "anything else the owner said that matters" }
+        }
+      },
+      "outputSchema": {
+        "properties": {
+          "response": { "type": "string" }
+        }
+      },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": ["agent", "goal"]
+    }
+  ],
+
+  "subscribes": [
+    "message.steward",
+    "capability.bid.request",
+    "capability.result",
+    "system.error",
+    "system.catalog.ready"
+  ],
+
+  "publishes": [
+    "capability.register",
+    "capability.result",
+    "capability.error",
+    "capability.invoke",
+    "capability.bid.response"
+  ],
+
+  "launch": {
+    "name":         "Steward",
+    "command":      ["jbang", "../../../../agent/Agent.java", "."],
+    "order":        40,
+    "delayAfterMs": 300
+  }
+}

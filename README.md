@@ -99,6 +99,7 @@ Flags combine (`--dev --clean`). Environment:
 | `MK8_SOCKET` | Kernel socket path; set it to run a second system side by side |
 | `MK8_DASHBOARD_HOST` / `MK8_DASHBOARD_PORT` | Dashboard bind address (default `127.0.0.1:8080`; it has no authentication) |
 | `MK8_WORKFLOW_DB` | Workflow database path (default `projects/Kiwi/data/workflows.db`) |
+| `MK8_MIND_DIR` | Kiwi identity files folder (default `projects/Kiwi/mind/`) |
 
 Details: [projects/Kiwi/README.md](projects/Kiwi/README.md).
 
@@ -282,12 +283,12 @@ MK8/
 │   │
 │   ├── Kiwi/                            # Full multi-agent system
 │   │   ├── Start.java · Boot.java       # Interactive / headless boot
-│   │   ├── agents/                      # assistant, researcher, planner, writer, coder, creator (personas)
+│   │   ├── agents/                      # assistant, steward, researcher, planner, writer, coder, creator
 │   │   ├── tools/                       # search, wikipedia, weather, rss, browser, filesystem, email, …
-│   │   ├── system/                      # console, dashboard, telegram, vault, workflow, plugin-installer
+│   │   ├── system/                      # console, context, dashboard, telegram, vault, workflow, plugin-installer
 │   │   ├── helpers/                     # Workspace, KernelClient, SecretClient (shared via //SOURCES)
 │   │   ├── dev/                         # Dev, Stop, Health, DevClient
-│   │   └── docs/steward-design.md       # Next step: the autonomous Steward
+│   │   └── docs/steward-design.md       # Steward design and roadmap (Phases 0–1 done)
 │   │
 │   ├── Agents/ · BlackboardProject/ · SupervisorProject/   # Smaller demos
 │   │

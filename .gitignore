@@ -17,3 +17,6 @@ target/
 projects/*/data/
 projects/*/workspace/*
 !projects/*/workspace/.gitkeep
+
+# Kiwi identity files (Soul/User/Goal/Journal) are per-owner data, created at runtime by system/context
+projects/*/mind/

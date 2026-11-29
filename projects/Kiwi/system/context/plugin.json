@@ -1,0 +1,93 @@
+{
+  "id": "context",
+  "type": "system",
+  "version": "1.0.0",
+  "description": "Owner of Kiwi's identity files (mind/Soul.md, User.md, Goal.md, Journal.md): agents read and write them only through context.*.",
+  "lifecycle": { "mode": "on-demand", "idleTimeoutSeconds": 600 },
+
+  "context": {
+    "owners": {
+      "soul":    ["assistant"],
+      "user":    ["assistant"],
+      "goal":    ["steward"],
+      "journal": ["steward"]
+    },
+    "journalTail": 20
+  },
+
+  "capabilities": [
+    {
+      "name": "context.status",
+      "description": "Which identity files exist: soul (and whether the user ratified it), user, goal, journal (entry count), bootstrapped (user exists and soul ratified), and userProfile: the owner's profile and preferences (User.md), when it exists. Call it once at the start of every conversation.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.context.status",
+      "replyEvent": "capability.result",
+      "inputSchema": { "properties": {} },
+      "outputSchema": { "properties": { "result": { "type": "object" } } },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": ["context"]
+    },
+    {
+      "name": "context.load",
+      "description": "Read one identity file. scope: soul (who Kiwi is, values, hard rules), user (the owner's profile and preferences), goal (current objective), journal (the last entries only; limit = how many). A missing file returns its template with template:true.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.context.load",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "required": ["scope"],
+        "optional": ["limit"],
+        "properties": {
+          "scope": { "type": "string", "enum": ["soul", "user", "goal", "journal"], "description": "Which file" },
+          "limit": { "type": "integer", "description": "journal only: how many recent entries (default 20)" }
+        }
+      },
+      "outputSchema": { "properties": { "result": { "type": "object" } } },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": ["context"]
+    },
+    {
+      "name": "context.save",
+      "description": "Write one identity file. soul/user/goal: replaces the whole file with content (load it first and keep what still holds). journal: appends one dated entry of the given kind (decisao, tentativa, resultado, reflexao, bloqueio, proposta). Soul needs ratified:true, which is allowed only after the user explicitly approved the exact text. Each file has its own writers: soul and user by the assistant, goal and journal by the steward.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.context.save",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "required": ["scope", "content"],
+        "optional": ["kind", "ratified"],
+        "properties": {
+          "scope":    { "type": "string", "enum": ["soul", "user", "goal", "journal"], "description": "Which file" },
+          "content":  { "type": "string", "description": "Full new file content (journal: the entry text)" },
+          "kind":     { "type": "string", "description": "journal only: entry kind" },
+          "ratified": { "type": "boolean", "description": "soul only: true when the user explicitly approved this text" }
+        }
+      },
+      "outputSchema": { "properties": { "result": { "type": "string" } } },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": ["context"]
+    }
+  ],
+
+  "subscribes": [
+    "capability.context.status",
+    "capability.context.load",
+    "capability.context.save",
+    "capability.bid.request"
+  ],
+
+  "publishes": [
+    "capability.register",
+    "capability.result",
+    "capability.error",
+    "capability.bid.response"
+  ],
+
+  "launch": {
+    "name":         "Context",
+    "command":      ["jbang", "ContextPlugin.java"],
+    "order":        20,
+    "delayAfterMs": 0
+  }
+}

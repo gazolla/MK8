@@ -53,6 +53,22 @@ Steward é construído **100% dentro de `projects/Kiwi/`**, sem tocar `kernel/` 
 - Regra (docs/CREATE_AGENT.md): todo agente que enxerga `system.workflow.submit` precisa declarar os triggers de `workflow.dag.*`, senão o resultado dos seus DAGs não chega a ninguém. Repetir os de `partial`/`error` no Steward.
 - Ao submeter um DAG, o Steward deve usar a sua sessão (`steward-<goalId>`) — é ela que volta no `sessionId` do resultado.
 
+### 0.2 Implementado (Fases 0 e 1 — nov/2026)
+
+| Fase | O que existe | Onde |
+|---|---|---|
+| **0** | `mind/` criado sob demanda (fora do git; `MK8_MIND_DIR`); templates em `system/context/templates/` (o `Soul.md` é um **rascunho não ratificado**); system plugin `context` com `context.status` (inclui o perfil do dono), `context.load`, `context.save`; donos por arquivo (Soul/User → assistant, Goal/Journal → steward); Soul só salvo com `ratified: true`; Journal só acrescenta; assistant faz a configuração guiada, responde identidade pelo Soul e grava preferências no User | `system/context/`, `agents/assistant/mind.md` |
+| **1** | persona `agents/steward/` com `agent.steward {action: set_goal\|status\|propose}`; enxerga só `context` + `planning` (não alcança `system.workflow.submit`); `propose` usa o planner e devolve o plano em texto, registrado no Journal como `proposta` | `agents/steward/` |
+
+Verificado com LLM real: primeira conversa → `context_status` → oferta de configuração →
+User.md gravado → Soul ratificado só após "aprovo" → "novo objetivo" grava Goal.md + Journal →
+"como vai o objetivo?" → estado + próximo passo → "monte um plano" → planner → plano + entrada
+`proposta` no Journal, **nenhum** workflow submetido → numa conversa nova, "quem é você?" vem do
+Soul e uma preferência dita antes ("no máximo duas frases") muda a resposta. Testes:
+`tests/ContextTests.java`.
+
+Próximo: Fase 2 (memória FTS5) ou Fase 3 (heartbeat + execução reversível, D1).
+
 ---
 
 ## 1. Atores e altitudes
@@ -438,6 +454,8 @@ relativo (P/M/G); risco é o de *operação* (não de implementação).
 ---
 
 ## 11. Decisões em aberto (para você)
+
+> Decididas em 29/11/2026: (1) v1 só por pedido do usuário — sem heartbeat; (2) Soul: rascunho gerado, ratificado pelo dono; (3) `mind/` único; (4) planner separado (reuso); (5) Fases 0 e 1 juntas.
 
 1. **Gatilho do Steward na v1:** só pedido do usuário, ou já com heartbeat lento?
 2. **Soul.md:** você redige do zero ou quer que eu gere um rascunho pra ratificar?
