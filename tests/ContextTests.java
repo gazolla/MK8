@@ -39,6 +39,9 @@ public class ContextTests {
         test("search: index rebuilt from an existing Journal.md",        ContextTests::indexRebuilt);
         test("summary: steward-only, size-capped, tracks what it covers", ContextTests::summaryCovers);
         test("sense: what the steward reads does not grow with the journal", ContextTests::boundedSense);
+        test("save: a whole file is only replaced with the version it was read at", ContextTests::versionGuard);
+        test("goal: only the owner side flips the Status switch",       ContextTests::statusGuard);
+        test("journal: an entry with a ref is recorded once per kind",   ContextTests::journalRef);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -70,8 +73,12 @@ public class ContextTests {
         check(why != null && why.contains("assistant"), "steward cannot write user: " + why);
         why = error(call("save", "researcher", "{\"scope\":\"journal\",\"content\":\"x\"}"));
         check(why != null, "other agents cannot write the journal");
-        ok(call("save", "steward", "{\"scope\":\"goal\",\"content\":\"# Goal\\nStatus: ativo\"}"));
+        check(!ok(call("status", "steward", "{}")).path("goal").path("active").asBoolean(), "no goal → not active");
+        ok(call("save", "steward", "{\"scope\":\"goal\",\"content\":\"# Goal\\nStatus: sem objetivo ativo\"}"));
+        check(!ok(call("status", "steward", "{}")).path("goal").path("active").asBoolean(), "template status → not active");
+        ok(call("save", "steward", "{\"scope\":\"goal\",\"statusChange\":true,\"content\":\"# Goal\\nStatus: ativo\"}"));
         check(Files.readString(ContextPlugin.mindDir.resolve("Goal.md")).contains("ativo"), "steward wrote goal");
+        check(ok(call("status", "steward", "{}")).path("goal").path("active").asBoolean(), "Status: ativo → active");
     }
 
     static void soulNeedsRatification() throws Exception {
@@ -196,6 +203,53 @@ public class ContextTests {
              + call("search", "steward", "{\"query\":\"rascunhos Java\"}").toString().length();
     }
 
+    static void versionGuard() throws Exception {
+        fresh();
+        JsonNode first = ok(call("load", "assistant", "{\"scope\":\"user\"}"));
+        check(first.path("version").asText().equals("new"), "a missing file has version new: " + first);
+        ok(raw("save", "assistant", "{\"scope\":\"user\",\"version\":\"new\",\"content\":\"# User\\n- Idioma: pt\"}"));
+        String v1 = ok(call("load", "assistant", "{\"scope\":\"user\"}")).path("version").asText();
+        check(!v1.equals("new"), "a saved file has a content version");
+        check(error(raw("save", "assistant", "{\"scope\":\"user\",\"content\":\"# User\"}")).contains("version"),
+                "a save without version is refused");
+        Files.writeString(ContextPlugin.mindDir.resolve("User.md"), "# User\n- Idioma: pt\n- Editado pelo dono\n");
+        String why = error(raw("save", "assistant", "{\"scope\":\"user\",\"version\":\"" + v1 + "\",\"content\":\"# User\\n- Idioma: en\"}"));
+        check(why != null && why.contains("changed since you loaded it"), "a stale version is refused: " + why);
+        check(Files.readString(ContextPlugin.mindDir.resolve("User.md")).contains("Editado pelo dono"), "the owner's edit survives");
+        String v2 = ok(call("load", "assistant", "{\"scope\":\"user\"}")).path("version").asText();
+        ok(raw("save", "assistant", "{\"scope\":\"user\",\"version\":\"" + v2 + "\",\"content\":\"# User\\n- Idioma: pt\\n- Editado pelo dono\\n- Estilo: curto\"}"));
+        check(Files.readString(ContextPlugin.mindDir.resolve("User.md")).contains("Estilo: curto"), "a fresh version is accepted");
+    }
+
+    static void statusGuard() throws Exception {
+        fresh();
+        ok(call("save", "steward", "{\"scope\":\"goal\",\"content\":\"# Goal\\nStatus: pausado\\n## Estado atual\\ninício\"}"));
+        for (String flag : new String[]{"", "\"statusChange\":true,"}) {      // no flag can open the switch
+            String why = error(call("save", "steward", "{\"scope\":\"goal\"," + flag + "\"content\":\"# Goal\\nStatus: ativo\\n## Estado atual\\ninício\"}"));
+            check(why != null && why.contains("pausado"), "the steward cannot flip the switch (" + flag + "): " + why);
+        }
+        check(!ok(call("status", "steward", "{}")).path("goal").path("active").asBoolean(), "still paused");
+        ok(call("save", "steward", "{\"scope\":\"goal\",\"content\":\"# Goal\\nStatus: pausado\\n## Estado atual\\npost 1 publicado\"}"));
+        check(Files.readString(ContextPlugin.mindDir.resolve("Goal.md")).contains("post 1 publicado"), "other sections change freely");
+        check(error(call("goal.status", "steward", "{\"status\":\"ativo\"}")).contains("assistant"), "the steward cannot resume itself");
+        check(ok(call("goal.status", "assistant", "{\"status\":\"ativo\"}")).asText().contains("ativo"), "the assistant resumes it");
+        check(ok(call("status", "steward", "{}")).path("goal").path("active").asBoolean(), "active again");
+        check(Files.readString(ContextPlugin.mindDir.resolve("Goal.md")).contains("post 1 publicado"), "only the Status line changed");
+        check(error(call("goal.status", "assistant", "{\"status\":\"apagado\"}")) != null, "unknown status refused");
+    }
+
+    static void journalRef() throws Exception {
+        fresh();
+        ok(call("save", "steward", "{\"scope\":\"journal\",\"kind\":\"resultado\",\"ref\":\"wf-1\",\"content\":\"workflow wf-1: achado A\"}"));
+        String again = ok(call("save", "steward", "{\"scope\":\"journal\",\"kind\":\"resultado\",\"ref\":\"wf-1\",\"content\":\"achado A outra vez\"}")).asText();
+        check(again.contains("already recorded"), "duplicate answered as already recorded: " + again);
+        ok(call("save", "steward", "{\"scope\":\"journal\",\"kind\":\"tentativa\",\"ref\":\"wf-2\",\"content\":\"pesquisa X\"}"));
+        ok(call("save", "steward", "{\"scope\":\"journal\",\"kind\":\"resultado\",\"ref\":\"wf-2\",\"content\":\"achado B\"}"));
+        check(ok(call("status", "steward", "{}")).path("journal").path("entries").asInt() == 3, "3 entries, not 4");
+        check(ok(call("search", "steward", "{\"query\":\"wf-2\"}")).path("matches").size() == 2,
+                "the ref is added to the text, so it is searchable");
+    }
+
     static void journal(String kind, String text) throws Exception {
         ok(call("save", "steward", KernelEvent.MAPPER.writeValueAsString(
                 Map.of("scope", "journal", "kind", kind, "content", text))));
@@ -207,8 +261,24 @@ public class ContextTests {
         ContextPlugin.mindDir = Files.createTempDirectory("mk8mind").resolve("mind");
     }
 
-    /** Invokes context.{op} as {@code caller}; returns the single published reply. */
+    /**
+     * Invokes context.{op} as {@code caller}; returns the single published reply. A whole-file save
+     * without a version gets the file's current one, as an agent does after context_load (the
+     * version rule itself is tested with {@link #raw}).
+     */
     static JsonNode call(String op, String caller, String input) throws Exception {
+        if (op.equals("save")) {
+            var n = (com.fasterxml.jackson.databind.node.ObjectNode) KernelEvent.MAPPER.readTree(input);
+            String scope = n.path("scope").asText();
+            if (!n.has("version") && ContextPlugin.SCOPES.contains(scope) && !scope.equals("journal"))
+                n.put("version", ContextPlugin.version(ContextPlugin.file(scope)));
+            input = n.toString();
+        }
+        return raw(op, caller, input);
+    }
+
+    /** Invokes context.{op} exactly as given. */
+    static JsonNode raw(String op, String caller, String input) throws Exception {
         var bus = new ByteArrayOutputStream();
         String payload = "{\"name\":\"context." + op + "\",\"input\":" + input + "}";
         ContextPlugin.handle(KernelEvent.MAPPER.writeValueAsString(

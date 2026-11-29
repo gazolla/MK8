@@ -1,0 +1,85 @@
+{
+  "id": "budget",
+  "type": "system",
+  "version": "1.0.0",
+  "description": "Daily limits and capability allow-lists per subject. The workflow engine and the heartbeat ask it before acting, so the limits hold whatever an agent decides.",
+  "lifecycle": { "mode": "on-demand", "idleTimeoutSeconds": 900 },
+
+  "budget": {
+    "policies": {
+      "steward": {
+        "daily": { "cycle": 12, "workflow": 4, "tasks": 16 },
+        "capabilities": [
+          "agent.research",
+          "tool.search.query",
+          "tool.wikipedia.lookup",
+          "tool.rss.fetch",
+          "tool.weather.get",
+          "tool.datetime.now",
+          "tool.crypto.quote"
+        ]
+      }
+    }
+  },
+
+  "capabilities": [
+    {
+      "name": "budget.authorize",
+      "description": "Asks whether subject may spend the given amounts today (spend: {resource: n}, e.g. cycle, workflow, tasks) and use the given capabilities; when allowed the spend is recorded. Called by the components that gate actions (workflow engine, heartbeat), not by agents.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.budget.authorize",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "required": ["subject", "spend"],
+        "optional": ["capabilities"],
+        "properties": {
+          "subject":      { "type": "string", "description": "Plugin id the spend is for" },
+          "spend":        { "type": "object", "description": "resource → amount" },
+          "capabilities": { "type": "array", "description": "Capabilities the action will use" }
+        }
+      },
+      "outputSchema": { "properties": { "result": { "type": "object" } } },
+      "internal": true,
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": ["budget"]
+    },
+    {
+      "name": "budget.status",
+      "description": "Today's budget: for each limited subject, its daily limits, what it used today and which capabilities it may use in workflows. Check it before planning work that will be submitted.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.budget.status",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "optional": ["subject"],
+        "properties": {
+          "subject": { "type": "string", "description": "Only this subject (omit for all)" }
+        }
+      },
+      "outputSchema": { "properties": { "result": { "type": "object" } } },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": ["budget"]
+    }
+  ],
+
+  "subscribes": [
+    "capability.budget.authorize",
+    "capability.budget.status",
+    "capability.bid.request"
+  ],
+
+  "publishes": [
+    "capability.register",
+    "capability.result",
+    "capability.error",
+    "capability.bid.response"
+  ],
+
+  "launch": {
+    "name":         "Budget",
+    "command":      ["jbang", "BudgetPlugin.java"],
+    "order":        20,
+    "delayAfterMs": 0
+  }
+}

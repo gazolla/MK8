@@ -100,6 +100,8 @@ Flags combine (`--dev --clean`). Environment:
 | `MK8_DASHBOARD_HOST` / `MK8_DASHBOARD_PORT` | Dashboard bind address (default `127.0.0.1:8080`; it has no authentication) |
 | `MK8_WORKFLOW_DB` | Workflow database path (default `projects/Kiwi/data/workflows.db`) |
 | `MK8_MIND_DIR` | Kiwi identity files folder (default `projects/Kiwi/mind/`) |
+| `MK8_BUDGET_FILE` | Kiwi budget usage file (default `projects/Kiwi/data/budget.json`) |
+| `MK8_HEARTBEAT_SECONDS` | Kiwi heartbeat interval (default 3600; minimum 10) |
 
 Details: [projects/Kiwi/README.md](projects/Kiwi/README.md).
 
@@ -219,6 +221,7 @@ LogStorm opens a live dashboard window with an animated event bus. It exercises 
 | Idempotency | Retries with the same `correlationId` are answered from cache; capabilities declaring `"idempotent": true` also share one execution across callers (key = name + canonical input), each caller answered under its own `correlationId` | `IdempotencyInterceptor` |
 | Workflows | Durable (SQLite WAL); on restart, finished tasks keep their outputs and an interrupted task re-runs only if idempotent or `retryTask` — otherwise it fails, so side effects never repeat; late answers are ignored; one engine per database (OS lock on `<db>.lock`, freed when the process dies) | Kiwi `system/workflow` |
 | Single voice | A workflow's outcome is told to the user by the agent that submitted it (`eventTriggers`), in the same conversation history | `agent/` + Kiwi `assistant` |
+| Bounded autonomy | Background work only while a goal is active and within a daily budget; only allow-listed (reversible) capabilities; the limits are enforced by the engine and the heartbeat, not by the agent; the agent cannot re-enable its own paused goal; identity files are saved with optimistic versions | Kiwi `system/budget`, `system/heartbeat`, `system/context` |
 
 ---
 
@@ -285,10 +288,10 @@ MK8/
 │   │   ├── Start.java · Boot.java       # Interactive / headless boot
 │   │   ├── agents/                      # assistant, steward, researcher, planner, writer, coder, creator
 │   │   ├── tools/                       # search, wikipedia, weather, rss, browser, filesystem, email, …
-│   │   ├── system/                      # console, context, dashboard, telegram, vault, workflow, plugin-installer
+│   │   ├── system/                      # budget, console, context, dashboard, heartbeat, telegram, vault, workflow, plugin-installer
 │   │   ├── helpers/                     # Workspace, KernelClient, SecretClient (shared via //SOURCES)
 │   │   ├── dev/                         # Dev, Stop, Health, DevClient
-│   │   └── docs/steward-design.md       # Steward design and roadmap (Phases 0–2 done)
+│   │   └── docs/steward-design.md       # Steward design and roadmap (Phases 0–3 done)
 │   │
 │   ├── Agents/ · BlackboardProject/ · SupervisorProject/   # Smaller demos
 │   │

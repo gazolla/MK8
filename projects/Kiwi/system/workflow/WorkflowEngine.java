@@ -17,6 +17,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import java.io.OutputStream;
 import java.nio.file.Path;
+import java.util.function.BiFunction;
 import java.util.function.Predicate;
 import java.util.*;
 import java.util.concurrent.*;
@@ -129,6 +130,11 @@ public class WorkflowEngine {
     static final long                       RETENTION_MS   = 7L * 24 * 3600 * 1000;      // finished workflows kept
     static final String                     INTERRUPTED    = "interrupted by workflow engine restart";
     static final long                       LOCK_WAIT_MS   = 10_000;   // a restart may overlap the old process' exit
+    static final int                        STATUS_OUTPUT_MAX = 2000;  // per task, in system.workflow.status
+    static final String                     BUDGET_CAP     = "budget.authorize";
+    // Asks the budget whether the submitter may run this DAG (and spends it); null = allowed,
+    // otherwise the reason. Tests replace it; see authorizeByBudget.
+    static volatile BiFunction<String, JsonNode, String> authorize = WorkflowEngine::authorizeByBudget;
     // Whether a plugin id is an agent (kernel catalog). Agents tell the user themselves through
     // their eventTriggers; for any other submitter the engine answers the chat directly.
     static volatile Predicate<String>       isAgent        = WorkflowEngine::catalogListsAgent;
@@ -176,6 +182,12 @@ public class WorkflowEngine {
 
             if (!dag.has("tasks") || !dag.get("tasks").isArray()) {
                 replyError(event, "DAG must contain a 'tasks' array", out);
+                return;
+            }
+            String denied = authorize.apply(event.source(), dag);
+            if (denied != null) {
+                log("dag refused from=" + event.source() + ": " + denied);
+                replyError(event, "budget: " + denied, out);
                 return;
             }
 
@@ -318,6 +330,33 @@ public class WorkflowEngine {
             log("catalog unavailable (" + e.getMessage() + ") — answering the chat directly");
         }
         return false;
+    }
+
+    /**
+     * Budget gate for every DAG, whoever submits it. When the catalog lists budget.authorize, the
+     * engine asks it to spend one workflow and the DAG's task count for the submitter, and to check
+     * the DAG's capabilities against the submitter's allow-list; the budget's policies decide (a
+     * submitter without a policy is unlimited). No budget plugin → nothing to enforce. A budget
+     * that cannot be asked refuses (fail closed): an agent's limits never lapse silently.
+     */
+    static String authorizeByBudget(String subject, JsonNode dag) {
+        try {
+            boolean present = false;
+            for (JsonNode c : catalog()) present |= BUDGET_CAP.equals(c.path("capability").asText());
+            if (!present) return null;
+            Set<String> caps = new TreeSet<>();
+            dag.get("tasks").forEach(t -> caps.add(t.path("capability").asText()));
+            var reply = KernelClient.invoke(BUDGET_CAP, Map.of(
+                    "subject", subject == null ? "" : subject,
+                    "spend", Map.of("workflow", 1, "tasks", dag.get("tasks").size()),
+                    "capabilities", caps), 30_000);
+            if (reply == null) return "the budget did not answer";
+            if (!reply.ok()) return "budget error " + reply.payload();
+            JsonNode r = KernelEvent.MAPPER.readTree(reply.payload()).path("result");
+            return r.path("allowed").asBoolean(false) ? null : r.path("reason").asText("denied");
+        } catch (Exception e) {
+            return "budget unavailable (" + e.getMessage() + ")";
+        }
     }
 
     /** The kernel catalog (system.capability.list) — the contract, never other plugins' files. */
@@ -736,11 +775,34 @@ public class WorkflowEngine {
         JsonNode input = KernelEvent.MAPPER.readTree(event.payload());
         if (input.has("input")) input = input.get("input");
         String wfId = input.has("workflowId") ? input.get("workflowId").asText(null) : null;
-        Object status = wfId != null ? store.status(wfId).orElse("UNKNOWN") : store.statuses();
+        Object status = wfId != null ? store.find(wfId).<Object>map(WorkflowEngine::describe).orElse("UNKNOWN")
+                                     : store.statuses();
         String result = KernelEvent.MAPPER.writeValueAsString(status);
         PluginBase.publish(KernelEvent.withCorrelation("capability.result",
                 KernelEvent.MAPPER.writeValueAsString(Map.of("result", result)),
                 SOURCE_ID, event.correlationId(), event.sessionId()), out);
+    }
+
+    /**
+     * A stored workflow as status answers it: its status, who submitted it, and each task's
+     * status and output (cut to STATUS_OUTPUT_MAX chars). It is how a caller that missed the
+     * workflow.dag.* event — an on-demand agent that was not running — still learns the outcome.
+     */
+    static Map<String, Object> describe(WorkflowStore.WorkflowRow row) {
+        Map<String, Object> tasks = new LinkedHashMap<>();
+        row.tasks().forEach((id, t) -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("status", t.status());
+            if (t.output() != null)
+                m.put("output", t.output().length() > STATUS_OUTPUT_MAX ? t.output().substring(0, STATUS_OUTPUT_MAX) + "…" : t.output());
+            tasks.put(id, m);
+        });
+        Map<String, Object> d = new LinkedHashMap<>();
+        d.put("workflowId", row.workflowId());
+        d.put("status", row.status());
+        d.put("originAgent", row.originAgent() != null ? row.originAgent() : "");
+        d.put("tasks", tasks);
+        return d;
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────

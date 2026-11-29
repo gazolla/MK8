@@ -28,11 +28,15 @@ import java.util.*;
  *                                                and the owner's profile (userProfile) when it exists
  *   context.load   {scope, limit?}             → file content (journal: only the last entries);
  *                                                 a missing file returns its template (template:true)
- *   context.save   {scope, content, kind?, ratified?}
- *                                              → soul/user/goal/summary: replace the file;
- *                                                journal: append one dated entry (append-only)
+ *   context.save   {scope, content, version?, kind?, ref?, ratified?}
+ *                                              → soul/user/goal/summary: replace the file — only
+ *                                                with the version that load returned (an edit
+ *                                                made in between is never overwritten);
+ *                                                journal: append one dated entry (append-only;
+ *                                                with ref, one kind+ref is recorded once)
  *   context.search {query, k?}                 → the k journal entries most relevant to query
  *                                                (FTS5 index, see MemoryIndex)
+ *   context.goal.status {status}               → pause/resume the goal (ativo|pausado)
  *
  * The journal grows forever, so nobody reads it whole: the steward works from the summary
  * (Summary.md — its own condensed reflection, size-capped), the last few entries and a search.
@@ -42,7 +46,9 @@ import java.util.*;
  *   - each scope has its writers (plugin.json "context.owners"; the caller is event.source());
  *   - Soul.md is the constitution: it is only saved with ratified:true, which the assistant
  *     may set only after the user explicitly approved the text;
- *   - the journal is never rewritten and never loaded whole; the summary is capped in size.
+ *   - the journal is never rewritten and never loaded whole; the summary is capped in size;
+ *   - the goal's "Status:" line (ativo/pausado) is the owner's on/off switch: once set, a goal
+ *     save never changes it; only context.goal.status does, and only for "statusOwners".
  */
 public class ContextPlugin {
 
@@ -51,6 +57,9 @@ public class ContextPlugin {
     static final String RATIFIED_MARK = "<!-- ratified: ";
     static final String ENTRY_PREFIX  = "- [";
     static final String COVERS_MARK   = "<!-- covers: ";
+    // Goal.md's "Status:" line says whether there is a goal to pursue ("Status: ativo"/"active").
+    static final java.util.regex.Pattern ACTIVE_GOAL = java.util.regex.Pattern.compile(
+            "(?im)^\\s*status:\\s*(ativo|active)\\b");
     static final java.util.regex.Pattern ENTRY =
             java.util.regex.Pattern.compile("^- \\[([^\\]]+)\\] (\\S+) — (.*)$", java.util.regex.Pattern.DOTALL);
     static final DateTimeFormatter TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -63,6 +72,9 @@ public class ContextPlugin {
     static volatile int  journalTail  = 20;
     static volatile int  summaryMaxChars = 4000;
     static volatile int  searchK      = 5;
+    static volatile Set<String> statusOwners = Set.of();
+    static final List<String> SWITCH_STATES = List.of("ativo", "pausado");
+    static final java.util.regex.Pattern STATUS_LINE = java.util.regex.Pattern.compile("(?im)^[ \\t]*status:[ \\t]*(.*)$");
     private static MemoryIndex index;          // follows mindDir (tests switch it)
     private static Path        indexDir;
 
@@ -90,6 +102,9 @@ public class ContextPlugin {
         journalTail = cfg.path("journalTail").asInt(20);
         summaryMaxChars = cfg.path("summaryMaxChars").asInt(4000);
         searchK = cfg.path("searchK").asInt(5);
+        Set<String> so = new HashSet<>();
+        cfg.path("statusOwners").forEach(v -> so.add(v.asText()));
+        statusOwners = Set.copyOf(so);
     }
 
     static void handle(String json, OutputStream out) throws Exception {
@@ -101,6 +116,7 @@ public class ContextPlugin {
                 case "capability.context.load"   -> load(input(event));
                 case "capability.context.save"   -> save(event.source(), input(event));
                 case "capability.context.search" -> search(input(event));
+                case "capability.context.goal.status" -> goalStatus(event.source(), input(event));
                 default -> null;   // bids are answered by PluginBase
             };
             if (result != null) reply("capability.result", event, Map.of("result", result), out);
@@ -120,6 +136,7 @@ public class ContextPlugin {
             e.put("exists", Files.exists(f));
             if (Files.exists(f)) e.put("updatedAt", Files.getLastModifiedTime(f).toString());
             if (scope.equals("soul"))    e.put("ratified", Files.exists(f) && read(f).startsWith(RATIFIED_MARK));
+            if (scope.equals("goal"))    e.put("active", Files.exists(f) && ACTIVE_GOAL.matcher(read(f)).find());
             if (scope.equals("journal")) {
                 int n = Files.exists(f) ? entries(read(f)).size() : 0;
                 e.put("entries", n);
@@ -145,6 +162,7 @@ public class ContextPlugin {
             r.put("exists", false);
             r.put("template", true);
             r.put("content", template(scope));
+            if (!scope.equals("journal")) r.put("version", NEW_VERSION);
             return r;
         }
         r.put("exists", true);
@@ -155,6 +173,7 @@ public class ContextPlugin {
             r.put("content", String.join("\n", all.subList(Math.max(0, all.size() - limit), all.size())));
         } else {
             r.put("content", read(f));
+            r.put("version", version(f));
         }
         return r;
     }
@@ -164,17 +183,41 @@ public class ContextPlugin {
         Set<String> allowed = owners.getOrDefault(scope, Set.of());
         if (!allowed.contains(caller))
             throw new IllegalStateException(scope + " can only be written by " + allowed + ", not by " + caller);
-        String content = in.path("content").asText("").strip();
-        if (content.isEmpty()) throw new IllegalArgumentException("content is required");
+        String text = in.path("content").asText("").strip();
+        if (text.isEmpty()) throw new IllegalArgumentException("content is required");
 
         synchronized (LOCK) {
             Files.createDirectories(mindDir);
             Path f = file(scope);
             String now = LocalDateTime.now().format(TS);
+            String content = text;
+            if (!scope.equals("journal")) {
+                // Optimistic concurrency: a whole-file save must carry the version it was based on,
+                // so an edit made in between (by the owner, or another turn) is never overwritten.
+                String expected = in.path("version").asText("");
+                if (!version(f).equals(expected))
+                    throw new IllegalStateException(scope + " changed since you loaded it, or no version was given:"
+                            + " context_load it again, keep the other changes, and save with the version you get");
+            }
+            if (scope.equals("goal") && Files.exists(f) && !statusLine(read(f)).equals(statusLine(content))
+                    && SWITCH_STATES.contains(statusLine(read(f))))
+                throw new IllegalStateException("the goal's Status line is the owner's on/off switch: keep it as \""
+                        + statusLine(read(f)) + "\" (only context.goal.status, on the owner's request, changes it)");
             switch (scope) {
                 case "journal" -> {
                     String kind = in.path("kind").asText("nota").strip().replaceAll("\\s+", "-");
                     if (kind.isEmpty()) kind = "nota";
+                    // ref (e.g. a workflow id) makes the entry idempotent: one kind+ref is recorded once.
+                    String ref = in.path("ref").asText("").strip();
+                    if (!ref.isEmpty()) {
+                        if (Files.exists(f))
+                            for (String e : entries(read(f))) {
+                                MemoryIndex.Entry pe = parse(e);
+                                if (pe.kind().equals(kind) && pe.content().contains(ref))
+                                    return "already recorded: " + kind + " for " + ref;
+                            }
+                        if (!content.contains(ref)) content = content + " (ref " + ref + ")";
+                    }
                     String entry = ENTRY_PREFIX + now + "] " + kind + " — " + content.replace("\n", "\n  ");
                     MemoryIndex idx = index();             // synced with the file *before* it changes
                     String current = Files.exists(f) ? read(f) : "# Journal\n";
@@ -197,6 +240,30 @@ public class ContextPlugin {
             }
             Log.rawInfo("[CONTEXT] " + caller + " saved " + scope);
             return scope + " saved";
+        }
+    }
+
+    /**
+     * context.goal.status {status: ativo|pausado} — the goal's on/off switch, kept apart from the
+     * goal's content: the agent that pursues the goal can write the goal but never flip its own
+     * switch (it could re-enable itself). Only "context.statusOwners" (the assistant, acting on
+     * what the owner says) may call it.
+     */
+    static String goalStatus(String caller, JsonNode in) throws Exception {
+        if (!statusOwners.contains(caller))
+            throw new IllegalStateException("the goal can only be paused or resumed by " + statusOwners + ", not by " + caller);
+        String status = in.path("status").asText("").strip().toLowerCase(Locale.ROOT);
+        if (!SWITCH_STATES.contains(status)) throw new IllegalArgumentException("status must be one of " + SWITCH_STATES);
+        synchronized (LOCK) {
+            Path f = file("goal");
+            if (!Files.exists(f)) throw new IllegalStateException("there is no goal yet");
+            String goal = read(f);
+            var m = STATUS_LINE.matcher(goal);
+            String updated = m.find() ? goal.substring(0, m.start()) + "Status: " + status + goal.substring(m.end())
+                                      : "Status: " + status + "\n" + goal;
+            write(f, updated);
+            Log.rawInfo("[CONTEXT] " + caller + " set the goal status to " + status);
+            return "goal " + status;
         }
     }
 
@@ -284,6 +351,21 @@ public class ContextPlugin {
     }
 
     static String read(Path f) throws Exception { return Files.readString(f); }
+
+    static final String NEW_VERSION = "new";
+
+    /** Short content hash of a file; "new" when it does not exist yet. */
+    static String version(Path f) throws Exception {
+        if (!Files.exists(f)) return NEW_VERSION;
+        byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(f));
+        return java.util.HexFormat.of().formatHex(h, 0, 6);
+    }
+
+    /** The value of the goal's "Status:" line, lower-cased ("" when there is none). */
+    static String statusLine(String goal) {
+        var m = STATUS_LINE.matcher(goal);
+        return m.find() ? m.group(1).strip().toLowerCase(Locale.ROOT) : "";
+    }
 
     /** Write via a temp file + atomic move, so a reader never sees half a file. */
     static void write(Path f, String text) throws Exception {

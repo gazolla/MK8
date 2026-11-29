@@ -1,0 +1,33 @@
+{
+  "id": "heartbeat",
+  "type": "system",
+  "version": "1.0.0",
+  "description": "Periodic attention for the long-term goal: while a goal is active and the budget allows, starts one steward cycle per interval.",
+  "lifecycle": { "mode": "persistent" },
+
+  "heartbeat": {
+    "intervalSeconds": 3600,
+    "initialDelaySeconds": 120,
+    "target": {
+      "capability": "agent.steward",
+      "input": { "action": "cycle" },
+      "subject": "steward",
+      "timeoutSeconds": 900
+    }
+  },
+
+  "capabilities": [],
+
+  "subscribes": [],
+
+  "publishes": [
+    "capability.invoke"
+  ],
+
+  "launch": {
+    "name":         "Heartbeat",
+    "command":      ["jbang", "HeartbeatPlugin.java"],
+    "order":        25,
+    "delayAfterMs": 0
+  }
+}

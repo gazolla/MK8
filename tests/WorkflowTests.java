@@ -42,6 +42,8 @@ public class WorkflowTests {
         test("voice: agent-submitted DAG is announced to the agent, not the chat", WorkflowTests::agentOriginNoChat);
         test("voice: non-agent submitter still gets a chat.response",         WorkflowTests::nonAgentOriginChats);
         test("store: a second engine on the same database is refused",       WorkflowTests::secondEngineRefused);
+        test("budget: a refused DAG starts nothing and tells the caller why", WorkflowTests::budgetRefuses);
+        test("status: one workflow comes with its task outputs",             WorkflowTests::statusWithOutputs);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -152,6 +154,34 @@ public class WorkflowTests {
         check(published(bus, "chat.response") != null, "chat.response fallback for a non-agent submitter");
     }
 
+    static void budgetRefuses() throws Exception {
+        var bus = freshEngine();
+        List<String> asked = new ArrayList<>();
+        WorkflowEngine.authorize = (who, dag) -> { asked.add(who + ":" + dag.get("tasks").size()); return "daily workflow limit reached (4/4)"; };
+        WorkflowEngine.handle(json(KernelEvent.withCorrelation("capability.system.workflow.submit",
+                "{\"name\":\"system.workflow.submit\",\"input\":{\"dag\":" + CHAIN.formatted("") + "}}", "steward", "sub-b", "s1")), bus);
+        check(asked.equals(List.of("steward:3")), "budget asked for the submitter and task count: " + asked);
+        check("sub-b".equals(published(bus, "capability.error", "sub-b")), "caller gets an error");
+        String err = events(bus).stream().filter(e -> e.path("type").asText().equals("capability.error"))
+                .map(e -> e.path("payload").asText()).findFirst().orElse("");
+        check(err.contains("daily workflow limit"), "reason passed on: " + err);
+        check(invokeOf(bus, "tool.fetch") == null, "no task dispatched");
+        check(WorkflowEngine.store.statuses().isEmpty(), "no workflow stored");
+    }
+
+    static void statusWithOutputs() throws Exception {
+        var bus = freshEngine();
+        String wf = submit("{\"tasks\":[{\"id\":\"t1\",\"capability\":\"tool.fetch\"}]}", bus);
+        answer(invokeOf(bus, "tool.fetch"), "fetched-data", bus);
+        var out = new ByteArrayOutputStream();
+        WorkflowEngine.handle(json(KernelEvent.withCorrelation("capability.system.workflow.status",
+                "{\"input\":{\"workflowId\":\"" + wf + "\"}}", "steward", "st-1", "s1")), out);
+        JsonNode reply = KernelEvent.MAPPER.readTree(KernelEvent.MAPPER.readTree(published(out, "capability.result")).path("result").asText());
+        check(reply.path("status").asText().equals("DONE"), "status DONE: " + reply);
+        check(reply.path("originAgent").asText().equals("agent"), "submitter named: " + reply);
+        check(reply.path("tasks").path("t1").path("output").asText().contains("fetched-data"), "task output included: " + reply);
+    }
+
     static void secondEngineRefused() throws Exception {
         Path db = Files.createTempDirectory("mk8wf").resolve("workflows.db");
         WorkflowStore first = WorkflowStore.open(db);
@@ -179,6 +209,7 @@ public class WorkflowTests {
         WorkflowEngine.workflows.clear();
         WorkflowEngine.corrToWf.clear();
         WorkflowEngine.isAgent = id -> false;    // no kernel in these tests
+        WorkflowEngine.authorize = (who, dag) -> null;
         return new ByteArrayOutputStream();
     }
 

@@ -53,12 +53,13 @@ Steward é construído **100% dentro de `projects/Kiwi/`**, sem tocar `kernel/` 
 - Regra (docs/CREATE_AGENT.md): todo agente que enxerga `system.workflow.submit` precisa declarar os triggers de `workflow.dag.*`, senão o resultado dos seus DAGs não chega a ninguém. Repetir os de `partial`/`error` no Steward.
 - Ao submeter um DAG, o Steward deve usar a sua sessão (`steward-<goalId>`) — é ela que volta no `sessionId` do resultado.
 
-### 0.2 Implementado (Fases 0, 1 e 2 — nov/2026)
+### 0.2 Implementado (Fases 0 a 3 — nov/2026)
 
 | Fase | O que existe | Onde |
 |---|---|---|
 | **0** | `mind/` criado sob demanda (fora do git; `MK8_MIND_DIR`); templates em `system/context/templates/` (o `Soul.md` é um **rascunho não ratificado**); system plugin `context` com `context.status` (inclui o perfil do dono), `context.load`, `context.save`; donos por arquivo (Soul/User → assistant, Goal/Journal → steward); Soul só salvo com `ratified: true`; Journal só acrescenta; assistant faz a configuração guiada, responde identidade pelo Soul e grava preferências no User | `system/context/`, `agents/assistant/mind.md` |
 | **2** | memória pesquisável **dentro do `context`** (não um plugin `memory` à parte — ver nota): cada entrada do Journal é indexada em SQLite FTS5 (`mind/memory.db`) no mesmo passo e sob o mesmo lock; o índice é reconstruído do Journal.md se as contagens divergirem; `context.search {query, k}` (acentos ignorados, prefixos, bm25); escopo `summary` (Summary.md, só o steward, até 4000 caracteres, marca quantas entradas cobre); `context.status` informa `journal.unsummarized`; steward ganha `reflect` e um SENSE fixo e limitado (goal + summary + 5 entradas + busca), refletindo antes quando há 10+ entradas não resumidas | `system/context/` (`MemoryIndex.java`), `agents/steward/` |
+| **3** | `system/heartbeat` (persistente): a cada intervalo, `context.status` → sem objetivo ativo nada acontece; `budget.authorize` 1 `cycle` → negado ou indisponível, nada; senão **invoca** `agent.steward {action: cycle}` (o kernel sobe o agente on-demand — um evento `steward.tick` se perderia com o agente parado), sem sobrepor ciclos. `system/budget`: limites diários e lista de capabilities por sujeito (steward: 12 ciclos, 4 workflows, 16 tarefas, só capabilities reversíveis). O **engine** consulta o budget antes de aceitar qualquer DAG (genérico, via catálogo; fail closed) — o limite não depende do LLM. `system.workflow.status {id}` devolve as saídas das tarefas (o ciclo seguinte avalia o que o agente parado perdeu). Steward D1: `cycle` submete 1 workflow reversível, `eventTriggers` silenciosos fazem o EVALUATE. Proteções achadas no teste ao vivo: versão otimista nos saves de arquivo inteiro, `ref` idempotente no Journal, e o `Status:` do Goal como interruptor só do dono (`context.goal.status`, pelo assistant) | `system/heartbeat/`, `system/budget/`, `system/workflow/`, `system/context/`, `agents/steward/` |
 | **1** | persona `agents/steward/` com `agent.steward {action: set_goal\|status\|propose}`; enxerga só `context` + `planning` (não alcança `system.workflow.submit`); `propose` usa o planner e devolve o plano em texto, registrado no Journal como `proposta` | `agents/steward/` |
 
 Verificado com LLM real: primeira conversa → `context_status` → oferta de configuração →
@@ -78,7 +79,22 @@ Medido no teste: o que o SENSE lê fica em ~7,1 mil caracteres com 30 **e** com 
 > do Journal: um plugin à parte exigiria duas chamadas que podem divergir. O banco fica em
 > `mind/memory.db` (junto do Journal que ele indexa), não em `data/`.
 
-Próximo: Fase 3 (heartbeat + execução reversível, D1).
+Fase 3, verificado com LLM real (heartbeat de 60 s): com objetivo ativo o primeiro ciclo
+avaliou que o próximo passo dependia de aprovação e não submeteu nada; com uma pergunta de
+pesquisa pendente, o ciclo seguinte submeteu 1 workflow `agent.research`, o budget registrou
+`workflow=1, tasks=1`, o resultado foi jornalizado e o Goal atualizado; o 13º ciclo do dia foi
+negado sem acordar o steward; com o objetivo pausado, nenhum ciclo. Dois defeitos achados e
+corrigidos no próprio teste: (1) resultado avaliado em dobro (trigger + ciclo) → `ref`
+idempotente; (2) o steward reescreveu o Goal por cima da pausa do dono — primeiro por corrida
+(load→save), depois **de propósito** com uma flag → versão otimista e interruptor fora do alcance
+do steward. Revalidado: a tentativa do steward de reativar foi recusada e a pausa se manteve.
+
+> **Nota (Fase 3):** o tick do §4 virou uma **invocação** (`agent.steward {action: cycle}`), não
+> um evento, porque o kernel só sobe plugins on-demand por capability. Os resultados de workflow
+> chegam por evento quando o steward está vivo e, quando não está, pelo `system.workflow.status`
+> no ciclo seguinte (estado durável, não evento).
+
+Próximo: Fase 4 (execução irreversível com aprovação, D2).
 
 ---
 

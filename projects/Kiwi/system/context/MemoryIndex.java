@@ -24,7 +24,7 @@ final class MemoryIndex implements AutoCloseable {
     /** One journal entry. */
     record Entry(String ts, String kind, String content) {}
 
-    private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}]{2,}");
+    private static final Pattern TOKEN = Pattern.compile("[\\p{L}\\p{N}]+");
     private final Connection conn;
 
     private MemoryIndex(Connection conn) { this.conn = conn; }
@@ -89,11 +89,20 @@ final class MemoryIndex implements AutoCloseable {
         return found;
     }
 
-    /** Free text → FTS5 expression: each word quoted (no operator injection) as a prefix, OR-ed. */
+    /**
+     * Free text → FTS5 expression, OR-ed per whitespace-separated term, every token quoted (no
+     * operator injection). A plain word is a prefix ("cripto"*); a term made of several tokens —
+     * an id such as a workflow UUID or "JEP-480" — is an exact phrase, so it matches only itself.
+     */
     static String matchExpression(String query) {
         StringJoiner j = new StringJoiner(" OR ");
-        Matcher m = WORD.matcher(query == null ? "" : query);
-        while (m.find()) j.add("\"" + m.group() + "\"*");
+        for (String term : (query == null ? "" : query).split("\\s+")) {
+            List<String> tokens = new ArrayList<>();
+            Matcher m = TOKEN.matcher(term);
+            while (m.find()) tokens.add(m.group());
+            if (tokens.size() > 1)                                  j.add("\"" + String.join(" ", tokens) + "\"");
+            else if (tokens.size() == 1 && tokens.get(0).length() >= 2) j.add("\"" + tokens.get(0) + "\"*");
+        }
         return j.toString();
     }
 

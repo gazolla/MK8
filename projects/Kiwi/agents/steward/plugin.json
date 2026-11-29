@@ -2,11 +2,11 @@
   "id": "steward",
   "type": "agent",
   "version": "1.0.0",
-  "description": "Deliberative goal keeper. Keeps the owner's long-term goal (Goal.md) and its journal, reports progress and proposes the next steps. Autonomy level D0: it only proposes, never executes.",
+  "description": "Deliberative goal keeper. Keeps the owner's long-term goal (Goal.md) and its journal, reports progress and proposes the next steps. Autonomy level D1: on its own (heartbeat cycle) it only runs reversible, read-only work within its budget; everything else it proposes.",
 
   "lifecycle": {
     "mode": "on-demand",
-    "idleTimeoutSeconds": 600
+    "idleTimeoutSeconds": 1800
   },
 
   "llm": {
@@ -21,23 +21,23 @@
     "skillsDir": ".",
     "maxRounds": 12,
     "maxDelegations": 1,
-    "maxToolCalls": 10,
+    "maxToolCalls": 14,
     "maxConcurrentMissions": 1,
     "seeInternalTools": false,
-    "toolTags": ["context", "planning"]
+    "toolTags": ["context", "planning", "workflow", "budget"]
   },
 
   "capabilities": [
     {
       "name": "agent.steward",
-      "description": "The owner's long-term goal keeper. action=set_goal: record a new or changed goal (goal = what the owner wants, criteria = how success is measured, optional). action=status: how the goal is going, with the next proposed step. action=propose: a concrete step-by-step plan for the goal. action=reflect: condense the journal into the summary (durable learnings). It only proposes; it never executes the plan.",
+      "description": "The owner's long-term goal keeper. action=set_goal: record a new or changed goal (goal = what the owner wants, criteria = how success is measured, optional). action=status: how the goal is going, with the next proposed step. action=propose: a concrete step-by-step plan for the goal. action=reflect: condense the journal into the summary (durable learnings). action=cycle: one autonomous step (called by the heartbeat). Asked by the user it only proposes; it never executes the plan.",
       "version": "1.0.0",
       "replyEvent": "capability.result",
       "inputSchema": {
         "required": ["action"],
         "optional": ["goal", "criteria", "notes"],
         "properties": {
-          "action":   { "type": "string", "enum": ["set_goal", "status", "propose", "reflect"] },
+          "action":   { "type": "string", "enum": ["set_goal", "status", "propose", "reflect", "cycle"] },
           "goal":     { "type": "string", "description": "set_goal: the goal in the owner's words" },
           "criteria": { "type": "string", "description": "set_goal: how success is measured" },
           "notes":    { "type": "string", "description": "status: a topic or question to recall from the journal (e.g. what was tried about X); otherwise anything else the owner said that matters" }
@@ -59,7 +59,22 @@
     "capability.bid.request",
     "capability.result",
     "system.error",
-    "system.catalog.ready"
+    "system.catalog.ready",
+    "workflow.dag.result",
+    "workflow.dag.partial",
+    "workflow.dag.error"
+  ],
+
+  "eventTriggers": [
+    { "event": "workflow.dag.result",  "filterField": "originAgent", "filterEquals": "$self",
+      "sessionField": "sessionId", "respondToChat": false,
+      "promptTemplate": "Workflow {{workflowId}} that you submitted finished with status {{status}}. Do EVALUATE now (see persona): journal the outcome as kind=resultado with the workflow id and the key findings, and update the goal's Estado atual if it moved. Do not submit anything in this turn." },
+    { "event": "workflow.dag.partial", "filterField": "originAgent", "filterEquals": "$self",
+      "sessionField": "sessionId", "respondToChat": false,
+      "promptTemplate": "Workflow {{workflowId}} that you submitted finished with status {{status}}; some tasks were skipped. Do EVALUATE now (see persona): journal kind=resultado with the workflow id, the findings and what was skipped. Do not submit anything in this turn." },
+    { "event": "workflow.dag.error",   "filterField": "originAgent", "filterEquals": "$self",
+      "sessionField": "sessionId", "respondToChat": false,
+      "promptTemplate": "Workflow {{workflowId}} that you submitted failed. Do EVALUATE now (see persona): journal kind=bloqueio with the workflow id, which tasks failed and why. Do not retry in this turn." }
   ],
 
   "publishes": [

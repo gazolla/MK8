@@ -196,14 +196,24 @@ final class WorkflowStore implements AutoCloseable {
 
     /** Every workflow still RUNNING — what a restarted engine must resume. */
     synchronized List<WorkflowRow> running() throws SQLException {
+        return rows("status='RUNNING'", null);
+    }
+
+    /** One workflow with its tasks (any status), if the store still has it. */
+    synchronized Optional<WorkflowRow> find(String workflowId) throws SQLException {
+        return rows("workflow_id=?", workflowId).stream().findFirst();
+    }
+
+    private List<WorkflowRow> rows(String where, String arg) throws SQLException {
         var rows = new ArrayList<WorkflowRow>();
-        try (var st = conn.createStatement();
-             ResultSet rs = st.executeQuery("""
-                     SELECT workflow_id, correlation_id, session_id, origin_agent, status, dag_json
-                     FROM workflows WHERE status='RUNNING' ORDER BY created_at""")) {
-            while (rs.next())
-                rows.add(new WorkflowRow(rs.getString(1), rs.getString(2), rs.getString(3),
-                        rs.getString(4), rs.getString(5), rs.getString(6), new LinkedHashMap<>()));
+        try (var st = conn.prepareStatement("SELECT workflow_id, correlation_id, session_id, origin_agent, status, dag_json"
+                + " FROM workflows WHERE " + where + " ORDER BY created_at")) {
+            if (arg != null) st.setString(1, arg);
+            try (ResultSet rs = st.executeQuery()) {
+                while (rs.next())
+                    rows.add(new WorkflowRow(rs.getString(1), rs.getString(2), rs.getString(3),
+                            rs.getString(4), rs.getString(5), rs.getString(6), new LinkedHashMap<>()));
+            }
         }
         try (var st = conn.prepareStatement("""
                 SELECT task_id, status, output, retry_count, active_corr_id

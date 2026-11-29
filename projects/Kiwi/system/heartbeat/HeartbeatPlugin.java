@@ -1,0 +1,115 @@
+///usr/bin/env jbang "$0" "$@" ; exit $?
+//JAVA 21+
+//DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
+//DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
+//SOURCES ../../../../kernel/KernelEvent.java
+//SOURCES ../../../../kernel/Log.java
+//SOURCES ../../../../kernel/interceptors/plugin/PluginConfig.java
+//SOURCES ../../../../kernel/interceptors/plugin/PluginBase.java
+//SOURCES ../../helpers/KernelClient.java
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.io.OutputStream;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * HeartbeatPlugin — periodic attention for a long-running goal, without a resident agent.
+ *
+ * Every intervalSeconds (plugin.json "heartbeat"; MK8_HEARTBEAT_SECONDS overrides) one tick:
+ *   1. context.status            — no active goal ⇒ nothing happens (zero cycles, zero LLM cost);
+ *   2. budget.authorize          — spend one "cycle" for the target's subject; denied ⇒ no cycle;
+ *   3. invoke the target         — e.g. agent.steward {action:"cycle"}: an on-demand agent is
+ *                                  started by the kernel like for any capability call.
+ * A new cycle never starts while the previous one is still running.
+ *
+ * It only uses capability contracts (no other plugin's files), and the target is configuration,
+ * so the heartbeat knows nothing about the steward.
+ */
+public class HeartbeatPlugin {
+
+    static final String SOURCE_ID = "heartbeat";
+
+    /** Calls one capability and waits for its answer (KernelClient in production; tests stub it). */
+    interface Invoker { KernelClient.Reply invoke(String capability, Object input, long timeoutMs) throws Exception; }
+
+    static volatile Invoker invoker = KernelClient::invoke;
+    static volatile String  targetCapability = "agent.steward";
+    static volatile JsonNode targetInput     = KernelEvent.MAPPER.createObjectNode().put("action", "cycle");
+    static volatile String  subject          = "steward";
+    static volatile long    targetTimeoutMs  = 900_000;
+    static final AtomicBoolean inFlight      = new AtomicBoolean();
+
+    public static void main(String[] args) throws Exception {
+        KernelEvent.initLogging();
+        JsonNode cfg = KernelEvent.MAPPER.readTree(Path.of("plugin.json").toFile()).path("heartbeat");
+        configure(cfg);
+        long interval = intervalSeconds(cfg);
+        long initial  = Math.min(interval, cfg.path("initialDelaySeconds").asLong(120));
+        Log.rawInfo("[HEARTBEAT] Starting. Every " + interval + "s → " + targetCapability + " " + targetInput
+                + " (first tick in " + initial + "s)");
+        PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, (json, out) -> { /* no events of its own */ },
+                out -> Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().factory())
+                        .scheduleAtFixedRate(HeartbeatPlugin::tickSafe, initial, interval, TimeUnit.SECONDS));
+    }
+
+    static long intervalSeconds(JsonNode cfg) {
+        String env = System.getenv("MK8_HEARTBEAT_SECONDS");
+        if (env != null && !env.isBlank()) return Math.max(10, Long.parseLong(env.strip()));
+        return Math.max(10, cfg.path("intervalSeconds").asLong(3600));
+    }
+
+    static void configure(JsonNode cfg) {
+        JsonNode t = cfg.path("target");
+        if (t.has("capability"))     targetCapability = t.get("capability").asText();
+        if (t.has("input"))          targetInput      = t.get("input");
+        if (t.has("subject"))        subject          = t.get("subject").asText();
+        if (t.has("timeoutSeconds")) targetTimeoutMs  = t.get("timeoutSeconds").asLong() * 1000;
+    }
+
+    static void tickSafe() {
+        try { tick(); } catch (Exception e) { Log.rawError("[HEARTBEAT] tick failed: " + e.getMessage()); }
+    }
+
+    /** One tick; returns what happened (busy, no-goal, denied, started) — for logs and tests. */
+    static String tick() throws Exception {
+        if (inFlight.get()) return log("busy", "previous cycle still running — skipped");
+
+        var status = invoker.invoke("context.status", Map.of(), 30_000);
+        if (status == null || !status.ok()) return log("no-goal", "context.status unavailable — skipped");
+        if (!result(status).path("goal").path("active").asBoolean(false)) return log("no-goal", "no active goal — skipped");
+
+        var auth = invoker.invoke("budget.authorize", Map.of("subject", subject, "spend", Map.of("cycle", 1)), 30_000);
+        if (auth == null || !auth.ok()) return log("denied", "budget unavailable — no cycle (fail closed)");
+        JsonNode a = result(auth);
+        if (!a.path("allowed").asBoolean(false)) return log("denied", "budget: " + a.path("reason").asText());
+
+        if (!inFlight.compareAndSet(false, true)) return log("busy", "previous cycle still running — skipped");
+        Thread.ofVirtual().start(() -> {
+            try {
+                var r = invoker.invoke(targetCapability, targetInput, targetTimeoutMs);
+                String what = r == null ? "no answer (timeout)" : r.type() + " " + abbreviate(r.payload());
+                Log.rawInfo("[HEARTBEAT] cycle finished: " + what);
+            } catch (Exception e) {
+                Log.rawError("[HEARTBEAT] cycle failed: " + e.getMessage());
+            } finally {
+                inFlight.set(false);
+            }
+        });
+        return log("started", "cycle started → " + targetCapability + " (remaining " + a.path("remaining") + ")");
+    }
+
+    static JsonNode result(KernelClient.Reply r) throws Exception {
+        return KernelEvent.MAPPER.readTree(r.payload()).path("result");
+    }
+
+    static String log(String outcome, String msg) {
+        Log.rawInfo("[HEARTBEAT] " + msg);
+        return outcome;
+    }
+
+    static String abbreviate(String s) { return s.length() > 300 ? s.substring(0, 300) + "…" : s; }
+}

@@ -13,6 +13,7 @@
       "journal": ["steward"],
       "summary": ["steward"]
     },
+    "statusOwners": ["assistant"],
     "journalTail": 20,
     "summaryMaxChars": 4000,
     "searchK": 5
@@ -21,7 +22,7 @@
   "capabilities": [
     {
       "name": "context.status",
-      "description": "Which identity files exist: soul (and whether the user ratified it), user, goal, journal (entries, and unsummarized = entries newer than the last summary), summary, bootstrapped (user exists and soul ratified), and userProfile: the owner's profile and preferences (User.md), when it exists. Call it once at the start of every conversation.",
+      "description": "Which identity files exist: soul (and whether the user ratified it), user, goal (and whether it is active: a \"Status: ativo\" line), journal (entries, and unsummarized = entries newer than the last summary), summary, bootstrapped (user exists and soul ratified), and userProfile: the owner's profile and preferences (User.md), when it exists. Call it once at the start of every conversation.",
       "version": "1.0.0",
       "triggerEvent": "capability.context.status",
       "replyEvent": "capability.result",
@@ -52,17 +53,19 @@
     },
     {
       "name": "context.save",
-      "description": "Write one identity file. soul/user/goal/summary: replaces the whole file with content (load it first and keep what still holds). journal: appends one dated entry of the given kind (decisao, tentativa, resultado, reflexao, bloqueio, proposta). Soul needs ratified:true, which is allowed only after the user explicitly approved the exact text. summary is capped at 4000 characters. Each file has its own writers: soul and user by the assistant, goal, journal and summary by the steward.",
+      "description": "Write one identity file. soul/user/goal/summary: replaces the whole file with content; pass the version that context_load returned (a file changed since then is refused: load again and merge). journal: one dated entry; pass ref (e.g. the workflow id) so the same kind+ref is recorded only once. The goal's Status line (ativo/pausado) never changes through a save once set: use context.goal.status. Journal kinds: decisao, tentativa, resultado, reflexao, bloqueio, proposta. Soul needs ratified:true, which is allowed only after the user explicitly approved the exact text. summary is capped at 4000 characters. Each file has its own writers: soul and user by the assistant, goal, journal and summary by the steward.",
       "version": "1.0.0",
       "triggerEvent": "capability.context.save",
       "replyEvent": "capability.result",
       "inputSchema": {
         "required": ["scope", "content"],
-        "optional": ["kind", "ratified"],
+        "optional": ["version", "kind", "ref", "ratified"],
         "properties": {
           "scope":    { "type": "string", "enum": ["soul", "user", "goal", "journal", "summary"], "description": "Which file" },
           "content":  { "type": "string", "description": "Full new file content (journal: the entry text)" },
+          "version":  { "type": "string", "description": "soul/user/goal/summary: the version from context_load" },
           "kind":     { "type": "string", "description": "journal only: entry kind" },
+          "ref":      { "type": "string", "description": "journal only: id the entry is about (e.g. workflow id); recorded once per kind" },
           "ratified": { "type": "boolean", "description": "soul only: true when the user explicitly approved this text" }
         }
       },
@@ -70,6 +73,23 @@
       "exclusive": false,
       "bidWeight": 1.0,
       "tags": ["context"]
+    },
+    {
+      "name": "context.goal.status",
+      "description": "Pause or resume the long-term goal: status ativo or pausado. Only when the owner asks for it in the conversation. A paused goal gets no background cycles.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.context.goal.status",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "required": ["status"],
+        "properties": {
+          "status": { "type": "string", "enum": ["ativo", "pausado"], "description": "ativo = pursue the goal, pausado = stop" }
+        }
+      },
+      "outputSchema": { "properties": { "result": { "type": "string" } } },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": ["context-owner"]
     },
     {
       "name": "context.search",
@@ -97,6 +117,7 @@
     "capability.context.load",
     "capability.context.save",
     "capability.context.search",
+    "capability.context.goal.status",
     "capability.bid.request"
   ],
 
