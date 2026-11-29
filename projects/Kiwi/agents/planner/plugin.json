@@ -24,7 +24,7 @@
     "maxToolCalls": 2,
     "maxConcurrentMissions": 2,
     "seeInternalTools": false,
-    "toolTags": ["filesystem", "awareness", "discovery"]
+    "toolTags": ["filesystem", "awareness", "discovery", "mcp"]
   },
 
   "capabilities": [

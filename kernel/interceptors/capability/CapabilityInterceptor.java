@@ -119,13 +119,15 @@ class CapabilityInterceptor implements EventInterceptor {
 
     // ── Inner types ───────────────────────────────────────────────────────────
 
-    record Registration(String pluginId, String triggerEvent, double bidWeight) {}
+    // contract: what a capability registered at runtime says about itself (type, description,
+    // inputSchema, tags, internal) — used only when no scanned plugin.json declares it.
+    record Registration(String pluginId, String triggerEvent, double bidWeight, JsonNode contract) {}
 
     record BidEntry(String agentId, double score, double load) {
         double effective() { return score * (1.0 - load); }
     }
 
-    private record RegisterPayload(String name, String pluginId, String trigger, double bidWeight) {}
+    private record RegisterPayload(String name, String pluginId, String trigger, double bidWeight, JsonNode contract) {}
 
     static class AuctionContext {
         final KernelEvent        originalEvent;
@@ -254,7 +256,7 @@ class CapabilityInterceptor implements EventInterceptor {
         if (r == null) return;
 
         registrations.computeIfAbsent(r.name(), k -> new CopyOnWriteArrayList<>())
-                .add(new Registration(r.pluginId(), r.trigger(), r.bidWeight()));
+                .add(new Registration(r.pluginId(), r.trigger(), r.bidWeight(), r.contract()));
 
         System.out.println("[CAP-IDX] Registered: " + r.name() + " → " + r.pluginId()
                 + (r.trigger() != null ? " trigger=" + r.trigger() : " (agent)") + " weight=" + r.bidWeight());
@@ -283,7 +285,7 @@ class CapabilityInterceptor implements EventInterceptor {
         if (name == null || plugin == null) return null;
         String trigger = p.path(F_TRIGGER).asText(null);
         if (trigger != null && trigger.isBlank()) trigger = null;
-        return new RegisterPayload(name, plugin, trigger, p.path(F_BID_WEIGHT).asDouble(1.0));
+        return new RegisterPayload(name, plugin, trigger, p.path(F_BID_WEIGHT).asDouble(1.0), p);
     }
 
     // ── Invoke routing ────────────────────────────────────────────────────────
@@ -467,13 +469,13 @@ class CapabilityInterceptor implements EventInterceptor {
 
         var live = registrations.entrySet().stream()
                 .flatMap(e -> e.getValue().stream()
-                        .map(r -> capEntryMap(e.getKey(), r.pluginId(), r.bidWeight(), true)));
+                        .map(r -> capEntryMap(e.getKey(), r.pluginId(), r.bidWeight(), true, r.contract())));
 
         var liveNames = registrations.keySet();
         var offline = localCatalog.values().stream()
                 .filter(e -> !liveNames.contains(e.capabilityName()))
                 .map(e -> {
-                    var m = capEntryMap(e.capabilityName(), e.pluginId(), e.bidWeight(), false);
+                    var m = capEntryMap(e.capabilityName(), e.pluginId(), e.bidWeight(), false, null);
                     if (e.onDemand())             m.put("onDemand",  true);
                     if (e.triggerEvent() != null) m.put(F_TRIGGER,   e.triggerEvent());
                     return m;
@@ -482,8 +484,13 @@ class CapabilityInterceptor implements EventInterceptor {
         return KernelEvent.MAPPER.writeValueAsString(Stream.concat(live, offline).toList());
     }
 
-    /** One list item; the capability's public contract comes from the scanned catalog when known. */
-    private Map<String, Object> capEntryMap(String capability, String provider, double weight, boolean live) {
+    /**
+     * One list item. The capability's public contract comes from the scanned catalog when known;
+     * a capability no plugin.json declares (registered at runtime, e.g. bridged from an external
+     * tool server) is described by its own registration.
+     */
+    private Map<String, Object> capEntryMap(String capability, String provider, double weight, boolean live,
+                                            JsonNode contract) {
         var m = new LinkedHashMap<String, Object>();
         m.put("capability", capability);
         m.put("provider",   provider);
@@ -497,6 +504,13 @@ class CapabilityInterceptor implements EventInterceptor {
             if (!meta.tags().isEmpty())     m.put(FC_TAGS,        meta.tags());
             if (meta.internal())            m.put(FC_INTERNAL,    true);
             if (meta.idempotent())          m.put(FC_IDEMPOTENT,  true);
+        } else if (contract != null) {
+            String type = contract.path("type").asText("");
+            if (!type.isBlank())                       m.put("type",          type);
+            m.put(FC_DESCRIPTION, contract.path(FC_DESCRIPTION).asText(""));
+            if (contract.path(FC_INPUT_SCHEMA).isObject()) m.put(FC_INPUT_SCHEMA, contract.get(FC_INPUT_SCHEMA));
+            if (contract.path(FC_TAGS).isArray() && !contract.path(FC_TAGS).isEmpty()) m.put(FC_TAGS, contract.get(FC_TAGS));
+            if (contract.path(FC_INTERNAL).asBoolean(false)) m.put(FC_INTERNAL, true);
         }
         return m;
     }

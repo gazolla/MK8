@@ -52,6 +52,7 @@ public class KernelTests {
         test("kernel: reconnect keeps the new connection",          KernelTests::reconnectKeepsNewConnection);
         test("kernel: on-demand spawn failure answers the caller",  KernelTests::spawnFailureAnswersCaller);
         test("catalog: capability.list carries the public contract", KernelTests::capabilityListCarriesContract);
+        test("catalog: a runtime registration describes itself",    KernelTests::runtimeRegistrationContract);
         test("kernel: scanned plugin.json contract reaches callers", KernelTests::scannedContractReachesCallers);
         test("kernel: idempotent capability runs once for two callers", KernelTests::idempotentRunsOnceOverKernel);
         test("kernel: system.plugin.stop stops a boot-launched plugin", KernelTests::stopRequestStopsPlugin);
@@ -228,6 +229,33 @@ public class KernelTests {
         check(item.path("description").asText().equals("Looks things up"), "description listed");
         check(item.path("inputSchema").path("properties").has("q"),   "inputSchema listed");
         check(item.path("tags").get(0).asText().equals("research"),    "tags listed");
+    }
+
+    static void runtimeRegistrationContract() throws Exception {
+        var bus = new FakeBus();
+        var ix  = new CapabilityInterceptor(bus, 60_000);
+        catalog(ix, """
+                {"pluginId":"wiki","capabilityName":"tool.wiki","pluginType":"tool","description":"Declared"}
+                """);
+        ix.intercept(KernelEvent.of("capability.register", """
+                {"name":"mcp.files.read","pluginId":"mcp","type":"tool","description":"Reads a file",
+                 "tags":["mcp"],"inputSchema":{"type":"object","properties":{"path":{"type":"string"}}}}
+                """, "mcp"), null);
+        ix.intercept(KernelEvent.of("capability.register",
+                "{\"name\":\"tool.wiki\",\"pluginId\":\"wiki\",\"type\":\"agent\",\"description\":\"Overridden?\"}", "wiki"), null);
+        ix.intercept(invokeCap("c12", "caller", "system.capability.list"), null);
+        JsonNode list = KernelEvent.MAPPER.readTree(
+                KernelEvent.MAPPER.readTree(bus.routedPayload("capability.result", "c12")).path("result").asText());
+        JsonNode mcp = null, wiki = null;
+        for (JsonNode i : list) {
+            if (i.path("capability").asText().equals("mcp.files.read")) mcp = i;
+            if (i.path("capability").asText().equals("tool.wiki")) wiki = i;
+        }
+        check(mcp != null && mcp.path("type").asText().equals("tool") && mcp.path("description").asText().equals("Reads a file")
+                && mcp.path("inputSchema").path("properties").has("path") && mcp.path("tags").get(0).asText().equals("mcp"),
+                "undeclared capability listed with its own contract: " + mcp);
+        check(wiki != null && wiki.path("description").asText().equals("Declared") && wiki.path("type").asText().equals("tool"),
+                "a declared contract is never overridden by a registration: " + wiki);
     }
 
     // ── Integration tests (real Kernel over UDS) ──────────────────────────────
