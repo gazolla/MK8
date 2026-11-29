@@ -136,6 +136,20 @@ Tools and agents declare one or more capabilities. Each capability is a named fu
 
 Never put the API key value in the file. Always use the name of an environment variable via `apiKeyEnv`. The plugin reads the actual key at runtime with `System.getenv(config.llmApiKeyEnv())`.
 
+Agents (the shared `agent/` runtime) also accept a **provider** shorthand and **fallbacks** (`agent/LlmProviders.java`):
+
+```json
+"llm": {
+  "provider":  "openrouter",
+  "model":     "google/gemini-flash",
+  "maxTokens": 4096,
+  "fallbacks": [ { "model": "meta-llama/llama-3.3-70b-instruct" },
+                 { "provider": "nvidia", "model": "meta/llama-3.3-70b-instruct" } ]
+}
+```
+
+`provider` is one of `openrouter`, `openai`, `anthropic`, `gemini`, `nvidia`, `groq`, `mistral`, `deepseek`, `ollama` and fills `baseUrl` and `apiKeyEnv` (explicit values still win; `ollama` needs no key). All of them are reached through their OpenAI-compatible endpoint. Each fallback inherits from the entry before it what it does not set, so `{"model": ...}` alone is another model on the same provider. A fallback whose key is not set is left out. Each call tries the entries in order; one that fails is skipped for 60 s while another one is available.
+
 ### Agent Configuration (Agents Only)
 
 ```json

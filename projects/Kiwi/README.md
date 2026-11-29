@@ -97,7 +97,7 @@ Tools are plugins that run on-demand to provide specific capabilities. They comp
 
 * Java 21 or higher
 * JBang installation
-* OpenRouter API key configured in the environment (`OPENROUTER_API_KEY`)
+* OpenRouter API key configured in the environment (`OPENROUTER_API_KEY`) — the agents use `"provider": "openrouter"`; any agent can switch to another OpenAI-compatible provider (`openai`, `anthropic`, `gemini`, `nvidia`, `groq`, `mistral`, `deepseek`, `ollama`) or add `llm.fallbacks`, tried in order when one fails (a failed provider is skipped for 60 s; a fallback whose key is not set is left out)
 * Brave API key (`BRAVE_API_KEY`) for web search
 * Telegram Token (`TELEGRAM_BOT_TOKEN`) for Telegram bot functionality (optional), plus `TELEGRAM_ALLOWED_USERS` with your Telegram user id
 

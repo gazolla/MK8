@@ -93,7 +93,7 @@ Flags combine (`--dev --clean`). Environment:
 
 | Variable | Purpose |
 |---|---|
-| `OPENROUTER_API_KEY` | LLM access for the agents (required for real answers) |
+| `OPENROUTER_API_KEY` | LLM access for the agents (required for real answers). Agents may name another `llm.provider` (`openai`, `anthropic`, `gemini`, `nvidia`, `groq`, `mistral`, `deepseek`, `ollama`) and `llm.fallbacks`; each provider reads its own key variable (e.g. `GEMINI_API_KEY`) |
 | `TELEGRAM_BOT_TOKEN` | Enables the Telegram gateway (optional) |
 | `TELEGRAM_ALLOWED_USERS` | Comma-separated Telegram user ids allowed to talk to the bot — **deny-by-default**; `*` opens it to anyone (not recommended) |
 | `MK8_SOCKET` | Kernel socket path; set it to run a second system side by side |
@@ -292,7 +292,7 @@ MK8/
 │   │   ├── system/                      # budget, console, context, dashboard, heartbeat, telegram, vault, workflow, plugin-installer
 │   │   ├── helpers/                     # Workspace, KernelClient, SecretClient (shared via //SOURCES)
 │   │   ├── dev/                         # Dev, Stop, Health, DevClient
-│   │   └── docs/steward-design.md       # Steward design and roadmap (Phases 0–5 done; Phase 6: MCP bridge)
+│   │   └── docs/steward-design.md       # Steward design and roadmap (Phases 0–5 done; Phase 6: MCP bridge, multi-provider LLM)
 │   │
 │   ├── Agents/ · BlackboardProject/ · SupervisorProject/   # Smaller demos
 │   │
@@ -307,7 +307,7 @@ MK8/
 │
 ├── tests/                               # jbang tests/KernelTests.java · jbang tests/Smoke.java
 │   ├── KernelTests.java                 # Kernel/interceptor regression tests (no external deps)
-│   ├── AgentTests.java                  # Agent runtime tests (catalog-based tool discovery)
+│   ├── AgentTests.java                  # Agent runtime tests (catalog tool discovery, LLM providers and failover)
 │   ├── InstallerTests.java              # Transactional installer tests (staging, rollback, smoke gate)
 │   ├── WorkflowTests.java               # Durable workflow engine: recovery, late answers, cancel
 │   ├── McpTests.java                    # MCP bridge against tests/fixtures/FakeMcpServer.java
@@ -327,7 +327,7 @@ MK8/
 
 ```bash
 jbang tests/KernelTests.java   # fast regression tests: interceptors (fake bus) + a real Kernel over UDS
-jbang tests/AgentTests.java    # agent runtime: tool discovery from the kernel catalog
+jbang tests/AgentTests.java    # agent runtime: tool discovery from the kernel catalog, LLM provider chain
 jbang tests/InstallerTests.java # Kiwi plugin installer: validation, rollback, smoke gate on an isolated kernel
 jbang tests/WorkflowTests.java  # Kiwi workflow engine: SQLite persistence and restart recovery
 jbang tests/McpTests.java       # Kiwi MCP bridge: handshake, env isolation, registration, calls, restart

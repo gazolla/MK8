@@ -9,8 +9,7 @@
   },
   "llm": {
     "model": "qwen/qwen3.7-max",
-    "baseUrl": "https://openrouter.ai/api/v1",
-    "apiKeyEnv": "OPENROUTER_API_KEY",
+    "provider": "openrouter",
     "maxTokens": 8192,
     "temperature": 0.1
   },

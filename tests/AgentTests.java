@@ -6,6 +6,7 @@ import dev.langchain4j.agent.tool.ToolSpecification;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 /**
  * AgentTests — regression tests for the shared agent runtime (agent/).
@@ -43,6 +44,10 @@ public class AgentTests {
         test("triggers: template fields, missing ones empty",             AgentTests::triggerRendering);
         test("triggers: payload is delimited data in the prompt",         AgentTests::triggerPromptDelimitsData);
         test("triggers: absent block yields no triggers",                 AgentTests::noTriggers);
+        test("llm: provider fills endpoint, fallbacks inherit",          AgentTests::llmChainResolution);
+        test("llm: fallbacks without a key are left out",                AgentTests::llmBuildSkipsKeyless);
+        test("llm: failover order, cooldown and all-failed error",       AgentTests::llmFailover);
+        test("llm: HTTP 500 on the primary falls over to the next",      AgentTests::llmFailoverOverHttp);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -122,6 +127,105 @@ public class AgentTests {
 
     static void noTriggers() throws Exception {
         check(config("{\"id\":\"x\",\"type\":\"agent\"}").eventTriggers().isEmpty(), "empty list");
+    }
+
+    // ── llm providers ─────────────────────────────────────────────────────────
+
+    static List<LlmProviders.Endpoint> chain(String llm) throws Exception {
+        AgentConfig c = config("{\"id\":\"x\",\"type\":\"agent\",\"llm\":" + llm + "}");
+        return LlmProviders.endpoints(c.raw().path("llm"), c.plugin());
+    }
+
+    static void llmChainResolution() throws Exception {
+        var legacy = chain("{\"model\":\"m\",\"baseUrl\":\"https://x/v1\",\"apiKeyEnv\":\"X_KEY\"}");
+        check(legacy.size() == 1 && legacy.get(0).baseUrl().equals("https://x/v1") && legacy.get(0).apiKeyEnv().equals("X_KEY"),
+                "explicit block unchanged: " + legacy);
+        var c = chain("""
+                {"provider":"openrouter","model":"a","maxTokens":100,"temperature":0.5,
+                 "fallbacks":[{"model":"b"},{"provider":"Groq","model":"c","temperature":0.1},
+                              {"provider":"ollama","model":"d"},{"baseUrl":"http://h/v1","apiKeyEnv":"H","model":"e"}]}""");
+        check(c.get(0).baseUrl().equals("https://openrouter.ai/api/v1") && c.get(0).apiKeyEnv().equals("OPENROUTER_API_KEY"), "provider: " + c.get(0));
+        check(c.get(1).provider().equals("openrouter") && c.get(1).model().equals("b") && c.get(1).maxTokens() == 100
+                && c.get(1).temperature() == 0.5, "bare fallback = same provider, inherited settings: " + c.get(1));
+        check(c.get(2).baseUrl().equals("https://api.groq.com/openai/v1") && c.get(2).apiKeyEnv().equals("GROQ_API_KEY")
+                && c.get(2).temperature() == 0.1, "other provider, own temperature: " + c.get(2));
+        check(c.get(3).apiKeyEnv().isEmpty(), "ollama needs no key: " + c.get(3));
+        check(c.get(4).provider() == null && c.get(4).baseUrl().equals("http://h/v1") && c.get(4).apiKeyEnv().equals("H"), "custom: " + c.get(4));
+        check(chain("{}").get(0).model().equals(new PluginConfig(KernelEvent.MAPPER.createObjectNode()).llmModel()), "defaults when empty");
+        try { chain("{\"provider\":\"nope\"}"); check(false, "unknown provider must fail"); }
+        catch (IllegalArgumentException e) { check(e.getMessage().contains("openrouter"), "lists the known ones: " + e.getMessage()); }
+    }
+
+    static void llmBuildSkipsKeyless() throws Exception {
+        var c = chain("{\"provider\":\"openrouter\",\"model\":\"a\",\"fallbacks\":[{\"provider\":\"openai\",\"model\":\"b\"},{\"provider\":\"ollama\",\"model\":\"c\"}]}");
+        var built = new java.util.ArrayList<String>();
+        var logs = new java.util.ArrayList<String>();
+        var m = LlmProviders.build(c, k -> null, e -> { built.add(e.model()); return fake(e.model(), 0); }, logs::add);
+        check(built.equals(List.of("a", "c")), "primary kept (no key), openai dropped, ollama kept: " + built);
+        check(logs.stream().anyMatch(l -> l.contains("OPENAI_API_KEY")), "skip logged: " + logs);
+        check(m instanceof LlmProviders.Failover, "two left: failover");
+        var single = LlmProviders.build(chain("{\"provider\":\"openrouter\",\"model\":\"a\"}"), k -> "k", e -> fake("a", 0), logs::add);
+        check(!(single instanceof LlmProviders.Failover), "one entry: plain model");
+    }
+
+    /** A model that fails its first {@code failures} calls, then answers with its name. */
+    static dev.langchain4j.model.chat.ChatLanguageModel fake(String name, int failures) {
+        int[] left = {failures};
+        return new dev.langchain4j.model.chat.ChatLanguageModel() {
+            @Override public dev.langchain4j.model.output.Response<dev.langchain4j.data.message.AiMessage> generate(
+                    List<dev.langchain4j.data.message.ChatMessage> msgs) {
+                if (left[0]-- > 0) throw new RuntimeException(name + " down");
+                return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from(name));
+            }
+        };
+    }
+
+    static void llmFailover() throws Exception {
+        var c = chain("{\"provider\":\"openrouter\",\"model\":\"a\",\"fallbacks\":[{\"model\":\"b\"}]}");
+        long[] now = {1_000};
+        var calls = new java.util.ArrayList<String>();
+        var a = fake("a", 2);
+        var b = fake("b", 0);
+        var tracked = List.<dev.langchain4j.model.chat.ChatLanguageModel>of(
+                msgs -> { calls.add("a"); return a.generate(msgs); }, msgs -> { calls.add("b"); return b.generate(msgs); });
+        var f = new LlmProviders.Failover(c, tracked, () -> now[0], s -> {});
+        var msg = List.<dev.langchain4j.data.message.ChatMessage>of(dev.langchain4j.data.message.UserMessage.from("oi"));
+        check(f.generate(msg).content().text().equals("b") && f.lastUsed.equals("openrouter/b"), "a fails → b answers");
+        check(f.generate(msg).content().text().equals("b") && calls.equals(List.of("a", "b", "b")), "a cooling: skipped " + calls);
+        now[0] += LlmProviders.COOLDOWN_MS + 1;
+        check(f.generate(msg).content().text().equals("b") && calls.equals(List.of("a", "b", "b", "a", "b")), "after cooldown a is tried again " + calls);
+        now[0] += LlmProviders.COOLDOWN_MS + 1;
+        check(f.generate(msg).content().text().equals("a"), "a recovered");
+        var dead = new LlmProviders.Failover(c, List.of(fake("a", 9), fake("b", 9)), () -> now[0], s -> {});
+        try { dead.generate(msg); check(false, "all failed must throw"); }
+        catch (RuntimeException e) { check(e.getMessage().contains("all 2 llm providers failed") && e.getMessage().contains("b down"), e.getMessage()); }
+    }
+
+    static void llmFailoverOverHttp() throws Exception {
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        var hits = new java.util.ArrayList<String>();
+        server.createContext("/", ex -> {
+            String path = ex.getRequestURI().getPath();
+            hits.add(path + " " + ex.getRequestHeaders().getFirst("Authorization"));
+            byte[] body = path.startsWith("/bad") ? "{\"error\":{\"message\":\"overloaded\"}}".getBytes()
+                    : "{\"id\":\"1\",\"object\":\"chat.completion\",\"created\":1,\"model\":\"good\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"ola do fallback\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}".getBytes();
+            ex.getResponseHeaders().add("Content-Type", "application/json");
+            ex.sendResponseHeaders(path.startsWith("/bad") ? 500 : 200, body.length);
+            ex.getResponseBody().write(body);
+            ex.close();
+        });
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            var c = chain("{\"baseUrl\":\"" + base + "/bad/v1\",\"apiKeyEnv\":\"K1\",\"model\":\"m1\","
+                    + "\"fallbacks\":[{\"baseUrl\":\"" + base + "/good/v1\",\"apiKeyEnv\":\"K2\",\"model\":\"m2\"}]}");
+            Map<String, String> env = Map.of("K1", "key-one", "K2", "key-two");
+            var m = LlmProviders.build(c, env::get, e -> LlmProviders.openAi(e, env.get(e.apiKeyEnv()), 1, 10), s -> {});
+            var r = m.generate(List.of(dev.langchain4j.data.message.UserMessage.from("oi")));
+            check(r.content().text().equals("ola do fallback"), "answer: " + r.content().text());
+            check(hits.size() == 2 && hits.get(0).startsWith("/bad/v1/chat/completions Bearer key-one")
+                    && hits.get(1).startsWith("/good/v1/chat/completions Bearer key-two"), "each endpoint with its own key: " + hits);
+        } finally { server.stop(0); }
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────

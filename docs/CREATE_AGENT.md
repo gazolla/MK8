@@ -96,8 +96,7 @@ Any other top-level `*.md` (e.g. `research-strategy.md`, `output-format.md`) is 
 
   "llm": {
     "model":       "google/gemini-2.5-flash",
-    "baseUrl":     "https://openrouter.ai/api/v1",
-    "apiKeyEnv":   "OPENROUTER_API_KEY",
+    "provider":    "openrouter",
     "maxTokens":   4096,
     "temperature": 0.2
   },
@@ -160,7 +159,7 @@ Any other top-level `*.md` (e.g. `research-strategy.md`, `output-format.md`) is 
 | `persistent` | The conversational front-end (e.g. `assistant`). | Launched at boot, never auto-killed. |
 | `on-demand` | Specialists (`researcher`, `coder`, `writer`, …). | Spawned by the `PluginInterceptor` on first invocation, killed after `idleTimeoutSeconds`. |
 
-**`llm`** — model, base URL, token/temperature. Never hardcode the key; reference an env var via `apiKeyEnv` (read at runtime). Use a **valid** model id for your provider.
+**`llm`** — model, provider (or base URL + `apiKeyEnv`), token/temperature, optional `fallbacks`. `"provider": "openrouter"` (or `openai`, `anthropic`, `gemini`, `nvidia`, `groq`, `mistral`, `deepseek`, `ollama`) fills the base URL and key variable. `fallbacks` is a list of entries tried in order when the previous one fails; each inherits what it does not set. Never hardcode the key; reference an env var via `apiKeyEnv` (read at runtime). Use a **valid** model id for your provider.
 
 **`agent`** — the reasoning budget and tool visibility:
 | field | meaning |

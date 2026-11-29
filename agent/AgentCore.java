@@ -5,10 +5,8 @@ import dev.langchain4j.data.message.*;
 import dev.langchain4j.memory.ChatMemory;
 import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import dev.langchain4j.model.chat.ChatLanguageModel;
-import dev.langchain4j.model.openai.OpenAiChatModel;
 import java.io.OutputStream;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
@@ -76,6 +74,7 @@ public class AgentCore {
     final String agentDir;
     final String skillsDir;
     final ChatLanguageModel llm;
+    final List<LlmProviders.Endpoint> llmChain;
     final AtomicInteger activeMissions = new AtomicInteger(0);
     final Map<String, ChatMemory> sessionMemories = new ConcurrentHashMap<>();
     // One lock object per sessionId — serializes concurrent chat.prompt events on the same session.
@@ -100,23 +99,21 @@ public class AgentCore {
 
         ChatLanguageModel model = null;
         if (config.llm() != null) {
-            AgentConfig.LlmView lc = config.llm();
-            // Tolerate a missing API key at boot: the agent still connects and registers,
-            // failing gracefully only when an actual LLM call is made (returns a chat error).
-            String apiKey = System.getenv(lc.apiKeyEnvOrDefault());
-            if (apiKey == null || apiKey.isBlank()) {
-                logError("env var '" + lc.apiKeyEnvOrDefault() + "' not set — LLM calls will fail until provided.");
-                apiKey = MISSING_API_KEY;
-            }
-            model = OpenAiChatModel.builder()
-                    .apiKey(apiKey)
-                    .baseUrl(lc.baseUrlOrDefault())
-                    .modelName(lc.modelOrDefault())
-                    .temperature(lc.temperatureOrDefault())
-                    .maxTokens(lc.maxTokensOrDefault())
-                    .maxRetries(LLM_MAX_RETRIES)
-                    .timeout(Duration.ofSeconds(LLM_TIMEOUT_SECONDS))
-                    .build();
+            // Primary plus optional fallbacks (LlmProviders). A missing primary key is tolerated at
+            // boot: the agent still connects and registers, and only an actual call fails.
+            llmChain = LlmProviders.endpoints(config.raw().path("llm"), config.plugin());
+            LlmProviders.Endpoint primary = llmChain.get(0);
+            if (!primary.apiKeyEnv().isEmpty() && LlmProviders.isBlank(System.getenv(primary.apiKeyEnv())))
+                logError("env var '" + primary.apiKeyEnv() + "' not set — LLM calls will fail until provided.");
+            int retries = llmChain.size() > 1 ? 1 : LLM_MAX_RETRIES;
+            model = LlmProviders.build(llmChain, System::getenv,
+                    e -> LlmProviders.openAi(e, e.apiKeyEnv().isEmpty() ? null
+                            : Optional.ofNullable(System.getenv(e.apiKeyEnv())).orElse(MISSING_API_KEY), retries, LLM_TIMEOUT_SECONDS),
+                    this::log);
+            if (model instanceof LlmProviders.Failover f)
+                log("LLM chain: " + f.endpoints.stream().map(LlmProviders.Endpoint::label).toList());
+        } else {
+            llmChain = List.of();
         }
         llm = model;
 
@@ -158,7 +155,10 @@ public class AgentCore {
             String spawnCorrId = System.getenv(SPAWN_CORR_ENV);
             var ready = new LinkedHashMap<String, Object>();
             ready.put("agentId", config.id());
-            if (config.llm() != null) ready.put("model", config.llm().modelOrDefault());
+            if (!llmChain.isEmpty()) {
+                ready.put("model", llmChain.get(0).model());
+                if (llmChain.size() > 1) ready.put("fallbacks", llmChain.subList(1, llmChain.size()).stream().map(LlmProviders.Endpoint::label).toList());
+            }
             if (spawnCorrId != null && !spawnCorrId.isBlank()) ready.put("correlationId", spawnCorrId);
             PluginBase.publish(KernelEvent.withCorrelation(EVT_AGENT_READY,
                     KernelEvent.MAPPER.writeValueAsString(ready), config.id(),
