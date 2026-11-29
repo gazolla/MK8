@@ -32,7 +32,7 @@ Messages are JSON frames serialized using the `KernelEvent` class. Each frame co
 ### Core Interceptors
 
 The kernel passes events through five interceptors:
-1. `IdempotencyInterceptor`: Tracks message identifiers to prevent duplicate processing of the same request.
+1. `IdempotencyInterceptor`: Tracks message identifiers to prevent duplicate processing of the same request. Read-only tools (`wikipedia`, `search`, `rss-news-tool`, `weather-tool`) declare `"idempotent": true`, so equal requests from any agent share one execution and a cached answer (5–10 min).
 2. `CapabilityInterceptor`: Manages capability registration and routes method calls to the registering provider.
 3. `PluginInterceptor`: Controls the lifecycles of plugins, spawning on-demand instances when their capabilities are invoked.
 4. `BlackboardInterceptor`: Provides a key-value store scoped by session, workflow, or globally.

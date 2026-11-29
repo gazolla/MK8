@@ -12,7 +12,7 @@ import java.util.stream.StreamSupport;
  * CatalogEntry — one entry per capability declaration found in plugin.json.
  *
  * Besides routing/lifecycle data it carries the capability's public contract
- * (pluginType, description, inputSchema, tags, internal), so consumers such as
+ * (pluginType, description, inputSchema, tags, internal, idempotent), so consumers such as
  * agents discover tools through system.capability.list instead of reading other
  * plugins' plugin.json files from disk.
  */
@@ -30,8 +30,11 @@ record CatalogEntry(
         String       description,
         JsonNode     inputSchema,        // null when not declared
         List<String> tags,
-        boolean      internal
-) {}
+        boolean      internal,
+        int          idempotentTtlSeconds // > 0 when the capability declared "idempotent": true
+) {
+    boolean idempotent() { return idempotentTtlSeconds > 0; }
+}
 
 /** Checked-exception-safe handler for built-in capability invocations. */
 @FunctionalInterface
@@ -101,6 +104,8 @@ class CapabilityInterceptor implements EventInterceptor {
     private static final String FC_INPUT_SCHEMA    = "inputSchema";
     private static final String FC_TAGS            = "tags";
     private static final String FC_INTERNAL        = "internal";
+    private static final String FC_IDEMPOTENT      = "idempotent";
+    private static final String FC_IDEMPOTENT_TTL  = "idempotentTtlSeconds";
 
 
     // Configuração
@@ -153,10 +158,8 @@ class CapabilityInterceptor implements EventInterceptor {
     private final Map<String, List<Registration>> registrations  = new ConcurrentHashMap<>();
     private final Map<String, List<KernelEvent>>  pendingInvokes = new ConcurrentHashMap<>();
     private final Map<String, AuctionContext>      auctions       = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, CatalogEntry> localCatalog = new ConcurrentHashMap<>();
-    // Entries of the scan in progress; swapped into localCatalog on system.catalog.ready,
-    // so a refresh never exposes a half-built catalog and removed plugins disappear.
-    private final ConcurrentHashMap<String, CatalogEntry> stagingCatalog = new ConcurrentHashMap<>();
+    // Scanned catalog: staged on system.catalog.entry, swapped in on system.catalog.ready.
+    private final CatalogView<CatalogEntry>        localCatalog   = new CatalogView<>();
     private final CompletableFuture<Void>          catalogReady   = new CompletableFuture<>();
     private final long                             onDemandTimeoutMs;
 
@@ -234,14 +237,13 @@ class CapabilityInterceptor implements EventInterceptor {
                 p.path(FC_DESCRIPTION).asText(""),
                 p.hasNonNull(FC_INPUT_SCHEMA) ? p.get(FC_INPUT_SCHEMA) : null,
                 StreamSupport.stream(p.path(FC_TAGS).spliterator(), false).map(JsonNode::asText).toList(),
-                p.path(FC_INTERNAL).asBoolean(false));
-        stagingCatalog.put(entry.capabilityName(), entry);
+                p.path(FC_INTERNAL).asBoolean(false),
+                p.path(FC_IDEMPOTENT_TTL).asInt(0));
+        localCatalog.stage(entry.capabilityName(), entry);
     }
 
     private void handleCatalogReady() {
-        localCatalog.keySet().retainAll(stagingCatalog.keySet());
-        localCatalog.putAll(stagingCatalog);
-        stagingCatalog.clear();
+        localCatalog.commit();
         catalogReady.complete(null);
     }
 
@@ -492,6 +494,7 @@ class CapabilityInterceptor implements EventInterceptor {
             if (meta.inputSchema() != null) m.put(FC_INPUT_SCHEMA, meta.inputSchema());
             if (!meta.tags().isEmpty())     m.put(FC_TAGS,        meta.tags());
             if (meta.internal())            m.put(FC_INTERNAL,    true);
+            if (meta.idempotent())          m.put(FC_IDEMPOTENT,  true);
         }
         return m;
     }

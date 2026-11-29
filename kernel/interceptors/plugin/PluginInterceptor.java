@@ -43,6 +43,7 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
     private static final String CAP_RESTART         = "system.plugin.restart";
     private static final long   RESTART_WINDOW_MS   = 60_000L;
     private static final int    RESTART_MAX         = 3;
+    private static final int    DEFAULT_IDEMPOTENT_TTL_S = 300;
     // JSON field keys — payload de catalog.entry
     private static final String F_PLUGIN_ID         = "pluginId";
     private static final String F_PLUGIN_DIR        = "pluginDir";
@@ -222,7 +223,10 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
                                 onDemand, persistent, bidWeight, idleTimeout, launchCommand,
                                 type, cap.path("description").asText("").strip(),
                                 cap.hasNonNull("inputSchema") ? cap.get("inputSchema") : null,
-                                List.copyOf(tags), cap.path("internal").asBoolean(false));
+                                List.copyOf(tags), cap.path("internal").asBoolean(false),
+                                cap.path("idempotent").asBoolean(false)
+                                        ? Math.max(1, cap.path("idempotentTtlSeconds").asInt(DEFAULT_IDEMPOTENT_TTL_S))
+                                        : 0);
 
                         capIndex.computeIfAbsent(capName, k -> new CopyOnWriteArrayList<>()).add(entry);
                         pluginIndex.computeIfAbsent(pluginId, k -> new CopyOnWriteArrayList<>()).add(entry);
@@ -438,6 +442,10 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
             if (e.inputSchema() != null) m.put("inputSchema", e.inputSchema());
             if (!e.tags().isEmpty())     m.put("tags",        e.tags());
             if (e.internal())            m.put("internal",    true);
+            if (e.idempotent()) {
+                m.put("idempotent",           true);
+                m.put("idempotentTtlSeconds", e.idempotentTtlSeconds());
+            }
             bus.route(KernelEvent.of(EVT_CATALOG_ENTRY,
                     KernelEvent.MAPPER.writeValueAsString(m), SOURCE));
         } catch (Exception ignored) {}

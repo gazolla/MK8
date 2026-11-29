@@ -211,20 +211,25 @@ sits last only by convention.
 
 Sits at position 0 in the chain. Eliminates redundant processing with three mechanisms:
 
-- **Sliding-window cache** — stores `capability.result` events keyed by `correlationId`. Results expire after a 5-minute TTL managed by a daemon scheduler. `capability.error` events are delivered to every waiting caller but **not cached**, so a retry with the same `correlationId` gets a fresh attempt.
+- **Sliding-window cache** — stores `capability.result` events by idempotency key. Results expire after a TTL (5 minutes, or the capability's `idempotentTtlSeconds`) managed by a daemon scheduler. `capability.error` events are delivered to every waiting caller but **not cached**, so a retry gets a fresh attempt.
 - **Single-flight collapsing** — if an identical request arrives while the first is still in-flight, the duplicate is added to the in-flight callers list. When the single result arrives, all callers receive it simultaneously.
-- **In-flight expiry** — if no outcome arrives within the in-flight timeout (default 600 s, `-Dmk8.idempotency.inFlightSeconds`), every waiting caller receives a `capability.error` and the `correlationId` is released. A crashed provider can no longer leave a `correlationId` collapsed forever.
+- **In-flight expiry** — if no outcome arrives within the in-flight timeout (default 600 s, `-Dmk8.idempotency.inFlightSeconds`), every waiting caller receives a `capability.error` and the key is released. A crashed provider can no longer leave a request collapsed forever.
 
-The idempotency key is the `correlationId` alone — callers must use a fresh one for every logically distinct request.
+**Idempotency key** — decided in the kernel, with no protocol change:
 
-Uses `inFlight.compute(corrId, ...)` to atomically close the race window between a cache miss and an in-flight registration — no explicit locks.
+- by default the `correlationId` (a retry of the same request); callers use a fresh one for every logically distinct request;
+- for capabilities whose `plugin.json` declares `"idempotent": true`, the request itself: `"cap:" + sha256(name + "|" + canonical JSON of input)` (object keys sorted at every level). Equal calls from different callers — different `correlationId`s — then share one execution and one cached result.
+
+The interceptor learns which capabilities are idempotent from `system.catalog.entry` / `system.catalog.ready`, keeping its own `CatalogView` (the same staged-then-swapped helper the `CapabilityInterceptor` uses — the two interceptors share the helper, not each other). Every waiter receives the outcome re-stamped with **its own** `correlationId` (`KernelEvent.withCorrelationId`).
+
+Uses `inFlight.compute(key, ...)` to atomically close the race window between a cache miss and an in-flight registration — no explicit locks; taking the flight and caching its result is one atomic step too.
 
 ### `CapabilityInterceptor`
 
 Sits at position 1. Maintains the live capability registry and coordinates routing:
 
 - **`registrations`** — `ConcurrentHashMap<String, CopyOnWriteArrayList<Registration>>`: maps capability names to live provider registrations. A `Registration` holds `pluginId`, `triggerEvent` (null for agents), and `bidWeight`.
-- **`builtins`** — `Map<String, BuiltInHandler>`: built-in capability handlers resolved before the live registry. Currently contains `"system.capability.list"` → `buildCapabilityList()`: one item per provider with `capability`, `provider`, `bidWeight`, `live` and — from the scanned catalog — the capability's public contract `type` (tool/agent/system), `description`, `inputSchema`, `tags`, `internal`. It is how agents and observers discover capabilities; nobody else reads `plugin.json` files.
+- **`builtins`** — `Map<String, BuiltInHandler>`: built-in capability handlers resolved before the live registry. Currently contains `"system.capability.list"` → `buildCapabilityList()`: one item per provider with `capability`, `provider`, `bidWeight`, `live` and — from the scanned catalog — the capability's public contract `type` (tool/agent/system), `description`, `inputSchema`, `tags`, `internal`, `idempotent`. It is how agents and observers discover capabilities; nobody else reads `plugin.json` files.
 - **`pendingInvokes`** — queues `capability.invoke` events while an on-demand plugin is starting up. Drained when the plugin registers. A queued invoke never waits forever: it fails with `capability.error` when the provider reports `system.plugin.died` before registering (spawn failure, early exit), or after the on-demand timeout (default 120 s, `-Dmk8.onDemandTimeoutSeconds`).
 - **`localCatalog`** — local copy of the `PluginInterceptor` catalog. `system.catalog.entry` events fill a staging map that is swapped in on `system.catalog.ready`, so a refresh never exposes a half-built catalog and removed plugins disappear. Zero direct coupling to `PluginInterceptor`.
 - **`auctions`** — tracks in-flight bidding auctions. Resolved after a 500ms window or when all candidates have bid.
@@ -414,6 +419,7 @@ MK8/
 │   ├── Kernel.java                  ← UDS server, routing tables, core interfaces
 │   ├── KernelEvent.java             ← universal envelope, frame protocol, logging
 │   └── interceptors/
+│       ├── CatalogView.java             ← staged/swapped view of the scanned catalog (shared helper)
 │       ├── capability/
 │       │   └── CapabilityInterceptor.java   ← registry, auctions, routing
 │       ├── idempotency/

@@ -5,6 +5,7 @@
 //SOURCES KernelEvent.java
 //SOURCES Jbang.java
 //SOURCES ProcessTree.java
+//SOURCES interceptors/CatalogView.java
 //SOURCES interceptors/plugin/PluginInterceptor.java
 //SOURCES interceptors/capability/CapabilityInterceptor.java
 //SOURCES interceptors/idempotency/IdempotencyInterceptor.java

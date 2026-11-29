@@ -41,6 +41,10 @@ public class KernelTests {
         test("idempotency: result cached, duplicate collapsed",     KernelTests::idempotencyCachesAndCollapses);
         test("idempotency: errors delivered but not cached",        KernelTests::idempotencyDoesNotCacheErrors);
         test("idempotency: in-flight expires with error",           KernelTests::idempotencyInFlightExpires);
+        test("idempotency: equal requests collapse across corrIds", KernelTests::semanticCollapseAcrossCallers);
+        test("idempotency: non-idempotent capability not collapsed", KernelTests::nonIdempotentNotCollapsed);
+        test("idempotency: key ignores input key order",            KernelTests::requestKeyIsCanonical);
+        test("idempotency: per-capability TTL respected",           KernelTests::perCapabilityTtl);
         test("capability: on-demand invoke times out with error",   KernelTests::onDemandTimesOut);
         test("capability: provider death fails queued invokes",     KernelTests::providerDeathFailsPending);
         test("capability: catalog refresh drops removed plugins",   KernelTests::catalogRefreshSwaps);
@@ -48,6 +52,7 @@ public class KernelTests {
         test("kernel: on-demand spawn failure answers the caller",  KernelTests::spawnFailureAnswersCaller);
         test("catalog: capability.list carries the public contract", KernelTests::capabilityListCarriesContract);
         test("kernel: scanned plugin.json contract reaches callers", KernelTests::scannedContractReachesCallers);
+        test("kernel: idempotent capability runs once for two callers", KernelTests::idempotentRunsOnceOverKernel);
         test("kernel: system.plugin.stop stops a boot-launched plugin", KernelTests::stopRequestStopsPlugin);
         test("socket: a second kernel refuses a live socket",       KernelTests::refusesLiveSocket);
         test("socket: a stale socket file is replaced",             KernelTests::replacesStaleSocket);
@@ -105,6 +110,58 @@ public class KernelTests {
         check(bus.sentTo("a") == 1 && bus.sentTo("b") == 1, "every waiting caller gets an error");
         check(bus.lastSentType("a").equals("capability.error"), "timeout delivered as capability.error");
         check(!ix.intercept(invoke("c3", "a"), null), "corrId released after expiry");
+    }
+
+    static void semanticCollapseAcrossCallers() throws Exception {
+        var bus = new FakeBus();
+        var ix  = new IdempotencyInterceptor(bus, 60_000, 60_000);
+        catalog(ix, idempotentEntry("tool.wiki", 600));
+
+        check(!ix.intercept(invokeWith("cA", "a", "tool.wiki", "{\"q\":\"java\",\"lang\":\"pt\"}"), null), "first forwarded");
+        check(ix.intercept(invokeWith("cB", "b", "tool.wiki", "{\"lang\":\"pt\",\"q\":\"java\"}"), null),
+                "equal request from another caller collapsed");
+
+        var result = event("capability.result", "cA", "provider");
+        check(ix.intercept(result, json(result)), "result consumed");
+        check(bus.lastSentCorrId("a").equals("cA") && bus.lastSentCorrId("b").equals("cB"),
+                "each caller answered with its own correlationId");
+
+        check(ix.intercept(invokeWith("cC", "c", "tool.wiki", "{\"q\":\"java\",\"lang\":\"pt\"}"), null), "cache hit");
+        check(bus.lastSentCorrId("c").equals("cC"), "cache hit re-stamped with the caller's correlationId");
+        check(!ix.intercept(invokeWith("cD", "d", "tool.wiki", "{\"q\":\"kotlin\"}"), null), "different input forwarded");
+    }
+
+    static void nonIdempotentNotCollapsed() throws Exception {
+        var bus = new FakeBus();
+        var ix  = new IdempotencyInterceptor(bus, 60_000, 60_000);
+        catalog(ix, idempotentEntry("tool.wiki", 600));
+
+        check(!ix.intercept(invokeWith("cE", "a", "tool.mail", "{\"to\":\"x\"}"), null), "first forwarded");
+        check(!ix.intercept(invokeWith("cF", "b", "tool.mail", "{\"to\":\"x\"}"), null), "second forwarded too");
+    }
+
+    static void requestKeyIsCanonical() throws Exception {
+        var m = KernelEvent.MAPPER;
+        String k1 = IdempotencyInterceptor.requestKey("t", m.readTree("{\"a\":1,\"b\":{\"y\":2,\"x\":[1,2]}}"));
+        String k2 = IdempotencyInterceptor.requestKey("t", m.readTree("{\"b\":{\"x\":[1,2],\"y\":2},\"a\":1}"));
+        check(k1.equals(k2), "same key regardless of key order");
+        check(!k1.equals(IdempotencyInterceptor.requestKey("u", m.readTree("{\"a\":1,\"b\":{\"y\":2,\"x\":[1,2]}}"))),
+                "capability name is part of the key");
+        check(!k1.equals(IdempotencyInterceptor.requestKey("t", m.readTree("{\"a\":1,\"b\":{\"y\":2,\"x\":[2,1]}}"))),
+                "array order matters");
+    }
+
+    static void perCapabilityTtl() throws Exception {
+        var bus = new FakeBus();
+        var ix  = new IdempotencyInterceptor(bus, 60_000, 60_000);
+        catalog(ix, idempotentEntry("tool.fast", 1));
+
+        ix.intercept(invokeWith("cG", "a", "tool.fast", "{}"), null);
+        var result = event("capability.result", "cG", "provider");
+        ix.intercept(result, json(result));
+        check(ix.intercept(invokeWith("cH", "b", "tool.fast", "{}"), null), "cached within the TTL");
+        Thread.sleep(1_400);
+        check(!ix.intercept(invokeWith("cI", "c", "tool.fast", "{}"), null), "forwarded again after the TTL");
     }
 
     static void onDemandTimesOut() throws Exception {
@@ -167,7 +224,7 @@ public class KernelTests {
                 {"id":"wiki","type":"tool","lifecycle":{"mode":"on-demand"},
                  "launch":{"command":["jbang","Wiki.java"]},
                  "capabilities":[{"name":"tool.wiki.lookup","triggerEvent":"capability.tool.wiki.lookup",
-                   "description":"Wikipedia lookup","internal":true,
+                   "description":"Wikipedia lookup","internal":true,"idempotent":true,
                    "inputSchema":{"type":"object","required":["query"]}}]}
                 """);
         try (var k = TestKernel.start(List.of("IdempotencyInterceptor", "CapabilityInterceptor", "PluginInterceptor"), scan)) {
@@ -180,6 +237,39 @@ public class KernelTests {
             check(list.contains("Wikipedia lookup"), "description from plugin.json is in the catalog");
             check(list.contains("\"required\":[\"query\"]"), "inputSchema from plugin.json is in the catalog");
             check(list.contains("\"internal\":true"), "internal flag is in the catalog");
+            check(list.contains("\"idempotent\":true"), "idempotent flag is in the catalog");
+        }
+    }
+
+    static void idempotentRunsOnceOverKernel() throws Exception {
+        Path scan = Files.createTempDirectory("mk8scan");
+        Path dir  = Files.createDirectories(scan.resolve("wiki"));
+        Files.writeString(dir.resolve("plugin.json"), """
+                {"id":"wiki","type":"tool",
+                 "capabilities":[{"name":"tool.wiki.lookup","triggerEvent":"capability.tool.wiki.lookup",
+                   "idempotent":true,"idempotentTtlSeconds":60}]}
+                """);
+        try (var k = TestKernel.start(List.of("IdempotencyInterceptor", "CapabilityInterceptor", "PluginInterceptor"), scan)) {
+            var provider = k.connect("wiki", "capability.tool.wiki.lookup");
+            provider.send(KernelEvent.of("capability.register",
+                    "{\"name\":\"tool.wiki.lookup\",\"pluginId\":\"wiki\",\"triggerEvent\":\"capability.tool.wiki.lookup\"}", "wiki"));
+            var a = k.connect("caller-a");
+            var b = k.connect("caller-b");
+            Thread.sleep(200);
+
+            String payload = "{\"name\":\"tool.wiki.lookup\",\"input\":{\"query\":\"java\"}}";
+            a.send(KernelEvent.withCorrelation("capability.invoke", payload, "caller-a", "corr-a", null));
+            KernelEvent work = provider.await("capability.tool.wiki.lookup", 3_000);
+            check(work != null, "provider received the invoke");
+            b.send(KernelEvent.withCorrelation("capability.invoke", payload, "caller-b", "corr-b", null));
+            Thread.sleep(200);
+            provider.send(KernelEvent.withCorrelation("capability.result", "{\"result\":\"ok\"}", "wiki",
+                    work.correlationId(), null));
+
+            KernelEvent ra = a.await("capability.result", 3_000), rb = b.await("capability.result", 3_000);
+            check(ra != null && "corr-a".equals(ra.correlationId()), "caller A answered with its correlationId");
+            check(rb != null && "corr-b".equals(rb.correlationId()), "caller B answered with its correlationId");
+            check(provider.await("capability.tool.wiki.lookup", 500) == null, "provider executed only once");
         }
     }
 
@@ -355,6 +445,16 @@ public class KernelTests {
         return KernelEvent.withCorrelation("capability.invoke", "{\"name\":\"" + cap + "\"}", source, corrId, null);
     }
 
+    static KernelEvent invokeWith(String corrId, String source, String cap, String input) {
+        return KernelEvent.withCorrelation("capability.invoke",
+                "{\"name\":\"" + cap + "\",\"input\":" + input + "}", source, corrId, null);
+    }
+
+    static String idempotentEntry(String cap, int ttlSeconds) {
+        return "{\"pluginId\":\"p\",\"capabilityName\":\"" + cap
+             + "\",\"idempotent\":true,\"idempotentTtlSeconds\":" + ttlSeconds + "}";
+    }
+
     static String json(KernelEvent e) throws Exception { return KernelEvent.MAPPER.writeValueAsString(e); }
 
     static String entry(String pluginId, String cap, boolean onDemand) {
@@ -362,7 +462,7 @@ public class KernelTests {
     }
 
     /** Simulates one PluginInterceptor scan: catalog entries followed by catalog.ready. */
-    static void catalog(CapabilityInterceptor ix, String... entries) throws Exception {
+    static void catalog(EventInterceptor ix, String... entries) throws Exception {
         for (String e : entries) ix.intercept(KernelEvent.of("system.catalog.entry", e, "plugin-lifecycle"), null);
         ix.intercept(KernelEvent.of("system.catalog.ready", "{}", "plugin-lifecycle"), null);
     }
@@ -380,9 +480,13 @@ public class KernelTests {
 
         long sentTo(String id) { return sent.stream().filter(s -> s[0].equals(id)).count(); }
 
-        String lastSentType(String id) throws Exception {
+        String lastSentType(String id) throws Exception { return lastSent(id).path("type").asText(); }
+
+        String lastSentCorrId(String id) throws Exception { return lastSent(id).path("correlationId").asText(); }
+
+        JsonNode lastSent(String id) throws Exception {
             String json = sent.stream().filter(s -> s[0].equals(id)).reduce((a, b) -> b).orElseThrow()[1];
-            return KernelEvent.MAPPER.readTree(json).path("type").asText();
+            return KernelEvent.MAPPER.readTree(json);
         }
 
         long routed(String type) { return routed.stream().filter(e -> e.type().equals(type)).count(); }

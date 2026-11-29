@@ -28,7 +28,9 @@
       "exclusive": false,
       "bidWeight": 1.0,
       "tags": ["tool", "search", "web"],
-      "internal": true
+      "internal": true,
+      "idempotent": true,
+      "idempotentTtlSeconds": 300
     }
   ],
 

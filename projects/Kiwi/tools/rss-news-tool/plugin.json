@@ -17,6 +17,8 @@
     "name" : "tool.rss.fetch",
     "description" : "Busca notícias de um site via RSS. Retorna as notícias se o site suportar RSS, ou informa que o site não suporta.",
     "triggerEvent" : "capability.tool.rss.fetch",
+    "idempotent" : true,
+    "idempotentTtlSeconds" : 300,
     "inputSchema" : {
       "type" : "object",
       "properties" : {

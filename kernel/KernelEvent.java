@@ -154,6 +154,12 @@ public record KernelEvent(
                 null, origin.traceId(), origin.spanId());
     }
 
+    /** The same event addressed to another request: only the correlationId changes. */
+    public KernelEvent withCorrelationId(String correlationId) {
+        return new KernelEvent(id, type, payload, timestamp, source,
+                correlationId, sessionId, workflowId, replyTo, traceId, spanId);
+    }
+
     /** Returns [traceId, spanId] from the current thread context. */
     private static String[]      currentTrace() { return new String[]{ CURRENT_TRACE_ID.get(), CURRENT_SPAN_ID.get() }; }
     private static String        uuid()         { return UUID.randomUUID().toString(); }

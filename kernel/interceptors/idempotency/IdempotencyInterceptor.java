@@ -1,5 +1,10 @@
 // Shared file — included via //SOURCES in Kernel.java. No JBang header.
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.*;
 
@@ -7,31 +12,33 @@ import java.util.concurrent.*;
  * IdempotencyInterceptor — Platform-level request deduplication and Single-Flight collapsing.
  *
  * Occupies position 0 in the Kernel's interceptor chain, running before capability checks.
- * It eliminates redundant computation by implementing two caching and routing strategies:
- * 1. Sliding-Window Cache: Stores successful results for 5 minutes. Subsequent invokes
- *    with the same correlationId are answered instantly from cache without routing.
- *    Errors are delivered to every waiting caller but NOT cached, so a retry with the
- *    same correlationId gets a fresh attempt (errors are usually transient).
- * 2. Single-Flight Collapsing: If identical invokes arrive concurrently, only the first
- *    is forwarded downstream. Duplicate callers are registered in-flight and then
- *    answered simultaneously once the single downstream outcome is received.
- * 3. In-Flight Expiry: if no outcome arrives within the in-flight timeout (provider
- *    crashed, message lost), every waiting caller receives a capability.error and the
- *    correlationId is released — it never stays "collapsed" forever.
  *
- * The idempotency key is the correlationId alone (payload is not hashed): callers
- * must use a fresh correlationId for every logically distinct request.
+ * Idempotency key:
+ *   - by default the correlationId (a retry of the same request);
+ *   - for capabilities whose plugin.json declares "idempotent": true, the request itself:
+ *     "cap:" + sha256(name + "|" + canonical JSON of input) — so equal calls from different
+ *     callers (different correlationIds) share one execution. The kernel decides this from
+ *     the scanned catalog (system.catalog.entry / ready); agents and the protocol don't change.
  *
- * Employs atomic compute blocks on concurrent maps to prevent race conditions during
- * simultaneous cache checks and result deliveries. Interceptor return values are used
- * to consume events completely and avoid broadcast noise when cache hits occur.
+ * Behaviour per key:
+ * 1. Cache: successful results are kept (5 min, or the capability's idempotentTtlSeconds)
+ *    and later invokes are answered at once. Errors are delivered but NOT cached, so a retry
+ *    gets a fresh attempt (errors are usually transient).
+ * 2. Single-Flight: while a key is in flight, further invokes are not forwarded; they wait
+ *    and receive the single downstream outcome.
+ * 3. In-Flight Expiry: with no outcome within the in-flight timeout, every waiter receives a
+ *    capability.error and the key is released — it never stays "collapsed" forever.
+ *
+ * Every waiter gets the answer re-stamped with its own correlationId.
  */
 class IdempotencyInterceptor implements EventInterceptor {
 
     // ── Eventos que subscreve ─────────────────────────────────────────────────
-    private static final String EVT_INVOKE = "capability.invoke";
-    private static final String EVT_RESULT = "capability.result";
-    private static final String EVT_ERROR  = "capability.error";
+    private static final String EVT_INVOKE        = "capability.invoke";
+    private static final String EVT_RESULT        = "capability.result";
+    private static final String EVT_ERROR         = "capability.error";
+    private static final String EVT_CATALOG_ENTRY = "system.catalog.entry";
+    private static final String EVT_CATALOG_READY = "system.catalog.ready";
 
     // ── Configuração
     private static final long   CACHE_TTL_MS      = 5 * 60_000L;
@@ -39,12 +46,26 @@ class IdempotencyInterceptor implements EventInterceptor {
             Long.getLong("mk8.idempotency.inFlightSeconds", 600) * 1000;
     private static final int    CORR_ID_LOG_LEN   = 8;
     private static final String SOURCE_KERNEL     = "kernel";
+    private static final String KEY_PREFIX        = "cap:";
 
-    // correlationId → cached result/error KernelEvent
-    private final Map<String, KernelEvent>        cache    = new ConcurrentHashMap<>();
+    /** Sorted keys at every level, so {"a":1,"b":2} and {"b":2,"a":1} give the same key. */
+    private static final ObjectMapper CANONICAL = new ObjectMapper()
+            .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
 
-    // correlationId → list of pluginIds waiting for the result
-    private final Map<String, List<String>> inFlight = new ConcurrentHashMap<>();
+    /** A caller waiting for the outcome of a key, with the correlationId it expects back. */
+    record Waiter(String pluginId, String correlationId) {}
+
+    /** One downstream execution: who waits for it and how long its result stays cached. */
+    record Flight(List<Waiter> waiters, long cacheTtlMs) {}
+
+    // key → cached capability.result
+    private final Map<String, KernelEvent>  cache       = new ConcurrentHashMap<>();
+    // key → the single downstream execution in progress
+    private final Map<String, Flight>       inFlight    = new ConcurrentHashMap<>();
+    // correlationId of the forwarded invoke → its key
+    private final Map<String, String>       corrIdToKey = new ConcurrentHashMap<>();
+    // idempotent capability → cache TTL in ms
+    private final CatalogView<Long>         idempotent  = new CatalogView<>();
 
     private final KernelBus bus;
     private final long      cacheTtlMs;
@@ -66,125 +87,160 @@ class IdempotencyInterceptor implements EventInterceptor {
     }
 
     @Override public Set<String> publishes()  { return Set.of(); }
-    @Override public Set<String> subscribes() { return Set.of(EVT_INVOKE, EVT_RESULT, EVT_ERROR); }
+    @Override public Set<String> subscribes() {
+        return Set.of(EVT_INVOKE, EVT_RESULT, EVT_ERROR, EVT_CATALOG_ENTRY, EVT_CATALOG_READY);
+    }
 
     // ── EventInterceptor ──────────────────────────────────────────────────────
 
     @Override
     public boolean handles(String type) {
-        return type.equals(EVT_INVOKE)
-            || type.equals(EVT_RESULT)
-            || type.equals(EVT_ERROR);
+        return subscribes().contains(type);
     }
 
     @Override
     public boolean intercept(KernelEvent event, String json) throws Exception {
         return switch (event.type()) {
-            case EVT_INVOKE              -> handleInvoke(event, json);
-            case EVT_RESULT, EVT_ERROR   -> handleResult(event, json);
+            case EVT_INVOKE              -> handleInvoke(event);
+            case EVT_RESULT, EVT_ERROR   -> handleResult(event);
+            case EVT_CATALOG_ENTRY       -> { handleCatalogEntry(event); yield false; }
+            case EVT_CATALOG_READY       -> { idempotent.commit();       yield false; }
             default                      -> false;
         };
     }
 
+    // ── Catalog view ──────────────────────────────────────────────────────────
+
+    private void handleCatalogEntry(KernelEvent event) throws Exception {
+        JsonNode p = KernelEvent.MAPPER.readTree(event.payload());
+        if (p.path("idempotent").asBoolean(false))
+            idempotent.stage(p.path("capabilityName").asText(),
+                    p.path("idempotentTtlSeconds").asLong(cacheTtlMs / 1000) * 1000);
+    }
+
     // ── Invoke handling ───────────────────────────────────────────────────────
 
-    private boolean handleInvoke(KernelEvent event, String json) throws Exception {
+    private boolean handleInvoke(KernelEvent event) throws Exception {
         String corrId = event.correlationId();
-        if (corrId == null) return false; // can't enforce idempotency without correlationId
+        if (corrId == null) return false; // can't answer a caller without correlationId
 
-        // Case 1: Return cached result instantly (checked before acquiring inFlight lock)
-        KernelEvent cached = cache.get(corrId);
-        if (cached != null) {
-            System.out.println("[IDEMPOTENCY] Cache hit for corrId=" + shortId(corrId)
-                    + " → returning cached result to " + event.source());
-            bus.sendTo(event.source(), KernelEvent.MAPPER.writeValueAsString(cached));
-            return true;
-        }
+        JsonNode p     = KernelEvent.MAPPER.readTree(event.payload());
+        String   name  = p.path("name").asText("");
+        Long     ttl   = idempotent.get(name);
+        String   key   = ttl != null ? requestKey(name, p.path("input")) : corrId;
+        long     ttlMs = ttl != null ? ttl : cacheTtlMs;
+        Waiter   me    = new Waiter(event.source(), corrId);
 
-        // Cases 2 & 3 are decided atomically via compute() on the inFlight map.
-        // This closes the race window between the cache miss above and the inFlight check:
-        // if handleResult() runs between those two points, inFlight will be empty but cache
-        // will be populated — the re-check inside compute() catches that and returns the
-        // cached result instead of registering a new in-flight entry.
+        // The cache check and the in-flight decision are made atomically inside compute():
+        // a result stored between a plain cache check and the in-flight check is still seen.
         boolean[] consumed = {false};
-        inFlight.compute(corrId, (k, callers) -> {
-            // Re-check cache inside the atomic compute block
-            KernelEvent recheck = cache.get(corrId);
-            if (recheck != null) {
-                System.out.println("[IDEMPOTENCY] Cache hit (recheck) for corrId=" + shortId(corrId)
-                        + " → returning cached result to " + event.source());
-                try { bus.sendTo(event.source(), KernelEvent.MAPPER.writeValueAsString(recheck)); }
-                catch (Exception ignored) {}
+        inFlight.compute(key, (k, flight) -> {
+            KernelEvent cached = cache.get(key);
+            if (cached != null) {
+                log("Cache hit for " + label(key, corrId) + " → " + event.source());
+                deliver(cached, List.of(me));
                 consumed[0] = true;
-                return null; // do not create an inFlight entry
+                return flight;
             }
-
-            if (callers != null) {
-                // Case 2: already in-flight — collapse
-                System.out.println("[IDEMPOTENCY] Collapsing duplicate invoke for corrId=" + shortId(corrId)
-                        + " from " + event.source());
-                callers.add(event.source());
+            if (flight != null) {
+                log("Collapsing duplicate invoke for " + label(key, corrId) + " from " + event.source());
+                flight.waiters().add(me);
                 consumed[0] = true;
-                return callers;
+                return flight;
             }
-
-            // Case 3: first execution — register in-flight, with an expiry guard
-            List<String> first = new CopyOnWriteArrayList<>();
-            first.add(event.source());
-            scheduler.schedule(() -> expireInFlight(event, first), inFlightTtlMs, TimeUnit.MILLISECONDS);
+            // First execution: forward it, remember how to find this key from its answer.
+            Flight first = new Flight(new CopyOnWriteArrayList<>(List.of(me)), ttlMs);
+            corrIdToKey.put(corrId, key);
+            scheduler.schedule(() -> expireInFlight(key, first, event), inFlightTtlMs, TimeUnit.MILLISECONDS);
             return first;
         });
         return consumed[0];
     }
 
-    /** No outcome arrived in time: release the corrId and tell every waiting caller. */
-    private void expireInFlight(KernelEvent origin, List<String> callers) {
+    /** No outcome arrived in time: release the key and tell every waiter. */
+    private void expireInFlight(String key, Flight flight, KernelEvent origin) {
+        if (!inFlight.remove(key, flight)) return; // already answered
         String corrId = origin.correlationId();
-        if (!inFlight.remove(corrId, callers)) return; // already answered
-        System.out.println("[IDEMPOTENCY] In-flight timeout for corrId=" + shortId(corrId)
-                + " → error to " + callers.size() + " caller(s)");
+        corrIdToKey.remove(corrId, key);
+        log("In-flight timeout for " + label(key, corrId) + " → error to " + flight.waiters().size() + " caller(s)");
         try {
             String payload = KernelEvent.MAPPER.writeValueAsString(
                     Map.of("reason", "timeout: no result within " + inFlightTtlMs + "ms"));
-            String json = KernelEvent.MAPPER.writeValueAsString(KernelEvent.withCorrelation(
-                    EVT_ERROR, payload, SOURCE_KERNEL, corrId, origin.sessionId()));
-            callers.forEach(c -> bus.sendTo(c, json));
+            deliver(KernelEvent.withCorrelation(EVT_ERROR, payload, SOURCE_KERNEL, corrId, origin.sessionId()),
+                    flight.waiters());
         } catch (Exception ignored) {}
         bus.removePendingRoute(corrId);
     }
 
     // ── Result / Error caching and delivery ──────────────────────────────────
 
-    private boolean handleResult(KernelEvent event, String json) throws Exception {
+    private boolean handleResult(KernelEvent event) {
         String corrId = event.correlationId();
         if (corrId == null) return false;
 
-        List<String> callers = inFlight.remove(corrId);
-        if (callers == null) return false; // not tracking this corrId
+        String key = corrIdToKey.remove(corrId);
+        if (key == null) return false;                // not tracking this request
 
-        if (EVT_RESULT.equals(event.type())) {
-            cache.put(corrId, event);
-            System.out.println("[IDEMPOTENCY] Caching result for corrId=" + shortId(corrId)
-                    + " (" + callers.size() + " caller(s))");
-            scheduler.schedule(() -> {
-                if (cache.remove(corrId, event))
-                    System.out.println("[IDEMPOTENCY] Expired cache entry for corrId=" + shortId(corrId));
-            }, cacheTtlMs, TimeUnit.MILLISECONDS);
-        }
+        // Taking the flight and caching the result happen in one atomic step, so an invoke
+        // for the same key sees either the flight or the cached result — never neither.
+        boolean success = EVT_RESULT.equals(event.type());
+        Flight[] taken = {null};
+        inFlight.computeIfPresent(key, (k, f) -> {
+            taken[0] = f;
+            if (success) cache.put(key, event);
+            return null;
+        });
+        Flight flight = taken[0];
+        if (flight == null) return false;
 
-        for (String callerId : callers) {
-            System.out.println("[IDEMPOTENCY] Delivering result to caller: " + callerId);
-            bus.sendTo(callerId, json);
+        if (success) {
+            long ttl = flight.cacheTtlMs();
+            log("Caching result for " + label(key, corrId) + " for " + ttl / 1000 + "s ("
+                    + flight.waiters().size() + " caller(s))");
+            scheduler.schedule(() -> { if (cache.remove(key, event)) log("Expired cache entry " + label(key, corrId)); },
+                    ttl, TimeUnit.MILLISECONDS);
         }
+        deliver(event, flight.waiters());
 
         // Clean up the return-routing table to prevent memory leak.
         bus.removePendingRoute(corrId);
         return true;
     }
 
+    /** Sends {@code outcome} to each waiter, re-stamped with the correlationId it expects. */
+    private void deliver(KernelEvent outcome, List<Waiter> waiters) {
+        for (Waiter w : waiters) {
+            try {
+                bus.sendTo(w.pluginId(), KernelEvent.MAPPER.writeValueAsString(
+                        outcome.withCorrelationId(w.correlationId())));
+            } catch (Exception e) {
+                System.err.println("[IDEMPOTENCY] delivery to " + w.pluginId() + " failed: " + e.getMessage());
+            }
+        }
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
+
+    /** "cap:" + sha256(name + "|" + canonical JSON of input). */
+    static String requestKey(String capability, JsonNode input) {
+        try {
+            Object value = input == null || input.isMissingNode() ? null : CANONICAL.treeToValue(input, Object.class);
+            String canonical = capability + "|" + CANONICAL.writeValueAsString(value);
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(canonical.getBytes(StandardCharsets.UTF_8));
+            return KEY_PREFIX + HexFormat.of().formatHex(hash);
+        } catch (Exception e) {
+            throw new IllegalStateException("cannot compute idempotency key: " + e.getMessage(), e);
+        }
+    }
+
+    private static String label(String key, String corrId) {
+        return key.startsWith(KEY_PREFIX) ? "key=" + key.substring(0, KEY_PREFIX.length() + CORR_ID_LOG_LEN)
+                                          : "corrId=" + shortId(corrId);
+    }
 
     private static String shortId(String corrId) {
         return corrId.length() > CORR_ID_LOG_LEN ? corrId.substring(0, CORR_ID_LOG_LEN) : corrId;
     }
+
+    private static void log(String msg) { System.out.println("[IDEMPOTENCY] " + msg); }
 }

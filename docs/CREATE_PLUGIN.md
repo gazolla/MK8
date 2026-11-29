@@ -103,6 +103,8 @@ Tools and agents declare one or more capabilities. Each capability is a named fu
 
 **`tags`** are semantic labels used for tool discovery filtering.
 
+**`idempotent: true`** tells the kernel that equal requests (same capability, same `input`) give the same answer, so it may share one execution between callers and cache the result for `idempotentTtlSeconds` (default 300). Use it for read-only lookups (search, Wikipedia, weather); never for actions with side effects (sending e-mail, writing files) or fast-changing data (prices).
+
 ### Capability Fields — Quick Reference
 
 | Field | Type | Required | Description |
@@ -115,6 +117,8 @@ Tools and agents declare one or more capabilities. Each capability is a named fu
 | `exclusive` | boolean | No (false) | Restrict to one provider at a time |
 | `tags` | string[] | No | Semantic filter tags |
 | `internal` | boolean | No (false) | Hide from default tool discovery |
+| `idempotent` | boolean | No (false) | Equal requests may share one execution and a cached result |
+| `idempotentTtlSeconds` | number | No (300) | Cache lifetime of an idempotent result |
 | `inputSchema` | object | No | JSON Schema for input validation documentation |
 | `outputSchema` | object | No | JSON Schema for output structure documentation |
 

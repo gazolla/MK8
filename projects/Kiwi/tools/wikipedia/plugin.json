@@ -27,7 +27,9 @@
       "exclusive": false,
       "bidWeight": 1.0,
       "tags": ["tool", "wikipedia", "knowledge"],
-      "internal": true
+      "internal": true,
+      "idempotent": true,
+      "idempotentTtlSeconds": 600
     }
   ],
 

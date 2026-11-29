@@ -211,6 +211,8 @@ Appears in user-facing agents (e.g., `assistant`). Signals that the agent is wor
 | `exclusive` | boolean | `true` restricts the capability to a single provider |
 | `bidWeight` | number | Base bidding score factor (0.0 to 1.0) |
 | `tags` | string[] | Meta tags for semantic search routing in `CapabilityInterceptor` |
+| `idempotent` | boolean | `true` lets the kernel collapse and cache equal requests (same name + same `input`) across callers |
+| `idempotentTtlSeconds` | number | Cache lifetime of an idempotent result (default 300) |
 
 ---
 

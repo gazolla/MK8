@@ -218,7 +218,9 @@ Two classic distributed systems problems, solved at the kernel level:
 
 If the same request arrives twice with the same `correlationId` — whether due to a retry, a network hiccup, or a bug — the second request is answered instantly from cache. Real processing happens only once.
 
-Cache entries expire after a 5-minute TTL managed by a background scheduler. Only successful results are cached — errors are delivered but not cached, so a retry gets a fresh attempt. The key is the `correlationId` alone: use a new one for every logically distinct request.
+Cache entries expire after a 5-minute TTL managed by a background scheduler. Only successful results are cached — errors are delivered but not cached, so a retry gets a fresh attempt. By default the key is the `correlationId`: use a new one for every logically distinct request.
+
+**Semantic idempotency (opt-in).** A capability that declares `"idempotent": true` in its `plugin.json` is keyed by *what* is asked — its name plus the canonical JSON of its input — instead of by `correlationId`. Two agents asking Wikipedia the same question then share one lookup, and the answer stays cached for `idempotentTtlSeconds`. Each caller still receives the answer under its own `correlationId`. Only read-only capabilities should opt in.
 
 ### Single-Flight Collapsing
 
@@ -230,7 +232,7 @@ Request #2 (duplicate) ──┘  (collapsed, waits)         ► same result
 Request #3 (later)     ──── cache hit ─────────────────► result in < 1ms
 ```
 
-An in-flight request that never gets an outcome (provider crashed) expires after a timeout (default 10 min): all waiting callers receive a `capability.error` and the `correlationId` is released.
+An in-flight request that never gets an outcome (provider crashed) expires after a timeout (default 10 min): all waiting callers receive a `capability.error` and the key is released.
 
 The collapsing logic uses an atomic `compute()` block on a `ConcurrentHashMap` to close the race window between a cache miss and an in-flight registration — no explicit locks required.
 
