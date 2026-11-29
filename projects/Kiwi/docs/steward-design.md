@@ -53,13 +53,14 @@ Steward é construído **100% dentro de `projects/Kiwi/`**, sem tocar `kernel/` 
 - Regra (docs/CREATE_AGENT.md): todo agente que enxerga `system.workflow.submit` precisa declarar os triggers de `workflow.dag.*`, senão o resultado dos seus DAGs não chega a ninguém. Repetir os de `partial`/`error` no Steward.
 - Ao submeter um DAG, o Steward deve usar a sua sessão (`steward-<goalId>`) — é ela que volta no `sessionId` do resultado.
 
-### 0.2 Implementado (Fases 0 a 4 — nov/2026)
+### 0.2 Implementado (Fases 0 a 5 — nov/2026)
 
 | Fase | O que existe | Onde |
 |---|---|---|
 | **0** | `mind/` criado sob demanda (fora do git; `MK8_MIND_DIR`); templates em `system/context/templates/` (o `Soul.md` é um **rascunho não ratificado**); system plugin `context` com `context.status` (inclui o perfil do dono), `context.load`, `context.save`; donos por arquivo (Soul/User → assistant, Goal/Journal → steward); Soul só salvo com `ratified: true`; Journal só acrescenta; assistant faz a configuração guiada, responde identidade pelo Soul e grava preferências no User | `system/context/`, `agents/assistant/mind.md` |
 | **2** | memória pesquisável **dentro do `context`** (não um plugin `memory` à parte — ver nota): cada entrada do Journal é indexada em SQLite FTS5 (`mind/memory.db`) no mesmo passo e sob o mesmo lock; o índice é reconstruído do Journal.md se as contagens divergirem; `context.search {query, k}` (acentos ignorados, prefixos, bm25); escopo `summary` (Summary.md, só o steward, até 4000 caracteres, marca quantas entradas cobre); `context.status` informa `journal.unsummarized`; steward ganha `reflect` e um SENSE fixo e limitado (goal + summary + 5 entradas + busca), refletindo antes quando há 10+ entradas não resumidas | `system/context/` (`MemoryIndex.java`), `agents/steward/` |
 | **4** | **Aprovação** no mesmo gate do budget: capability fora da lista só passa com `approvalId` de uma aprovação *concedida* daquele DAG exato (hash canônico), uma vez, em 24 h, dentro dos limites; `budget.approval.request/list/decide` (decide só para `grantors` = assistant: o steward nunca se aprova); pedidos expiram em 48 h; o dono é avisado por `owner.notify` (Telegram para os usuários permitidos, console). **Escritor único** no engine: recursos = `dag.resources` + campos `path/file/filename/target/dest`; um DAG que precisa de recurso de um workflow RUNNING fica `WAITING` (persistido, sobrevive a restart) e começa quando o outro termina. Steward D2: passo irreversível vira pedido de aprovação; `approval.decided` (silencioso) ou o próximo ciclo submete o DAG aprovado | `system/budget/`, `system/workflow/`, `system/telegram/`, `system/console/`, `agents/steward/`, `agents/assistant/mind.md` |
+| **5** | **Auto-evolução aditiva (D3)**, pelo mesmo portão de aprovação: o steward pede um DAG `agent.create` com `grants` = o nome da capability nova; o budget só aceita `grants` num DAG com tarefa criadora (`approvals.creators`), com nomes `tool.*`/`agent.*` que o catálogo **ainda não** lista (catálogo ilegível → recusa); o dono vê no aviso o que será concedido; quando a aprovação é *usada*, a capability entra na lista do steward (`learned`, em `approvals.json`; `budget.status` mostra em `created`). Política `additiveOnly`: tarefa com `overwrite: true` é recusada no pedido e no gate. Um DAG que espera aprovação de outro sujeito (pendente ou concedida) só pode ser rodado por esse sujeito. (a) **Por lacuna**: o planner ou um `bloqueio` aponta a capability que falta. (b) **Por experiência**: `system.workflow.patterns` (engine) lista sequências de 2+ capabilities concluídas DONE 3+ vezes nos últimos 7 dias, com um DAG de exemplo; o ciclo lê isso sempre e propõe cristalizar o padrão num agente (`proposta` ref=padrao:<assinatura>, nunca repetida) | `system/budget/`, `system/workflow/`, `system/plugin-installer/`, `agents/steward/`, `agents/creator/pipeline.md`, `agents/assistant/mind.md` |
 | **3** | `system/heartbeat` (persistente): a cada intervalo, `context.status` → sem objetivo ativo nada acontece; `budget.authorize` 1 `cycle` → negado ou indisponível, nada; senão **invoca** `agent.steward {action: cycle}` (o kernel sobe o agente on-demand — um evento `steward.tick` se perderia com o agente parado), sem sobrepor ciclos. `system/budget`: limites diários e lista de capabilities por sujeito (steward: 12 ciclos, 4 workflows, 16 tarefas, só capabilities reversíveis). O **engine** consulta o budget antes de aceitar qualquer DAG (genérico, via catálogo; fail closed) — o limite não depende do LLM. `system.workflow.status {id}` devolve as saídas das tarefas (o ciclo seguinte avalia o que o agente parado perdeu). Steward D1: `cycle` submete 1 workflow reversível, `eventTriggers` silenciosos fazem o EVALUATE. Proteções achadas no teste ao vivo: versão otimista nos saves de arquivo inteiro, `ref` idempotente no Journal, e o `Status:` do Goal como interruptor só do dono (`context.goal.status`, pelo assistant) | `system/heartbeat/`, `system/budget/`, `system/workflow/`, `system/context/`, `agents/steward/` |
 | **1** | persona `agents/steward/` com `agent.steward {action: set_goal\|status\|propose}`; enxerga só `context` + `planning` (não alcança `system.workflow.submit`); `propose` usa o planner e devolve o plano em texto, registrado no Journal como `proposta` | `agents/steward/` |
 
@@ -106,7 +107,32 @@ passá-lo — corrigido. O escritor único foi verificado pelos testes (o engine
 não ao vivo. Limite conhecido: arquivo que um agente nomeia por conta própria, fora dos inputs
 do DAG, só é coberto se declarado em `resources`.
 
-Próximo: Fase 5 (auto-evolução aditiva, D3).
+Fase 5, verificado com LLM real (objetivo: tabela de conversão de medidas; um `bloqueio` no
+Journal dizia que faltava `tool.unit.convert`): o ciclo pediu aprovação de um `agent.create` com
+`grants: tool.unit.convert`; "aprovo" → o steward submeteu o DAG com o `approvalId`; o creator
+gerou a tool, o installer passou o smoke gate num kernel isolado (2 xícaras → 473,176 ml) e a
+instalou; o EVALUATE registrou o resultado; **no ciclo seguinte** o steward usou
+`tool.unit.convert` em 10 tarefas sem nova aprovação (concedida pelo `grants`) e completou as 20
+conversões em mais dois ciclos. Com 3 workflows iguais (data → clima → texto) no banco, o ciclo
+propôs cristalizar o padrão num agente (`grants: agent.weather-recipe`, `proposta`
+ref=padrao:…); negado pelo chat → `decisao` registrada e nenhum novo pedido nos ciclos seguintes.
+
+Defeitos achados no teste e corrigidos: (1) depois de aprovar, o **assistant também executou** o
+DAG aprovado (ele não tem limite) — duas criações em paralelo; agora o budget só deixa o próprio
+pedinte rodar um DAG que espera aprovação, e o `mind.md` do assistant diz para não executar;
+(2) a segunda criação recebeu "Directory already exists — pass overwrite:true" e o **creator
+repetiu sozinho com `overwrite`**, substituindo a tool: a mensagem do installer mandava fazer
+isso; agora diz para não repetir, e o pipeline do creator só usa `overwrite` quando o pedido
+original trazia; (3) o steward pulava a consulta de padrões quando havia outra coisa a fazer:
+ela virou leitura fixa do SENSE do ciclo.
+
+Limites conhecidos: o portão vê a entrada do DAG, não as decisões internas do creator — o
+"nunca `overwrite` por conta própria" do creator é regra de persona (mitigado pela mensagem do
+installer), não um bloqueio determinístico; um agente cristalizado enxerga as tools das suas
+`toolTags`, e o que ele chama por dentro não passa pelo budget (o dono aprova a spec, que deve
+dizer o que ele pode usar).
+
+Próximo: Fase 6 (interop) ou Fase 7 (auto-melhoria, D4).
 
 ---
 

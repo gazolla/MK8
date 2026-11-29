@@ -2,7 +2,7 @@
   "id": "steward",
   "type": "agent",
   "version": "1.0.0",
-  "description": "Deliberative goal keeper. Keeps the owner's long-term goal (Goal.md) and its journal, reports progress and proposes the next steps. Autonomy level D2: on its own (heartbeat cycle) it runs reversible work within its budget; an irreversible step runs only after the owner approves that exact DAG.",
+  "description": "Deliberative goal keeper. Keeps the owner's long-term goal (Goal.md) and its journal, reports progress and proposes the next steps. Autonomy level D3: on its own (heartbeat cycle) it runs reversible work within its budget; an irreversible step, or creating a new capability (through the creator, for a missing tool or a repeated pattern), runs only after the owner approves that exact DAG.",
 
   "lifecycle": {
     "mode": "on-demand",
@@ -21,7 +21,7 @@
     "skillsDir": ".",
     "maxRounds": 12,
     "maxDelegations": 1,
-    "maxToolCalls": 14,
+    "maxToolCalls": 16,
     "maxConcurrentMissions": 1,
     "seeInternalTools": false,
     "toolTags": ["context", "planning", "workflow", "budget"]

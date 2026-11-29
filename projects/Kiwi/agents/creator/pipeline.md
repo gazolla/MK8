@@ -71,7 +71,9 @@ Call the capability whose description mentions **installing MK8 plugins**.
 - `name`: the plugin name (MUST match the original invocation input, NOT the `id` from plugin.json)
 - `pluginJson`: the extracted section
 - `javaFilePath`: `<name>.java`
-- `overwrite`: `true` if the original invocation input included `overwrite: true`
+- `overwrite`: `true` **only** if the original invocation input included `overwrite: true`. Never set
+  it on your own — not even after "Directory already exists": that ends the pipeline as a failure
+  ("already exists"); replacing an installed plugin is the caller's decision, not mine.
 - `smokeTest` (**tool type**): `{"capability": "<capabilities[0].name>", "input": {…}}` with a minimal **realistic** input built from `capabilities[0].inputSchema` — real-world values the API accepts (a real city such as `"Brasilia"`, a real ticker such as `"PETR4.SA"`), never placeholders like `"test"`. If the tool needs a secret from the vault (e.g. an SMTP password), omit `smokeTest`: the installer then only checks that the plugin starts and registers.
 
 The installer builds the plugin and runs the smoke gate on an isolated kernel **before** installing it. A plugin that does not compile, does not register, or answers with an error is never installed — and when `overwrite` is true the previous version stays in place.
@@ -83,7 +85,7 @@ The installer builds the plugin and runs the smoke gate on an isolated kernel **
 - `name`: the plugin name
 - `pluginJson`: the extracted section
 - `personaMd`: the extracted section
-- `overwrite`: `true` if the original invocation input included `overwrite: true`
+- `overwrite`: `true` **only** if the original invocation input included `overwrite: true`
 
 ### Step 4 — Confirm
 

@@ -7,6 +7,7 @@
 //SOURCES ../../../../kernel/interceptors/plugin/PluginConfig.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginBase.java
 //SOURCES ../../helpers/Workspace.java
+//SOURCES ../../helpers/KernelClient.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -44,7 +45,7 @@ public class BudgetPlugin {
     static final String SOURCE_ID = "budget";
     static final Object LOCK = new Object();
 
-    record Policy(Map<String, Integer> daily, List<String> capabilities) {
+    record Policy(Map<String, Integer> daily, List<String> capabilities, boolean additiveOnly) {
         boolean allows(String capability) {
             if (capabilities == null) return true;                     // no list → any capability
             for (String p : capabilities)
@@ -62,6 +63,10 @@ public class BudgetPlugin {
     static volatile Path approvalsFile = stateFile.resolveSibling("approvals.json");
     static volatile Set<String> grantors = Set.of();
     static volatile int pendingHours = 48, grantedHours = 24, keepDays = 7;
+    // Capabilities whose task creates a plugin: only a DAG with one may carry grants.
+    static volatile Set<String> creators = Set.of("agent.create");
+    // Names the kernel catalog lists now (a grant must name a capability that does not exist yet).
+    static volatile java.util.function.Supplier<Set<String>> catalogNames = BudgetPlugin::catalogFromKernel;
 
     public static void main(String[] args) throws Exception {
         KernelEvent.initLogging();
@@ -85,7 +90,8 @@ public class BudgetPlugin {
                 caps = new ArrayList<>();
                 for (JsonNode c : e.getValue().get("capabilities")) caps.add(c.asText());
             }
-            p.put(e.getKey(), new Policy(Map.copyOf(daily), caps == null ? null : List.copyOf(caps)));
+            p.put(e.getKey(), new Policy(Map.copyOf(daily), caps == null ? null : List.copyOf(caps),
+                    e.getValue().path("additiveOnly").asBoolean(false)));
         });
         policies = Map.copyOf(p);
         JsonNode a = cfg.path("approvals");
@@ -95,6 +101,11 @@ public class BudgetPlugin {
         pendingHours = a.path("pendingHours").asInt(48);
         grantedHours = a.path("grantedHours").asInt(24);
         keepDays     = a.path("keepDays").asInt(7);
+        if (a.has("creators")) {
+            Set<String> c = new HashSet<>();
+            a.path("creators").forEach(v -> c.add(v.asText()));
+            creators = Set.copyOf(c);
+        }
     }
 
     static void handle(String json, OutputStream out) throws Exception {
@@ -120,14 +131,20 @@ public class BudgetPlugin {
     static Map<String, Object> authorize(JsonNode in) throws Exception {
         String subject = in.path("subject").asText("").strip();
         if (subject.isEmpty()) throw new IllegalArgumentException("subject is required");
+        String owned = awaitingOther(subject, in.path("dag"));
+        if (owned != null) return deny(subject, owned);
         Policy policy = policies.get(subject);
         if (policy == null) return Map.of("allowed", true, "unlimited", true);
 
-        String outside = null;
-        for (JsonNode c : in.path("capabilities"))
-            if (!policy.allows(c.asText())) { outside = c.asText(); break; }
+        String overwrite = policy.additiveOnly() ? overwriting(in.path("dag")) : null;
+        if (overwrite != null) return deny(subject, overwrite);
 
         synchronized (LOCK) {
+            Set<String> learned = learned(loadApprovals(), subject);
+            String outside = null;
+            for (JsonNode c : in.path("capabilities"))
+                if (!policy.allows(c.asText()) && !learned.contains(c.asText())) { outside = c.asText(); break; }
+
             // A capability outside the allow-list passes only with the owner's approval of this
             // exact DAG: granted, unexpired, unused, same subject and same canonical hash.
             ObjectNode approval = null;
@@ -135,7 +152,7 @@ public class BudgetPlugin {
                 String approvalId = in.path("approvalId").asText("");
                 if (approvalId.isEmpty())
                     return deny(subject, "capability " + outside + " is not allowed for " + subject
-                            + " without the owner's approval (allowed: " + policy.capabilities()
+                            + " without the owner's approval (allowed: " + policy.capabilities() + (learned.isEmpty() ? "" : " + created " + learned)
                             + "); ask with budget.approval.request");
                 ObjectNode approvals = loadApprovals();
                 approval = find(approvals, approvalId);
@@ -170,6 +187,10 @@ public class BudgetPlugin {
                 ObjectNode a = find(approvals, approval.path("id").asText());
                 a.put("status", "used");
                 a.put("usedAt", now.get().toString());
+                // A creation approved with grants: the subject may use the new capability on its own.
+                var have = approvals.withObject("/learned").withArray(subject);
+                for (JsonNode g : a.path("grants"))
+                    if (!learned.contains(g.asText())) have.add(g.asText());
                 saveApprovals(approvals);
             }
             Log.rawInfo("[BUDGET] " + subject + " spent " + items.stream().map(i -> i.getKey() + "=" + i.getValue()).toList()
@@ -191,6 +212,10 @@ public class BudgetPlugin {
         if (!dag.path("tasks").isArray() || dag.path("tasks").isEmpty()) throw new IllegalArgumentException("dag with tasks is required");
         String summary = in.path("summary").asText("").strip();
         if (summary.isEmpty()) throw new IllegalArgumentException("summary is required: what will be done, in the owner's language");
+        Policy policy = policies.get(caller);
+        String overwrite = policy != null && policy.additiveOnly() ? overwriting(dag) : null;
+        if (overwrite != null) throw new IllegalArgumentException(overwrite);
+        List<String> grants = grants(dag, in.path("grants"));
         String hash = dagHash(dag);
         synchronized (LOCK) {
             ObjectNode approvals = loadApprovals();
@@ -204,12 +229,14 @@ public class BudgetPlugin {
             a.put("summary", summary);
             a.put("dagHash", hash);
             a.set("dag", dag);
+            if (!grants.isEmpty()) a.set("grants", KernelEvent.MAPPER.valueToTree(grants));
             a.put("status", "pending");
             a.put("createdAt", now.get().toString());
             a.put("expiresAt", now.get().plusSeconds(pendingHours * 3600L).toString());
             saveApprovals(approvals);
             Log.rawInfo("[BUDGET] approval " + a.path("id").asText() + " requested by " + caller + ": " + summary);
             publish("owner.notify", Map.of("text", caller + " pede sua aprovação (" + a.path("id").asText() + "): " + summary
+                    + (grants.isEmpty() ? "" : " Depois poderá usar sozinho: " + String.join(", ", grants) + ".")
                     + " — responda aprovando ou negando."), out);
             publish("approval.requested", view(a), out);
             return view(a);
@@ -263,8 +290,83 @@ public class BudgetPlugin {
         for (String f : List.of("id", "subject", "status", "summary", "createdAt", "expiresAt", "decidedAt", "note"))
             if (a.hasNonNull(f)) v.put(f, a.get(f).asText());
         v.put("approvalId", a.path("id").asText());
+        if (a.has("grants")) v.put("grants", a.get("grants"));
         v.put("dag", a.path("dag"));
         return v;
+    }
+
+    /**
+     * grants — capabilities the subject may use on its own once this approval is used: the ones
+     * the approved DAG creates. Only a DAG with a creator task may carry them, and each must be a
+     * tool.* or agent.* name the catalog does not list yet (a grant never widens access to an
+     * existing capability). An unreadable catalog refuses the grants (fail closed).
+     */
+    static List<String> grants(JsonNode dag, JsonNode requested) {
+        List<String> grants = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        if (requested.isArray()) requested.forEach(g -> names.add(g.asText("")));
+        else names.addAll(List.of(requested.asText("").split(",")));       // "a, b" from an LLM tool call
+        for (String g : names) { String n = g.strip(); if (!n.isEmpty() && !grants.contains(n)) grants.add(n); }
+        if (grants.isEmpty()) return grants;
+        boolean creates = false;
+        for (JsonNode t : dag.path("tasks")) creates |= creators.contains(t.path("capability").asText());
+        if (!creates) throw new IllegalArgumentException("grants are only for a DAG that creates a capability (" + creators + ")");
+        Set<String> existing;
+        try { existing = catalogNames.get(); }
+        catch (Exception e) { throw new IllegalArgumentException("cannot check grants against the catalog: " + e.getMessage()); }
+        for (String g : grants) {
+            if (!g.matches("(tool|agent)\\.[a-z0-9][a-z0-9._-]*"))
+                throw new IllegalArgumentException("grant " + g + " must be a tool.* or agent.* capability name");
+            if (existing.contains(g))
+                throw new IllegalArgumentException("grant " + g + " already exists: a grant is only for the new capability the DAG creates");
+        }
+        return grants;
+    }
+
+    /**
+     * A DAG another subject asked approval for (pending or granted) is that subject's to run, once:
+     * whoever relays the owner's answer (the assistant, unlimited) must not run it too.
+     */
+    static String awaitingOther(String subject, JsonNode dag) throws Exception {
+        if (dag == null || dag.isMissingNode() || dag.isNull()) return null;
+        String hash = dagHash(dag);
+        synchronized (LOCK) {
+            for (JsonNode a : loadApprovals().path("approvals"))
+                if (hash.equals(a.path("dagHash").asText()) && !subject.equals(a.path("subject").asText())
+                        && Set.of("pending", "granted").contains(a.path("status").asText()))
+                    return "this DAG is approval " + a.path("id").asText() + " of " + a.path("subject").asText()
+                            + " (" + a.path("status").asText() + "): only " + a.path("subject").asText() + " runs it";
+        }
+        return null;
+    }
+
+    /** Additive only: a task that would replace an installed plugin (overwrite: true). */
+    static String overwriting(JsonNode dag) throws Exception {
+        if (dag != null && dag.isTextual()) dag = KernelEvent.MAPPER.readTree(dag.asText());
+        if (dag == null) return null;
+        for (JsonNode t : dag.path("tasks"))
+            if (t.path("input").path("overwrite").asText("false").equalsIgnoreCase("true"))
+                return "task " + t.path("id").asText() + " would replace an existing plugin (overwrite): creation is additive only";
+        return null;
+    }
+
+    /** Capabilities a subject gained from used creation approvals. */
+    static Set<String> learned(ObjectNode approvals, String subject) {
+        Set<String> s = new LinkedHashSet<>();
+        approvals.path("learned").path(subject).forEach(c -> s.add(c.asText()));
+        return s;
+    }
+
+    static Set<String> catalogFromKernel() {
+        try {
+            var reply = KernelClient.invoke("system.capability.list", Map.of(), 10_000);
+            if (reply == null || !reply.ok()) throw new IllegalStateException("no catalog answer");
+            Set<String> names = new HashSet<>();
+            KernelEvent.MAPPER.readTree(KernelEvent.MAPPER.readTree(reply.payload()).path("result").asText("[]"))
+                    .forEach(c -> names.add(c.path("capability").asText()));
+            return names;
+        } catch (RuntimeException e) { throw e; }
+        catch (Exception e) { throw new IllegalStateException(e.getMessage(), e); }
     }
 
     static ObjectNode find(ObjectNode approvals, String id) {
@@ -317,13 +419,21 @@ public class BudgetPlugin {
     static Map<String, Object> status(String subject) throws Exception {
         synchronized (LOCK) {
             ObjectNode state = load();
+            ObjectNode approvals = loadApprovals();
             Map<String, Object> subjects = new LinkedHashMap<>();
             for (var e : new TreeMap<>(policies).entrySet()) {
                 if (subject != null && !subject.isBlank() && !subject.equals(e.getKey())) continue;
                 Map<String, Object> s = new LinkedHashMap<>();
                 s.put("daily", e.getValue().daily());
                 s.put("usedToday", state.path("used").path(e.getKey()));
-                s.put("capabilities", e.getValue().capabilities() == null ? "any" : e.getValue().capabilities());
+                Set<String> learned = learned(approvals, e.getKey());
+                if (e.getValue().capabilities() == null) s.put("capabilities", "any");
+                else {
+                    List<String> caps = new ArrayList<>(e.getValue().capabilities());
+                    learned.forEach(c -> { if (!caps.contains(c)) caps.add(c); });
+                    s.put("capabilities", caps);
+                }
+                if (!learned.isEmpty()) s.put("created", learned);
                 subjects.put(e.getKey(), s);
             }
             return Map.of("date", state.path("date").asText(), "subjects", subjects,

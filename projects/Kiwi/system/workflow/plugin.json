@@ -48,6 +48,24 @@
       "tags": ["workflow", "awareness"]
     },
     {
+      "name": "system.workflow.patterns",
+      "description": "Repeated work: sequences of capabilities (DAGs of 2+ tasks) that finished DONE at least minCount times in the last 7 days, most repeated first, each with its count, submitters, workflow ids and the latest DAG as an example. A pattern repeated often is a candidate to become one reusable capability.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.system.workflow.patterns",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "optional": ["originAgent", "minCount"],
+        "properties": {
+          "originAgent": { "type": "string", "description": "Only DAGs submitted by this plugin id (omit for all)" },
+          "minCount":    { "type": "integer", "description": "Minimum repetitions (default 3, at least 2)" }
+        }
+      },
+      "outputSchema": { "properties": { "result": { "type": "string" } } },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": ["workflow", "awareness"]
+    },
+    {
       "name": "system.workflow.cancel",
       "description": "Cancel a running workflow by workflowId. Tasks not yet finished are skipped; results of tasks already running are ignored.",
       "version": "1.0.0",
@@ -70,6 +88,7 @@
     "capability.system.workflow.submit",
     "capability.system.workflow.status",
     "capability.system.workflow.cancel",
+    "capability.system.workflow.patterns",
     "workflow.cancel",
     "capability.bid.request"
   ],

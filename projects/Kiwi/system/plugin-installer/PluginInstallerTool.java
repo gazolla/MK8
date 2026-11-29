@@ -160,7 +160,8 @@ public class PluginInstallerTool {
         Path destDir = resolveDestination(kiwiRoot, req.type(), req.name());
         if (Files.exists(destDir) && !req.overwrite())
             throw new IllegalStateException("Directory already exists: " + relative(kiwiRoot, destDir)
-                + " — pass overwrite:true to reinstall");
+                + " — it is installed and was not replaced. Replacing it needs overwrite:true in the original"
+                + " request; do not retry with overwrite on your own: report that the plugin already exists");
 
         // 2 — Stage next to the destination (same depth → relative //SOURCES keep resolving)
         String stamp   = req.name() + "-" + System.currentTimeMillis();

@@ -221,7 +221,7 @@ LogStorm opens a live dashboard window with an animated event bus. It exercises 
 | Idempotency | Retries with the same `correlationId` are answered from cache; capabilities declaring `"idempotent": true` also share one execution across callers (key = name + canonical input), each caller answered under its own `correlationId` | `IdempotencyInterceptor` |
 | Workflows | Durable (SQLite WAL); on restart, finished tasks keep their outputs and an interrupted task re-runs only if idempotent or `retryTask` — otherwise it fails, so side effects never repeat; late answers are ignored; one engine per database (OS lock on `<db>.lock`, freed when the process dies) | Kiwi `system/workflow` |
 | Single voice | A workflow's outcome is told to the user by the agent that submitted it (`eventTriggers`), in the same conversation history | `agent/` + Kiwi `assistant` |
-| Bounded autonomy | Background work only while a goal is active and within a daily budget; only allow-listed (reversible) capabilities, anything else only with the owner's approval of that exact DAG, once; one writer per file (later DAGs wait); the limits are enforced by the engine and the heartbeat, not by the agent; the agent cannot re-enable its own paused goal; identity files are saved with optimistic versions | Kiwi `system/budget`, `system/heartbeat`, `system/context` |
+| Bounded autonomy | Background work only while a goal is active and within a daily budget; only allow-listed (reversible) capabilities, anything else only with the owner's approval of that exact DAG, once; one writer per file (later DAGs wait); new capabilities only through an approved, additive creation (no overwrite), and only the new name is granted; the limits are enforced by the engine and the heartbeat, not by the agent; the agent cannot re-enable its own paused goal; identity files are saved with optimistic versions | Kiwi `system/budget`, `system/heartbeat`, `system/context` |
 
 ---
 
@@ -291,7 +291,7 @@ MK8/
 │   │   ├── system/                      # budget, console, context, dashboard, heartbeat, telegram, vault, workflow, plugin-installer
 │   │   ├── helpers/                     # Workspace, KernelClient, SecretClient (shared via //SOURCES)
 │   │   ├── dev/                         # Dev, Stop, Health, DevClient
-│   │   └── docs/steward-design.md       # Steward design and roadmap (Phases 0–4 done)
+│   │   └── docs/steward-design.md       # Steward design and roadmap (Phases 0–5 done)
 │   │
 │   ├── Agents/ · BlackboardProject/ · SupervisorProject/   # Smaller demos
 │   │

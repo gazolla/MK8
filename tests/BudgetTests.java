@@ -34,6 +34,10 @@ public class BudgetTests {
         test("approval: only grantors decide; the asker cannot",       BudgetTests::approvalGrantors);
         test("approval: covers that exact DAG, once",                   BudgetTests::approvalExactOnce);
         test("approval: denied and expired ones never pass",            BudgetTests::approvalDeniedExpired);
+        test("creation: a used approval grants the new capability",     BudgetTests::creationGrants);
+        test("creation: grants only for new names in a creation DAG",   BudgetTests::creationGrantRules);
+        test("creation: additive only (overwrite refused)",             BudgetTests::creationAdditiveOnly);
+        test("approval: only the asker runs its DAG (not the relayer)", BudgetTests::onlyAskerRuns);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -77,7 +81,7 @@ public class BudgetTests {
             JsonNode r = authorize("steward", "{\"workflow\":1}", "[\"agent.research\",\"" + irreversible + "\"]");
             check(!r.path("allowed").asBoolean() && r.path("reason").asText().contains(irreversible), irreversible + " refused: " + r);
         }
-        var p = new BudgetPlugin.Policy(java.util.Map.of(), java.util.List.of("tool.search.*"));
+        var p = new BudgetPlugin.Policy(java.util.Map.of(), java.util.List.of("tool.search.*"), false);
         check(p.allows("tool.search.query"), "wildcard prefix matches");
         check(!p.allows("tool.wikipedia.lookup"), "wildcard does not widen to other tools");
     }
@@ -170,6 +174,72 @@ public class BudgetTests {
                 "an unused grant expires after 24h");
         BudgetPlugin.now = java.time.Instant::now;
         check(!pending.isEmpty(), "ids");
+    }
+
+    static final String CREATE_DAG = "{\"tasks\":[{\"id\":\"create\",\"capability\":\"agent.create\",\"input\":{\"type\":\"tool\",\"name\":\"crypto-report-tool\",\"spec\":\"tool.crypto.report\"}}]}";
+    static final String USE_DAG = "{\"tasks\":[{\"id\":\"r\",\"capability\":\"tool.crypto.report\",\"input\":{\"coin\":\"btc\"}}]}";
+
+    static void creationGrants() throws Exception {
+        fresh();
+        BudgetPlugin.catalogNames = () -> java.util.Set.of("tool.crypto.quote", "agent.research");
+        JsonNode before = authorizeDag("steward", USE_DAG, null);
+        check(!before.path("allowed").asBoolean(), "the new tool needs approval before it exists: " + before);
+        var bus = new ByteArrayOutputStream();
+        JsonNode a = ok(callAs("approval.request", "steward",
+                "{\"dag\":" + CREATE_DAG + ",\"summary\":\"Criar relatório de cripto\",\"grants\":\"tool.crypto.report\"}", bus));
+        check(a.path("grants").toString().contains("tool.crypto.report"), "grants kept on the request: " + a);
+        check(published(bus, "owner.notify").contains("tool.crypto.report"), "the owner is told what will be granted");
+        String id = a.path("approvalId").asText();
+        check(!authorizeDag("steward", USE_DAG, null).path("allowed").asBoolean(), "a pending grant gives nothing");
+        ok(callAs("approval.decide", "assistant", "{\"approvalId\":\"" + id + "\",\"decision\":\"grant\"}", null));
+        check(!authorizeDag("steward", USE_DAG, null).path("allowed").asBoolean(), "granted but not yet run: still nothing");
+        check(authorizeDag("steward", CREATE_DAG, id).path("allowed").asBoolean(), "the creation runs with its approval");
+        JsonNode after = authorizeDag("steward", USE_DAG, null);
+        check(after.path("allowed").asBoolean(), "the created capability is now allowed on its own: " + after);
+        JsonNode s = ok(call("status", "{\"subject\":\"steward\"}")).path("subjects").path("steward");
+        check(s.path("created").toString().contains("tool.crypto.report") && s.path("capabilities").toString().contains("tool.crypto.report"),
+                "status shows it: " + s);
+        check(!authorizeDag("steward", MAIL_DAG, null).path("allowed").asBoolean(), "nothing else was widened");
+        check(authorizeDag("assistant", USE_DAG, null).path("allowed").asBoolean(), "other subjects unaffected");
+    }
+
+    static void creationGrantRules() throws Exception {
+        fresh();
+        BudgetPlugin.catalogNames = () -> java.util.Set.of("tool.email.send");
+        JsonNode r = callAs("approval.request", "steward", "{\"dag\":" + MAIL_DAG + ",\"summary\":\"x\",\"grants\":\"tool.new.thing\"}", null);
+        check(r.path("type").asText().equals("capability.error") && r.toString().contains("creates"), "no grants without a creation task: " + r);
+        r = callAs("approval.request", "steward", "{\"dag\":" + CREATE_DAG + ",\"summary\":\"x\",\"grants\":\"tool.email.send\"}", null);
+        check(r.path("type").asText().equals("capability.error") && r.toString().contains("already exists"), "an existing capability is never granted: " + r);
+        r = callAs("approval.request", "steward", "{\"dag\":" + CREATE_DAG + ",\"summary\":\"x\",\"grants\":\"system.plugin.stop\"}", null);
+        check(r.path("type").asText().equals("capability.error") && r.toString().contains("tool.* or agent.*"), "only tool.*/agent.* names: " + r);
+        BudgetPlugin.catalogNames = () -> { throw new IllegalStateException("kernel down"); };
+        r = callAs("approval.request", "steward", "{\"dag\":" + CREATE_DAG + ",\"summary\":\"x\",\"grants\":[\"tool.crypto.report\"]}", null);
+        check(r.path("type").asText().equals("capability.error") && r.toString().contains("catalog"), "no catalog → grants refused: " + r);
+        BudgetPlugin.catalogNames = () -> java.util.Set.of();
+        check(ok(callAs("approval.request", "steward", "{\"dag\":" + CREATE_DAG + ",\"summary\":\"x\",\"grants\":[\"tool.crypto.report\"]}", null))
+                .path("grants").size() == 1, "array form accepted");
+    }
+
+    static void onlyAskerRuns() throws Exception {
+        fresh();
+        String id = request(MAIL_DAG);
+        check(!authorizeDag("assistant", MAIL_DAG, null).path("allowed").asBoolean(), "pending: the assistant may not run it");
+        ok(callAs("approval.decide", "assistant", "{\"approvalId\":\"" + id + "\",\"decision\":\"grant\"}", null));
+        JsonNode r = authorizeDag("assistant", MAIL_DAG, null);
+        check(!r.path("allowed").asBoolean() && r.path("reason").asText().contains("only steward"), "granted: still the steward's: " + r);
+        check(authorizeDag("steward", MAIL_DAG, id).path("allowed").asBoolean(), "the steward runs it");
+        check(authorizeDag("assistant", MAIL_DAG, null).path("allowed").asBoolean(), "once used, the DAG is anyone's again");
+    }
+
+    static void creationAdditiveOnly() throws Exception {
+        fresh();
+        BudgetPlugin.catalogNames = () -> java.util.Set.of();
+        String overwrite = CREATE_DAG.replace("\"type\":\"tool\"", "\"type\":\"tool\",\"overwrite\":true");
+        JsonNode r = callAs("approval.request", "steward", "{\"dag\":" + overwrite + ",\"summary\":\"substituir\"}", null);
+        check(r.path("type").asText().equals("capability.error") && r.toString().contains("additive"), "request refused: " + r);
+        JsonNode a = authorizeDag("steward", overwrite, null);
+        check(!a.path("allowed").asBoolean() && a.path("reason").asText().contains("additive"), "authorize refuses it too: " + a);
+        check(authorizeDag("assistant", overwrite, null).path("allowed").asBoolean(), "a subject without additiveOnly may");
     }
 
     static String request(String dag) throws Exception {

@@ -48,6 +48,7 @@ public class WorkflowTests {
         test("lease: a DAG writing a held file waits, then runs",            WorkflowTests::leaseQueues);
         test("lease: queued workflows survive a restart",                    WorkflowTests::leaseSurvivesRestart);
         test("lease: resources are inferred and normalized",                 WorkflowTests::resourceInference);
+        test("patterns: a sequence done 3 times is reported, once",         WorkflowTests::repeatedPatterns);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -278,6 +279,34 @@ public class WorkflowTests {
         try (WorkflowStore again = WorkflowStore.open(db)) {
             check(again.statuses() != null, "database usable again once the first engine closed it");
         }
+    }
+
+    static void repeatedPatterns() throws Exception {
+        var bus = freshEngine();
+        String report = "{\"tasks\":[{\"id\":\"q\",\"capability\":\"tool.crypto.quote\",\"input\":{\"coin\":\"%s\"}},"
+                + "{\"id\":\"w\",\"capability\":\"agent.write\",\"dependsOn\":[\"q\"]}]}";
+        var store = WorkflowEngine.store;
+        for (int i = 0; i < 3; i++)
+            store.createWorkflow("wf-r" + i, "c" + i, "s1", i == 2 ? "assistant" : "steward", "DONE", report.formatted("btc" + i), List.of("q", "w"));
+        store.createWorkflow("wf-e", "ce", "s1", "steward", "ERROR", report.formatted("x"), List.of("q", "w"));      // failed: not counted
+        for (int i = 0; i < 4; i++)                                                                                  // one task: not a pattern
+            store.createWorkflow("wf-s" + i, "cs" + i, "s1", "steward", "DONE", "{\"tasks\":[{\"id\":\"r\",\"capability\":\"agent.research\"}]}", List.of("r"));
+        store.createWorkflow("wf-o", "co", "s1", "steward", "DONE",
+                "{\"tasks\":[{\"id\":\"r\",\"capability\":\"agent.research\"},{\"id\":\"w\",\"capability\":\"agent.write\"}]}", List.of("r", "w"));
+
+        WorkflowEngine.handle(json(KernelEvent.withCorrelation("capability.system.workflow.patterns",
+                "{\"name\":\"system.workflow.patterns\",\"input\":{}}", "steward", "pat", "s1")), bus);
+        JsonNode list = KernelEvent.MAPPER.readTree(KernelEvent.MAPPER.readTree(events(bus).stream()
+                .filter(e -> "pat".equals(e.path("correlationId").asText())).findFirst().orElseThrow()
+                .path("payload").asText()).path("result").asText());
+        check(list.size() == 1, "only the 2-task sequence done 3 times: " + list);
+        JsonNode p = list.get(0);
+        check(p.path("signature").asText().equals("tool.crypto.quote -> agent.write") && p.path("count").asInt() == 3, "signature and count: " + p);
+        check(p.path("submitters").toString().contains("assistant") && p.path("submitters").toString().contains("steward"), "any submitter counts: " + p);
+        check(p.path("exampleDag").toString().contains("btc2"), "the latest DAG is the example: " + p);
+
+        check(WorkflowEngine.patterns(store.done(), "steward", 3).isEmpty(), "only 2 by the steward alone");
+        check(WorkflowEngine.patterns(store.done(), "steward", 2).size() == 1, "minCount lowers the bar");
     }
 
     // ── Engine driving ────────────────────────────────────────────────────────

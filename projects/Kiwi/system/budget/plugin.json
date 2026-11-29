@@ -9,6 +9,7 @@
     "policies": {
       "steward": {
         "daily": { "cycle": 12, "workflow": 4, "tasks": 16 },
+        "additiveOnly": true,
         "capabilities": [
           "agent.research",
           "tool.search.query",
@@ -22,6 +23,7 @@
     },
     "approvals": {
       "grantors": ["assistant"],
+      "creators": ["agent.create"],
       "pendingHours": 48,
       "grantedHours": 24,
       "keepDays": 7
@@ -71,15 +73,17 @@
     },
     {
       "name": "budget.approval.request",
-      "description": "Ask the owner to approve one DAG you may not run on your own (it uses capabilities outside your allow-list, e.g. irreversible ones: send, write files, install, spend). summary: what will be done and why, in the owner's language. The owner is notified; check later with budget.approval.list. Once granted, submit exactly the same DAG with its approvalId.",
+      "description": "Ask the owner to approve one DAG you may not run on your own (it uses capabilities outside your allow-list, e.g. irreversible ones: send, write files, install, spend, create a capability). summary: what will be done and why, in the owner's language. For a DAG that creates a new capability (agent.create), grants names the capability it will add: once the approved DAG runs, you may use it on your own. The owner is notified; check later with budget.approval.list. Once granted, submit exactly the same DAG with its approvalId.",
       "version": "1.0.0",
       "triggerEvent": "capability.budget.approval.request",
       "replyEvent": "capability.result",
       "inputSchema": {
         "required": ["dag", "summary"],
+        "optional": ["grants"],
         "properties": {
           "dag":     { "type": "object", "description": "The DAG to approve ({tasks:[...]})" },
-          "summary": { "type": "string", "description": "What will be done and why" }
+          "summary": { "type": "string", "description": "What will be done and why" },
+          "grants":  { "type": "string", "description": "Creation DAGs only: the new capability name(s), comma-separated (tool.* or agent.*, not yet in the catalog), that you may use afterwards" }
         }
       },
       "outputSchema": { "properties": { "result": { "type": "object" } } },

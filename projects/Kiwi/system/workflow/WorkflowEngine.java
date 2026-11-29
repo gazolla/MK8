@@ -131,6 +131,7 @@ public class WorkflowEngine {
     static final long                       LOCK_WAIT_MS   = 10_000;   // a restart may overlap the old process' exit
     static final int                        STATUS_OUTPUT_MAX = 2000;  // per task, in system.workflow.status
     static final String                     BUDGET_CAP     = "budget.authorize";
+    static final int                        PATTERN_MIN_COUNT = 3;     // system.workflow.patterns default
     // Asks the budget whether the submitter may run this DAG (and spends it); null = allowed,
     // otherwise the reason. Tests replace it; see authorizeByBudget.
     interface Gate { String check(String subject, JsonNode dag, String approvalId); }
@@ -165,6 +166,7 @@ public class WorkflowEngine {
             case "capability.system.workflow.submit" -> handleSubmit(event, out);
             case "capability.system.workflow.status" -> handleStatus(event, out);
             case "capability.system.workflow.cancel" -> handleCancelCapability(event, out);
+            case "capability.system.workflow.patterns" -> handlePatterns(event, out);
             case "workflow.cancel"                    -> handleCancel(event, out);
             case "capability.result"                  -> handleTaskResult(event, out, false);
             case "capability.error"                   -> handleTaskResult(event, out, true);
@@ -887,6 +889,52 @@ public class WorkflowEngine {
         d.put("originAgent", row.originAgent() != null ? row.originAgent() : "");
         d.put("tasks", tasks);
         return d;
+    }
+
+    // ── patterns ──────────────────────────────────────────────────────────────
+
+    static void handlePatterns(KernelEvent event, OutputStream out) throws Exception {
+        JsonNode input = KernelEvent.MAPPER.readTree(event.payload());
+        if (input.has("input")) input = input.get("input");
+        String origin = input.path("originAgent").asText("").strip();
+        int minCount = Math.max(2, input.path("minCount").asInt(PATTERN_MIN_COUNT));
+        String result = KernelEvent.MAPPER.writeValueAsString(patterns(store.done(), origin, minCount));
+        PluginBase.publish(KernelEvent.withCorrelation("capability.result",
+                KernelEvent.MAPPER.writeValueAsString(Map.of("result", result)),
+                SOURCE_ID, event.correlationId(), event.sessionId()), out);
+    }
+
+    /**
+     * Sequences of capabilities that finished DONE at least {@code minCount} times among the
+     * retained workflows (7 days), most repeated first. A sequence is the DAG's task capabilities
+     * in order; one-task DAGs are not a pattern (the capability already exists). Each pattern
+     * carries the latest DAG as an example — what a reusable capability would replace.
+     */
+    static List<Map<String, Object>> patterns(List<WorkflowStore.WorkflowRow> done, String origin, int minCount) {
+        Map<String, List<WorkflowStore.WorkflowRow>> bySignature = new LinkedHashMap<>();
+        for (var row : done) {
+            if (!origin.isEmpty() && !origin.equals(row.originAgent())) continue;
+            try {
+                List<String> caps = new ArrayList<>();
+                KernelEvent.MAPPER.readTree(row.dagJson()).path("tasks").forEach(t -> caps.add(t.path("capability").asText()));
+                if (caps.size() < 2) continue;
+                bySignature.computeIfAbsent(String.join(" -> ", caps), k -> new ArrayList<>()).add(row);
+            } catch (Exception ignored) { /* unreadable DAG: not a pattern */ }
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        bySignature.forEach((signature, rows) -> {
+            if (rows.size() < minCount) return;
+            var latest = rows.get(rows.size() - 1);
+            Map<String, Object> p = new LinkedHashMap<>();
+            p.put("signature", signature);
+            p.put("count", rows.size());
+            p.put("submitters", rows.stream().map(r -> r.originAgent() == null ? "" : r.originAgent()).distinct().toList());
+            p.put("workflowIds", rows.stream().map(WorkflowStore.WorkflowRow::workflowId).toList());
+            try { p.put("exampleDag", KernelEvent.MAPPER.readTree(latest.dagJson())); } catch (Exception ignored) {}
+            out.add(p);
+        });
+        out.sort(Comparator.comparingInt((Map<String, Object> p) -> (int) p.get("count")).reversed());
+        return out;
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────

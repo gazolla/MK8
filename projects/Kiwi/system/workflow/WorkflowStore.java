@@ -204,6 +204,11 @@ final class WorkflowStore implements AutoCloseable {
         return rows("status='WAITING'", null);
     }
 
+    /** Workflows that finished DONE, oldest first — what a repeated pattern is looked for in. */
+    synchronized List<WorkflowRow> done() throws SQLException {
+        return rows("status='DONE'", null);
+    }
+
     /** One workflow with its tasks (any status), if the store still has it. */
     synchronized Optional<WorkflowRow> find(String workflowId) throws SQLException {
         return rows("workflow_id=?", workflowId).stream().findFirst();
