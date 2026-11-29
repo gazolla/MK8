@@ -29,6 +29,11 @@ public class BudgetTests {
         test("capabilities outside the allow-list are refused",         BudgetTests::allowList);
         test("usage resets on a new day and survives a restart",        BudgetTests::newDayAndRestart);
         test("status shows limits, usage and allowed capabilities",     BudgetTests::status);
+        test("approval: request notifies the owner, is deduplicated",   BudgetTests::approvalRequest);
+        test("approval: outside the allow-list needs a granted approval", BudgetTests::approvalNeeded);
+        test("approval: only grantors decide; the asker cannot",       BudgetTests::approvalGrantors);
+        test("approval: covers that exact DAG, once",                   BudgetTests::approvalExactOnce);
+        test("approval: denied and expired ones never pass",            BudgetTests::approvalDeniedExpired);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -99,20 +104,118 @@ public class BudgetTests {
         check(s.path("capabilities").toString().contains("agent.research"), "allow-list shown");
     }
 
+    static final String MAIL_DAG = "{\"tasks\":[{\"id\":\"m\",\"capability\":\"tool.email.send\",\"input\":{\"emaildestino\":\"dono@example.com\",\"titulo\":\"Post\"}}]}";
+
+    static void approvalRequest() throws Exception {
+        fresh();
+        var bus = new ByteArrayOutputStream();
+        JsonNode a = ok(callAs("approval.request", "steward", "{\"dag\":" + MAIL_DAG + ",\"summary\":\"Enviar o post por e-mail\"}", bus));
+        check(a.path("status").asText().equals("pending") && a.path("subject").asText().equals("steward"), "pending for the asker: " + a);
+        String notify = published(bus, "owner.notify");
+        check(notify.contains("Enviar o post por e-mail") && notify.contains(a.path("approvalId").asText()), "owner notified: " + notify);
+        JsonNode again = ok(callAs("approval.request", "steward", "{\"dag\":" + MAIL_DAG + ",\"summary\":\"outra vez\"}", null));
+        check(again.path("approvalId").asText().equals(a.path("approvalId").asText()), "same pending DAG → same request");
+        check(ok(callAs("approval.list", "assistant", "{\"status\":\"pending\"}", null)).size() == 1, "one pending");
+    }
+
+    static void approvalNeeded() throws Exception {
+        fresh();
+        JsonNode r = authorizeDag("steward", MAIL_DAG, null);
+        check(!r.path("allowed").asBoolean() && r.path("reason").asText().contains("approval"), "needs approval: " + r);
+    }
+
+    static void approvalGrantors() throws Exception {
+        fresh();
+        String id = request(MAIL_DAG);
+        JsonNode self = callAs("approval.decide", "steward", "{\"approvalId\":\"" + id + "\",\"decision\":\"grant\"}", null);
+        check(self.path("type").asText().equals("capability.error"), "the steward cannot approve itself: " + self);
+        var bus = new ByteArrayOutputStream();
+        JsonNode d = ok(callAs("approval.decide", "assistant", "{\"approvalId\":\"" + id + "\",\"decision\":\"grant\"}", bus));
+        check(d.path("status").asText().equals("granted"), "granted: " + d);
+        check(published(bus, "approval.decided").contains("granted"), "approval.decided published");
+        check(callAs("approval.decide", "assistant", "{\"approvalId\":\"" + id + "\",\"decision\":\"deny\"}", null)
+                .path("type").asText().equals("capability.error"), "decided only once");
+    }
+
+    static void approvalExactOnce() throws Exception {
+        fresh();
+        String id = request(MAIL_DAG);
+        ok(callAs("approval.decide", "assistant", "{\"approvalId\":\"" + id + "\",\"decision\":\"grant\"}", null));
+        String other = MAIL_DAG.replace("Post", "Outro assunto");
+        JsonNode r = authorizeDag("steward", other, id);
+        check(!r.path("allowed").asBoolean() && r.path("reason").asText().contains("differs"), "another DAG refused: " + r);
+        JsonNode reordered = KernelEvent.MAPPER.readTree("{\"tasks\":[{\"input\":{\"titulo\":\"Post\",\"emaildestino\":\"dono@example.com\"},\"capability\":\"tool.email.send\",\"id\":\"m\"}]}");
+        r = authorizeDag("steward", reordered.toString(), id);
+        check(r.path("allowed").asBoolean(), "the same DAG, keys reordered, passes: " + r);
+        r = authorizeDag("steward", MAIL_DAG, id);
+        check(!r.path("allowed").asBoolean() && r.path("reason").asText().contains("used"), "one execution only: " + r);
+        check(authorizeDag("researcher", MAIL_DAG, null).path("allowed").asBoolean(), "a subject without a policy needs no approval");
+    }
+
+    static void approvalDeniedExpired() throws Exception {
+        fresh();
+        String denied = request(MAIL_DAG);
+        ok(callAs("approval.decide", "assistant", "{\"approvalId\":\"" + denied + "\",\"decision\":\"deny\"}", null));
+        check(authorizeDag("steward", MAIL_DAG, denied).path("reason").asText().contains("denied"), "denied never passes");
+        var t0 = java.time.Instant.parse("2026-11-29T10:00:00Z");
+        BudgetPlugin.now = () -> t0;
+        String pending = request(MAIL_DAG.replace("Post", "P2"));
+        BudgetPlugin.now = () -> t0.plusSeconds(49 * 3600);
+        check(ok(callAs("approval.list", "assistant", "{\"status\":\"expired\"}", null)).size() == 1, "pending expired after 48h");
+        BudgetPlugin.now = () -> t0;
+        String granted = request(MAIL_DAG.replace("Post", "P3"));
+        ok(callAs("approval.decide", "assistant", "{\"approvalId\":\"" + granted + "\",\"decision\":\"grant\"}", null));
+        BudgetPlugin.now = () -> t0.plusSeconds(25 * 3600);
+        check(authorizeDag("steward", MAIL_DAG.replace("Post", "P3"), granted).path("reason").asText().contains("expired"),
+                "an unused grant expires after 24h");
+        BudgetPlugin.now = java.time.Instant::now;
+        check(!pending.isEmpty(), "ids");
+    }
+
+    static String request(String dag) throws Exception {
+        return ok(callAs("approval.request", "steward", "{\"dag\":" + dag + ",\"summary\":\"teste\"}", null)).path("approvalId").asText();
+    }
+
+    static JsonNode authorizeDag(String subject, String dag, String approvalId) throws Exception {
+        JsonNode d = KernelEvent.MAPPER.readTree(dag);
+        var caps = KernelEvent.MAPPER.createArrayNode();
+        d.path("tasks").forEach(t -> caps.add(t.path("capability").asText()));
+        var in = KernelEvent.MAPPER.createObjectNode();
+        in.put("subject", subject);
+        in.set("spend", KernelEvent.MAPPER.readTree("{\"workflow\":1,\"tasks\":1}"));
+        in.set("capabilities", caps);
+        in.set("dag", d);
+        if (approvalId != null) in.put("approvalId", approvalId);
+        return ok(call("authorize", in.toString()));
+    }
+
+    static String published(ByteArrayOutputStream bus, String type) throws Exception {
+        var in = new ByteArrayInputStream(bus.toByteArray());
+        for (String f; (f = KernelEvent.readFrame(in)) != null; ) {
+            JsonNode e = KernelEvent.MAPPER.readTree(f);
+            if (e.path("type").asText().equals(type)) return e.path("payload").asText();
+        }
+        return "";
+    }
+
     // ── Driving the plugin ────────────────────────────────────────────────────
 
     static void fresh() throws Exception {
         BudgetPlugin.stateFile = Files.createTempDirectory("mk8budget").resolve("budget.json");
+        BudgetPlugin.approvalsFile = BudgetPlugin.stateFile.resolveSibling("approvals.json");
     }
 
     static JsonNode authorize(String subject, String spend, String caps) throws Exception {
         return ok(call("authorize", "{\"subject\":\"" + subject + "\",\"spend\":" + spend + ",\"capabilities\":" + caps + "}"));
     }
 
-    static JsonNode call(String op, String input) throws Exception {
-        var bus = new ByteArrayOutputStream();
+    static JsonNode call(String op, String input) throws Exception { return callAs(op, "engine", input, null); }
+
+    /** Invokes budget.{op} as {@code caller}; {@code bus} (optional) receives everything published. */
+    static JsonNode callAs(String op, String caller, String input, ByteArrayOutputStream bus) throws Exception {
+        if (bus == null) bus = new ByteArrayOutputStream();
         BudgetPlugin.handle(KernelEvent.MAPPER.writeValueAsString(KernelEvent.withCorrelation("capability.budget." + op,
-                "{\"name\":\"budget." + op + "\",\"input\":" + input + "}", "engine", "c1", "s1")), bus);
+                "{\"name\":\"budget." + op + "\",\"input\":" + input + "}", caller, "c1", "s1")), bus);
         var in = new ByteArrayInputStream(bus.toByteArray());
         for (String f; (f = KernelEvent.readFrame(in)) != null; ) {
             JsonNode e = KernelEvent.MAPPER.readTree(f);

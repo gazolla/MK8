@@ -53,12 +53,13 @@ Steward é construído **100% dentro de `projects/Kiwi/`**, sem tocar `kernel/` 
 - Regra (docs/CREATE_AGENT.md): todo agente que enxerga `system.workflow.submit` precisa declarar os triggers de `workflow.dag.*`, senão o resultado dos seus DAGs não chega a ninguém. Repetir os de `partial`/`error` no Steward.
 - Ao submeter um DAG, o Steward deve usar a sua sessão (`steward-<goalId>`) — é ela que volta no `sessionId` do resultado.
 
-### 0.2 Implementado (Fases 0 a 3 — nov/2026)
+### 0.2 Implementado (Fases 0 a 4 — nov/2026)
 
 | Fase | O que existe | Onde |
 |---|---|---|
 | **0** | `mind/` criado sob demanda (fora do git; `MK8_MIND_DIR`); templates em `system/context/templates/` (o `Soul.md` é um **rascunho não ratificado**); system plugin `context` com `context.status` (inclui o perfil do dono), `context.load`, `context.save`; donos por arquivo (Soul/User → assistant, Goal/Journal → steward); Soul só salvo com `ratified: true`; Journal só acrescenta; assistant faz a configuração guiada, responde identidade pelo Soul e grava preferências no User | `system/context/`, `agents/assistant/mind.md` |
 | **2** | memória pesquisável **dentro do `context`** (não um plugin `memory` à parte — ver nota): cada entrada do Journal é indexada em SQLite FTS5 (`mind/memory.db`) no mesmo passo e sob o mesmo lock; o índice é reconstruído do Journal.md se as contagens divergirem; `context.search {query, k}` (acentos ignorados, prefixos, bm25); escopo `summary` (Summary.md, só o steward, até 4000 caracteres, marca quantas entradas cobre); `context.status` informa `journal.unsummarized`; steward ganha `reflect` e um SENSE fixo e limitado (goal + summary + 5 entradas + busca), refletindo antes quando há 10+ entradas não resumidas | `system/context/` (`MemoryIndex.java`), `agents/steward/` |
+| **4** | **Aprovação** no mesmo gate do budget: capability fora da lista só passa com `approvalId` de uma aprovação *concedida* daquele DAG exato (hash canônico), uma vez, em 24 h, dentro dos limites; `budget.approval.request/list/decide` (decide só para `grantors` = assistant: o steward nunca se aprova); pedidos expiram em 48 h; o dono é avisado por `owner.notify` (Telegram para os usuários permitidos, console). **Escritor único** no engine: recursos = `dag.resources` + campos `path/file/filename/target/dest`; um DAG que precisa de recurso de um workflow RUNNING fica `WAITING` (persistido, sobrevive a restart) e começa quando o outro termina. Steward D2: passo irreversível vira pedido de aprovação; `approval.decided` (silencioso) ou o próximo ciclo submete o DAG aprovado | `system/budget/`, `system/workflow/`, `system/telegram/`, `system/console/`, `agents/steward/`, `agents/assistant/mind.md` |
 | **3** | `system/heartbeat` (persistente): a cada intervalo, `context.status` → sem objetivo ativo nada acontece; `budget.authorize` 1 `cycle` → negado ou indisponível, nada; senão **invoca** `agent.steward {action: cycle}` (o kernel sobe o agente on-demand — um evento `steward.tick` se perderia com o agente parado), sem sobrepor ciclos. `system/budget`: limites diários e lista de capabilities por sujeito (steward: 12 ciclos, 4 workflows, 16 tarefas, só capabilities reversíveis). O **engine** consulta o budget antes de aceitar qualquer DAG (genérico, via catálogo; fail closed) — o limite não depende do LLM. `system.workflow.status {id}` devolve as saídas das tarefas (o ciclo seguinte avalia o que o agente parado perdeu). Steward D1: `cycle` submete 1 workflow reversível, `eventTriggers` silenciosos fazem o EVALUATE. Proteções achadas no teste ao vivo: versão otimista nos saves de arquivo inteiro, `ref` idempotente no Journal, e o `Status:` do Goal como interruptor só do dono (`context.goal.status`, pelo assistant) | `system/heartbeat/`, `system/budget/`, `system/workflow/`, `system/context/`, `agents/steward/` |
 | **1** | persona `agents/steward/` com `agent.steward {action: set_goal\|status\|propose}`; enxerga só `context` + `planning` (não alcança `system.workflow.submit`); `propose` usa o planner e devolve o plano em texto, registrado no Journal como `proposta` | `agents/steward/` |
 
@@ -94,7 +95,18 @@ do steward. Revalidado: a tentativa do steward de reativar foi recusada e a paus
 > chegam por evento quando o steward está vivo e, quando não está, pelo `system.workflow.status`
 > no ciclo seguinte (estado durável, não evento).
 
-Próximo: Fase 4 (execução irreversível com aprovação, D2).
+Fase 4, verificado com LLM real: o ciclo pediu aprovação para escrever o rascunho do post 3
+(em vez de executar); "tem algo esperando minha aprovação?" → o assistant listou o pedido;
+"aprovo" → `granted`; o ciclo seguinte submeteu o mesmo DAG com o `approvalId` (o hash bateu),
+3 tarefas rodaram, os arquivos foram gravados, a aprovação ficou `used` e o Journal ligou
+tentativa/resultado à aprovação. Um segundo pedido (post 4) foi negado pelo chat → `denied`,
+nada executado, `decisao` jornalizada, sem novo pedido. Defeito achado no teste: o
+`system.workflow.submit` não declarava `approvalId` no schema, então o LLM não tinha como
+passá-lo — corrigido. O escritor único foi verificado pelos testes (o engine real em processo),
+não ao vivo. Limite conhecido: arquivo que um agente nomeia por conta própria, fora dos inputs
+do DAG, só é coberto se declarado em `resources`.
+
+Próximo: Fase 5 (auto-evolução aditiva, D3).
 
 ---
 

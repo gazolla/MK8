@@ -167,7 +167,7 @@ final class WorkflowStore implements AutoCloseable {
 
     /** Deletes finished workflows (anything but RUNNING) not updated for {@code maxAgeMs}. */
     synchronized int pruneFinished(long maxAgeMs) throws SQLException {
-        try (var st = conn.prepareStatement("DELETE FROM workflows WHERE status <> 'RUNNING' AND updated_at < ?")) {
+        try (var st = conn.prepareStatement("DELETE FROM workflows WHERE status NOT IN ('RUNNING','WAITING') AND updated_at < ?")) {
             st.setLong(1, System.currentTimeMillis() - maxAgeMs);
             return st.executeUpdate();
         }
@@ -197,6 +197,11 @@ final class WorkflowStore implements AutoCloseable {
     /** Every workflow still RUNNING — what a restarted engine must resume. */
     synchronized List<WorkflowRow> running() throws SQLException {
         return rows("status='RUNNING'", null);
+    }
+
+    /** Workflows queued behind a resource another workflow holds, oldest first. */
+    synchronized List<WorkflowRow> waiting() throws SQLException {
+        return rows("status='WAITING'", null);
     }
 
     /** One workflow with its tasks (any status), if the store still has it. */

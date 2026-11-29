@@ -44,6 +44,10 @@ public class WorkflowTests {
         test("store: a second engine on the same database is refused",       WorkflowTests::secondEngineRefused);
         test("budget: a refused DAG starts nothing and tells the caller why", WorkflowTests::budgetRefuses);
         test("status: one workflow comes with its task outputs",             WorkflowTests::statusWithOutputs);
+        test("budget: the approval id and DAG reach the gate",               WorkflowTests::approvalPassedOn);
+        test("lease: a DAG writing a held file waits, then runs",            WorkflowTests::leaseQueues);
+        test("lease: queued workflows survive a restart",                    WorkflowTests::leaseSurvivesRestart);
+        test("lease: resources are inferred and normalized",                 WorkflowTests::resourceInference);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -157,7 +161,7 @@ public class WorkflowTests {
     static void budgetRefuses() throws Exception {
         var bus = freshEngine();
         List<String> asked = new ArrayList<>();
-        WorkflowEngine.authorize = (who, dag) -> { asked.add(who + ":" + dag.get("tasks").size()); return "daily workflow limit reached (4/4)"; };
+        WorkflowEngine.authorize = (who, dag, approval) -> { asked.add(who + ":" + dag.get("tasks").size()); return "daily workflow limit reached (4/4)"; };
         WorkflowEngine.handle(json(KernelEvent.withCorrelation("capability.system.workflow.submit",
                 "{\"name\":\"system.workflow.submit\",\"input\":{\"dag\":" + CHAIN.formatted("") + "}}", "steward", "sub-b", "s1")), bus);
         check(asked.equals(List.of("steward:3")), "budget asked for the submitter and task count: " + asked);
@@ -180,6 +184,82 @@ public class WorkflowTests {
         check(reply.path("status").asText().equals("DONE"), "status DONE: " + reply);
         check(reply.path("originAgent").asText().equals("agent"), "submitter named: " + reply);
         check(reply.path("tasks").path("t1").path("output").asText().contains("fetched-data"), "task output included: " + reply);
+    }
+
+    static void approvalPassedOn() throws Exception {
+        var bus = freshEngine();
+        List<String> seen = new ArrayList<>();
+        WorkflowEngine.authorize = (who, dag, approval) -> { seen.add(who + ":" + approval + ":" + dag.get("tasks").size()); return null; };
+        WorkflowEngine.handle(json(KernelEvent.withCorrelation("capability.system.workflow.submit",
+                "{\"input\":{\"approvalId\":\"ab12cd34\",\"dag\":{\"tasks\":[{\"id\":\"t1\",\"capability\":\"tool.email.send\"}]}}}",
+                "steward", "sub-a", "s1")), bus);
+        check(seen.equals(List.of("steward:ab12cd34:1")), "gate saw subject, approval and DAG: " + seen);
+        check(invokeOf(bus, "tool.email.send") != null, "approved DAG runs");
+    }
+
+    static final String WRITE = "{\"tasks\":[{\"id\":\"w\",\"capability\":\"tool.filesystem.op\",\"input\":{\"op\":\"write\",\"path\":\"%s\",\"content\":\"%s\"}}]}";
+
+    static void leaseQueues() throws Exception {
+        var bus = freshEngine();
+        submitAs(WRITE.formatted("posts/post-4.md", "A"), "s-a", bus);
+        submitAs(WRITE.formatted("./workspace/Posts/post-4.md", "B"), "s-b", bus);
+        submitAs(WRITE.formatted("posts/other.md", "C"), "s-c", bus);
+        List<String> started = writes(bus);
+        check(started.equals(List.of("A", "C")), "B waits for A, C (other file) runs: " + started);
+        check(WorkflowEngine.store.statuses().containsValue("WAITING"), "B stored as WAITING");
+        String queued = events(bus).stream().filter(e -> e.path("correlationId").asText().equals("s-b"))
+                .map(e -> e.path("payload").asText()).findFirst().orElse("");
+        check(queued.contains("queued") && queued.contains("posts/post-4.md"), "caller told it is queued: " + queued);
+        answer(firstWrite(bus, "A"), "written", bus);
+        check(writes(bus).equals(List.of("A", "C", "B")), "B starts once A finishes: " + writes(bus));
+    }
+
+    static void leaseSurvivesRestart() throws Exception {
+        var bus = freshEngine();
+        submitAs(WRITE.formatted("report.md", "A"), "s-a", bus);
+        submitAs(WRITE.formatted("report.md", "B"), "s-b", bus);
+        JsonNode a = firstWrite(bus, "A");
+        WorkflowEngine.held.clear();
+        var after = restart(cap -> false);               // A was in flight: fails (not idempotent), frees the file
+        check(writes(after).contains("B"), "B started after the restart once A ended: " + writes(after));
+        check(!WorkflowEngine.store.statuses().containsValue("WAITING"), "nothing left waiting");
+    }
+
+    static void resourceInference() throws Exception {
+        JsonNode dag = KernelEvent.MAPPER.readTree("""
+                {"resources":["Shared/INDEX.md"],"tasks":[
+                  {"id":"a","capability":"agent.write","input":{"topic":"x","filename":"workspace\\\\Draft.md"}},
+                  {"id":"b","capability":"tool.browser.fetch","input":{"url":"http://x","dest":"img/a.png"}},
+                  {"id":"c","capability":"tool.filesystem.op","input":{"op":"write","path":"{{a.output.result}}"}},
+                  {"id":"d","capability":"agent.research","input":{"query":"java"}}]}""");
+        var res = WorkflowEngine.resources(dag);
+        check(res.equals(new java.util.TreeSet<>(List.of("shared/index.md", "draft.md", "img/a.png"))), "resources: " + res);
+        check(WorkflowEngine.resources(KernelEvent.MAPPER.readTree("{\"tasks\":[{\"id\":\"r\",\"capability\":\"agent.research\"}]}")).isEmpty(),
+                "a read-only DAG holds nothing");
+    }
+
+    static void submitAs(String dag, String corr, ByteArrayOutputStream bus) throws Exception {
+        WorkflowEngine.handle(json(KernelEvent.withCorrelation("capability.system.workflow.submit",
+                "{\"input\":{\"dag\":" + dag + "}}", "steward", corr, "s1")), bus);
+    }
+
+    /** content of every filesystem write dispatched, in order. */
+    static List<String> writes(ByteArrayOutputStream bus) throws Exception {
+        List<String> list = new ArrayList<>();
+        for (JsonNode e : events(bus))
+            if (e.path("type").asText().equals("capability.invoke")) {
+                JsonNode p = KernelEvent.MAPPER.readTree(e.path("payload").asText());
+                if (p.path("name").asText().equals("tool.filesystem.op")) list.add(p.path("input").path("content").asText());
+            }
+        return list;
+    }
+
+    static JsonNode firstWrite(ByteArrayOutputStream bus, String content) throws Exception {
+        for (JsonNode e : events(bus))
+            if (e.path("type").asText().equals("capability.invoke")
+                    && KernelEvent.MAPPER.readTree(e.path("payload").asText()).path("input").path("content").asText().equals(content))
+                return e;
+        throw new AssertionError("no write of " + content);
     }
 
     static void secondEngineRefused() throws Exception {
@@ -209,7 +289,8 @@ public class WorkflowTests {
         WorkflowEngine.workflows.clear();
         WorkflowEngine.corrToWf.clear();
         WorkflowEngine.isAgent = id -> false;    // no kernel in these tests
-        WorkflowEngine.authorize = (who, dag) -> null;
+        WorkflowEngine.authorize = (who, dag, approval) -> null;
+        WorkflowEngine.held.clear();
         return new ByteArrayOutputStream();
     }
 

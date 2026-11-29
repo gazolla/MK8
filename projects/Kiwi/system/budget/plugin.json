@@ -19,6 +19,12 @@
           "tool.crypto.quote"
         ]
       }
+    },
+    "approvals": {
+      "grantors": ["assistant"],
+      "pendingHours": 48,
+      "grantedHours": 24,
+      "keepDays": 7
     }
   },
 
@@ -31,11 +37,13 @@
       "replyEvent": "capability.result",
       "inputSchema": {
         "required": ["subject", "spend"],
-        "optional": ["capabilities"],
+        "optional": ["capabilities", "dag", "approvalId"],
         "properties": {
           "subject":      { "type": "string", "description": "Plugin id the spend is for" },
           "spend":        { "type": "object", "description": "resource → amount" },
-          "capabilities": { "type": "array", "description": "Capabilities the action will use" }
+          "capabilities": { "type": "array", "description": "Capabilities the action will use" },
+          "dag":          { "type": "object", "description": "The DAG, when approvalId is given" },
+          "approvalId":   { "type": "string", "description": "A granted approval of this DAG" }
         }
       },
       "outputSchema": { "properties": { "result": { "type": "object" } } },
@@ -60,12 +68,71 @@
       "exclusive": false,
       "bidWeight": 1.0,
       "tags": ["budget"]
+    },
+    {
+      "name": "budget.approval.request",
+      "description": "Ask the owner to approve one DAG you may not run on your own (it uses capabilities outside your allow-list, e.g. irreversible ones: send, write files, install, spend). summary: what will be done and why, in the owner's language. The owner is notified; check later with budget.approval.list. Once granted, submit exactly the same DAG with its approvalId.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.budget.approval.request",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "required": ["dag", "summary"],
+        "properties": {
+          "dag":     { "type": "object", "description": "The DAG to approve ({tasks:[...]})" },
+          "summary": { "type": "string", "description": "What will be done and why" }
+        }
+      },
+      "outputSchema": { "properties": { "result": { "type": "object" } } },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": ["budget", "approval"]
+    },
+    {
+      "name": "budget.approval.list",
+      "description": "Approval requests, newest first, each with id, who asked, status (pending, granted, denied, expired, used), summary and the DAG. Filter with subject and status.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.budget.approval.list",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "optional": ["subject", "status"],
+        "properties": {
+          "subject": { "type": "string" },
+          "status":  { "type": "string", "enum": ["pending", "granted", "denied", "expired", "used"] }
+        }
+      },
+      "outputSchema": { "properties": { "result": { "type": "array" } } },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": ["budget", "approval"]
+    },
+    {
+      "name": "budget.approval.decide",
+      "description": "Record the owner's answer to an approval request: decision grant or deny. Only when the owner explicitly approved or refused it in the conversation — never on your own.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.budget.approval.decide",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "required": ["approvalId", "decision"],
+        "optional": ["note"],
+        "properties": {
+          "approvalId": { "type": "string" },
+          "decision":   { "type": "string", "enum": ["grant", "deny"] },
+          "note":       { "type": "string", "description": "What the owner said, if anything" }
+        }
+      },
+      "outputSchema": { "properties": { "result": { "type": "object" } } },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": ["approval-owner"]
     }
   ],
 
   "subscribes": [
     "capability.budget.authorize",
     "capability.budget.status",
+    "capability.budget.approval.request",
+    "capability.budget.approval.list",
+    "capability.budget.approval.decide",
     "capability.bid.request"
   ],
 
@@ -73,7 +140,10 @@
     "capability.register",
     "capability.result",
     "capability.error",
-    "capability.bid.response"
+    "capability.bid.response",
+    "owner.notify",
+    "approval.requested",
+    "approval.decided"
   ],
 
   "launch": {

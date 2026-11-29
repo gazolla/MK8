@@ -10,6 +10,7 @@
     "chat.thinking",
     "chat.command.result",
     "secret.elicit",
+    "owner.notify",
     "plugin.ready"
   ],
   "publishes": [

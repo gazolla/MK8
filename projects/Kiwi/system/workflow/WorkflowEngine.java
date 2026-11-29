@@ -17,7 +17,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import java.io.OutputStream;
 import java.nio.file.Path;
-import java.util.function.BiFunction;
 import java.util.function.Predicate;
 import java.util.*;
 import java.util.concurrent.*;
@@ -134,7 +133,11 @@ public class WorkflowEngine {
     static final String                     BUDGET_CAP     = "budget.authorize";
     // Asks the budget whether the submitter may run this DAG (and spends it); null = allowed,
     // otherwise the reason. Tests replace it; see authorizeByBudget.
-    static volatile BiFunction<String, JsonNode, String> authorize = WorkflowEngine::authorizeByBudget;
+    interface Gate { String check(String subject, JsonNode dag, String approvalId); }
+    static volatile Gate authorize = WorkflowEngine::authorizeByBudget;
+    // Single writer per resource: workflowId → the resources it writes, for every RUNNING workflow.
+    static final Map<String, Set<String>> held = new ConcurrentHashMap<>();
+    static final Set<String> RESOURCE_FIELDS = Set.of("path", "file", "filename", "target", "dest");
     // Whether a plugin id is an agent (kernel catalog). Agents tell the user themselves through
     // their eventTriggers; for any other submitter the engine answers the chat directly.
     static volatile Predicate<String>       isAgent        = WorkflowEngine::catalogListsAgent;
@@ -184,7 +187,8 @@ public class WorkflowEngine {
                 replyError(event, "DAG must contain a 'tasks' array", out);
                 return;
             }
-            String denied = authorize.apply(event.source(), dag);
+            String approvalId = input.hasNonNull("approvalId") ? input.get("approvalId").asText() : null;
+            String denied = authorize.check(event.source(), dag, approvalId);
             if (denied != null) {
                 log("dag refused from=" + event.source() + ": " + denied);
                 replyError(event, "budget: " + denied, out);
@@ -205,8 +209,12 @@ public class WorkflowEngine {
             }
 
             // Immediate confirmation back to the caller (routed by correlationId).
-            String confirmation = "Background workflow started (id: " + wfId + ") with "
-                    + taskCount + " task(s). I'll report the result here when it finishes.";
+            String busy = conflict(resources(dag)).orElse(null);
+            String confirmation = busy == null
+                    ? "Background workflow started (id: " + wfId + ") with " + taskCount
+                      + " task(s). I'll report the result here when it finishes."
+                    : "Background workflow queued (id: " + wfId + ") with " + taskCount + " task(s): " + busy
+                      + "; it starts when that one finishes, and I'll report the result here.";
             PluginBase.publish(KernelEvent.withCorrelation("capability.result",
                     KernelEvent.MAPPER.writeValueAsString(Map.of("result", confirmation)),
                     SOURCE_ID, event.correlationId(), sessionId), out);
@@ -238,11 +246,73 @@ public class WorkflowEngine {
             return;
         }
 
-        store.createWorkflow(workflowId, correlationId, sessionId, originAgent, "RUNNING", dag.toString(),
-                List.copyOf(tasks.keySet()));
-        var wf = new WorkflowState(workflowId, correlationId, sessionId, originAgent, tasks);
-        workflows.put(workflowId, wf);
+        Set<String> res = resources(dag);
+        var busy = conflict(res);
+        store.createWorkflow(workflowId, correlationId, sessionId, originAgent, busy.isPresent() ? "WAITING" : "RUNNING",
+                dag.toString(), List.copyOf(tasks.keySet()));
+        if (busy.isPresent()) {                       // started by startWaiting() when the resource is free
+            log("workflow " + workflowId + " WAITING: " + busy.get());
+            return;
+        }
+        run(new WorkflowState(workflowId, correlationId, sessionId, originAgent, tasks), res, out);
+    }
+
+    static void run(WorkflowState wf, Set<String> res, OutputStream out) throws Exception {
+        held.put(wf.workflowId, res);
+        workflows.put(wf.workflowId, wf);
         synchronized (wf) { advance(wf, out); }
+    }
+
+    // ── Resource leases (single writer per resource) ──────────────────────────
+
+    /**
+     * What a DAG writes: its explicit "resources" plus every task input field named path, file,
+     * filename, target or dest — normalized (slashes, case, a leading ./ or workspace/), so two
+     * spellings of one file are one resource. A DAG that writes nothing holds nothing.
+     */
+    static Set<String> resources(JsonNode dag) {
+        Set<String> res = new TreeSet<>();
+        dag.path("resources").forEach(r -> { if (r.isTextual()) res.add(normalizeResource(r.asText())); });
+        for (JsonNode t : dag.path("tasks"))
+            t.path("input").fields().forEachRemaining(f -> {
+                if (RESOURCE_FIELDS.contains(f.getKey().toLowerCase(Locale.ROOT)) && f.getValue().isTextual()
+                        && !f.getValue().asText().isBlank() && !f.getValue().asText().contains("{{"))
+                    res.add(normalizeResource(f.getValue().asText()));
+            });
+        res.remove("");
+        return res;
+    }
+
+    static String normalizeResource(String r) {
+        String s = r.strip().replace('\\', '/').toLowerCase(Locale.ROOT);
+        while (s.startsWith("./")) s = s.substring(2);
+        if (s.startsWith("workspace/")) s = s.substring("workspace/".length());
+        return s;
+    }
+
+    /** "resource X is held by workflow Y" when a RUNNING workflow writes one of {@code wanted}. */
+    static Optional<String> conflict(Set<String> wanted) {
+        for (var e : held.entrySet())
+            for (String r : wanted)
+                if (e.getValue().contains(r)) return Optional.of("resource " + r + " is held by workflow " + e.getKey());
+        return Optional.empty();
+    }
+
+    /** Starts every WAITING workflow (oldest first) whose resources are free now. */
+    static synchronized void startWaiting(OutputStream out) {
+        try {
+            for (var row : store.waiting()) {
+                JsonNode dag = KernelEvent.MAPPER.readTree(row.dagJson());
+                Set<String> res = resources(dag);
+                if (conflict(res).isPresent()) continue;
+                store.setWorkflowStatus(row.workflowId(), "RUNNING");
+                log("workflow " + row.workflowId() + " resources free → RUNNING");
+                run(new WorkflowState(row.workflowId(), row.correlationId(), row.sessionId(), row.originAgent(),
+                        parseTasks(dag)), res, out);
+            }
+        } catch (Exception e) {
+            Log.rawError("[WORKFLOW] starting waiting workflows failed: " + e.getMessage());
+        }
     }
 
     /** Builds the task states of a DAG (also used to rebuild a workflow after a restart). */
@@ -299,10 +369,12 @@ public class WorkflowEngine {
                         persist(wf, t);
                     }
                     workflows.put(wf.workflowId, wf);
+                    held.put(wf.workflowId, resources(KernelEvent.MAPPER.readTree(row.dagJson())));
                     log("recover: resumed workflowId=" + wf.workflowId);
                     advance(wf, out);
                 }
             }
+            startWaiting(out);
         } catch (Exception e) {
             Log.rawError("[WORKFLOW] recovery failed: " + e.getMessage());
         }
@@ -339,17 +411,20 @@ public class WorkflowEngine {
      * submitter without a policy is unlimited). No budget plugin → nothing to enforce. A budget
      * that cannot be asked refuses (fail closed): an agent's limits never lapse silently.
      */
-    static String authorizeByBudget(String subject, JsonNode dag) {
+    static String authorizeByBudget(String subject, JsonNode dag, String approvalId) {
         try {
             boolean present = false;
             for (JsonNode c : catalog()) present |= BUDGET_CAP.equals(c.path("capability").asText());
             if (!present) return null;
             Set<String> caps = new TreeSet<>();
             dag.get("tasks").forEach(t -> caps.add(t.path("capability").asText()));
-            var reply = KernelClient.invoke(BUDGET_CAP, Map.of(
-                    "subject", subject == null ? "" : subject,
-                    "spend", Map.of("workflow", 1, "tasks", dag.get("tasks").size()),
-                    "capabilities", caps), 30_000);
+            Map<String, Object> ask = new LinkedHashMap<>();
+            ask.put("subject", subject == null ? "" : subject);
+            ask.put("spend", Map.of("workflow", 1, "tasks", dag.get("tasks").size()));
+            ask.put("capabilities", caps);
+            ask.put("dag", dag);                                    // an approval covers this exact DAG
+            if (approvalId != null) ask.put("approvalId", approvalId);
+            var reply = KernelClient.invoke(BUDGET_CAP, ask, 30_000);
             if (reply == null) return "the budget did not answer";
             if (!reply.ok()) return "budget error " + reply.payload();
             JsonNode r = KernelEvent.MAPPER.readTree(reply.payload()).path("result");
@@ -430,7 +505,13 @@ public class WorkflowEngine {
     /** Cancels a running workflow: pending/awaiting tasks are skipped. False if it is not running. */
     static boolean cancel(String workflowId, OutputStream out) throws Exception {
         WorkflowState wf = workflows.remove(workflowId);
-        if (wf == null) return false;
+        if (wf == null) {                                   // a queued one never started: just drop it
+            if (!store.status(workflowId).map("WAITING"::equals).orElse(false)) return false;
+            store.setWorkflowStatus(workflowId, "CANCELLED");
+            log("cancelled waiting workflowId=" + workflowId);
+            return true;
+        }
+        held.remove(workflowId);
 
         synchronized (wf) {
             wf.cancelled = true;
@@ -452,6 +533,7 @@ public class WorkflowEngine {
         PluginBase.publish(KernelEvent.withCorrelation(
                 "workflow.dag.cancelled", payload, SOURCE_ID, wf.correlationId, wf.sessionId), out);
         purgeBlackboard(wf, out);
+        startWaiting(out);
         return true;
     }
 
@@ -697,8 +779,10 @@ public class WorkflowEngine {
         store.setWorkflowStatus(wf.workflowId, wf.hasFailures() ? "ERROR" : "DONE");
         log("workflow " + wf.workflowId + " → " + resultType);
 
+        held.remove(wf.workflowId);
         announce(wf, resultType, resultMap, out);
         purgeBlackboard(wf, out);
+        startWaiting(out);
     }
 
     /** Common fields of every workflow.dag.{result,partial,error} payload (see plugin.json "eventSchemas"). */

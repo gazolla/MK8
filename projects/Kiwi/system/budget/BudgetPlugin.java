@@ -27,6 +27,14 @@ import java.util.*;
  *       → {allowed:false, reason}           — nothing is recorded
  *   budget.status {subject?}                → today's usage, limits and allowed capabilities
  *
+ * The owner in the loop (steps outside a subject's allow-list, e.g. irreversible ones):
+ *   budget.approval.request {dag, summary}  → the caller asks; the owner is told (owner.notify)
+ *   budget.approval.list {subject?, status?}
+ *   budget.approval.decide {approvalId, decision: grant|deny}   — only "approvals.grantors"
+ *   authorize {…, dag, approvalId}          → a capability outside the allow-list passes only
+ *       with a granted, unexpired, unused approval of that exact DAG (canonical hash), once
+ * Pending requests expire after pendingHours, unused grants after grantedHours.
+ *
  * Callers that gate an action (the workflow engine before a DAG, the heartbeat before a cycle)
  * call authorize themselves, so the limit holds whatever an LLM decides. Usage is kept per local
  * day in data/budget.json (MK8_BUDGET_FILE) and survives restarts.
@@ -50,6 +58,10 @@ public class BudgetPlugin {
     static volatile Map<String, Policy> policies = Map.of();
     static volatile Path stateFile = stateFileDefault();
     static volatile java.util.function.Supplier<LocalDate> today = LocalDate::now;
+    static volatile java.util.function.Supplier<java.time.Instant> now = java.time.Instant::now;
+    static volatile Path approvalsFile = stateFile.resolveSibling("approvals.json");
+    static volatile Set<String> grantors = Set.of();
+    static volatile int pendingHours = 48, grantedHours = 24, keepDays = 7;
 
     public static void main(String[] args) throws Exception {
         KernelEvent.initLogging();
@@ -76,6 +88,13 @@ public class BudgetPlugin {
             p.put(e.getKey(), new Policy(Map.copyOf(daily), caps == null ? null : List.copyOf(caps)));
         });
         policies = Map.copyOf(p);
+        JsonNode a = cfg.path("approvals");
+        Set<String> g = new HashSet<>();
+        a.path("grantors").forEach(v -> g.add(v.asText()));
+        grantors = Set.copyOf(g);
+        pendingHours = a.path("pendingHours").asInt(48);
+        grantedHours = a.path("grantedHours").asInt(24);
+        keepDays     = a.path("keepDays").asInt(7);
     }
 
     static void handle(String json, OutputStream out) throws Exception {
@@ -85,6 +104,9 @@ public class BudgetPlugin {
             Object result = switch (event.type()) {
                 case "capability.budget.authorize" -> authorize(input(event));
                 case "capability.budget.status"    -> status(input(event).path("subject").asText(null));
+                case "capability.budget.approval.request" -> requestApproval(event.source(), input(event), out);
+                case "capability.budget.approval.list"    -> listApprovals(input(event));
+                case "capability.budget.approval.decide"  -> decideApproval(event.source(), input(event), out);
                 default -> null;
             };
             if (result != null) reply("capability.result", event, Map.of("result", result), out);
@@ -101,12 +123,29 @@ public class BudgetPlugin {
         Policy policy = policies.get(subject);
         if (policy == null) return Map.of("allowed", true, "unlimited", true);
 
-        for (JsonNode c : in.path("capabilities")) {
-            if (!policy.allows(c.asText()))
-                return deny(subject, "capability " + c.asText() + " is not allowed for " + subject
-                        + " (allowed: " + policy.capabilities() + ")");
-        }
+        String outside = null;
+        for (JsonNode c : in.path("capabilities"))
+            if (!policy.allows(c.asText())) { outside = c.asText(); break; }
+
         synchronized (LOCK) {
+            // A capability outside the allow-list passes only with the owner's approval of this
+            // exact DAG: granted, unexpired, unused, same subject and same canonical hash.
+            ObjectNode approval = null;
+            if (outside != null) {
+                String approvalId = in.path("approvalId").asText("");
+                if (approvalId.isEmpty())
+                    return deny(subject, "capability " + outside + " is not allowed for " + subject
+                            + " without the owner's approval (allowed: " + policy.capabilities()
+                            + "); ask with budget.approval.request");
+                ObjectNode approvals = loadApprovals();
+                approval = find(approvals, approvalId);
+                String why = approval == null ? "unknown approval " + approvalId
+                        : !subject.equals(approval.path("subject").asText()) ? "approval " + approvalId + " is not for " + subject
+                        : !"granted".equals(approval.path("status").asText()) ? "approval " + approvalId + " is " + approval.path("status").asText()
+                        : !approval.path("dagHash").asText().equals(dagHash(in.path("dag"))) ? "the DAG differs from the one approved in " + approvalId
+                        : null;
+                if (why != null) return deny(subject, why);
+            }
             ObjectNode state = load();
             ObjectNode used = usedBy(state, subject);
             Map<String, Integer> remaining = new LinkedHashMap<>();
@@ -126,10 +165,153 @@ public class BudgetPlugin {
             for (var item : items)
                 used.put(item.getKey(), used.path(item.getKey()).asInt(0) + Math.max(0, item.getValue().asInt(0)));
             save(state);
+            if (approval != null) {                                     // one approval, one execution
+                ObjectNode approvals = loadApprovals();
+                ObjectNode a = find(approvals, approval.path("id").asText());
+                a.put("status", "used");
+                a.put("usedAt", now.get().toString());
+                saveApprovals(approvals);
+            }
             Log.rawInfo("[BUDGET] " + subject + " spent " + items.stream().map(i -> i.getKey() + "=" + i.getValue()).toList()
-                    + " remaining " + remaining);
+                    + " remaining " + remaining + (approval != null ? " with approval " + approval.path("id").asText() : ""));
             return Map.of("allowed", true, "remaining", remaining);
         }
+    }
+
+    // ── Approvals (owner in the loop for steps outside the allow-list) ────────
+
+    /**
+     * budget.approval.request {dag, summary} — the caller asks the owner to approve one DAG it may
+     * not run on its own. The owner is told through owner.notify (Telegram, console); the same
+     * pending DAG asked twice returns the existing request.
+     */
+    static Map<String, Object> requestApproval(String caller, JsonNode in, OutputStream out) throws Exception {
+        JsonNode dag = in.path("dag");
+        if (dag.isTextual()) dag = KernelEvent.MAPPER.readTree(dag.asText());
+        if (!dag.path("tasks").isArray() || dag.path("tasks").isEmpty()) throw new IllegalArgumentException("dag with tasks is required");
+        String summary = in.path("summary").asText("").strip();
+        if (summary.isEmpty()) throw new IllegalArgumentException("summary is required: what will be done, in the owner's language");
+        String hash = dagHash(dag);
+        synchronized (LOCK) {
+            ObjectNode approvals = loadApprovals();
+            for (JsonNode a : approvals.path("approvals"))
+                if (caller.equals(a.path("subject").asText()) && hash.equals(a.path("dagHash").asText())
+                        && Set.of("pending", "granted").contains(a.path("status").asText()))
+                    return view(a);
+            ObjectNode a = ((com.fasterxml.jackson.databind.node.ArrayNode) approvals.get("approvals")).addObject();
+            a.put("id", UUID.randomUUID().toString().substring(0, 8));
+            a.put("subject", caller);
+            a.put("summary", summary);
+            a.put("dagHash", hash);
+            a.set("dag", dag);
+            a.put("status", "pending");
+            a.put("createdAt", now.get().toString());
+            a.put("expiresAt", now.get().plusSeconds(pendingHours * 3600L).toString());
+            saveApprovals(approvals);
+            Log.rawInfo("[BUDGET] approval " + a.path("id").asText() + " requested by " + caller + ": " + summary);
+            publish("owner.notify", Map.of("text", caller + " pede sua aprovação (" + a.path("id").asText() + "): " + summary
+                    + " — responda aprovando ou negando."), out);
+            publish("approval.requested", view(a), out);
+            return view(a);
+        }
+    }
+
+    /** budget.approval.list {subject?, status?} — requests, newest first (expired ones marked). */
+    static List<Map<String, Object>> listApprovals(JsonNode in) throws Exception {
+        String subject = in.path("subject").asText(""), status = in.path("status").asText("");
+        synchronized (LOCK) {
+            List<Map<String, Object>> list = new ArrayList<>();
+            for (JsonNode a : loadApprovals().path("approvals"))
+                if ((subject.isEmpty() || subject.equals(a.path("subject").asText()))
+                        && (status.isEmpty() || status.equals(a.path("status").asText())))
+                    list.add(0, view(a));
+            return list;
+        }
+    }
+
+    /**
+     * budget.approval.decide {approvalId, decision: grant|deny, note?} — the owner's answer. Only
+     * "approvals.grantors" (the assistant, relaying what the owner said) may decide; the agent
+     * that asked can never approve itself.
+     */
+    static Map<String, Object> decideApproval(String caller, JsonNode in, OutputStream out) throws Exception {
+        if (!grantors.contains(caller))
+            throw new IllegalArgumentException("only " + grantors + " can decide approvals, not " + caller);
+        String id = in.path("approvalId").asText("").strip();
+        String decision = in.path("decision").asText("").strip().toLowerCase(Locale.ROOT);
+        if (!Set.of("grant", "deny").contains(decision)) throw new IllegalArgumentException("decision must be grant or deny");
+        synchronized (LOCK) {
+            ObjectNode approvals = loadApprovals();
+            ObjectNode a = find(approvals, id);
+            if (a == null) throw new IllegalArgumentException("unknown approval " + id);
+            if (!"pending".equals(a.path("status").asText()))
+                throw new IllegalArgumentException("approval " + id + " is already " + a.path("status").asText());
+            a.put("status", decision.equals("grant") ? "granted" : "denied");
+            a.put("decidedAt", now.get().toString());
+            if (in.hasNonNull("note")) a.put("note", in.get("note").asText());
+            if (decision.equals("grant")) a.put("expiresAt", now.get().plusSeconds(grantedHours * 3600L).toString());
+            saveApprovals(approvals);
+            Log.rawInfo("[BUDGET] approval " + id + " " + a.path("status").asText() + " by " + caller);
+            Map<String, Object> v = view(a);
+            publish("approval.decided", v, out);
+            return v;
+        }
+    }
+
+    static Map<String, Object> view(JsonNode a) {
+        Map<String, Object> v = new LinkedHashMap<>();
+        for (String f : List.of("id", "subject", "status", "summary", "createdAt", "expiresAt", "decidedAt", "note"))
+            if (a.hasNonNull(f)) v.put(f, a.get(f).asText());
+        v.put("approvalId", a.path("id").asText());
+        v.put("dag", a.path("dag"));
+        return v;
+    }
+
+    static ObjectNode find(ObjectNode approvals, String id) {
+        for (JsonNode a : approvals.path("approvals")) if (id.equals(a.path("id").asText())) return (ObjectNode) a;
+        return null;
+    }
+
+    /** SHA-256 of the DAG with sorted keys: the same DAG always hashes the same, whatever its formatting. */
+    static String dagHash(JsonNode dag) throws Exception {
+        if (dag == null || dag.isMissingNode() || dag.isNull()) return "";
+        if (dag.isTextual()) dag = KernelEvent.MAPPER.readTree(dag.asText());
+        var sorted = KernelEvent.MAPPER.copy().configure(com.fasterxml.jackson.databind.SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
+        String canonical = sorted.writeValueAsString(sorted.treeToValue(dag, Object.class));
+        byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(canonical.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return HexFormat.of().formatHex(h);
+    }
+
+    /** Approvals file, with stale requests marked expired and decided ones older than keepDays dropped. */
+    static ObjectNode loadApprovals() throws Exception {
+        ObjectNode root;
+        if (Files.exists(approvalsFile)) root = (ObjectNode) KernelEvent.MAPPER.readTree(approvalsFile.toFile());
+        else { root = KernelEvent.MAPPER.createObjectNode(); root.putArray("approvals"); }
+        var t = now.get();
+        var keep = KernelEvent.MAPPER.createArrayNode();
+        for (JsonNode n : root.path("approvals")) {
+            ObjectNode a = (ObjectNode) n;
+            String st = a.path("status").asText();
+            if (Set.of("pending", "granted").contains(st) && java.time.Instant.parse(a.path("expiresAt").asText()).isBefore(t))
+                a.put("status", "expired");
+            boolean old = !Set.of("pending", "granted").contains(a.path("status").asText())
+                    && java.time.Instant.parse(a.path("createdAt").asText()).isBefore(t.minusSeconds(keepDays * 86400L));
+            if (!old) keep.add(a);
+        }
+        root.set("approvals", keep);
+        return root;
+    }
+
+    static void saveApprovals(ObjectNode root) throws Exception {
+        Files.createDirectories(approvalsFile.toAbsolutePath().getParent());
+        Path tmp = approvalsFile.resolveSibling(approvalsFile.getFileName() + ".tmp");
+        Files.writeString(tmp, root.toPrettyString());
+        Files.move(tmp, approvalsFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    static void publish(String type, Object payload, OutputStream out) throws Exception {
+        if (out == null) return;
+        PluginBase.publish(KernelEvent.of(type, KernelEvent.MAPPER.writeValueAsString(payload), SOURCE_ID), out);
     }
 
     static Map<String, Object> status(String subject) throws Exception {

@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * Contracts (mirror plugin.json):
  *   Publishes:  chat.prompt, chat.command.request
- *   Subscribes: chat.response, chat.typing, chat.thinking, chat.command.result, plugin.ready
+ *   Subscribes: chat.response, chat.typing, chat.thinking, chat.command.result, owner.notify, plugin.ready
  */
 public class ConsolePlugin {
 
@@ -37,6 +37,7 @@ public class ConsolePlugin {
     static final String EVT_CHAT_THINKING       = "chat.thinking";
     static final String EVT_CHAT_COMMAND_RESULT = "chat.command.result";
     static final String EVT_SECRET_ELICIT       = "secret.elicit";
+    static final String EVT_OWNER_NOTIFY        = "owner.notify";
     static final String EVT_CAPABILITY_INVOKE   = "capability.invoke";
 
     static final String SOURCE_ID = "console";
@@ -76,6 +77,11 @@ public class ConsolePlugin {
             case EVT_CHAT_COMMAND_RESULT -> {
                 JsonNode p = KernelEvent.MAPPER.readTree(event.payload());
                 printStatus("\n" + p.path("result").asText("(no result)"));
+                prompt();
+            }
+            case EVT_OWNER_NOTIFY -> {
+                JsonNode p = KernelEvent.MAPPER.readTree(event.payload());
+                printStatus("\n🔔 " + p.path("text").asText(""));
                 prompt();
             }
             case EVT_SECRET_ELICIT -> {

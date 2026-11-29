@@ -2,7 +2,7 @@
   "id": "steward",
   "type": "agent",
   "version": "1.0.0",
-  "description": "Deliberative goal keeper. Keeps the owner's long-term goal (Goal.md) and its journal, reports progress and proposes the next steps. Autonomy level D1: on its own (heartbeat cycle) it only runs reversible, read-only work within its budget; everything else it proposes.",
+  "description": "Deliberative goal keeper. Keeps the owner's long-term goal (Goal.md) and its journal, reports progress and proposes the next steps. Autonomy level D2: on its own (heartbeat cycle) it runs reversible work within its budget; an irreversible step runs only after the owner approves that exact DAG.",
 
   "lifecycle": {
     "mode": "on-demand",
@@ -62,10 +62,14 @@
     "system.catalog.ready",
     "workflow.dag.result",
     "workflow.dag.partial",
-    "workflow.dag.error"
+    "workflow.dag.error",
+    "approval.decided"
   ],
 
   "eventTriggers": [
+    { "event": "approval.decided", "filterField": "subject", "filterEquals": "$self",
+      "sessionField": "sessionId", "respondToChat": false,
+      "promptTemplate": "The owner {{status}} your approval request {{approvalId}} ({{summary}}). Do what the persona says for a decided approval: if granted, submit exactly the approved DAG with this approvalId and journal it; if denied, journal it and do not ask again." },
     { "event": "workflow.dag.result",  "filterField": "originAgent", "filterEquals": "$self",
       "sessionField": "sessionId", "respondToChat": false,
       "promptTemplate": "Workflow {{workflowId}} that you submitted finished with status {{status}}. Do EVALUATE now (see persona): journal the outcome as kind=resultado with the workflow id and the key findings, and update the goal's Estado atual if it moved. Do not submit anything in this turn." },

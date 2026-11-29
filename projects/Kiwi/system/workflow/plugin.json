@@ -8,16 +8,21 @@
   "capabilities": [
     {
       "name": "system.workflow.submit",
-      "description": "Submit a parallel DAG workflow for background execution. The DAG must contain a 'tasks' array; each task has id, capability, optional input (with {{taskId.output.field}} bindings), dependsOn, onFailure and onDependencyFailure. Returns confirmation with the workflowId; the final result is delivered to the chat when the DAG completes.",
+      "description": "Submit a parallel DAG workflow for background execution. The DAG must contain a 'tasks' array; each task has id, capability, optional input (with {{taskId.output.field}} bindings), dependsOn, onFailure and onDependencyFailure; optional 'resources' lists files it writes (a DAG writing a file another running DAG writes waits for it). The submitter's budget is checked first; a DAG approved by the owner is submitted unchanged with its approvalId. Returns confirmation with the workflowId; the final result is delivered when the DAG completes.",
       "version": "1.0.0",
       "triggerEvent": "capability.system.workflow.submit",
       "replyEvent": "capability.result",
       "inputSchema": {
         "required": ["dag"],
+        "optional": ["approvalId"],
         "properties": {
           "dag": {
             "type": "object",
             "description": "DAG JSON object with a 'tasks' array defining parallel/sequential steps"
+          },
+          "approvalId": {
+            "type": "string",
+            "description": "When this DAG was approved by the owner (budget.approval): its approval id"
           }
         }
       },

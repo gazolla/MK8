@@ -105,8 +105,24 @@ public class TelegramPlugin {
             }
             case "capability.system.telegram.send" -> handleTelegramSend(ev, out);
             case "secret.elicit" -> handleElicit(ev);
+            case "owner.notify"  -> handleOwnerNotify(ev);
             default -> routeToTelegram(ev);
         }
+    }
+
+    /**
+     * owner.notify {text} — something needs the owner although no conversation is going on (e.g. a
+     * pending approval). Sent to every allowed user (a private chat's id is the user id, so this
+     * survives a restart); with TELEGRAM_ALLOWED_USERS=* only the chats seen since start can be reached.
+     */
+    static void handleOwnerNotify(KernelEvent ev) {
+        if (bot == null) return;
+        String text = readField(ev.payload(), "text", "");
+        if (text.isBlank()) return;
+        Set<Long> chats = new HashSet<>(allowedUsers);
+        chats.addAll(sessionToChat.values());
+        chats.forEach(chatId -> sendMessage(chatId, "🔔 " + text));
+        log("owner.notify → " + chats.size() + " chat(s)");
     }
 
     /** Vault asked for a secret in some session → ask that chat and arm out-of-band capture. */
