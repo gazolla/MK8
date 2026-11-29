@@ -128,6 +128,7 @@ public class WorkflowEngine {
     static final Pattern                    BINDING        = Pattern.compile("\\{\\{(\\w+)\\.output\\.(\\w+)\\}\\}");
     static final long                       RETENTION_MS   = 7L * 24 * 3600 * 1000;      // finished workflows kept
     static final String                     INTERRUPTED    = "interrupted by workflow engine restart";
+    static final long                       LOCK_WAIT_MS   = 10_000;   // a restart may overlap the old process' exit
     // Whether a plugin id is an agent (kernel catalog). Agents tell the user themselves through
     // their eventTriggers; for any other submitter the engine answers the chat directly.
     static volatile Predicate<String>       isAgent        = WorkflowEngine::catalogListsAgent;
@@ -137,7 +138,7 @@ public class WorkflowEngine {
     public static void main(String[] args) throws Exception {
         KernelEvent.initLogging();
         log("Starting (persistent)...");
-        store = WorkflowStore.open(dbPath());
+        store = WorkflowStore.open(dbPath(), LOCK_WAIT_MS);   // refuses if another engine owns the db
         PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, WorkflowEngine::handle,
                 out -> recover(out, idempotentCapabilities()));
     }

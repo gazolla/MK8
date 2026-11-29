@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
@@ -40,6 +41,7 @@ public class WorkflowTests {
         test("status: survives a restart",                                    WorkflowTests::statusSurvivesRestart);
         test("voice: agent-submitted DAG is announced to the agent, not the chat", WorkflowTests::agentOriginNoChat);
         test("voice: non-agent submitter still gets a chat.response",         WorkflowTests::nonAgentOriginChats);
+        test("store: a second engine on the same database is refused",       WorkflowTests::secondEngineRefused);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -148,6 +150,24 @@ public class WorkflowTests {
         answer(invokeOf(bus, "tool.fetch"), "ok", bus);
         check(published(bus, "workflow.dag.result") != null, "outcome event published");
         check(published(bus, "chat.response") != null, "chat.response fallback for a non-agent submitter");
+    }
+
+    static void secondEngineRefused() throws Exception {
+        Path db = Files.createTempDirectory("mk8wf").resolve("workflows.db");
+        WorkflowStore first = WorkflowStore.open(db);
+        String refused = null;
+        long t0 = System.currentTimeMillis();
+        try (WorkflowStore second = WorkflowStore.open(db, 400)) {
+            // must not get here
+        } catch (IllegalStateException e) {
+            refused = e.getMessage();
+        }
+        check(refused != null && refused.contains("another workflow engine"), "second open refused: " + refused);
+        check(System.currentTimeMillis() - t0 >= 400, "waited for the lock before refusing");
+        first.close();
+        try (WorkflowStore again = WorkflowStore.open(db)) {
+            check(again.statuses() != null, "database usable again once the first engine closed it");
+        }
     }
 
     // ── Engine driving ────────────────────────────────────────────────────────

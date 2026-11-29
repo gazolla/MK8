@@ -216,7 +216,7 @@ LogStorm opens a live dashboard window with an animated event bus. It exercises 
 | Socket | One kernel per socket: a live one is refused, a stale file left by a crash is replaced; shutdown stops whole process trees (no orphaned JVMs) | `KernelSocket`, `ProcessTree`, launchers |
 | Plugin install | Transactional: validated before touching disk, built in staging, smoke-tested on an isolated kernel, swapped with backup and rollback — a broken build never replaces a working plugin | Kiwi `system/plugin-installer` |
 | Idempotency | Retries with the same `correlationId` are answered from cache; capabilities declaring `"idempotent": true` also share one execution across callers (key = name + canonical input), each caller answered under its own `correlationId` | `IdempotencyInterceptor` |
-| Workflows | Durable (SQLite WAL); on restart, finished tasks keep their outputs and an interrupted task re-runs only if idempotent or `retryTask` — otherwise it fails, so side effects never repeat; late answers are ignored | Kiwi `system/workflow` |
+| Workflows | Durable (SQLite WAL); on restart, finished tasks keep their outputs and an interrupted task re-runs only if idempotent or `retryTask` — otherwise it fails, so side effects never repeat; late answers are ignored; one engine per database (OS lock on `<db>.lock`, freed when the process dies) | Kiwi `system/workflow` |
 | Single voice | A workflow's outcome is told to the user by the agent that submitted it (`eventTriggers`), in the same conversation history | `agent/` + Kiwi `assistant` |
 
 ---

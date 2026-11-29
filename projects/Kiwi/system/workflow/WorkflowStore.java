@@ -1,8 +1,11 @@
 // Included via //SOURCES by WorkflowEngine.java. No JBang header (not an entry point).
 // Needs org.xerial:sqlite-jdbc on the classpath (declared by the including entry point).
 
+import java.nio.channels.FileChannel;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.sql.*;
 import java.util.*;
 
@@ -50,11 +53,47 @@ final class WorkflowStore implements AutoCloseable {
             """;
 
     private final Connection conn;
+    private final FileChannel lockChannel;   // holds the single-writer lock for the store's lifetime
 
-    private WorkflowStore(Connection conn) { this.conn = conn; }
+    private WorkflowStore(Connection conn, FileChannel lockChannel) { this.conn = conn; this.lockChannel = lockChannel; }
 
-    static WorkflowStore open(Path dbFile) throws Exception {
+    static WorkflowStore open(Path dbFile) throws Exception { return open(dbFile, 0); }
+
+    /**
+     * Opens the database for this engine only. Two engines on one database would both recover
+     * and dispatch the same workflows, so the store takes an OS lock on "&lt;db&gt;.lock" and refuses
+     * (IllegalStateException) while another engine holds it. The OS frees the lock when its
+     * process dies — even on a kill — so a crash never leaves a stale lock. {@code lockWaitMs}
+     * lets a restarted engine wait for the old one to finish exiting.
+     */
+    static WorkflowStore open(Path dbFile, long lockWaitMs) throws Exception {
         Files.createDirectories(dbFile.toAbsolutePath().getParent());
+        FileChannel lock = lock(dbFile, lockWaitMs);
+        try {
+            return new WorkflowStore(connect(dbFile), lock);
+        } catch (Exception e) {
+            lock.close();
+            throw e;
+        }
+    }
+
+    private static FileChannel lock(Path dbFile, long waitMs) throws Exception {
+        Path lockFile = dbFile.resolveSibling(dbFile.getFileName() + ".lock");
+        FileChannel ch = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+        long deadline = System.currentTimeMillis() + waitMs;
+        while (true) {
+            try {
+                if (ch.tryLock() != null) return ch;
+            } catch (OverlappingFileLockException sameProcess) { /* held by this JVM: same answer */ }
+            if (System.currentTimeMillis() >= deadline) {
+                ch.close();
+                throw new IllegalStateException("another workflow engine is using " + dbFile.toAbsolutePath());
+            }
+            Thread.sleep(200);
+        }
+    }
+
+    private static Connection connect(Path dbFile) throws Exception {
         Connection c = DriverManager.getConnection("jdbc:sqlite:" + dbFile.toAbsolutePath());
         try (Statement st = c.createStatement()) {
             st.execute("PRAGMA journal_mode=WAL");
@@ -63,8 +102,11 @@ final class WorkflowStore implements AutoCloseable {
             st.execute("PRAGMA foreign_keys=ON");
             for (String ddl : SCHEMA.split(";")) if (!ddl.isBlank()) st.execute(ddl);
             addColumnIfMissing(st, "workflows", "origin_agent", "TEXT");   // databases created before it existed
+        } catch (SQLException e) {
+            c.close();
+            throw e;
         }
-        return new WorkflowStore(c);
+        return c;
     }
 
     private static void addColumnIfMissing(Statement st, String table, String column, String type) throws SQLException {
@@ -178,5 +220,7 @@ final class WorkflowStore implements AutoCloseable {
         return rows;
     }
 
-    @Override public synchronized void close() throws SQLException { conn.close(); }
+    @Override public synchronized void close() throws Exception {
+        try { conn.close(); } finally { lockChannel.close(); }   // closing the channel frees the lock
+    }
 }
