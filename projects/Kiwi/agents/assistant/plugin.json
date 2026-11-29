@@ -71,7 +71,22 @@
     "capability.bid.request",
     "capability.result",
     "system.error",
-    "system.catalog.ready"
+    "system.catalog.ready",
+    "workflow.dag.result",
+    "workflow.dag.partial",
+    "workflow.dag.error"
+  ],
+
+  "eventTriggers": [
+    { "event": "workflow.dag.result",  "filterField": "originAgent", "filterEquals": "$self",
+      "sessionField": "sessionId", "respondToChat": true,
+      "promptTemplate": "A background workflow you started for the user has finished with status {{status}} (id {{workflowId}}). Tell the user the outcome now, in the language of the conversation: summarize the results clearly. Do not start a new workflow for this." },
+    { "event": "workflow.dag.partial", "filterField": "originAgent", "filterEquals": "$self",
+      "sessionField": "sessionId", "respondToChat": true,
+      "promptTemplate": "A background workflow you started for the user has finished with status {{status}} (id {{workflowId}}); some tasks were skipped. Tell the user the outcome now, in the language of the conversation: summarize the results and say which tasks were skipped. Do not start a new workflow for this." },
+    { "event": "workflow.dag.error",   "filterField": "originAgent", "filterEquals": "$self",
+      "sessionField": "sessionId", "respondToChat": true,
+      "promptTemplate": "A background workflow you started for the user has failed (id {{workflowId}}). Tell the user, in the language of the conversation, which tasks failed and why, if known. Do not retry automatically." }
   ],
 
   "publishes": [

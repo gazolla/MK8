@@ -453,8 +453,10 @@ class CapabilityInterceptor implements EventInterceptor {
         System.out.println("[CAP-IDX] Route → " + type);
     }
 
+    /** The invoke as delivered to its provider: same payload and correlation, the caller kept as source. */
     private KernelEvent forwardAs(KernelEvent origin, String type) {
-        return KernelEvent.reply(origin, type, origin.payload(), SOURCE_KERNEL);
+        return KernelEvent.reply(origin, type, origin.payload(),
+                origin.source() != null ? origin.source() : SOURCE_KERNEL);
     }
 
     // ── system.capability.list ────────────────────────────────────────────────

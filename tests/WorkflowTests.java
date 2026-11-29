@@ -38,6 +38,8 @@ public class WorkflowTests {
         test("recovery: onFailure retryTask re-runs a non-idempotent task",    WorkflowTests::retryTaskResumes);
         test("cancel: system.workflow.cancel skips pending tasks",            WorkflowTests::cancelCapability);
         test("status: survives a restart",                                    WorkflowTests::statusSurvivesRestart);
+        test("voice: agent-submitted DAG is announced to the agent, not the chat", WorkflowTests::agentOriginNoChat);
+        test("voice: non-agent submitter still gets a chat.response",         WorkflowTests::nonAgentOriginChats);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -126,6 +128,28 @@ public class WorkflowTests {
         check(reply.path("payload").asText().contains("DONE"), "status read from the store: " + reply);
     }
 
+    static void agentOriginNoChat() throws Exception {
+        var bus = freshEngine();
+        WorkflowEngine.isAgent = "agent"::equals;
+        submit("{\"tasks\":[{\"id\":\"t1\",\"capability\":\"tool.fetch\"}]}", bus);
+        answer(invokeOf(bus, "tool.fetch"), "ok", bus);
+
+        JsonNode result = KernelEvent.MAPPER.readTree(published(bus, "workflow.dag.result"));
+        check(result.path("originAgent").asText().equals("agent"), "originAgent is the submitter: " + result);
+        check(result.path("status").asText().equals("DONE"), "status DONE");
+        check(result.path("summary").asText().contains("completed"), "summary included");
+        check(result.path("sessionId").asText().equals("s1"), "session of the request");
+        check(published(bus, "chat.response") == null, "the engine does not talk to the chat");
+    }
+
+    static void nonAgentOriginChats() throws Exception {
+        var bus = freshEngine();   // isAgent → false (e.g. dev/Dev.java submitted it)
+        submit("{\"tasks\":[{\"id\":\"t1\",\"capability\":\"tool.fetch\"}]}", bus);
+        answer(invokeOf(bus, "tool.fetch"), "ok", bus);
+        check(published(bus, "workflow.dag.result") != null, "outcome event published");
+        check(published(bus, "chat.response") != null, "chat.response fallback for a non-agent submitter");
+    }
+
     // ── Engine driving ────────────────────────────────────────────────────────
 
     /** Clean in-memory state and a new database file. */
@@ -134,6 +158,7 @@ public class WorkflowTests {
         WorkflowEngine.store = WorkflowStore.open(Files.createTempDirectory("mk8wf").resolve("workflows.db"));
         WorkflowEngine.workflows.clear();
         WorkflowEngine.corrToWf.clear();
+        WorkflowEngine.isAgent = id -> false;    // no kernel in these tests
         return new ByteArrayOutputStream();
     }
 

@@ -240,6 +240,8 @@ Routing decision for `capability.invoke`:
 2. Check `registrations` — route directly (1 provider) or start auction (N providers).
 3. Check `localCatalog` — queue for on-demand spawn, forward persistent trigger, or publish error.
 
+The invoke reaches the provider as its `triggerEvent` (or `message.<id>`) with the same payload and `correlationId`, and with the **caller kept as `source`** — so a provider knows who asked (the workflow engine uses it to know which agent must report a DAG's outcome). Routing itself never depends on `source`.
+
 #### `capability.query`
 
 `handleQuery(event)` handles `capability.query` events. The payload is treated as a raw capability name. Returns a `capability.query.result` event with `{"capability": "<name>", "providers": ["id1", ...]}` — the list of currently registered provider plugin IDs.

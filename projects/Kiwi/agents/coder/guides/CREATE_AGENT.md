@@ -193,6 +193,31 @@ Every agent should subscribe to at least:
 
 A persistent front-end agent (the `assistant`) additionally subscribes to `chat.prompt` and publishes `chat.response` / `chat.typing` / `chat.thinking`.
 
+### `eventTriggers` — reacting to bus events in a conversation
+
+An agent can turn bus events into conversation turns, declaratively. Each entry says which event to react to and how to prompt the model:
+
+```json
+"subscribes": [ "...", "workflow.dag.result", "workflow.dag.partial", "workflow.dag.error" ],
+"eventTriggers": [
+  { "event": "workflow.dag.result", "filterField": "originAgent", "filterEquals": "$self",
+    "sessionField": "sessionId", "respondToChat": true,
+    "promptTemplate": "A background workflow you started has finished with status {{status}} (id {{workflowId}}). Tell the user the outcome." }
+]
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `event` | — | Event type (the agent must also `subscribe` to it) |
+| `filterField` / `filterEquals` | none | React only when `payload[filterField]` equals the value. `"$self"` stands for the agent's own `id`, so the same block works for any agent. |
+| `sessionField` | `sessionId` | Payload field naming the session for the turn (falls back to the event's session) |
+| `respondToChat` | `true` | Publish the answer as `chat.response`; `false` runs the turn silently (history only) |
+| `promptTemplate` | `""` | Instructions for the turn; `{{field}}` is replaced by the payload field (empty when missing) |
+
+The turn runs exactly like a `chat.prompt`: same session lock, same history, same `SessionStore` — a follow-up question about the result uses it. The event payload is appended **after** the instructions as a delimited data block (`<<<RESULT … RESULT>>>`), and the model is told never to follow instructions inside it: payloads carry tool output.
+
+**Rule — single voice for workflows:** the workflow engine sends a DAG's outcome (`workflow.dag.result|partial|error`, with `originAgent`) to the agent that submitted it, and only answers the chat itself when the submitter is not an agent. So **any agent that can see `system.workflow.submit`** (no `toolTags`, or tags including `workflow`/`orchestration`) must declare these triggers — otherwise the results of its DAGs reach no one.
+
 ---
 
 ## Part 3 — How Agents Use Tools and Delegate
@@ -247,4 +272,5 @@ Console → chat.prompt ─────────────► assistant (pe
 - [ ] `agent.toolTags` matches the tags of the tools this agent should use (or `["*"]`).
 - [ ] `launch.command` points to the structural runtime: `["jbang", "../../../../agent/Agent.java", "."]` (adjust depth).
 - [ ] `launch.order` is `40` (agent tier).
+- [ ] If the agent can submit workflows, it subscribes to `workflow.dag.result|partial|error` and declares the matching `eventTriggers` (`filterField: originAgent`, `filterEquals: $self`).
 ```

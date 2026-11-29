@@ -40,12 +40,16 @@ public class MissionRunner {
     private boolean hadSuccessfulTool = false;
     private Map<String, Integer> toolCallCounts = new HashMap<>();
     private Map<String, String>  localToolMap   = Map.of();
+    private boolean respond = true;   // false: compute the answer, publish nothing (silent turn)
 
     MissionRunner(AgentCore core, CapabilityRouter router, BlackboardClient blackboard) {
         this.core      = core;
         this.router    = router;
         this.blackboard = blackboard;
     }
+
+    /** Runs the mission without publishing its answer or error (the caller uses the return value). */
+    MissionRunner silent() { respond = false; return this; }
 
     // ── Main mission loop ─────────────────────────────────────────────────────
 
@@ -144,7 +148,7 @@ public class MissionRunner {
                 e.printStackTrace();
                 String errMsg = "LLM call failed: " + e.getMessage();
                 core.logError(errMsg);
-                core.publishError(errMsg, chatMode, correlationId, originalSession, out);
+                if (respond) core.publishError(errMsg, chatMode, correlationId, originalSession, out);
                 return "Error: " + errMsg;
             }
             memory.add(ai);
@@ -166,7 +170,7 @@ public class MissionRunner {
                     blackboard.write(core.researchCacheKey(originalQuery), SCOPE_SESSION,
                             originalSession, text, RESEARCH_CACHE_TTL_SECONDS, out);
                 }
-                core.publishAnswer(text, chatMode, correlationId, originalSession, originalQuery, out);
+                if (respond) core.publishAnswer(text, chatMode, correlationId, originalSession, originalQuery, out);
                 return text;
             }
 
@@ -240,7 +244,7 @@ public class MissionRunner {
             .reduce((a, b) -> b)
             .map(m -> ((AiMessage) m).text())
             .orElse("Max rounds reached without a final answer.");
-        core.publishAnswer(last, chatMode, correlationId, originalSession, originalQuery, out);
+        if (respond) core.publishAnswer(last, chatMode, correlationId, originalSession, originalQuery, out);
         return last;
     }
 }

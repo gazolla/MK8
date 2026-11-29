@@ -96,15 +96,17 @@ public class WorkflowEngine {
         final String workflowId;
         final String correlationId;
         final String sessionId;
+        final String originAgent;   // plugin that submitted the DAG (source of the submit invoke)
         final SequencedMap<String, TaskState> tasks;
         final Map<String, String> corrToTask = new ConcurrentHashMap<>(); // taskCorrId → taskId
         volatile boolean cancelled = false;
 
-        WorkflowState(String workflowId, String correlationId, String sessionId,
+        WorkflowState(String workflowId, String correlationId, String sessionId, String originAgent,
                       SequencedMap<String, TaskState> tasks) {
             this.workflowId    = workflowId;
             this.correlationId = correlationId;
             this.sessionId     = sessionId;
+            this.originAgent   = originAgent;
             this.tasks         = tasks;
         }
 
@@ -126,6 +128,9 @@ public class WorkflowEngine {
     static final Pattern                    BINDING        = Pattern.compile("\\{\\{(\\w+)\\.output\\.(\\w+)\\}\\}");
     static final long                       RETENTION_MS   = 7L * 24 * 3600 * 1000;      // finished workflows kept
     static final String                     INTERRUPTED    = "interrupted by workflow engine restart";
+    // Whether a plugin id is an agent (kernel catalog). Agents tell the user themselves through
+    // their eventTriggers; for any other submitter the engine answers the chat directly.
+    static volatile Predicate<String>       isAgent        = WorkflowEngine::catalogListsAgent;
 
     // ── Entry point ───────────────────────────────────────────────────────────
 
@@ -193,7 +198,8 @@ public class WorkflowEngine {
                     KernelEvent.MAPPER.writeValueAsString(Map.of("result", confirmation)),
                     SOURCE_ID, event.correlationId(), sessionId), out);
 
-            startWorkflow(dag, wfId, wfCorrId, sessionId, out);
+            // The kernel delivers the invoke with the caller as source.
+            startWorkflow(dag, wfId, wfCorrId, sessionId, event.source(), out);
 
         } catch (Exception e) {
             replyError(event, "workflow submit failed: " + e.getMessage(), out);
@@ -201,29 +207,27 @@ public class WorkflowEngine {
     }
 
     static void startWorkflow(JsonNode dag, String workflowId, String correlationId,
-                              String sessionId, OutputStream out) throws Exception {
-        log("dag received workflowId=" + workflowId + " tasks=" + dag.get("tasks").size());
+                              String sessionId, String originAgent, OutputStream out) throws Exception {
+        log("dag received workflowId=" + workflowId + " tasks=" + dag.get("tasks").size()
+                + " from=" + originAgent);
         SequencedMap<String, TaskState> tasks = parseTasks(dag);
 
         var cycle = detectCycle(tasks);
         if (cycle.isPresent()) {
-            String errPayload = KernelEvent.MAPPER.writeValueAsString(Map.of(
-                    "workflowId",    workflowId,
-                    "correlationId", correlationId != null ? correlationId : "",
-                    "reason",        "cycle detected",
-                    "cycle",         cycle.get()));
-            PluginBase.publish(KernelEvent.withCorrelation(
-                    "workflow.dag.error", errPayload, SOURCE_ID, correlationId, sessionId), out);
-            store.createWorkflow(workflowId, correlationId, sessionId, "ERROR", dag.toString(), List.of());
+            store.createWorkflow(workflowId, correlationId, sessionId, originAgent, "ERROR", dag.toString(), List.of());
             log("cycle detected workflowId=" + workflowId + " nodes=" + cycle.get());
-            publishChat(sessionId, "❌ Workflow " + workflowId + " rejected: cycle detected among tasks "
-                    + cycle.get(), out);
+            var wf = new WorkflowState(workflowId, correlationId, sessionId, originAgent, tasks);
+            String summary = "❌ Workflow " + workflowId + " rejected: cycle detected among tasks " + cycle.get();
+            var result = outcome(wf, "ERROR", summary);
+            result.put("reason", "cycle detected");
+            result.put("cycle",  cycle.get());
+            announce(wf, "workflow.dag.error", result, out);
             return;
         }
 
-        store.createWorkflow(workflowId, correlationId, sessionId, "RUNNING", dag.toString(),
+        store.createWorkflow(workflowId, correlationId, sessionId, originAgent, "RUNNING", dag.toString(),
                 List.copyOf(tasks.keySet()));
-        var wf = new WorkflowState(workflowId, correlationId, sessionId, tasks);
+        var wf = new WorkflowState(workflowId, correlationId, sessionId, originAgent, tasks);
         workflows.put(workflowId, wf);
         synchronized (wf) { advance(wf, out); }
     }
@@ -258,7 +262,7 @@ public class WorkflowEngine {
             int pruned = store.pruneFinished(RETENTION_MS);
             if (pruned > 0) log("pruned " + pruned + " finished workflow(s) older than 7 days");
             for (var row : store.running()) {
-                var wf = new WorkflowState(row.workflowId(), row.correlationId(), row.sessionId(),
+                var wf = new WorkflowState(row.workflowId(), row.correlationId(), row.sessionId(), row.originAgent(),
                         parseTasks(KernelEvent.MAPPER.readTree(row.dagJson())));
                 synchronized (wf) {
                     for (TaskState t : wf.tasks.values()) {
@@ -294,17 +298,32 @@ public class WorkflowEngine {
     /** Capabilities the kernel catalog marks idempotent; empty (nothing re-run) when unknown. */
     static Predicate<String> idempotentCapabilities() {
         try {
-            var reply = KernelClient.invoke("system.capability.list", Map.of(), 10_000);
-            if (reply == null || !reply.ok()) throw new IllegalStateException("no catalog answer");
-            JsonNode list = KernelEvent.MAPPER.readTree(
-                    KernelEvent.MAPPER.readTree(reply.payload()).path("result").asText("[]"));
             Set<String> names = new HashSet<>();
-            list.forEach(c -> { if (c.path("idempotent").asBoolean(false)) names.add(c.path("capability").asText()); });
+            catalog().forEach(c -> { if (c.path("idempotent").asBoolean(false)) names.add(c.path("capability").asText()); });
             return names::contains;
         } catch (Exception e) {
             log("catalog unavailable (" + e.getMessage() + ") — interrupted tasks will not be re-run");
             return cap -> false;
         }
+    }
+
+    /** True when the kernel catalog lists {@code pluginId} as an agent; false when unknown. */
+    static boolean catalogListsAgent(String pluginId) {
+        if (pluginId == null || pluginId.isBlank()) return false;
+        try {
+            for (JsonNode c : catalog())
+                if (pluginId.equals(c.path("provider").asText()) && "agent".equals(c.path("type").asText())) return true;
+        } catch (Exception e) {
+            log("catalog unavailable (" + e.getMessage() + ") — answering the chat directly");
+        }
+        return false;
+    }
+
+    /** The kernel catalog (system.capability.list) — the contract, never other plugins' files. */
+    static JsonNode catalog() throws Exception {
+        var reply = KernelClient.invoke("system.capability.list", Map.of(), 10_000);
+        if (reply == null || !reply.ok()) throw new IllegalStateException("no catalog answer");
+        return KernelEvent.MAPPER.readTree(KernelEvent.MAPPER.readTree(reply.payload()).path("result").asText("[]"));
     }
 
     /** Writes a task's current state to the store. */
@@ -446,6 +465,7 @@ public class WorkflowEngine {
                     log("task " + taskId + " SKIPPED workflowId=" + workflowId);
                 } else {
                     task.status = TaskStatus.FAILED;
+                    task.output = event.payload();   // keeps the reason for workflow.dag.error "errors"
                     log("task " + taskId + " FAILED workflowId=" + workflowId);
                 }
                 persist(wf, task);
@@ -618,38 +638,60 @@ public class WorkflowEngine {
             }
         }
 
-        String resultType;
-        SequencedMap<String, Object> resultMap = new LinkedHashMap<>();
-        resultMap.put("workflowId",    wf.workflowId);
-        resultMap.put("sessionId",     wf.sessionId != null ? wf.sessionId : "");
-        resultMap.put("correlationId", wf.correlationId != null ? wf.correlationId : "");
-
         List<String> failed  = wf.tasks.values().stream()
                 .filter(t -> t.status == TaskStatus.FAILED).map(t -> t.id).toList();
         List<String> skipped = wf.tasks.values().stream()
                 .filter(t -> t.status == TaskStatus.SKIPPED).map(t -> t.id).toList();
 
+        String resultType = wf.hasFailures() ? "workflow.dag.error"
+                          : wf.hasSkipped()  ? "workflow.dag.partial" : "workflow.dag.result";
+        String status     = wf.hasFailures() ? "ERROR" : wf.hasSkipped() ? "PARTIAL" : "DONE";
+        var resultMap = outcome(wf, status, renderSummary(wf, resultType, outputs, failed, skipped));
         if (wf.hasFailures()) {
-            resultType = "workflow.dag.error";
             resultMap.put("failedTasks", failed);
-        } else if (wf.hasSkipped()) {
-            resultType = "workflow.dag.partial";
-            resultMap.put("outputs", outputs);
-            resultMap.put("skipped", skipped);
-        } else {
-            resultType = "workflow.dag.result";
-            resultMap.put("outputs", outputs);
+            resultMap.put("errors", taskErrors(wf));
         }
+        if (!outputs.isEmpty()) resultMap.put("outputs", outputs);
+        if (!skipped.isEmpty()) resultMap.put("skipped", skipped);
 
         store.setWorkflowStatus(wf.workflowId, wf.hasFailures() ? "ERROR" : "DONE");
         log("workflow " + wf.workflowId + " → " + resultType);
 
-        PluginBase.publish(KernelEvent.withCorrelation(
-                resultType, KernelEvent.MAPPER.writeValueAsString(resultMap),
-                SOURCE_ID, wf.correlationId, wf.sessionId), out);
-
-        publishChat(wf.sessionId, renderSummary(wf, resultType, outputs, failed, skipped), out);
+        announce(wf, resultType, resultMap, out);
         purgeBlackboard(wf, out);
+    }
+
+    /** Common fields of every workflow.dag.{result,partial,error} payload (see plugin.json "eventSchemas"). */
+    static SequencedMap<String, Object> outcome(WorkflowState wf, String status, String summary) {
+        SequencedMap<String, Object> m = new LinkedHashMap<>();
+        m.put("workflowId",    wf.workflowId);
+        m.put("sessionId",     wf.sessionId != null ? wf.sessionId : "");
+        m.put("correlationId", wf.correlationId != null ? wf.correlationId : "");
+        m.put("originAgent",   wf.originAgent != null ? wf.originAgent : "");
+        m.put("status",        status);
+        m.put("summary",       summary);
+        return m;
+    }
+
+    /**
+     * Publishes the outcome. When an agent submitted the DAG, that agent tells the user (its
+     * eventTriggers react to originAgent); otherwise — a script, a UI — the engine answers the chat.
+     */
+    static void announce(WorkflowState wf, String type, Map<String, Object> payload, OutputStream out) throws Exception {
+        PluginBase.publish(KernelEvent.withCorrelation(type, KernelEvent.MAPPER.writeValueAsString(payload),
+                SOURCE_ID, wf.correlationId, wf.sessionId), out);
+        if (!isAgent.test(wf.originAgent)) publishChat(wf.sessionId, (String) payload.get("summary"), out);
+    }
+
+    /** taskId → failure reason, for failed tasks that recorded one. */
+    static Map<String, String> taskErrors(WorkflowState wf) {
+        Map<String, String> errors = new LinkedHashMap<>();
+        for (var t : wf.tasks.values()) {
+            if (t.status != TaskStatus.FAILED || t.output == null) continue;
+            try { errors.put(t.id, KernelEvent.MAPPER.readTree(t.output).path("reason").asText(t.output)); }
+            catch (Exception e) { errors.put(t.id, t.output); }
+        }
+        return errors;
     }
 
     /** Human-readable summary delivered to the chat (console renders chat.response). */

@@ -3,6 +3,8 @@
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * AgentConfig — Adapter that re-exposes the flat MK8 {@link PluginConfig} accessors
@@ -41,6 +43,56 @@ public final class AgentConfig {
     public AgentView agent()    { return pc.raw().has("agent") ? new AgentView(pc) : null; }
     public LlmView   llm()      { return pc.raw().has("llm")   ? new LlmView(pc)   : null; }
     public JsonNode  thinking() { JsonNode t = pc.raw().path("thinking"); return t.isMissingNode() ? null : t; }
+
+    /** eventTriggers[] — bus events that start a conversation turn; empty when absent. */
+    public List<EventTrigger> eventTriggers() {
+        List<EventTrigger> out = new ArrayList<>();
+        for (JsonNode t : pc.raw().path("eventTriggers")) {
+            String filterEquals = t.path("filterEquals").asText(null);
+            if (SELF.equals(filterEquals)) filterEquals = pc.id();
+            out.add(new EventTrigger(t.path("event").asText(""), t.path("filterField").asText(null), filterEquals,
+                    t.path("respondToChat").asBoolean(true), t.path("sessionField").asText("sessionId"),
+                    t.path("promptTemplate").asText("")));
+        }
+        return out;
+    }
+
+    /** filterEquals value that stands for this agent's own id. */
+    static final String SELF = "$self";
+
+    /**
+     * One eventTriggers[] entry: when {@code event} arrives and (if set) payload[filterField]
+     * equals filterEquals, the agent runs a conversation turn in the session named by
+     * payload[sessionField] (else the event's session), prompted with promptTemplate.
+     * {{field}} in the template is replaced by the payload field (empty when missing).
+     */
+    public record EventTrigger(String event, String filterField, String filterEquals,
+                               boolean respondToChat, String sessionField, String promptTemplate) {
+
+        private static final Pattern FIELD = Pattern.compile("\\{\\{(\\w+)}}");
+
+        public boolean matches(String type, JsonNode payload) {
+            if (!event.equals(type)) return false;
+            return filterField == null || payload.path(filterField).asText("").equals(filterEquals);
+        }
+
+        public String session(JsonNode payload, String eventSession) {
+            String s = payload.path(sessionField).asText("");
+            return !s.isBlank() ? s : eventSession;
+        }
+
+        /** The template with {{field}} placeholders filled from the payload. */
+        public String render(JsonNode payload) {
+            Matcher m = FIELD.matcher(promptTemplate);
+            StringBuilder sb = new StringBuilder();
+            while (m.find()) {
+                JsonNode v = payload.path(m.group(1));
+                String text = v.isMissingNode() || v.isNull() ? "" : v.isValueNode() ? v.asText() : v.toString();
+                m.appendReplacement(sb, Matcher.quoteReplacement(text));
+            }
+            return m.appendTail(sb).toString();
+        }
+    }
 
     public List<CapabilityDecl> capabilitiesOrEmpty() {
         List<CapabilityDecl> out = new ArrayList<>();

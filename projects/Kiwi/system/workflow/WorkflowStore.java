@@ -22,14 +22,15 @@ final class WorkflowStore implements AutoCloseable {
     record TaskRow(String taskId, String status, String output, int retryCount, String activeCorrId) {}
 
     /** A persisted workflow row with its tasks (in DAG order). */
-    record WorkflowRow(String workflowId, String correlationId, String sessionId, String status,
-                       String dagJson, Map<String, TaskRow> tasks) {}
+    record WorkflowRow(String workflowId, String correlationId, String sessionId, String originAgent,
+                       String status, String dagJson, Map<String, TaskRow> tasks) {}
 
     private static final String SCHEMA = """
             CREATE TABLE IF NOT EXISTS workflows (
                 workflow_id    TEXT PRIMARY KEY,
                 correlation_id TEXT,
                 session_id     TEXT,
+                origin_agent   TEXT,
                 status         TEXT NOT NULL,
                 dag_json       TEXT NOT NULL,
                 created_at     INTEGER NOT NULL,
@@ -61,22 +62,34 @@ final class WorkflowStore implements AutoCloseable {
             st.execute("PRAGMA busy_timeout=5000");
             st.execute("PRAGMA foreign_keys=ON");
             for (String ddl : SCHEMA.split(";")) if (!ddl.isBlank()) st.execute(ddl);
+            addColumnIfMissing(st, "workflows", "origin_agent", "TEXT");   // databases created before it existed
         }
         return new WorkflowStore(c);
+    }
+
+    private static void addColumnIfMissing(Statement st, String table, String column, String type) throws SQLException {
+        try (ResultSet rs = st.executeQuery("PRAGMA table_info(" + table + ")")) {
+            while (rs.next()) if (column.equalsIgnoreCase(rs.getString("name"))) return;
+        }
+        st.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + type);
     }
 
     // ── Writes ────────────────────────────────────────────────────────────────
 
     /** Inserts a workflow and all its tasks (PENDING) in one transaction. */
-    synchronized void createWorkflow(String workflowId, String correlationId, String sessionId,
+    synchronized void createWorkflow(String workflowId, String correlationId, String sessionId, String originAgent,
                                      String status, String dagJson, List<String> taskIds) throws SQLException {
         long now = System.currentTimeMillis();
         conn.setAutoCommit(false);
-        try (var wf = conn.prepareStatement("INSERT INTO workflows VALUES (?,?,?,?,?,?,?)");
+        try (var wf = conn.prepareStatement("""
+                     INSERT INTO workflows (workflow_id, correlation_id, session_id, origin_agent,
+                                            status, dag_json, created_at, updated_at)
+                     VALUES (?,?,?,?,?,?,?,?)""");
              var tk = conn.prepareStatement(
                      "INSERT INTO workflow_tasks (workflow_id, task_id, position, status) VALUES (?,?,?,'PENDING')")) {
             wf.setString(1, workflowId); wf.setString(2, correlationId); wf.setString(3, sessionId);
-            wf.setString(4, status);     wf.setString(5, dagJson);       wf.setLong(6, now); wf.setLong(7, now);
+            wf.setString(4, originAgent); wf.setString(5, status); wf.setString(6, dagJson);
+            wf.setLong(7, now); wf.setLong(8, now);
             wf.executeUpdate();
             for (int i = 0; i < taskIds.size(); i++) {
                 tk.setString(1, workflowId); tk.setString(2, taskIds.get(i)); tk.setInt(3, i);
@@ -144,11 +157,11 @@ final class WorkflowStore implements AutoCloseable {
         var rows = new ArrayList<WorkflowRow>();
         try (var st = conn.createStatement();
              ResultSet rs = st.executeQuery("""
-                     SELECT workflow_id, correlation_id, session_id, status, dag_json
+                     SELECT workflow_id, correlation_id, session_id, origin_agent, status, dag_json
                      FROM workflows WHERE status='RUNNING' ORDER BY created_at""")) {
             while (rs.next())
                 rows.add(new WorkflowRow(rs.getString(1), rs.getString(2), rs.getString(3),
-                        rs.getString(4), rs.getString(5), new LinkedHashMap<>()));
+                        rs.getString(4), rs.getString(5), rs.getString(6), new LinkedHashMap<>()));
         }
         try (var st = conn.prepareStatement("""
                 SELECT task_id, status, output, retry_count, active_corr_id

@@ -48,6 +48,7 @@ public class KernelTests {
         test("capability: on-demand invoke times out with error",   KernelTests::onDemandTimesOut);
         test("capability: provider death fails queued invokes",     KernelTests::providerDeathFailsPending);
         test("capability: catalog refresh drops removed plugins",   KernelTests::catalogRefreshSwaps);
+        test("capability: forwarded invoke keeps the caller as source", KernelTests::forwardKeepsCaller);
         test("kernel: reconnect keeps the new connection",          KernelTests::reconnectKeepsNewConnection);
         test("kernel: on-demand spawn failure answers the caller",  KernelTests::spawnFailureAnswersCaller);
         test("catalog: capability.list carries the public contract", KernelTests::capabilityListCarriesContract);
@@ -162,6 +163,20 @@ public class KernelTests {
         check(ix.intercept(invokeWith("cH", "b", "tool.fast", "{}"), null), "cached within the TTL");
         Thread.sleep(1_400);
         check(!ix.intercept(invokeWith("cI", "c", "tool.fast", "{}"), null), "forwarded again after the TTL");
+    }
+
+    static void forwardKeepsCaller() throws Exception {
+        var bus = new FakeBus();
+        var ix  = new CapabilityInterceptor(bus, 60_000);
+        catalog(ix);
+        ix.intercept(KernelEvent.of("capability.register",
+                "{\"name\":\"tool.x\",\"pluginId\":\"px\",\"triggerEvent\":\"capability.tool.x\"}", "px"), null);
+        ix.intercept(invokeCap("c11", "assistant", "tool.x"), null);
+        Thread.sleep(700); // a live provider may go through a (single-bidder) auction
+        var forwarded = bus.routed.stream().filter(e -> e.type().equals("capability.tool.x")).findFirst();
+        check(forwarded.isPresent(), "invoke forwarded to the provider's trigger event");
+        check("assistant".equals(forwarded.get().source()), "source is the caller, got " + forwarded.get().source());
+        check("c11".equals(forwarded.get().correlationId()), "correlation kept");
     }
 
     static void onDemandTimesOut() throws Exception {

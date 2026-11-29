@@ -187,6 +187,49 @@ Appears in user-facing agents (e.g., `assistant`). Signals that the agent is wor
 
 ---
 
+## The `"eventTriggers"` Block — Bus Events as Conversation Turns (Optional, Agents Only)
+
+```json
+"eventTriggers": [
+  { "event": "workflow.dag.result", "filterField": "originAgent", "filterEquals": "$self",
+    "sessionField": "sessionId", "respondToChat": true,
+    "promptTemplate": "Workflow {{workflowId}} finished with status {{status}}. Tell the user the outcome." }
+]
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `event` | string | Event type that starts a turn (also list it in `subscribes`) |
+| `filterField` | string | Optional payload field to filter on |
+| `filterEquals` | string | Required value of `filterField`; `"$self"` = this agent's `id` |
+| `sessionField` | string | Payload field with the session id (default `sessionId`) |
+| `respondToChat` | boolean | Publish the answer as `chat.response` (default `true`) |
+| `promptTemplate` | string | Turn instructions; `{{field}}` = payload field. The payload is appended as delimited data. |
+
+See [CREATE_AGENT.md](CREATE_AGENT.md#eventtriggers--reacting-to-bus-events-in-a-conversation).
+
+---
+
+## Workflow Outcome Events — `workflow.dag.*` Payload
+
+Published by the Kiwi workflow engine (`system/workflow`, declared under `"eventSchemas"` in its `plugin.json`):
+
+| Field | Type | Description |
+|---|---|---|
+| `workflowId` | string | Workflow id |
+| `sessionId` | string | Session of the submit request |
+| `correlationId` | string | Correlation id of the workflow |
+| `originAgent` | string | Plugin id that submitted the DAG |
+| `status` | string | `DONE` (`result`), `PARTIAL` (`partial`), `ERROR` (`error`) |
+| `summary` | string | Human-readable outcome |
+| `outputs` | object | taskId → `capability.result` payload of DONE tasks |
+| `skipped` / `failedTasks` | string[] | Task ids |
+| `errors` | object | taskId → failure reason (`error` only) |
+
+When `originAgent` is an agent (per `system.capability.list`), that agent reports the outcome through its `eventTriggers`; otherwise the engine also publishes `summary` as `chat.response`. `workflow.dag.cancelled` carries `workflowId`, `correlationId`, `reason`.
+
+---
+
 ## Agent Block Fields — Quick Reference
 
 | Field | Type | Default | Description |

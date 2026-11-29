@@ -87,6 +87,32 @@
     "blackboard.purge"
   ],
 
+  "eventSchemas": {
+    "workflow.dag.result | workflow.dag.partial | workflow.dag.error": {
+      "description": "Outcome of a DAG. originAgent is the plugin that submitted it: an agent reacts through its eventTriggers (filterField originAgent, filterEquals $self) and tells the user; for any other submitter the engine also publishes summary as chat.response.",
+      "properties": {
+        "workflowId":    { "type": "string" },
+        "sessionId":     { "type": "string", "description": "Session of the submit request" },
+        "correlationId": { "type": "string" },
+        "originAgent":   { "type": "string", "description": "Plugin id that submitted the DAG" },
+        "status":        { "type": "string", "enum": ["DONE", "PARTIAL", "ERROR"] },
+        "summary":       { "type": "string", "description": "Human-readable outcome" },
+        "outputs":       { "type": "object", "description": "taskId → capability.result payload (DONE tasks)" },
+        "skipped":       { "type": "array",  "items": { "type": "string" } },
+        "failedTasks":   { "type": "array",  "items": { "type": "string" } },
+        "errors":        { "type": "object", "description": "taskId → failure reason" },
+        "reason":        { "type": "string", "description": "Rejected DAG only (e.g. cycle detected)" }
+      }
+    },
+    "workflow.dag.cancelled": {
+      "properties": {
+        "workflowId":    { "type": "string" },
+        "correlationId": { "type": "string" },
+        "reason":        { "type": "string" }
+      }
+    }
+  },
+
   "launch": {
     "name":         "Workflow",
     "command":      ["jbang", "WorkflowEngine.java"],

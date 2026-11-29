@@ -51,6 +51,7 @@ System plugins are located in the `system/` directory and execute continuously i
   * **Durable:** every workflow and task state is stored in SQLite (`data/workflows.db`, WAL; override with `MK8_WORKFLOW_DB`) before the task's invoke is sent. Finished workflows are kept for 7 days, so `system.workflow.status` answers across restarts.
   * **Recovery:** when the engine starts (or the kernel restarts it), `RUNNING` workflows resume. Finished tasks keep their outputs (re-written to the blackboard). A task that was in flight is sent again only if its capability is `idempotent` in the kernel catalog or the DAG set `onFailure: {"action":"retryTask"}`; otherwise it fails with `interrupted by workflow engine restart` — a mail is never sent twice.
   * **Late answers** (a `correlationId` that is not the task's current one) are ignored.
+  * **Single voice:** the outcome (`workflow.dag.result|partial|error`) names the `originAgent` that submitted the DAG. The `assistant` reacts to its own workflows through `eventTriggers` and tells the user in the same conversation (so a follow-up question can use the result). The engine only writes to the chat itself when the submitter is not an agent (e.g. `dev/Dev.java`).
   * **Cancel:** `system.workflow.cancel {workflowId}` (or the `workflow.cancel` event) skips the unfinished tasks and publishes `workflow.dag.cancelled`.
 
 ## Agents
