@@ -235,6 +235,8 @@ The `//SOURCES` path depth depends on how many levels below `kernel/` your plugi
 
 `PluginBase.run()` handles everything repetitive: opens the UDS socket, sends `plugin.register` (with the current PID), sends `plugin.ready`, reads incoming frames, and dispatches each one to your `handle` method in a dedicated virtual thread. You only write `handle`.
 
+Need to do something once the connection is up (an initial query, resuming saved work)? Pass a fourth argument: `PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, this::handle, out -> onConnected(out))`. It runs once, on its own virtual thread, right after registration.
+
 ### Declaring Event Name Constants
 
 Never scatter string literals across the code. Declare all event type names as private constants at the top of the class:

@@ -28,7 +28,7 @@
     },
     {
       "name": "system.workflow.status",
-      "description": "Returns the status of a workflow by workflowId (RUNNING, DONE, ERROR, CANCELLED). Omit workflowId to get all tracked workflows.",
+      "description": "Returns the status of a workflow by workflowId (RUNNING, DONE, ERROR, CANCELLED). Omit workflowId to get all tracked workflows (kept for 7 days, across restarts).",
       "version": "1.0.0",
       "triggerEvent": "capability.system.workflow.status",
       "replyEvent": "capability.result",
@@ -41,12 +41,30 @@
       "exclusive": false,
       "bidWeight": 1.0,
       "tags": ["workflow", "awareness"]
+    },
+    {
+      "name": "system.workflow.cancel",
+      "description": "Cancel a running workflow by workflowId. Tasks not yet finished are skipped; results of tasks already running are ignored.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.system.workflow.cancel",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "required": ["workflowId"],
+        "properties": {
+          "workflowId": { "type": "string", "description": "Workflow ID to cancel" }
+        }
+      },
+      "outputSchema": { "properties": { "result": { "type": "string" } } },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": ["workflow", "orchestration"]
     }
   ],
 
   "subscribes": [
     "capability.system.workflow.submit",
     "capability.system.workflow.status",
+    "capability.system.workflow.cancel",
     "workflow.cancel",
     "capability.bid.request"
   ],
@@ -64,6 +82,7 @@
     "workflow.dag.result",
     "workflow.dag.partial",
     "workflow.dag.error",
+    "workflow.dag.cancelled",
     "blackboard.write",
     "blackboard.purge"
   ],

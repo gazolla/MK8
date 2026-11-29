@@ -222,6 +222,7 @@ MK8/
 │   ├── KernelTests.java                 # Kernel/interceptor regression tests (no external deps)
 │   ├── AgentTests.java                  # Agent runtime tests (catalog-based tool discovery)
 │   ├── InstallerTests.java              # Transactional installer tests (staging, rollback, smoke gate)
+│   ├── WorkflowTests.java               # Durable workflow engine: recovery, late answers, cancel
 │   └── Smoke.java                       # Builds every entry point + runs a demo end-to-end
 │
 └── docs/                                # Documentation
@@ -240,6 +241,7 @@ MK8/
 jbang tests/KernelTests.java   # fast regression tests: interceptors (fake bus) + a real Kernel over UDS
 jbang tests/AgentTests.java    # agent runtime: tool discovery from the kernel catalog
 jbang tests/InstallerTests.java # Kiwi plugin installer: validation, rollback, smoke gate on an isolated kernel
+jbang tests/WorkflowTests.java  # Kiwi workflow engine: SQLite persistence and restart recovery
 jbang tests/Smoke.java         # builds every JBang entry point, then runs the InterceptorsProject demo
 jbang tests/Smoke.java --no-build
 ```

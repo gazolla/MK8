@@ -2,16 +2,22 @@
 //JAVA 21+
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
 //DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
+//DEPS org.xerial:sqlite-jdbc:3.46.1.3
 //SOURCES ../../../../kernel/KernelEvent.java
 //SOURCES ../../../../kernel/Log.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginConfig.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginBase.java
+//SOURCES ../../helpers/Workspace.java
+//SOURCES ../../helpers/KernelClient.java
+//SOURCES WorkflowStore.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import java.io.OutputStream;
+import java.nio.file.Path;
+import java.util.function.Predicate;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.regex.*;
@@ -28,10 +34,18 @@ import java.util.regex.*;
  * correlationId, and the final DAG result is delivered straight to the user as a
  * chat.response (the console already renders it). No shared-runtime change required.
  *
- * Events consumed via subscription: capability.system.workflow.submit/status, workflow.cancel
+ * Durability: every workflow and task state change is written to SQLite (WorkflowStore,
+ * data/workflows.db) before the matching invoke is published. On start-up (PluginBase
+ * onConnected) RUNNING workflows are resumed: DONE tasks keep their outputs (re-written to
+ * the blackboard), an interrupted AWAITING task is re-dispatched only if its capability is
+ * idempotent (system.capability.list) or the DAG declared onFailure retryTask — otherwise it
+ * FAILS with "interrupted by workflow engine restart" (never sends the same e-mail twice).
+ * Answers whose correlationId is not the task's active one (late answers) are ignored.
+ *
+ * Events consumed via subscription: capability.system.workflow.submit/status/cancel, workflow.cancel
  * Events received via kernel pendingRoutes: capability.result, capability.error (targeted)
  * Events published: capability.invoke, chat.response, workflow.dag.task.{start,done,failed},
- *                   workflow.dag.{result,partial,error}, blackboard.write, blackboard.purge
+ *                   workflow.dag.{result,partial,error,cancelled}, blackboard.write, blackboard.purge
  *
  * Concurrency model: each WorkflowState is synchronized independently.
  * Tasks within a workflow are settled inside synchronized(wf) using a fixed-point loop.
@@ -57,6 +71,7 @@ public class WorkflowEngine {
         volatile TaskStatus status = TaskStatus.PENDING;
         String output;       // raw capability.result payload
         int    retryCount = 0;
+        String activeCorrId; // correlationId of the invoke this task is waiting for
 
         TaskState(String id, String capability, JsonNode inputTemplate,
                   List<String> dependsOn, JsonNode onFailureNode, String onDepFail) {
@@ -107,15 +122,25 @@ public class WorkflowEngine {
 
     static final Map<String, WorkflowState> workflows      = new ConcurrentHashMap<>();
     static final Map<String, String>        corrToWf       = new ConcurrentHashMap<>(); // taskCorrId → workflowId
-    static final Map<String, String>        workflowStatus = new ConcurrentHashMap<>(); // workflowId → status
+    static volatile WorkflowStore           store;                                      // durable state
     static final Pattern                    BINDING        = Pattern.compile("\\{\\{(\\w+)\\.output\\.(\\w+)\\}\\}");
+    static final long                       RETENTION_MS   = 7L * 24 * 3600 * 1000;      // finished workflows kept
+    static final String                     INTERRUPTED    = "interrupted by workflow engine restart";
 
     // ── Entry point ───────────────────────────────────────────────────────────
 
     public static void main(String[] args) throws Exception {
         KernelEvent.initLogging();
         log("Starting (persistent)...");
-        PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, WorkflowEngine::handle);
+        store = WorkflowStore.open(dbPath());
+        PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, WorkflowEngine::handle,
+                out -> recover(out, idempotentCapabilities()));
+    }
+
+    /** MK8_WORKFLOW_DB, else <Kiwi project>/data/workflows.db. */
+    static Path dbPath() {
+        String env = System.getenv("MK8_WORKFLOW_DB");
+        return env != null && !env.isBlank() ? Path.of(env) : Workspace.PROJECT_ROOT.resolve("data/workflows.db");
     }
 
     static void handle(String json, OutputStream out) throws Exception {
@@ -124,6 +149,7 @@ public class WorkflowEngine {
         switch (event.type()) {
             case "capability.system.workflow.submit" -> handleSubmit(event, out);
             case "capability.system.workflow.status" -> handleStatus(event, out);
+            case "capability.system.workflow.cancel" -> handleCancelCapability(event, out);
             case "workflow.cancel"                    -> handleCancel(event, out);
             case "capability.result"                  -> handleTaskResult(event, out, false);
             case "capability.error"                   -> handleTaskResult(event, out, true);
@@ -176,11 +202,36 @@ public class WorkflowEngine {
 
     static void startWorkflow(JsonNode dag, String workflowId, String correlationId,
                               String sessionId, OutputStream out) throws Exception {
-        JsonNode tasksNode = dag.get("tasks");
-        log("dag received workflowId=" + workflowId + " tasks=" + tasksNode.size());
+        log("dag received workflowId=" + workflowId + " tasks=" + dag.get("tasks").size());
+        SequencedMap<String, TaskState> tasks = parseTasks(dag);
 
+        var cycle = detectCycle(tasks);
+        if (cycle.isPresent()) {
+            String errPayload = KernelEvent.MAPPER.writeValueAsString(Map.of(
+                    "workflowId",    workflowId,
+                    "correlationId", correlationId != null ? correlationId : "",
+                    "reason",        "cycle detected",
+                    "cycle",         cycle.get()));
+            PluginBase.publish(KernelEvent.withCorrelation(
+                    "workflow.dag.error", errPayload, SOURCE_ID, correlationId, sessionId), out);
+            store.createWorkflow(workflowId, correlationId, sessionId, "ERROR", dag.toString(), List.of());
+            log("cycle detected workflowId=" + workflowId + " nodes=" + cycle.get());
+            publishChat(sessionId, "❌ Workflow " + workflowId + " rejected: cycle detected among tasks "
+                    + cycle.get(), out);
+            return;
+        }
+
+        store.createWorkflow(workflowId, correlationId, sessionId, "RUNNING", dag.toString(),
+                List.copyOf(tasks.keySet()));
+        var wf = new WorkflowState(workflowId, correlationId, sessionId, tasks);
+        workflows.put(workflowId, wf);
+        synchronized (wf) { advance(wf, out); }
+    }
+
+    /** Builds the task states of a DAG (also used to rebuild a workflow after a restart). */
+    static SequencedMap<String, TaskState> parseTasks(JsonNode dag) {
         SequencedMap<String, TaskState> tasks = new LinkedHashMap<>();
-        for (var t : tasksNode) {
+        for (var t : dag.get("tasks")) {
             var id         = t.get("id").asText();
             var capability = t.get("capability").asText();
             var input      = t.has("input") ? t.get("input") : KernelEvent.MAPPER.createObjectNode();
@@ -193,27 +244,76 @@ public class WorkflowEngine {
 
             tasks.put(id, new TaskState(id, capability, input, deps, onFailure, onDepFail));
         }
+        return tasks;
+    }
 
-        var cycle = detectCycle(tasks);
-        if (cycle.isPresent()) {
-            String errPayload = KernelEvent.MAPPER.writeValueAsString(Map.of(
-                    "workflowId",    workflowId,
-                    "correlationId", correlationId != null ? correlationId : "",
-                    "reason",        "cycle detected",
-                    "cycle",         cycle.get()));
-            PluginBase.publish(KernelEvent.withCorrelation(
-                    "workflow.dag.error", errPayload, SOURCE_ID, correlationId, sessionId), out);
-            workflowStatus.put(workflowId, "ERROR");
-            log("cycle detected workflowId=" + workflowId + " nodes=" + cycle.get());
-            publishChat(sessionId, "❌ Workflow " + workflowId + " rejected: cycle detected among tasks "
-                    + cycle.get(), out);
-            return;
+    // ── Recovery (after a restart) ────────────────────────────────────────────
+
+    /**
+     * Resumes every RUNNING workflow from the store. {@code idempotent} tells which capabilities
+     * may safely be invoked again for a task that was in flight when the engine stopped.
+     */
+    static void recover(OutputStream out, Predicate<String> idempotent) {
+        try {
+            int pruned = store.pruneFinished(RETENTION_MS);
+            if (pruned > 0) log("pruned " + pruned + " finished workflow(s) older than 7 days");
+            for (var row : store.running()) {
+                var wf = new WorkflowState(row.workflowId(), row.correlationId(), row.sessionId(),
+                        parseTasks(KernelEvent.MAPPER.readTree(row.dagJson())));
+                synchronized (wf) {
+                    for (TaskState t : wf.tasks.values()) {
+                        var saved = row.tasks().get(t.id);
+                        if (saved == null) continue;
+                        t.status     = TaskStatus.valueOf(saved.status());
+                        t.output     = saved.output();
+                        t.retryCount = saved.retryCount();
+                        if (t.status == TaskStatus.DONE && t.output != null) writeTaskOutput(wf, t.id, t.output, out);
+                        if (t.status != TaskStatus.AWAITING) continue;
+                        if (idempotent.test(t.capability) || "retryTask".equals(t.onFailureAction)) {
+                            t.status = TaskStatus.PENDING;   // re-dispatched by advance() below
+                            log("recover: task " + t.id + " re-dispatched workflowId=" + wf.workflowId);
+                        } else {
+                            t.status = TaskStatus.FAILED;
+                            t.output = KernelEvent.MAPPER.writeValueAsString(Map.of("reason", INTERRUPTED));
+                            log("recover: task " + t.id + " FAILED (" + INTERRUPTED + ") workflowId=" + wf.workflowId);
+                            PluginBase.publishSafe(KernelEvent.of("workflow.dag.task.failed",
+                                    taskEvent(wf.workflowId, t.id), SOURCE_ID), out);
+                        }
+                        persist(wf, t);
+                    }
+                    workflows.put(wf.workflowId, wf);
+                    log("recover: resumed workflowId=" + wf.workflowId);
+                    advance(wf, out);
+                }
+            }
+        } catch (Exception e) {
+            Log.rawError("[WORKFLOW] recovery failed: " + e.getMessage());
         }
+    }
 
-        var wf = new WorkflowState(workflowId, correlationId, sessionId, tasks);
-        workflows.put(workflowId, wf);
-        workflowStatus.put(workflowId, "RUNNING");
-        synchronized (wf) { advance(wf, out); }
+    /** Capabilities the kernel catalog marks idempotent; empty (nothing re-run) when unknown. */
+    static Predicate<String> idempotentCapabilities() {
+        try {
+            var reply = KernelClient.invoke("system.capability.list", Map.of(), 10_000);
+            if (reply == null || !reply.ok()) throw new IllegalStateException("no catalog answer");
+            JsonNode list = KernelEvent.MAPPER.readTree(
+                    KernelEvent.MAPPER.readTree(reply.payload()).path("result").asText("[]"));
+            Set<String> names = new HashSet<>();
+            list.forEach(c -> { if (c.path("idempotent").asBoolean(false)) names.add(c.path("capability").asText()); });
+            return names::contains;
+        } catch (Exception e) {
+            log("catalog unavailable (" + e.getMessage() + ") — interrupted tasks will not be re-run");
+            return cap -> false;
+        }
+    }
+
+    /** Writes a task's current state to the store. */
+    static void persist(WorkflowState wf, TaskState t) {
+        try {
+            store.saveTask(wf.workflowId, t.id, t.status.name(), t.output, t.retryCount, t.activeCorrId);
+        } catch (Exception e) {
+            Log.rawError("[WORKFLOW] persist failed task=" + t.id + ": " + e.getMessage());
+        }
     }
 
     static Optional<List<String>> detectCycle(SequencedMap<String, TaskState> tasks) {
@@ -251,16 +351,39 @@ public class WorkflowEngine {
 
     static void handleCancel(KernelEvent event, OutputStream out) throws Exception {
         JsonNode p = KernelEvent.MAPPER.readTree(event.payload());
-        String workflowId = p.get("workflowId").asText();
+        cancel(p.path("workflowId").asText(""), out);
+    }
 
+    /** system.workflow.cancel — the same cancel as the workflow.cancel event, answered to the caller. */
+    static void handleCancelCapability(KernelEvent event, OutputStream out) throws Exception {
+        JsonNode p = KernelEvent.MAPPER.readTree(event.payload());
+        if (p.has("input")) p = p.get("input");
+        String workflowId = p.path("workflowId").asText("");
+        if (!cancel(workflowId, out)) {
+            replyError(event, "no running workflow with id " + workflowId, out);
+            return;
+        }
+        PluginBase.publish(KernelEvent.withCorrelation("capability.result",
+                KernelEvent.MAPPER.writeValueAsString(Map.of("result", "Workflow " + workflowId + " cancelled.")),
+                SOURCE_ID, event.correlationId(), event.sessionId()), out);
+    }
+
+    /** Cancels a running workflow: pending/awaiting tasks are skipped. False if it is not running. */
+    static boolean cancel(String workflowId, OutputStream out) throws Exception {
         WorkflowState wf = workflows.remove(workflowId);
-        if (wf == null) return;
+        if (wf == null) return false;
 
         synchronized (wf) {
             wf.cancelled = true;
             wf.corrToTask.keySet().forEach(corrToWf::remove);
+            for (TaskState t : wf.tasks.values()) {
+                if (t.status == TaskStatus.PENDING || t.status == TaskStatus.AWAITING) {
+                    t.status = TaskStatus.SKIPPED;
+                    persist(wf, t);
+                }
+            }
         }
-        workflowStatus.put(workflowId, "CANCELLED");
+        store.setWorkflowStatus(workflowId, "CANCELLED");
         log("cancelled workflowId=" + workflowId);
 
         String payload = KernelEvent.MAPPER.writeValueAsString(Map.of(
@@ -268,8 +391,9 @@ public class WorkflowEngine {
                 "correlationId", wf.correlationId != null ? wf.correlationId : "",
                 "reason",        "cancelled"));
         PluginBase.publish(KernelEvent.withCorrelation(
-                "workflow.dag.error", payload, SOURCE_ID, wf.correlationId, wf.sessionId), out);
+                "workflow.dag.cancelled", payload, SOURCE_ID, wf.correlationId, wf.sessionId), out);
         purgeBlackboard(wf, out);
+        return true;
     }
 
     // ── capability.result / capability.error (task outcomes) ──────────────────
@@ -279,7 +403,10 @@ public class WorkflowEngine {
         if (corrId == null) return;
 
         String workflowId = corrToWf.remove(corrId);
-        if (workflowId == null) return;
+        if (workflowId == null) {
+            log("ignoring answer for unknown corrId=" + corrId + " (late, or from before a restart)");
+            return;
+        }
 
         WorkflowState wf = workflows.get(workflowId);
         if (wf == null || wf.cancelled) return;
@@ -290,10 +417,15 @@ public class WorkflowEngine {
 
             TaskState task = wf.tasks.get(taskId);
             if (task == null || task.status != TaskStatus.AWAITING) return;
+            if (!corrId.equals(task.activeCorrId)) {
+                log("ignoring late answer for task " + taskId + " corrId=" + corrId);
+                return;
+            }
 
             if (!isError) {
                 task.status = TaskStatus.DONE;
                 task.output = event.payload();
+                persist(wf, task);
                 log("task " + taskId + " DONE workflowId=" + workflowId);
                 PluginBase.publishSafe(KernelEvent.of("workflow.dag.task.done",
                         taskEvent(workflowId, taskId), SOURCE_ID), out);
@@ -316,6 +448,7 @@ public class WorkflowEngine {
                     task.status = TaskStatus.FAILED;
                     log("task " + taskId + " FAILED workflowId=" + workflowId);
                 }
+                persist(wf, task);
                 PluginBase.publishSafe(KernelEvent.of("workflow.dag.task.failed",
                         taskEvent(workflowId, taskId), SOURCE_ID), out);
                 advance(wf, out);
@@ -354,6 +487,7 @@ public class WorkflowEngine {
                     switch (task.onDependencyFailure) {
                         case "skip" -> {
                             task.status = TaskStatus.SKIPPED;
+                            persist(wf, task);
                             log("task " + task.id + " SKIPPED (dep failed, onDepFail=skip)");
                             PluginBase.publishSafe(KernelEvent.of("workflow.dag.task.failed",
                                     taskEvent(wf.workflowId, task.id), SOURCE_ID), out);
@@ -361,6 +495,7 @@ public class WorkflowEngine {
                         case "skipWithNull" -> dispatchTask(wf, task, out);
                         default -> { // "fail"
                             task.status = TaskStatus.FAILED;
+                            persist(wf, task);
                             log("task " + task.id + " FAILED (dep failed, onDepFail=fail)");
                             PluginBase.publishSafe(KernelEvent.of("workflow.dag.task.failed",
                                     taskEvent(wf.workflowId, task.id), SOURCE_ID), out);
@@ -378,9 +513,10 @@ public class WorkflowEngine {
     // ── Task dispatch ─────────────────────────────────────────────────────────
 
     static void dispatchTask(WorkflowState wf, TaskState task, OutputStream out) throws Exception {
-        task.status = TaskStatus.AWAITING;
-
         String taskCorrId = UUID.randomUUID().toString();
+        task.status       = TaskStatus.AWAITING;
+        task.activeCorrId = taskCorrId;
+        persist(wf, task); // written before the invoke goes out, so a restart knows it was in flight
         wf.corrToTask.put(taskCorrId, task.id);
         corrToWf.put(taskCorrId, wf.workflowId);
 
@@ -505,7 +641,7 @@ public class WorkflowEngine {
             resultMap.put("outputs", outputs);
         }
 
-        workflowStatus.put(wf.workflowId, wf.hasFailures() ? "ERROR" : "DONE");
+        store.setWorkflowStatus(wf.workflowId, wf.hasFailures() ? "ERROR" : "DONE");
         log("workflow " + wf.workflowId + " → " + resultType);
 
         PluginBase.publish(KernelEvent.withCorrelation(
@@ -557,7 +693,7 @@ public class WorkflowEngine {
         JsonNode input = KernelEvent.MAPPER.readTree(event.payload());
         if (input.has("input")) input = input.get("input");
         String wfId = input.has("workflowId") ? input.get("workflowId").asText(null) : null;
-        Object status = wfId != null ? workflowStatus.getOrDefault(wfId, "UNKNOWN") : workflowStatus;
+        Object status = wfId != null ? store.status(wfId).orElse("UNKNOWN") : store.statuses();
         String result = KernelEvent.MAPPER.writeValueAsString(status);
         PluginBase.publish(KernelEvent.withCorrelation("capability.result",
                 KernelEvent.MAPPER.writeValueAsString(Map.of("result", result)),

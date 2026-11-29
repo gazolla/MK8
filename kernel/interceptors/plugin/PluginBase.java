@@ -39,9 +39,25 @@ public class PluginBase {
     }
 
     public static void run(String configPath, String socketPath, EventHandler handler) throws Exception {
+        run(configPath, socketPath, handler, null);
+    }
+
+    /**
+     * Same as {@link #run(String, String, EventHandler)}, plus {@code onConnected}: called once on
+     * its own virtual thread right after registration, with the connection's output stream —
+     * the place for start-up work that must talk to the kernel (recovery, initial queries).
+     */
+    public static void run(String configPath, String socketPath, EventHandler handler,
+                           java.util.function.Consumer<OutputStream> onConnected) throws Exception {
         var config = PluginConfig.load(configPath);
         PluginBoot.connectAndRun(socketPath, config, (in, out) -> {
             registerCapabilities(config, out);
+            if (onConnected != null) Thread.ofVirtual().start(() -> {
+                try { onConnected.accept(out); }
+                catch (Exception e) {
+                    System.err.println("[" + config.id().toUpperCase() + "] onConnected error: " + e.getMessage());
+                }
+            });
             var executor = Executors.newVirtualThreadPerTaskExecutor();
             String json;
             while ((json = KernelEvent.readFrame(in)) != null) {

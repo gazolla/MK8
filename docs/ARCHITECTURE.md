@@ -288,7 +288,7 @@ Every plugin is an independent JVM process. All plugins built with `PluginBase` 
 main()  →  new Plugin().start()  →  PluginBase.run("plugin.json", socket, this::handle)
 ```
 
-`PluginBase.run()` handles the entire connection lifecycle: opens the UDS socket, sends `plugin.register` (with the current PID injected by `PluginBoot`), sends `plugin.ready`, reads incoming frames, and dispatches each one to the handler in a dedicated virtual thread.
+`PluginBase.run()` handles the entire connection lifecycle: opens the UDS socket, sends `plugin.register` (with the current PID injected by `PluginBoot`), sends `plugin.ready`, reads incoming frames, and dispatches each one to the handler in a dedicated virtual thread. The overload `run(config, socket, handler, onConnected)` also calls `onConnected(out)` once, on its own virtual thread, right after registration — the place for start-up work that talks to the kernel (the dashboard's first catalog query, the workflow engine's recovery).
 
 ### `PluginBoot`
 

@@ -138,7 +138,8 @@ public class DashboardPlugin {
         // PluginBase.run owns the UDS connection + event loop, registers capabilities, and
         // dispatches each frame to handle() on its own virtual thread (replaces the MK7
         // connectAndRun + manual executor).
-        PluginBase.run("plugin.json", SOCKET, this::handle);
+        // Once registered, ask the kernel what exists (onConnected hook).
+        PluginBase.run("plugin.json", SOCKET, this::handle, out -> { kernelOut = out; requestCatalog(); });
     }
 
     /** Called by PluginBase for every inbound frame (already on a virtual thread). */
@@ -175,6 +176,7 @@ public class DashboardPlugin {
             case "workflow.dag"         -> onWorkflowDag(ev);
             case "workflow.dag.result"  -> onWorkflowDone(ev, "DONE");
             case "workflow.dag.error"   -> { onWorkflowDone(ev, "ERROR"); errorCount.incrementAndGet(); }
+            case "workflow.dag.cancelled" -> onWorkflowDone(ev, "CANCELLED");
             case "workflow.dag.task.start" -> onWorkflowTask(ev, "RUNNING");
             case "workflow.dag.task.done"  -> onWorkflowTask(ev, "DONE");
             case "workflow.dag.task.failed"-> { onWorkflowTask(ev, "FAILED"); errorCount.incrementAndGet(); }
@@ -220,7 +222,6 @@ public class DashboardPlugin {
     private void onPluginReady(KernelEvent ev) {
         try {
             String id = ev.source() != null ? ev.source() : "?";
-            if (ID.equals(id)) requestCatalog(); // our own registration is live → ask the kernel what exists
             ObjectNode ps = pluginStates.computeIfAbsent(id, k -> {
                 ObjectNode n = KernelEvent.MAPPER.createObjectNode();
                 n.put("id", k).put("type", "system").put("eventCount", 0L);
@@ -944,8 +945,8 @@ public class DashboardPlugin {
 
     /**
      * Pre-populates plugin and agent cards from the kernel catalog (system.capability.list)
-     * instead of reading other plugins' plugin.json files. Requested when this dashboard's
-     * own plugin.ready comes back from the bus, and again on every system.catalog.ready.
+     * instead of reading other plugins' plugin.json files. Requested once connected
+     * (PluginBase onConnected hook), and again on every system.catalog.ready.
      */
     private void requestCatalog() {
         OutputStream out = kernelOut;

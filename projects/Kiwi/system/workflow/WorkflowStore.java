@@ -1,0 +1,169 @@
+// Included via //SOURCES by WorkflowEngine.java. No JBang header (not an entry point).
+// Needs org.xerial:sqlite-jdbc on the classpath (declared by the including entry point).
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.*;
+import java.util.*;
+
+/**
+ * WorkflowStore — durable state of the WorkflowEngine (SQLite, WAL).
+ *
+ * One row per workflow (with its DAG, so it can be rebuilt after a restart) and one row per
+ * task (status, output, retry count, and the correlationId of the invoke it is waiting for).
+ * The engine writes a task row before publishing its invoke, so a restart always knows which
+ * tasks were in flight.
+ *
+ * All methods are synchronized on the store: one JDBC connection, short statements.
+ */
+final class WorkflowStore implements AutoCloseable {
+
+    /** A persisted task row. */
+    record TaskRow(String taskId, String status, String output, int retryCount, String activeCorrId) {}
+
+    /** A persisted workflow row with its tasks (in DAG order). */
+    record WorkflowRow(String workflowId, String correlationId, String sessionId, String status,
+                       String dagJson, Map<String, TaskRow> tasks) {}
+
+    private static final String SCHEMA = """
+            CREATE TABLE IF NOT EXISTS workflows (
+                workflow_id    TEXT PRIMARY KEY,
+                correlation_id TEXT,
+                session_id     TEXT,
+                status         TEXT NOT NULL,
+                dag_json       TEXT NOT NULL,
+                created_at     INTEGER NOT NULL,
+                updated_at     INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS workflow_tasks (
+                workflow_id    TEXT NOT NULL REFERENCES workflows(workflow_id) ON DELETE CASCADE,
+                task_id        TEXT NOT NULL,
+                position       INTEGER NOT NULL,
+                status         TEXT NOT NULL,
+                output         TEXT,
+                retry_count    INTEGER NOT NULL DEFAULT 0,
+                active_corr_id TEXT,
+                PRIMARY KEY (workflow_id, task_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_workflows_status ON workflows(status);
+            """;
+
+    private final Connection conn;
+
+    private WorkflowStore(Connection conn) { this.conn = conn; }
+
+    static WorkflowStore open(Path dbFile) throws Exception {
+        Files.createDirectories(dbFile.toAbsolutePath().getParent());
+        Connection c = DriverManager.getConnection("jdbc:sqlite:" + dbFile.toAbsolutePath());
+        try (Statement st = c.createStatement()) {
+            st.execute("PRAGMA journal_mode=WAL");
+            st.execute("PRAGMA synchronous=NORMAL");
+            st.execute("PRAGMA busy_timeout=5000");
+            st.execute("PRAGMA foreign_keys=ON");
+            for (String ddl : SCHEMA.split(";")) if (!ddl.isBlank()) st.execute(ddl);
+        }
+        return new WorkflowStore(c);
+    }
+
+    // ── Writes ────────────────────────────────────────────────────────────────
+
+    /** Inserts a workflow and all its tasks (PENDING) in one transaction. */
+    synchronized void createWorkflow(String workflowId, String correlationId, String sessionId,
+                                     String status, String dagJson, List<String> taskIds) throws SQLException {
+        long now = System.currentTimeMillis();
+        conn.setAutoCommit(false);
+        try (var wf = conn.prepareStatement("INSERT INTO workflows VALUES (?,?,?,?,?,?,?)");
+             var tk = conn.prepareStatement(
+                     "INSERT INTO workflow_tasks (workflow_id, task_id, position, status) VALUES (?,?,?,'PENDING')")) {
+            wf.setString(1, workflowId); wf.setString(2, correlationId); wf.setString(3, sessionId);
+            wf.setString(4, status);     wf.setString(5, dagJson);       wf.setLong(6, now); wf.setLong(7, now);
+            wf.executeUpdate();
+            for (int i = 0; i < taskIds.size(); i++) {
+                tk.setString(1, workflowId); tk.setString(2, taskIds.get(i)); tk.setInt(3, i);
+                tk.addBatch();
+            }
+            tk.executeBatch();
+            conn.commit();
+        } catch (SQLException e) {
+            conn.rollback();
+            throw e;
+        } finally {
+            conn.setAutoCommit(true);
+        }
+    }
+
+    synchronized void saveTask(String workflowId, String taskId, String status, String output,
+                               int retryCount, String activeCorrId) throws SQLException {
+        try (var st = conn.prepareStatement("""
+                UPDATE workflow_tasks SET status=?, output=?, retry_count=?, active_corr_id=?
+                WHERE workflow_id=? AND task_id=?""")) {
+            st.setString(1, status); st.setString(2, output); st.setInt(3, retryCount);
+            st.setString(4, activeCorrId); st.setString(5, workflowId); st.setString(6, taskId);
+            st.executeUpdate();
+        }
+    }
+
+    synchronized void setWorkflowStatus(String workflowId, String status) throws SQLException {
+        try (var st = conn.prepareStatement("UPDATE workflows SET status=?, updated_at=? WHERE workflow_id=?")) {
+            st.setString(1, status); st.setLong(2, System.currentTimeMillis()); st.setString(3, workflowId);
+            st.executeUpdate();
+        }
+    }
+
+    /** Deletes finished workflows (anything but RUNNING) not updated for {@code maxAgeMs}. */
+    synchronized int pruneFinished(long maxAgeMs) throws SQLException {
+        try (var st = conn.prepareStatement("DELETE FROM workflows WHERE status <> 'RUNNING' AND updated_at < ?")) {
+            st.setLong(1, System.currentTimeMillis() - maxAgeMs);
+            return st.executeUpdate();
+        }
+    }
+
+    // ── Reads ─────────────────────────────────────────────────────────────────
+
+    synchronized Optional<String> status(String workflowId) throws SQLException {
+        try (var st = conn.prepareStatement("SELECT status FROM workflows WHERE workflow_id=?")) {
+            st.setString(1, workflowId);
+            try (ResultSet rs = st.executeQuery()) {
+                return rs.next() ? Optional.of(rs.getString(1)) : Optional.empty();
+            }
+        }
+    }
+
+    /** workflowId → status, most recent first. */
+    synchronized Map<String, String> statuses() throws SQLException {
+        var out = new LinkedHashMap<String, String>();
+        try (var st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SELECT workflow_id, status FROM workflows ORDER BY created_at DESC")) {
+            while (rs.next()) out.put(rs.getString(1), rs.getString(2));
+        }
+        return out;
+    }
+
+    /** Every workflow still RUNNING — what a restarted engine must resume. */
+    synchronized List<WorkflowRow> running() throws SQLException {
+        var rows = new ArrayList<WorkflowRow>();
+        try (var st = conn.createStatement();
+             ResultSet rs = st.executeQuery("""
+                     SELECT workflow_id, correlation_id, session_id, status, dag_json
+                     FROM workflows WHERE status='RUNNING' ORDER BY created_at""")) {
+            while (rs.next())
+                rows.add(new WorkflowRow(rs.getString(1), rs.getString(2), rs.getString(3),
+                        rs.getString(4), rs.getString(5), new LinkedHashMap<>()));
+        }
+        try (var st = conn.prepareStatement("""
+                SELECT task_id, status, output, retry_count, active_corr_id
+                FROM workflow_tasks WHERE workflow_id=? ORDER BY position""")) {
+            for (WorkflowRow wf : rows) {
+                st.setString(1, wf.workflowId());
+                try (ResultSet rs = st.executeQuery()) {
+                    while (rs.next())
+                        wf.tasks().put(rs.getString(1), new TaskRow(rs.getString(1), rs.getString(2),
+                                rs.getString(3), rs.getInt(4), rs.getString(5)));
+                }
+            }
+        }
+        return rows;
+    }
+
+    @Override public synchronized void close() throws SQLException { conn.close(); }
+}
