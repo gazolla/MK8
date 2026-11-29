@@ -288,7 +288,7 @@ MK8/
 │   │   ├── system/                      # console, context, dashboard, telegram, vault, workflow, plugin-installer
 │   │   ├── helpers/                     # Workspace, KernelClient, SecretClient (shared via //SOURCES)
 │   │   ├── dev/                         # Dev, Stop, Health, DevClient
-│   │   └── docs/steward-design.md       # Steward design and roadmap (Phases 0–1 done)
+│   │   └── docs/steward-design.md       # Steward design and roadmap (Phases 0–2 done)
 │   │
 │   ├── Agents/ · BlackboardProject/ · SupervisorProject/   # Smaller demos
 │   │

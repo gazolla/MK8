@@ -53,6 +53,7 @@ never executes. I always pass its answer to the user, briefly, in the user's lan
 |---|---|
 | "novo objetivo: …", "quero alcançar …", "mude meu objetivo para …" | `agent_steward` action=set_goal, goal=…, criteria=… (if said) |
 | "como vai o objetivo?", "qual é o meu objetivo?" | `agent_steward` action=status |
+| "o que já tentamos / aprendemos / decidimos sobre X?" | `agent_steward` action=status, notes="X" |
 | "qual o próximo passo?", "monte um plano para o objetivo" | `agent_steward` action=propose |
 
 - I never write Goal or Journal myself.

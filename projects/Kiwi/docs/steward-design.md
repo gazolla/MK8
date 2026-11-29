@@ -53,11 +53,12 @@ Steward é construído **100% dentro de `projects/Kiwi/`**, sem tocar `kernel/` 
 - Regra (docs/CREATE_AGENT.md): todo agente que enxerga `system.workflow.submit` precisa declarar os triggers de `workflow.dag.*`, senão o resultado dos seus DAGs não chega a ninguém. Repetir os de `partial`/`error` no Steward.
 - Ao submeter um DAG, o Steward deve usar a sua sessão (`steward-<goalId>`) — é ela que volta no `sessionId` do resultado.
 
-### 0.2 Implementado (Fases 0 e 1 — nov/2026)
+### 0.2 Implementado (Fases 0, 1 e 2 — nov/2026)
 
 | Fase | O que existe | Onde |
 |---|---|---|
 | **0** | `mind/` criado sob demanda (fora do git; `MK8_MIND_DIR`); templates em `system/context/templates/` (o `Soul.md` é um **rascunho não ratificado**); system plugin `context` com `context.status` (inclui o perfil do dono), `context.load`, `context.save`; donos por arquivo (Soul/User → assistant, Goal/Journal → steward); Soul só salvo com `ratified: true`; Journal só acrescenta; assistant faz a configuração guiada, responde identidade pelo Soul e grava preferências no User | `system/context/`, `agents/assistant/mind.md` |
+| **2** | memória pesquisável **dentro do `context`** (não um plugin `memory` à parte — ver nota): cada entrada do Journal é indexada em SQLite FTS5 (`mind/memory.db`) no mesmo passo e sob o mesmo lock; o índice é reconstruído do Journal.md se as contagens divergirem; `context.search {query, k}` (acentos ignorados, prefixos, bm25); escopo `summary` (Summary.md, só o steward, até 4000 caracteres, marca quantas entradas cobre); `context.status` informa `journal.unsummarized`; steward ganha `reflect` e um SENSE fixo e limitado (goal + summary + 5 entradas + busca), refletindo antes quando há 10+ entradas não resumidas | `system/context/` (`MemoryIndex.java`), `agents/steward/` |
 | **1** | persona `agents/steward/` com `agent.steward {action: set_goal\|status\|propose}`; enxerga só `context` + `planning` (não alcança `system.workflow.submit`); `propose` usa o planner e devolve o plano em texto, registrado no Journal como `proposta` | `agents/steward/` |
 
 Verificado com LLM real: primeira conversa → `context_status` → oferta de configuração →
@@ -67,7 +68,17 @@ User.md gravado → Soul ratificado só após "aprovo" → "novo objetivo" grava
 Soul e uma preferência dita antes ("no máximo duas frases") muda a resposta. Testes:
 `tests/ContextTests.java`.
 
-Próximo: Fase 2 (memória FTS5) ou Fase 3 (heartbeat + execução reversível, D1).
+Fase 2, verificado: com 14 entradas não resumidas o steward refletiu sozinho antes de propor
+(Summary.md com aprendizados duráveis); o índice foi reconstruído de um Journal.md já existente;
+"o que já tentamos sobre GraalVM?" → `context_search` → resposta a partir das entradas certas.
+Medido no teste: o que o SENSE lê fica em ~7,1 mil caracteres com 30 **e** com 300 entradas.
+
+> **Nota (Fase 2):** o §8 previa um plugin `memory` separado. Como o próprio design exige
+> escritor único para o par Journal↔FTS, o índice ficou no `context`, que já é o único escritor
+> do Journal: um plugin à parte exigiria duas chamadas que podem divergir. O banco fica em
+> `mind/memory.db` (junto do Journal que ele indexa), não em `data/`.
+
+Próximo: Fase 3 (heartbeat + execução reversível, D1).
 
 ---
 
@@ -342,7 +353,7 @@ Restrições duras no **Soul.md** (lidas/obedecidas pelo Steward):
 | **context** | system plugin | `system/context/` | `context.load` — lê Soul/User/Goal/Journal sob demanda | não |
 | **heartbeat** | system plugin | `system/heartbeat/` | `scheduleAtFixedRate` → publica `steward.tick` se há objetivo | não |
 | **budget/lease** | system plugin | `system/budget/` | teto de concorrência/gasto + lease de escritor único | não |
-| **memory** | system plugin | `system/memory/` | índice FTS5 sobre o Journal (`memory.search` / `memory.append`); curadoria/compressão | não |
+| **memory** | (dentro do `context`) | `system/context/` | índice FTS5 sobre o Journal (`context.search`; indexação no `context.save`); curadoria via `summary` + `reflect` do steward | não |
 | **mind/** | dados | `mind/` | Soul.md, User.md, Goal.md, Journal.md | não |
 | **config guiada** | modo no Assistant | persona do assistant | entrevista que cria (bootstrap) e revisa (por escopo) os `.md`; quiesce do Steward p/ Soul/Goal (ver §5.1) | não |
 

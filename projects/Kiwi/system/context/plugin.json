@@ -10,15 +10,18 @@
       "soul":    ["assistant"],
       "user":    ["assistant"],
       "goal":    ["steward"],
-      "journal": ["steward"]
+      "journal": ["steward"],
+      "summary": ["steward"]
     },
-    "journalTail": 20
+    "journalTail": 20,
+    "summaryMaxChars": 4000,
+    "searchK": 5
   },
 
   "capabilities": [
     {
       "name": "context.status",
-      "description": "Which identity files exist: soul (and whether the user ratified it), user, goal, journal (entry count), bootstrapped (user exists and soul ratified), and userProfile: the owner's profile and preferences (User.md), when it exists. Call it once at the start of every conversation.",
+      "description": "Which identity files exist: soul (and whether the user ratified it), user, goal, journal (entries, and unsummarized = entries newer than the last summary), summary, bootstrapped (user exists and soul ratified), and userProfile: the owner's profile and preferences (User.md), when it exists. Call it once at the start of every conversation.",
       "version": "1.0.0",
       "triggerEvent": "capability.context.status",
       "replyEvent": "capability.result",
@@ -30,7 +33,7 @@
     },
     {
       "name": "context.load",
-      "description": "Read one identity file. scope: soul (who Kiwi is, values, hard rules), user (the owner's profile and preferences), goal (current objective), journal (the last entries only; limit = how many). A missing file returns its template with template:true.",
+      "description": "Read one identity file. scope: soul (who Kiwi is, values, hard rules), user (the owner's profile and preferences), goal (current objective), journal (the last entries only; limit = how many), summary (the steward's condensed reflection over the whole journal). A missing file returns its template with template:true.",
       "version": "1.0.0",
       "triggerEvent": "capability.context.load",
       "replyEvent": "capability.result",
@@ -38,7 +41,7 @@
         "required": ["scope"],
         "optional": ["limit"],
         "properties": {
-          "scope": { "type": "string", "enum": ["soul", "user", "goal", "journal"], "description": "Which file" },
+          "scope": { "type": "string", "enum": ["soul", "user", "goal", "journal", "summary"], "description": "Which file" },
           "limit": { "type": "integer", "description": "journal only: how many recent entries (default 20)" }
         }
       },
@@ -49,7 +52,7 @@
     },
     {
       "name": "context.save",
-      "description": "Write one identity file. soul/user/goal: replaces the whole file with content (load it first and keep what still holds). journal: appends one dated entry of the given kind (decisao, tentativa, resultado, reflexao, bloqueio, proposta). Soul needs ratified:true, which is allowed only after the user explicitly approved the exact text. Each file has its own writers: soul and user by the assistant, goal and journal by the steward.",
+      "description": "Write one identity file. soul/user/goal/summary: replaces the whole file with content (load it first and keep what still holds). journal: appends one dated entry of the given kind (decisao, tentativa, resultado, reflexao, bloqueio, proposta). Soul needs ratified:true, which is allowed only after the user explicitly approved the exact text. summary is capped at 4000 characters. Each file has its own writers: soul and user by the assistant, goal, journal and summary by the steward.",
       "version": "1.0.0",
       "triggerEvent": "capability.context.save",
       "replyEvent": "capability.result",
@@ -57,13 +60,32 @@
         "required": ["scope", "content"],
         "optional": ["kind", "ratified"],
         "properties": {
-          "scope":    { "type": "string", "enum": ["soul", "user", "goal", "journal"], "description": "Which file" },
+          "scope":    { "type": "string", "enum": ["soul", "user", "goal", "journal", "summary"], "description": "Which file" },
           "content":  { "type": "string", "description": "Full new file content (journal: the entry text)" },
           "kind":     { "type": "string", "description": "journal only: entry kind" },
           "ratified": { "type": "boolean", "description": "soul only: true when the user explicitly approved this text" }
         }
       },
       "outputSchema": { "properties": { "result": { "type": "string" } } },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": ["context"]
+    },
+    {
+      "name": "context.search",
+      "description": "Full-text search over the whole journal (accents ignored, words match as prefixes, best matches first). Use it to recall what was already tried, decided or learned about a topic instead of loading old entries.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.context.search",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "required": ["query"],
+        "optional": ["k"],
+        "properties": {
+          "query": { "type": "string", "description": "Words to look for" },
+          "k":     { "type": "integer", "description": "How many entries (default 5, max 20)" }
+        }
+      },
+      "outputSchema": { "properties": { "result": { "type": "object" } } },
       "exclusive": false,
       "bidWeight": 1.0,
       "tags": ["context"]
@@ -74,6 +96,7 @@
     "capability.context.status",
     "capability.context.load",
     "capability.context.save",
+    "capability.context.search",
     "capability.bid.request"
   ],
 

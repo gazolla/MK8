@@ -34,6 +34,11 @@ public class ContextTests {
         test("user: replaced whole, bootstrapped once soul is ratified", ContextTests::userAndBootstrap);
         test("journal: append-only, load returns only the last entries", ContextTests::journalTail);
         test("load/save: unknown scope refused",                         ContextTests::unknownScope);
+        test("search: relevant entries only, accents and prefixes",      ContextTests::searchRelevant);
+        test("search: operators in the query are plain words",           ContextTests::searchInjection);
+        test("search: index rebuilt from an existing Journal.md",        ContextTests::indexRebuilt);
+        test("summary: steward-only, size-capped, tracks what it covers", ContextTests::summaryCovers);
+        test("sense: what the steward reads does not grow with the journal", ContextTests::boundedSense);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -112,6 +117,88 @@ public class ContextTests {
         fresh();
         check(error(call("load", "assistant", "{\"scope\":\"secrets\"}")) != null, "load refused");
         check(error(call("save", "assistant", "{\"scope\":\"../x\",\"content\":\"x\"}")) != null, "save refused");
+    }
+
+    static void searchRelevant() throws Exception {
+        fresh();
+        journal("tentativa", "Relatório semanal de criptomoedas: API da CoinGecko falhou por limite de taxa");
+        journal("decisao", "Usar Java 21 com virtual threads no servidor do blog");
+        journal("resultado", "Post sobre records publicado");
+        journal("reflexao", "Cripto: trocar a fonte de cotações resolveu o limite");
+        JsonNode r = ok(call("search", "steward", "{\"query\":\"relatorio cripto\"}"));
+        String found = r.path("matches").toString();
+        check(r.path("matches").size() == 2, "two crypto entries: " + found);
+        check(found.contains("CoinGecko") && found.contains("fonte de cotações"), "both found: " + found);
+        check(!found.contains("virtual threads") && !found.contains("records"), "nothing unrelated: " + found);
+        check(ok(call("search", "steward", "{\"query\":\"kubernetes\"}")).path("matches").isEmpty(), "no match → empty");
+    }
+
+    static void searchInjection() throws Exception {
+        fresh();
+        journal("nota", "texto qualquer sobre java");
+        for (String q : new String[]{"java\\\" OR *", "NEAR(java", "content:java", "-java", "\\\"\\\""}) {
+            JsonNode reply = call("search", "steward", "{\"query\":\"" + q + "\"}");
+            check(reply.path("type").asText().equals("capability.result") || error(reply).contains("query"),
+                    "query " + q + " handled: " + reply);
+        }
+    }
+
+    static void indexRebuilt() throws Exception {
+        fresh();
+        Files.createDirectories(ContextPlugin.mindDir);
+        Files.writeString(ContextPlugin.mindDir.resolve("Journal.md"),
+                "# Journal\n- [2026-11-01 10:00] decisao — Objetivo: blog sobre Java\n"
+              + "- [2026-11-02 10:00] tentativa — Primeiro rascunho sobre\n  garbage collectors\n");
+        JsonNode r = ok(call("search", "steward", "{\"query\":\"garbage\"}"));
+        check(r.path("matches").size() == 1, "found in a journal written before the index: " + r);
+        check(r.path("matches").get(0).path("content").asText().contains("rascunho sobre\ngarbage"),
+                "multi-line entry kept: " + r);
+        journal("resultado", "garbage collectors post publicado");
+        check(ok(call("search", "steward", "{\"query\":\"garbage\"}")).path("matches").size() == 2, "new entry indexed");
+    }
+
+    static void summaryCovers() throws Exception {
+        fresh();
+        for (int i = 1; i <= 3; i++) journal("nota", "entrada " + i);
+        check(ok(call("status", "steward", "{}")).path("journal").path("unsummarized").asInt() == 3, "3 unsummarized");
+        check(error(call("save", "assistant", "{\"scope\":\"summary\",\"content\":\"x\"}")) != null, "assistant cannot write it");
+        String tooLong = "x".repeat(ContextPlugin.summaryMaxChars + 1);
+        check(error(call("save", "steward", "{\"scope\":\"summary\",\"content\":\"" + tooLong + "\"}")).contains("too long"),
+                "size cap enforced");
+        ok(call("save", "steward", "{\"scope\":\"summary\",\"content\":\"# Summary\\nTrês entradas.\"}"));
+        check(ok(call("status", "steward", "{}")).path("journal").path("unsummarized").asInt() == 0, "all covered");
+        journal("nota", "entrada 4");
+        check(ok(call("status", "steward", "{}")).path("journal").path("unsummarized").asInt() == 1, "one new");
+        check(ok(call("load", "steward", "{\"scope\":\"summary\"}")).path("content").asText().contains("Três entradas"),
+                "summary loaded");
+    }
+
+    static void boundedSense() throws Exception {
+        fresh();
+        ok(call("save", "steward", "{\"scope\":\"goal\",\"content\":\"# Goal\\nStatus: ativo\\nBlog semanal sobre Java\"}"));
+        ok(call("save", "steward", "{\"scope\":\"summary\",\"content\":\"" + "resumo ".repeat(400) + "\"}"));
+        int small = 0;
+        for (int i = 1; i <= 300; i++) {
+            journal(i % 3 == 0 ? "tentativa" : "nota", "Entrada " + i + " sobre posts de Java, rascunhos e revisões do blog " + "detalhe ".repeat(20));
+            if (i == 30) small = senseSize();
+        }
+        int large = senseSize();
+        System.out.println("        sense payload: 30 entries → " + small + " chars, 300 entries → " + large + " chars");
+        check(large <= small * 1.1, "sense stays the same size: " + small + " → " + large);
+    }
+
+    /** What the steward's SENSE step reads (persona.md): status, goal, summary, 5 entries, one search. */
+    static int senseSize() throws Exception {
+        return call("status", "steward", "{}").toString().length()
+             + call("load", "steward", "{\"scope\":\"goal\"}").toString().length()
+             + call("load", "steward", "{\"scope\":\"summary\"}").toString().length()
+             + call("load", "steward", "{\"scope\":\"journal\",\"limit\":5}").toString().length()
+             + call("search", "steward", "{\"query\":\"rascunhos Java\"}").toString().length();
+    }
+
+    static void journal(String kind, String text) throws Exception {
+        ok(call("save", "steward", KernelEvent.MAPPER.writeValueAsString(
+                Map.of("scope", "journal", "kind", kind, "content", text))));
     }
 
     // ── Driving the plugin ────────────────────────────────────────────────────
