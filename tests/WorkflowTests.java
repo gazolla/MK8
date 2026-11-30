@@ -207,6 +207,8 @@ public class WorkflowTests {
         submitAs(WRITE.formatted("posts/other.md", "C"), "s-c", bus);
         List<String> started = writes(bus);
         check(started.equals(List.of("A", "C")), "B waits for A, C (other file) runs: " + started);
+        JsonNode a = KernelEvent.MAPPER.readTree(firstWrite(bus, "A").path("payload").asText());
+        check(a.path("onBehalfOf").asText().equals("steward"), "the task runs on behalf of the submitter: " + a);
         check(WorkflowEngine.store.statuses().containsValue("WAITING"), "B stored as WAITING");
         String queued = events(bus).stream().filter(e -> e.path("correlationId").asText().equals("s-b"))
                 .map(e -> e.path("payload").asText()).findFirst().orElse("");

@@ -103,6 +103,7 @@ Flags combine (`--dev --clean`). Environment:
 | `MK8_BUDGET_FILE` | Kiwi budget usage file (default `projects/Kiwi/data/budget.json`) |
 | `MK8_HEARTBEAT_SECONDS` | Kiwi heartbeat interval (default 3600; minimum 10) |
 | `MK8_MCP_CONFIG` | Kiwi MCP servers file (default `projects/Kiwi/data/mcp.json`) |
+| `MK8_WORKSPACE_DIR` / `MK8_SCRATCH_DIR` | Kiwi owner workspace (default `projects/Kiwi/workspace/`) and per-agent scratches (default `projects/Kiwi/scratch/`) |
 
 Details: [projects/Kiwi/README.md](projects/Kiwi/README.md).
 
@@ -222,7 +223,7 @@ LogStorm opens a live dashboard window with an animated event bus. It exercises 
 | Idempotency | Retries with the same `correlationId` are answered from cache; capabilities declaring `"idempotent": true` also share one execution across callers (key = name + canonical input), each caller answered under its own `correlationId` | `IdempotencyInterceptor` |
 | Workflows | Durable (SQLite WAL); on restart, finished tasks keep their outputs and an interrupted task re-runs only if idempotent or `retryTask` — otherwise it fails, so side effects never repeat; late answers are ignored; one engine per database (OS lock on `<db>.lock`, freed when the process dies) | Kiwi `system/workflow` |
 | Single voice | A workflow's outcome is told to the user by the agent that submitted it (`eventTriggers`), in the same conversation history | `agent/` + Kiwi `assistant` |
-| Bounded autonomy | Background work only while a goal is active and within a daily budget; only allow-listed (reversible) capabilities, anything else only with the owner's approval of that exact DAG, once; one writer per file (later DAGs wait); new capabilities only through an approved, additive creation (no overwrite), and only the new name is granted; the limits are enforced by the engine and the heartbeat, not by the agent; the agent cannot re-enable its own paused goal; identity files are saved with optimistic versions | Kiwi `system/budget`, `system/heartbeat`, `system/context` |
+| Bounded autonomy | Background work only while a goal is active and within a daily budget; only allow-listed (reversible) capabilities, anything else only with the owner's approval of that exact DAG, once; one writer per file (later DAGs wait); an isolated agent (the steward) writes only to its own scratch, and a file reaches the owner's workspace only through an approved `tool.workspace.promote` (never replacing an existing file); new capabilities only through an approved, additive creation (no overwrite), and only the new name is granted; the limits are enforced by the engine and the heartbeat, not by the agent; the agent cannot re-enable its own paused goal; identity files are saved with optimistic versions | Kiwi `system/budget`, `system/heartbeat`, `system/context`, `tools/filesystem` |
 
 ---
 
@@ -292,7 +293,7 @@ MK8/
 │   │   ├── system/                      # budget, console, context, dashboard, heartbeat, telegram, vault, workflow, plugin-installer
 │   │   ├── helpers/                     # Workspace, KernelClient, SecretClient (shared via //SOURCES)
 │   │   ├── dev/                         # Dev, Stop, Health, DevClient
-│   │   └── docs/steward-design.md       # Steward design and roadmap (Phases 0–5 done; Phase 6: MCP bridge, multi-provider LLM)
+│   │   └── docs/steward-design.md       # Steward design and roadmap (Phases 0–5 done; Phase 6: MCP bridge, multi-provider LLM, workspace per agent)
 │   │
 │   ├── Agents/ · BlackboardProject/ · SupervisorProject/   # Smaller demos
 │   │
@@ -311,6 +312,7 @@ MK8/
 │   ├── InstallerTests.java              # Transactional installer tests (staging, rollback, smoke gate)
 │   ├── WorkflowTests.java               # Durable workflow engine: recovery, late answers, cancel
 │   ├── McpTests.java                    # MCP bridge against tests/fixtures/FakeMcpServer.java
+│   ├── WorkspaceTests.java              # Workspace per agent: scratch overlay and promote
 │   └── Smoke.java                       # Builds every entry point + runs a demo end-to-end
 │
 └── docs/                                # Documentation
@@ -331,6 +333,7 @@ jbang tests/AgentTests.java    # agent runtime: tool discovery from the kernel c
 jbang tests/InstallerTests.java # Kiwi plugin installer: validation, rollback, smoke gate on an isolated kernel
 jbang tests/WorkflowTests.java  # Kiwi workflow engine: SQLite persistence and restart recovery
 jbang tests/McpTests.java       # Kiwi MCP bridge: handshake, env isolation, registration, calls, restart
+jbang tests/WorkspaceTests.java # Kiwi workspace per agent: scratch writes, overlay reads, promote guards
 jbang tests/Smoke.java         # builds every JBang entry point, then runs the InterceptorsProject demo
 jbang tests/Smoke.java --no-build
 ```

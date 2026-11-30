@@ -77,7 +77,9 @@ public class BudgetTests {
         fresh();
         check(authorize("steward", "{\"workflow\":1}", "[\"agent.research\",\"tool.search.query\"]").path("allowed").asBoolean(),
                 "reversible capabilities allowed");
-        for (String irreversible : new String[]{"tool.email.send", "agent.write", "tool.filesystem.op", "agent.create"}) {
+        check(authorize("steward", "{\"workflow\":1}", "[\"tool.filesystem.op\"]").path("allowed").asBoolean(),
+                "filesystem writes allowed: they land in the steward's own scratch");
+        for (String irreversible : new String[]{"tool.email.send", "agent.write", "tool.workspace.promote", "agent.create"}) {
             JsonNode r = authorize("steward", "{\"workflow\":1}", "[\"agent.research\",\"" + irreversible + "\"]");
             check(!r.path("allowed").asBoolean() && r.path("reason").asText().contains(irreversible), irreversible + " refused: " + r);
         }

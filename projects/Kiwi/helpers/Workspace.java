@@ -25,8 +25,9 @@ public final class Workspace {
     /** Kiwi project root — the first ancestor of the working directory that holds Start.java. */
     public static final Path PROJECT_ROOT = ancestorWith("Start.java", Path.of("").toAbsolutePath().normalize());
 
-    /** Kiwi workspace: <project root>/workspace. */
-    public static final Path ROOT = PROJECT_ROOT.resolve("workspace").normalize();
+    /** Kiwi workspace: <project root>/workspace, or MK8_WORKSPACE_DIR (e.g. a test boot). */
+    public static final Path ROOT = java.util.Optional.ofNullable(System.getenv("MK8_WORKSPACE_DIR")).filter(v -> !v.isBlank())
+            .map(v -> Path.of(v).toAbsolutePath().normalize()).orElse(PROJECT_ROOT.resolve("workspace").normalize());
 
     /** MK8 repository root — the first ancestor that holds kernel/Kernel.java. */
     public static final Path MK8_ROOT = ancestorWith("kernel/Kernel.java", PROJECT_ROOT);

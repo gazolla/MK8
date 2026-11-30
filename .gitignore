@@ -15,6 +15,7 @@ target/
 
 # Runtime state — session databases and agent workspaces are per-machine
 projects/*/data/
+projects/*/scratch/
 projects/*/workspace/*
 !projects/*/workspace/.gitkeep
 

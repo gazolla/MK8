@@ -672,6 +672,8 @@ public class WorkflowEngine {
         invoke.put("name", task.capability);
         invoke.set("input", resolvedInput != null ? resolvedInput : KernelEvent.MAPPER.createObjectNode());
         invoke.put("workflowId", wf.workflowId);
+        // The task runs for the DAG's submitter: providers that act per agent (e.g. its own scratch) use it.
+        if (wf.originAgent != null) invoke.put("onBehalfOf", wf.originAgent);
         if (wf.sessionId != null) invoke.put("sessionId", wf.sessionId);
 
         log("dispatch task=" + task.id + " cap=" + task.capability + " corrId=" + taskCorrId);

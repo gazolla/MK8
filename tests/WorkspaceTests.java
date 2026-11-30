@@ -1,0 +1,207 @@
+///usr/bin/env jbang "$0" "$@" ; exit $?
+//JAVA 21+
+//SOURCES ../projects/Kiwi/tools/filesystem/FileSystemTool.java
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * WorkspaceTests — workspace per agent (tools/filesystem): an isolated agent writes to its own
+ * scratch, reads its scratch over the owner's workspace, and reaches the owner's workspace only
+ * through tool.workspace.promote from a DAG.
+ *
+ * Run from the repository root:   jbang tests/WorkspaceTests.java
+ */
+public class WorkspaceTests {
+
+    static int passed = 0, failed = 0;
+    static Path ws, scratch;
+
+    public static void main(String[] args) throws Exception {
+        test("config: isolated agents read from the plugin's workspace block", WorkspaceTests::isolatedConfig);
+        test("isolated: write lands in its scratch, not the workspace",         WorkspaceTests::writeGoesToScratch);
+        test("isolated: reads overlay, append copies on write, delete own only", WorkspaceTests::overlayReads);
+        test("isolated: a DAG task counts as its submitter (onBehalfOf)",      WorkspaceTests::onBehalfOf);
+        test("others: unchanged, write straight to the workspace",            WorkspaceTests::othersUnchanged);
+        test("promote: refused outside a DAG for the isolated agent",         WorkspaceTests::promoteNeedsDag);
+        test("promote: from a DAG moves the file and announces it",          WorkspaceTests::promoteFromDag);
+        test("promote: no silent overwrite, others name the agent, no traversal", WorkspaceTests::promoteGuards);
+        test("pending: lists what waits in each scratch",                     WorkspaceTests::pendingListing);
+        System.out.println("\n" + passed + " passed, " + failed + " failed");
+        System.exit(failed == 0 ? 0 : 1);
+    }
+
+    static void fresh() throws Exception {
+        Path root = Files.createTempDirectory("mk8ws");
+        ws = Files.createDirectories(root.resolve("workspace"));
+        scratch = root.resolve("scratch");
+        FileSystemTool.WORKSPACE = ws;
+        FileSystemTool.SCRATCH = scratch;
+        FileSystemTool.ISOLATED = Set.of("steward");
+    }
+
+    static void isolatedConfig() throws Exception {
+        var cfg = KernelEvent.MAPPER.readTree("{\"workspace\":{\"isolated\":[\"steward\",\"Bad Id\",\"../x\",\"planner\"]}}");
+        check(FileSystemTool.isolatedFrom(cfg).equals(Set.of("steward", "planner")), "valid ids only: " + FileSystemTool.isolatedFrom(cfg));
+        check(FileSystemTool.isolatedFrom(KernelEvent.MAPPER.createObjectNode()).isEmpty(), "absent block: nobody isolated");
+        var real = PluginConfigLoader.real();
+        check(FileSystemTool.isolatedFrom(real).contains("steward"), "Kiwi isolates the steward");
+    }
+
+    static void writeGoesToScratch() throws Exception {
+        fresh();
+        var r = op("steward", null, "write", "workspace/notes/plan.md", "rascunho");
+        check(r.type.equals("capability.result") && r.text.contains("scratch/steward"), "reply says where: " + r.text);
+        check(Files.readString(scratch.resolve("steward/notes/plan.md")).equals("rascunho"), "in the scratch");
+        check(!Files.exists(ws.resolve("notes/plan.md")), "owner's workspace untouched");
+        check(r.announced.isEmpty(), "scratch writes are not announced");
+    }
+
+    static void overlayReads() throws Exception {
+        fresh();
+        Files.writeString(ws.resolve("diario.md"), "linha do dono\n");
+        check(op("steward", null, "read", "workspace/diario.md", null).text.equals("linha do dono\n"), "owner's file readable");
+        op("steward", null, "append", "workspace/diario.md", "linha do steward\n");
+        check(Files.readString(ws.resolve("diario.md")).equals("linha do dono\n"), "owner's file unchanged by append");
+        check(op("steward", null, "read", "workspace/diario.md", null).text.equals("linha do dono\nlinha do steward\n"),
+                "its own copy wins on read");
+        op("steward", null, "write", "novo.md", "x");
+        String ls = op("steward", null, "ls", "", null).text;
+        check(ls.contains("diario.md") && ls.contains("novo.md"), "ls is the union: " + ls);
+        var del = op("steward", null, "delete", "workspace/novo.md", null);
+        check(del.type.equals("capability.result") && !Files.exists(scratch.resolve("steward/novo.md")), "deletes its own");
+        Files.writeString(ws.resolve("dono.md"), "y");
+        var refused = op("steward", null, "delete", "workspace/dono.md", null);
+        check(refused.type.equals("capability.error") && refused.text.contains("owner's file") && Files.exists(ws.resolve("dono.md")),
+                "cannot delete the owner's file: " + refused.text);
+        var esc = op("steward", null, "write", "workspace/../../fora.md", "z");
+        check(esc.type.equals("capability.error") && esc.text.contains("traversal"), "traversal blocked: " + esc.text);
+    }
+
+    static void onBehalfOf() throws Exception {
+        fresh();
+        op("workflow", "steward", "write", "dag.md", "via dag");
+        check(Files.exists(scratch.resolve("steward/dag.md")) && !Files.exists(ws.resolve("dag.md")), "DAG write went to the steward's scratch");
+    }
+
+    static void othersUnchanged() throws Exception {
+        fresh();
+        var r = op("assistant", null, "write", "workspace/resposta.md", "ok");
+        check(Files.readString(ws.resolve("resposta.md")).equals("ok") && !Files.exists(scratch), "straight to the workspace");
+        check(r.announced.size() == 1, "announced as before");
+        op("workflow", "assistant", "write", "r2.md", "ok");
+        check(Files.exists(ws.resolve("r2.md")), "a DAG of a non-isolated agent too");
+    }
+
+    static void promoteNeedsDag() throws Exception {
+        fresh();
+        op("steward", null, "write", "relatorio.md", "conteudo");
+        var r = promote("steward", null, false, "{\"path\":\"relatorio.md\"}");
+        check(r.type.equals("capability.error") && r.text.contains("approval"), "direct promote refused: " + r.text);
+        check(!Files.exists(ws.resolve("relatorio.md")) && Files.exists(scratch.resolve("steward/relatorio.md")), "nothing moved");
+    }
+
+    static void promoteFromDag() throws Exception {
+        fresh();
+        op("steward", null, "write", "relatorio.md", "conteudo");
+        var r = promote("workflow", "steward", true, "{\"path\":\"workspace/relatorio.md\",\"agent\":\"planner\"}");
+        check(r.type.equals("capability.result") && r.text.contains("workspace/relatorio.md"), "promoted: " + r.text);
+        check(Files.readString(ws.resolve("relatorio.md")).equals("conteudo") && !Files.exists(scratch.resolve("steward/relatorio.md")),
+                "moved; agent field ignored for the isolated caller");
+        check(r.announced.size() == 1 && r.announced.get(0).path("path").asText().endsWith("relatorio.md"), "announced: " + r.announced);
+    }
+
+    static void promoteGuards() throws Exception {
+        fresh();
+        Files.writeString(ws.resolve("a.md"), "do dono");
+        op("steward", null, "write", "a.md", "do steward");
+        var exists = promote("workflow", "steward", true, "{\"path\":\"a.md\"}");
+        check(exists.type.equals("capability.error") && exists.text.contains("already exists")
+                && Files.readString(ws.resolve("a.md")).equals("do dono"), "no silent overwrite: " + exists.text);
+        var renamed = promote("workflow", "steward", true, "{\"path\":\"a.md\",\"target\":\"a-steward.md\"}");
+        check(renamed.type.equals("capability.result") && Files.readString(ws.resolve("a-steward.md")).equals("do steward"), "target name");
+        op("steward", null, "write", "b.md", "b");
+        var noAgent = promote("assistant", null, false, "{\"path\":\"b.md\"}");
+        check(noAgent.type.equals("capability.error") && noAgent.text.contains("agent is required"), "others name the agent: " + noAgent.text);
+        var byOwner = promote("assistant", null, false, "{\"path\":\"b.md\",\"agent\":\"steward\"}");
+        check(byOwner.type.equals("capability.result") && Files.exists(ws.resolve("b.md")), "the owner (via assistant) brings it in");
+        var bad = promote("assistant", null, false, "{\"path\":\"x.md\",\"agent\":\"../steward\"}");
+        check(bad.type.equals("capability.error") && bad.text.contains("invalid agent"), "agent id checked: " + bad.text);
+        op("steward", null, "write", "c.md", "c");
+        var esc = promote("workflow", "steward", true, "{\"path\":\"c.md\",\"target\":\"../../fora.md\"}");
+        check(esc.type.equals("capability.error") && esc.text.contains("traversal"), "target traversal blocked: " + esc.text);
+    }
+
+    static void pendingListing() throws Exception {
+        fresh();
+        op("steward", null, "write", "x/um.md", "1");
+        op("steward", null, "write", "dois.md", "2");
+        check(op("steward", null, "pending", "", null).text.equals("[\"dois.md\",\"x/um.md\"]"), "own pending");
+        String all = op("assistant", null, "pending", "", null).text;
+        check(all.equals("{\"steward\":[\"dois.md\",\"x/um.md\"]}"), "per agent for others: " + all);
+    }
+
+    // ── helpers ───────────────────────────────────────────────────────────────
+
+    record Reply(String type, String text, List<JsonNode> announced) {}
+
+    static Reply op(String source, String onBehalfOf, String op, String path, String content) throws Exception {
+        var in = KernelEvent.MAPPER.createObjectNode().put("op", op).put("path", path);
+        if (content != null) in.put("content", content);
+        var p = KernelEvent.MAPPER.createObjectNode().put("name", "tool.filesystem.op");
+        p.set("input", in);
+        if (onBehalfOf != null) p.put("onBehalfOf", onBehalfOf).put("workflowId", "wf-1");
+        return send("capability.tool.filesystem.op", p.toString(), source);
+    }
+
+    static Reply promote(String source, String onBehalfOf, boolean fromDag, String input) throws Exception {
+        var p = KernelEvent.MAPPER.createObjectNode().put("name", "tool.workspace.promote");
+        p.set("input", KernelEvent.MAPPER.readTree(input));
+        if (onBehalfOf != null) p.put("onBehalfOf", onBehalfOf);
+        if (fromDag) p.put("workflowId", "wf-1");
+        return send("capability.tool.workspace.promote", p.toString(), source);
+    }
+
+    static Reply send(String type, String payload, String source) throws Exception {
+        var out = new ByteArrayOutputStream();
+        FileSystemTool.handle(KernelEvent.MAPPER.writeValueAsString(KernelEvent.withCorrelation(type, payload, source, "c1", "s1")), out);
+        String rtype = "", text = "";
+        List<JsonNode> announced = new ArrayList<>();
+        var in = new ByteArrayInputStream(out.toByteArray());
+        for (String f; (f = KernelEvent.readFrame(in)) != null; ) {
+            JsonNode e = KernelEvent.MAPPER.readTree(f);
+            JsonNode p = KernelEvent.MAPPER.readTree(e.path("payload").asText());
+            switch (e.path("type").asText()) {
+                case "capability.result" -> { rtype = "capability.result"; text = p.path("result").asText(); }
+                case "capability.error"  -> { rtype = "capability.error";  text = p.path("reason").asText(); }
+                case "workspace.file.updated" -> announced.add(p);
+                default -> {}
+            }
+        }
+        return new Reply(rtype, text, announced);
+    }
+
+    static final class PluginConfigLoader {
+        static JsonNode real() throws Exception {
+            return KernelEvent.MAPPER.readTree(Files.readString(Path.of(System.getProperty("user.dir"))
+                    .resolve("projects/Kiwi/tools/filesystem/plugin.json")));
+        }
+    }
+
+    interface Body { void run() throws Exception; }
+
+    static void test(String name, Body body) {
+        try { body.run(); passed++; System.out.println("  PASS  " + name); }
+        catch (Throwable t) { failed++; System.out.println("  FAIL  " + name + " → " + t); }
+    }
+
+    static void check(boolean cond, String what) {
+        if (!cond) throw new AssertionError(what);
+    }
+}

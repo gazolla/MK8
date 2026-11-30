@@ -5,10 +5,14 @@
   "description": "Sandboxed filesystem operations inside the workspace/ directory.",
   "lifecycle": { "mode": "on-demand", "idleTimeoutSeconds": 300 },
 
+  "workspace": {
+    "isolated": ["steward"]
+  },
+
   "capabilities": [
     {
       "name": "tool.filesystem.op",
-      "description": "Sandboxed filesystem operations inside workspace/. op:touch updates a file's modification time so the Telegram interface automatically sends it to the user.",
+      "description": "Sandboxed filesystem operations inside workspace/. op:touch updates a file's modification time so the Telegram interface automatically sends it to the user. op:pending lists the files each agent keeps in its own scratch, waiting to be promoted. For an isolated agent (e.g. the steward) writes go to its own scratch and reads see its scratch over the owner's workspace.",
       "version": "1.0.0",
       "triggerEvent": "capability.tool.filesystem.op",
       "replyEvent": "capability.result",
@@ -16,7 +20,7 @@
         "required": ["op", "path"],
         "optional": ["content", "target"],
         "properties": {
-          "op":      { "type": "string", "enum": ["read", "write", "append", "ls", "exists", "delete", "touch"] },
+          "op":      { "type": "string", "enum": ["read", "write", "append", "ls", "exists", "delete", "touch", "pending"] },
           "path":    { "type": "string" },
           "content": { "type": "string" },
           "target":  { "type": "string" }
@@ -29,11 +33,33 @@
       "exclusive": false,
       "bidWeight": 1.0,
       "tags": ["tool", "filesystem"]
+    },
+    {
+      "name": "tool.workspace.promote",
+      "description": "Moves a file an agent wrote in its own scratch into the owner's workspace (the deliberate merge), and announces it. path: the file in the scratch; agent: whose scratch (an isolated agent always promotes its own, and only from an approved DAG); target: the name in the workspace (default: same path); an existing workspace file is never replaced unless overwrite=true.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.tool.workspace.promote",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "required": ["path"],
+        "optional": ["agent", "target", "overwrite"],
+        "properties": {
+          "path":      { "type": "string" },
+          "agent":     { "type": "string", "description": "whose scratch (e.g. steward)" },
+          "target":    { "type": "string" },
+          "overwrite": { "type": "boolean" }
+        }
+      },
+      "outputSchema": { "properties": { "result": { "type": "string" } } },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": ["workspace"]
     }
   ],
 
   "subscribes": [
     "capability.tool.filesystem.op",
+    "capability.tool.workspace.promote",
     "capability.bid.request"
   ],
 
