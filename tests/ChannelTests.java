@@ -1,0 +1,194 @@
+///usr/bin/env jbang "$0" "$@" ; exit $?
+//JAVA 21+
+//DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
+//DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
+//SOURCES ../kernel/KernelEvent.java
+//SOURCES ../kernel/interceptors/plugin/PluginConfig.java
+//SOURCES ../kernel/interceptors/plugin/PluginBase.java
+//SOURCES ../projects/Kiwi/helpers/Channel.java
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * ChannelTests — the channel contract (projects/Kiwi/helpers/Channel.java) with a recording surface:
+ * sessions per conversation, deny-by-default, built-in commands, secret capture out of band, file
+ * delivery with the answer, owner notifications, and one channel never showing another's sessions.
+ *
+ * Run from the repository root:   jbang tests/ChannelTests.java
+ */
+public class ChannelTests {
+
+    static int passed = 0, failed = 0;
+
+    public static void main(String[] args) throws Exception {
+        test("inbound: allowed user → chat.prompt in its session",        ChannelTests::promptInSession);
+        test("inbound: deny-by-default, \"*\" opens, env name per channel", ChannelTests::allowList);
+        test("commands: /help local, /reset new session, others to the assistant", ChannelTests::commands);
+        test("outbound: only its own sessions reach the surface",       ChannelTests::ownSessionsOnly);
+        test("files: delivered with the answer, kept for a background notice", ChannelTests::filesWithAnswer);
+        test("secret: next message goes to the vault, redacted, nudge",  ChannelTests::secretCapture);
+        test("owner.notify: allowed users' and seen conversations",     ChannelTests::ownerNotify);
+        test("send: to one session or to every conversation",           ChannelTests::send);
+        System.out.println("\n" + passed + " passed, " + failed + " failed");
+        System.exit(failed == 0 ? 0 : 1);
+    }
+
+    /** Records what the channel showed: "<kind>:<conversation>:<text>". */
+    static final class Rec implements Channel.Surface {
+        final List<String> shown = new ArrayList<>();
+        @Override public void text(String c, String t)     { shown.add("text:" + c + ":" + t); }
+        @Override public void thinking(String c, String s) { shown.add("thinking:" + c + ":" + s); }
+        @Override public void response(String c, String t) { shown.add("response:" + c + ":" + t); }
+        @Override public void typing(String c, String t)   { shown.add("typing:" + c + ":" + t); }
+        @Override public void file(String c, Path f)       { shown.add("file:" + c + ":" + f.getFileName()); }
+        @Override public void redact(String c, Object r)   { shown.add("redact:" + c + ":" + r); }
+        @Override public void idle(String c)               { shown.add("idle:" + c); }
+        String last() { return shown.isEmpty() ? "" : shown.get(shown.size() - 1); }
+    }
+
+    static Rec rec;
+    static ByteArrayOutputStream bus;
+
+    static Channel channel(String allowed) {
+        rec = new Rec();
+        bus = new ByteArrayOutputStream();
+        return new Channel("chatx", "cx", allowed, rec, () -> bus);
+    }
+
+    static void promptInSession() throws Exception {
+        var ch = channel("42");
+        ch.inbound("42", "42", "  olá Kiwi  ", null);
+        var ev = published().get(0);
+        check(ev.path("type").asText().equals("chat.prompt") && ev.path("sessionId").asText().equals("cx-42")
+                && ev.path("source").asText().equals("chatx"), "prompt: " + ev);
+        check(payload(ev).path("text").asText().equals("olá Kiwi"), "text trimmed: " + ev);
+        check(ch.conversation("cx-42").equals("42") && ch.session("42").equals("cx-42"), "stable mapping");
+    }
+
+    static void allowList() throws Exception {
+        var ch = channel(null);
+        ch.inbound("7", "7", "oi", null);
+        check(published().isEmpty() && rec.last().contains("CHATX_ALLOWED_USERS") && rec.last().contains("7"), "denied, told the id: " + rec.last());
+        channel(" 1, 2 ").inbound("2", "2", "oi", null);
+        check(published().size() == 1, "listed user allowed");
+        channel("*").inbound("99", "99", "oi", null);
+        check(published().size() == 1, "* opens");
+        check(Channel.allowListEnv("telegram").equals("TELEGRAM_ALLOWED_USERS") && Channel.allowListEnv("my-chat").equals("MY_CHAT_ALLOWED_USERS"), "env name");
+    }
+
+    static void commands() throws Exception {
+        var ch = channel("1");
+        ch.inbound("1", "1", "/help", null);
+        check(published().isEmpty() && rec.last().contains("/reset"), "help is local");
+        String before = ch.session("1");
+        ch.inbound("1", "1", "/reset", null);
+        String after = ch.session("1");
+        check(!after.equals(before) && after.startsWith("cx-1-") && ch.conversation(before) == null && ch.conversation(after).equals("1"),
+                "reset: " + before + " → " + after);
+        ch.inbound("1", "1", "/status do objetivo", null);
+        var ev = published().get(0);
+        check(payload(ev).path("text").asText().equals("/status do objetivo") && ev.path("sessionId").asText().equals(after),
+                "unknown command goes to the assistant in the new session: " + ev);
+    }
+
+    static void ownSessionsOnly() throws Exception {
+        var ch = channel("1");
+        ch.session("1");
+        check(!ch.handle(KernelEvent.withSession("chat.response", "{\"response\":\"de outro canal\"}", "assistant", "tg-5")), "other session ignored");
+        check(!ch.handle(KernelEvent.of("chat.response", "{\"response\":\"sem sessão\"}", "assistant")), "sessionless ignored");
+        check(rec.shown.isEmpty(), "nothing shown: " + rec.shown);
+        ch.handle(KernelEvent.withSession("chat.thinking", "{\"status\":\"⏳ pensando\"}", "assistant", "cx-1"));
+        ch.handle(KernelEvent.withSession("chat.typing", "{\"text\":\"...\"}", "assistant", "cx-1"));
+        ch.handle(KernelEvent.withSession("chat.response", "{\"response\":\"pronto\"}", "assistant", "cx-1"));
+        check(rec.shown.equals(List.of("thinking:1:⏳ pensando", "typing:1:...", "idle:1", "response:1:pronto")), "shown: " + rec.shown);
+    }
+
+    static void filesWithAnswer() throws Exception {
+        var ch = channel("1");
+        ch.session("1");
+        Path dir = Files.createTempDirectory("mk8ch");
+        Path f = Files.writeString(dir.resolve("relatorio.md"), "x"), hidden = Files.writeString(dir.resolve(".draft"), "x");
+        for (Path p : List.of(f, hidden, dir.resolve("apagado.md")))
+            ch.handle(KernelEvent.withSession("workspace.file.updated", "{\"path\":" + KernelEvent.MAPPER.writeValueAsString(p.toString()) + "}", "tool-filesystem", "cx-1"));
+        check(rec.shown.isEmpty(), "files wait for the answer");
+        ch.handle(KernelEvent.withSession("chat.response", "{\"response\":\"Continuo em segundo plano.\"}", "assistant", "cx-1"));
+        check(rec.shown.stream().noneMatch(s -> s.startsWith("file:")), "background notice keeps them");
+        ch.handle(KernelEvent.withSession("chat.response", "{\"response\":\"Aqui está.\"}", "assistant", "cx-1"));
+        check(rec.last().equals("file:1:relatorio.md") && rec.shown.stream().filter(s -> s.startsWith("file:")).count() == 1,
+                "only the real, visible file: " + rec.shown);
+    }
+
+    static void secretCapture() throws Exception {
+        var ch = channel("1");
+        ch.session("1");
+        check(!ch.handle(KernelEvent.of("secret.elicit", "{\"sessionId\":\"tg-9\",\"key\":\"K\",\"prompt\":\"?\"}", "vault")), "other channel's elicit ignored");
+        ch.handle(KernelEvent.of("secret.elicit", "{\"sessionId\":\"cx-1\",\"key\":\"BRAVE_API_KEY\",\"prompt\":\"Sua chave Brave:\"}", "vault"));
+        check(rec.last().contains("Sua chave Brave:"), "asked: " + rec.last());
+        ch.inbound("1", "1", "s3cr3t", 77);
+        List<JsonNode> evs = published();
+        check(evs.size() == 2, "a vault invoke and a nudge: " + evs);
+        JsonNode set = payload(evs.get(0));
+        check(evs.get(0).path("type").asText().equals("capability.invoke") && set.path("name").asText().equals("secret.set")
+                && set.path("input").path("key").asText().equals("BRAVE_API_KEY") && set.path("input").path("value").asText().equals("s3cr3t"), "to the vault: " + set);
+        check(evs.get(1).path("type").asText().equals("chat.prompt") && !evs.get(1).toString().contains("s3cr3t")
+                && payload(evs.get(1)).path("text").asText().equals(Channel.SECRET_NUDGE), "nudge without the value: " + evs.get(1));
+        check(rec.shown.contains("redact:1:77"), "message erased");
+        ch.inbound("1", "1", "agora normal", null);
+        check(payload(published().get(2)).path("text").asText().equals("agora normal"), "capture was one message only");
+        ch.handle(KernelEvent.of("secret.elicit", "{\"sessionId\":\"cx-1\",\"key\":\"K\"}", "vault"));
+        bus.reset();
+        ch.inbound("1", "1", "/cancel", null);
+        check(published().isEmpty() && rec.last().contains("cancelada"), "/cancel sends nothing");
+    }
+
+    static void ownerNotify() throws Exception {
+        var ch = channel("1,2");
+        ch.session("3");                                            // a conversation seen since start
+        ch.handle(KernelEvent.of("owner.notify", "{\"text\":\"steward pede aprovação\"}", "budget"));
+        check(rec.shown.equals(List.of("text:1:🔔 steward pede aprovação", "text:2:🔔 steward pede aprovação", "text:3:🔔 steward pede aprovação")),
+                "every owner conversation once: " + rec.shown);
+        ch.session("1");
+        rec.shown.clear();
+        ch.handle(KernelEvent.of("owner.notify", "{\"text\":\"x\"}", "budget"));
+        check(rec.shown.size() == 3, "an allowed user's conversation is not counted twice: " + rec.shown);
+    }
+
+    static void send() throws Exception {
+        var ch = channel("1");
+        ch.session("1");
+        ch.session("5");
+        check(ch.send("oi", "cx-5").equals("sent") && rec.last().equals("text:5:oi"), "one session");
+        check(ch.send("todos", null).equals("sent to 2 conversation(s)"), "every conversation");
+        try { ch.send("x", "tg-1"); check(false, "unknown session must fail"); }
+        catch (IllegalArgumentException e) { check(e.getMessage().contains("tg-1"), e.getMessage()); }
+    }
+
+    // ── helpers ───────────────────────────────────────────────────────────────
+
+    static List<JsonNode> published() throws Exception {
+        List<JsonNode> list = new ArrayList<>();
+        var in = new ByteArrayInputStream(bus.toByteArray());
+        for (String f; (f = KernelEvent.readFrame(in)) != null; ) list.add(KernelEvent.MAPPER.readTree(f));
+        return list;
+    }
+
+    static JsonNode payload(JsonNode ev) throws Exception { return KernelEvent.MAPPER.readTree(ev.path("payload").asText()); }
+
+    interface Body { void run() throws Exception; }
+
+    static void test(String name, Body body) {
+        try { body.run(); passed++; System.out.println("  PASS  " + name); }
+        catch (Throwable t) { failed++; System.out.println("  FAIL  " + name + " → " + t); }
+    }
+
+    static void check(boolean cond, String what) {
+        if (!cond) throw new AssertionError(what);
+    }
+}

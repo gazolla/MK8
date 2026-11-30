@@ -18,7 +18,7 @@ System plugins contain no `llm`, `agent`, or `capabilities` blocks.
   "id": "console",
   "type": "system",
   "version": "1.0.0",
-  "description": "Terminal UI — reads user input, routes slash commands, displays responses.",
+  "description": "Terminal channel — reads user input, displays responses.",
 
   "lifecycle": {
     "mode": "persistent"
@@ -26,13 +26,13 @@ System plugins contain no `llm`, `agent`, or `capabilities` blocks.
 
   "subscribes": [
     "chat.response",
-    "chat.prompt",
-    "chat.command.result"
+    "chat.thinking",
+    "chat.typing",
+    "owner.notify"
   ],
 
   "publishes": [
-    "chat.prompt",
-    "chat.command.request"
+    "chat.prompt"
   ]
 }
 ```

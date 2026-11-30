@@ -1,0 +1,244 @@
+// Shared helper — included via //SOURCES by Kiwi channel plugins (telegram, console, …).
+// No JBang header (not an entry point). Depends only on KernelEvent + PluginBase
+// (provided by the including plugin's //SOURCES).
+//
+// The channel contract. A channel is a plugin that connects the owner's conversations somewhere
+// (a chat app, a terminal) to the bus; it implements only a Surface (how to show things there) and
+// feeds what the user types to inbound(...). Everything else is the same for every channel and
+// lives here, so a new channel (WhatsApp, Discord, …) never re-implements it:
+//
+//   Sessions   each conversation has a stable sessionId "<prefix>-<conversation>" ("-<random>"
+//              after /reset); the prefix is the channel id unless the channel keeps an older one. A channel shows only events of its own sessions.
+//   Inbound    chat.prompt {text}, sessionId = the conversation's session, source = the channel.
+//              Deny-by-default: only allowed users reach the bus (<CHANNEL>_ALLOWED_USERS,
+//              comma-separated; "*" opens it). Built-in commands: /help, /reset (new session),
+//              /cancel; any other "/…" goes to the assistant as text.
+//   Outbound   chat.thinking {status}, chat.typing {text}, chat.response {response} for its sessions;
+//              workspace.file.updated {path} files announced during a request are sent together
+//              with its chat.response (a background notice — "segundo plano" — keeps them for the
+//              final answer).
+//   Secrets    secret.elicit {sessionId, key, prompt} for one of its sessions: the user's next
+//              message goes straight to the vault (secret.set), never to the model; the channel may
+//              erase it (Surface.redact); then the assistant is nudged to retry.
+//   Owner      owner.notify {text} (e.g. a pending approval): shown in every owner conversation —
+//              the allowed users' private conversations plus those seen since start.
+//
+// Approvals need no channel code: the owner answers in any channel's conversation and the
+// assistant records the decision; every channel inherits the same gate.
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
+
+public final class Channel {
+
+    /** What a concrete channel knows how to do in one of its conversations. */
+    public interface Surface {
+        void text(String conversation, String text);
+        /** A status line while the request runs (Telegram keeps it to edit it into the answer). */
+        default void thinking(String conversation, String status) { text(conversation, status); }
+        /** The answer to the request. */
+        default void response(String conversation, String text) { text(conversation, text); }
+        /** Activity: a streamed chunk or just "typing…"; ignored by default. */
+        default void typing(String conversation, String chunk) {}
+        /** A file produced for the conversation. */
+        default void file(String conversation, Path file) { text(conversation, "📎 " + file.getFileName() + " — " + file); }
+        /** Erase the message that carried a captured secret (ref = what inbound was given). */
+        default void redact(String conversation, Object ref) {}
+        /** The request is over (stop typing indicators and the like). */
+        default void idle(String conversation) {}
+    }
+
+    public static final String SECRET_NUDGE =
+            "O segredo solicitado foi configurado com sucesso. Execute novamente a ação que o solicitou.";
+    static final String BACKGROUND_MARK = "segundo plano";
+
+    public final String id;
+    final String prefix;
+    final Surface surface;
+    final Set<String> allowedUsers;
+    final boolean allowAll;
+    final Supplier<OutputStream> bus;
+
+    final Map<String, String> sessionOf      = new ConcurrentHashMap<>();   // conversation → session
+    final Map<String, String> conversationOf = new ConcurrentHashMap<>();   // session → conversation
+    final Map<String, Set<Path>> pendingFiles = new ConcurrentHashMap<>();  // conversation → files
+    final Map<String, String> awaitingSecret = new ConcurrentHashMap<>();   // conversation → key
+
+    /**
+     * @param allowed the allow-list value (e.g. the TELEGRAM_ALLOWED_USERS env): comma-separated
+     *                user ids, "*" for anyone, null/blank for nobody.
+     */
+    public Channel(String id, String allowed, Surface surface, Supplier<OutputStream> bus) {
+        this(id, id, allowed, surface, bus);
+    }
+
+    /** @param prefix the session prefix (e.g. "tg" so existing Telegram conversations keep their history). */
+    public Channel(String id, String prefix, String allowed, Surface surface, Supplier<OutputStream> bus) {
+        this.id = id;
+        this.prefix = prefix;
+        this.surface = surface;
+        this.bus = bus;
+        this.allowAll = allowed != null && allowed.trim().equals("*");
+        Set<String> users = new LinkedHashSet<>();
+        if (allowed != null && !allowAll)
+            for (String u : allowed.split(",")) if (!u.isBlank()) users.add(u.trim());
+        this.allowedUsers = Collections.unmodifiableSet(users);
+    }
+
+    /** The allow-list variable for a channel id: telegram → TELEGRAM_ALLOWED_USERS. */
+    public static String allowListEnv(String channelId) {
+        return channelId.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "_") + "_ALLOWED_USERS";
+    }
+
+    public boolean allowed(String user) { return allowAll || allowedUsers.contains(user); }
+
+    public String session(String conversation) {
+        return sessionOf.computeIfAbsent(conversation, c -> {
+            String s = prefix + "-" + c;
+            conversationOf.put(s, c);
+            return s;
+        });
+    }
+
+    public String conversation(String sessionId) { return sessionId == null ? null : conversationOf.get(sessionId); }
+
+    // ── User → bus ────────────────────────────────────────────────────────────
+
+    /**
+     * What the user typed in a conversation. {@code ref} identifies the message for
+     * {@link Surface#redact} (e.g. a Telegram message id); may be null.
+     */
+    public void inbound(String conversation, String user, String text, Object ref) {
+        if (text == null) return;
+        text = text.strip();
+        if (!allowed(user)) {
+            surface.text(conversation, "Access denied. Your user id here is " + user + " — add it to "
+                    + allowListEnv(id) + " to enable access.");
+            return;
+        }
+        String key = awaitingSecret.remove(conversation);
+        if (key != null) {
+            if (text.equalsIgnoreCase("/cancel")) { surface.text(conversation, "Captura de segredo cancelada."); return; }
+            invoke("secret.set", Map.of("key", key, "value", text));
+            surface.redact(conversation, ref);
+            surface.text(conversation, "✅ Segredo salvo com segurança.");
+            prompt(conversation, SECRET_NUDGE);
+            return;
+        }
+        if (text.isEmpty()) return;
+        String cmd = text.split("\\s+", 2)[0].toLowerCase(Locale.ROOT);
+        switch (cmd) {
+            case "/help", "/start" -> surface.text(conversation, "Kiwi — send any message to talk to the assistant.\n"
+                    + "Files produced for you are sent here with the answer.\n\n"
+                    + "/reset — start a new conversation\n/cancel — cancel a pending secret capture\n/help — this message");
+            case "/reset" -> {
+                String old = sessionOf.remove(conversation);
+                if (old != null) conversationOf.remove(old);
+                String s = prefix + "-" + conversation + "-" + UUID.randomUUID().toString().substring(0, 8);
+                sessionOf.put(conversation, s);
+                conversationOf.put(s, conversation);
+                pendingFiles.remove(conversation);
+                surface.idle(conversation);
+                surface.text(conversation, "New session started.");
+            }
+            case "/cancel" -> surface.text(conversation, "Nothing to cancel.");
+            default -> prompt(conversation, text);
+        }
+    }
+
+    void prompt(String conversation, String text) {
+        publish(KernelEvent.withSession("chat.prompt", json(Map.of("text", text)), id, session(conversation)));
+    }
+
+    void invoke(String capability, Map<String, ?> input) {
+        publish(KernelEvent.of("capability.invoke", json(Map.of("name", capability, "input", input)), id));
+    }
+
+    // ── Bus → user ────────────────────────────────────────────────────────────
+
+    /** Routes one bus event to the surface; true when it belonged to this channel. */
+    public boolean handle(KernelEvent ev) {
+        JsonNode p = tree(ev.payload());
+        if ("owner.notify".equals(ev.type())) {
+            String text = p.path("text").asText("");
+            if (text.isBlank()) return false;
+            ownerConversations().forEach(c -> surface.text(c, "🔔 " + text));
+            return true;
+        }
+        if ("secret.elicit".equals(ev.type())) {
+            String c = conversation(p.path("sessionId").asText(ev.sessionId()));
+            if (c == null) return false;
+            awaitingSecret.put(c, p.path("key").asText());
+            surface.text(c, "🔐 " + p.path("prompt").asText("Envie o segredo:")
+                    + "\n(será apagado após salvar e não será enviado ao modelo; /cancel para desistir)");
+            return true;
+        }
+        String c = conversation(ev.sessionId());
+        if (c == null) return false;                                   // not our session
+        switch (ev.type()) {
+            case "chat.thinking" -> surface.thinking(c, p.path("status").asText("⏳ Thinking..."));
+            case "chat.typing"   -> surface.typing(c, p.path("text").asText(""));
+            case "chat.response" -> {
+                String text = p.isObject() && p.has("response") ? p.path("response").asText("") : ev.payload();
+                surface.idle(c);
+                surface.response(c, text);
+                if (!text.contains(BACKGROUND_MARK)) {
+                    Set<Path> files = pendingFiles.remove(c);
+                    if (files != null) synchronized (files) {
+                        for (Path f : files)
+                            if (!f.getFileName().toString().startsWith(".") && Files.isRegularFile(f)) surface.file(c, f);
+                    }
+                }
+            }
+            case "workspace.file.updated" -> {
+                String path = p.path("path").asText(null);
+                if (path != null)
+                    pendingFiles.computeIfAbsent(c, k -> Collections.synchronizedSet(new LinkedHashSet<>())).add(Path.of(path));
+            }
+            default -> { return false; }
+        }
+        return true;
+    }
+
+    /** Allowed users' private conversations (their id) plus every conversation seen since start. */
+    public Set<String> ownerConversations() {
+        Set<String> all = new LinkedHashSet<>(allowedUsers);
+        all.addAll(sessionOf.keySet());
+        return all;
+    }
+
+    /** system.<channel>.send {message, sessionId?}: to one of its sessions, or to every conversation. */
+    public String send(String message, String sessionId) {
+        if (message == null || message.isBlank()) throw new IllegalArgumentException("message is blank");
+        if (sessionId != null && !sessionId.isBlank()) {
+            String c = conversation(sessionId);
+            if (c == null) throw new IllegalArgumentException("no conversation for session " + sessionId + " in " + id);
+            surface.text(c, message);
+            return "sent";
+        }
+        Set<String> all = ownerConversations();
+        all.forEach(c -> surface.text(c, message));
+        return "sent to " + all.size() + " conversation(s)";
+    }
+
+    // ── helpers ───────────────────────────────────────────────────────────────
+
+    void publish(KernelEvent ev) {
+        OutputStream out = bus.get();
+        if (out != null) PluginBase.publishSafe(ev, out);
+    }
+
+    static String json(Object o) {
+        try { return KernelEvent.MAPPER.writeValueAsString(o); } catch (Exception e) { throw new IllegalStateException(e); }
+    }
+
+    static JsonNode tree(String payload) {
+        try { return payload == null ? KernelEvent.MAPPER.createObjectNode() : KernelEvent.MAPPER.readTree(payload); }
+        catch (Exception e) { return KernelEvent.MAPPER.createObjectNode(); }
+    }
+}

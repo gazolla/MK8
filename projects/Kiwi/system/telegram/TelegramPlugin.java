@@ -6,10 +6,10 @@
 //SOURCES ../../../../kernel/KernelEvent.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginConfig.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginBase.java
+//SOURCES ../../helpers/Channel.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.pengrad.telegrambot.TelegramBot;
-import com.pengrad.telegrambot.model.Chat;
 import com.pengrad.telegrambot.model.Message;
 import com.pengrad.telegrambot.model.Update;
 import com.pengrad.telegrambot.model.request.ChatAction;
@@ -24,47 +24,61 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * TelegramPlugin — Telegram Bot gateway for the Kiwi distro (ported from MK7, pengrad 8.3.0).
+ * TelegramPlugin — Telegram Bot channel for the Kiwi distro (pengrad 8.3.0, long-polling).
  *
- * Long-polling (no webhook). Each Telegram chatId maps to a stable sessionId ("tg-{chatId}").
- * /reset starts a fresh sessionId. After each chat.response, workspace files created during the
- * request are sent automatically.
- *
- * MK8 idiom: PluginBase.run drives the kernel connection + event loop (and auto-registers
- * capabilities and auto-answers capability.bid.request). The Telegram long-poll loop starts on
- * the first plugin.ready in a virtual thread. MK8 chat.* payloads are JSON: chat.thinking={status},
- * chat.response={response}, chat.command.result={result}; chat.prompt is published as {text}.
+ * A channel under the shared contract (helpers/Channel.java): sessions, the allow-list, secret
+ * capture, built-in commands, file delivery and owner notifications live there. This class only
+ * knows Telegram: polling updates into {@link Channel#inbound}, and the {@link Channel.Surface} —
+ * Markdown messages split at 4000 chars, the status message edited into the answer, the typing
+ * indicator, photos/documents, deleting a captured secret. Sessions keep the "tg-<chatId>" form.
  *
  * Required env: TELEGRAM_BOT_TOKEN
- * Access env:   TELEGRAM_ALLOWED_USERS — comma-separated Telegram user IDs allowed to talk to the bot.
- *               Deny-by-default: when unset/empty nobody is allowed (the bot replies with the
- *               sender's user id so the owner can add it). Use "*" to deliberately open it to anyone.
+ * Access env:   TELEGRAM_ALLOWED_USERS — comma-separated Telegram user IDs (deny-by-default;
+ *               "*" deliberately opens it to anyone). A private chat's id is the user id.
  */
 public class TelegramPlugin {
 
-    static final String BOT_TOKEN   = System.getenv("TELEGRAM_BOT_TOKEN");
-    static final String ALLOWED_ENV = System.getenv("TELEGRAM_ALLOWED_USERS");
+    static final String BOT_TOKEN = System.getenv("TELEGRAM_BOT_TOKEN");
 
-    static final Map<Long, String>            chatToSession = new ConcurrentHashMap<>();
-    static final Map<String, Long>            sessionToChat = new ConcurrentHashMap<>();
-    static final Map<Long, TypingLoop>        typingLoops   = new ConcurrentHashMap<>();
-    static final Map<Long, Integer>           thinkingMsg   = new ConcurrentHashMap<>(); // chatId → status messageId
-    // chatId → workspace files announced (workspace.file.updated) while its request runs;
-    // delivered together with the chat.response, so a draft deleted before the answer is not sent.
-    static final Map<Long, Set<Path>>         pendingFiles  = new ConcurrentHashMap<>();
-    static final Map<Long, String>            awaitingSecret = new ConcurrentHashMap<>(); // chatId → secret key (out-of-band capture)
-
-    static final Set<Long> allowedUsers = parseAllowedUsers();
-    static final boolean   allowAll     = ALLOWED_ENV != null && ALLOWED_ENV.trim().equals("*");
+    static final Map<Long, TypingLoop> typingLoops = new ConcurrentHashMap<>();
+    static final Map<Long, Integer>    thinkingMsg = new ConcurrentHashMap<>(); // chatId → status messageId
 
     static volatile TelegramBot  bot;
     static volatile String       pluginId = "telegram";
     static volatile OutputStream globalOut;
+    static volatile Channel      channel;
     static final AtomicBoolean   polling = new AtomicBoolean(false);
 
     record TypingLoop(Thread thread, AtomicBoolean cancelled) {
         void stop() { cancelled.set(true); thread.interrupt(); }
     }
+
+    /** How Telegram shows things; conversations are chat ids. */
+    static final Channel.Surface SURFACE = new Channel.Surface() {
+        @Override public void text(String c, String text) { sendMessage(Long.parseLong(c), text); }
+        @Override public void thinking(String c, String status) {
+            long chatId = Long.parseLong(c);
+            stopTypingLoop(chatId);
+            var resp = bot.execute(new SendMessage(chatId, status));
+            if (resp.isOk()) thinkingMsg.put(chatId, resp.message().messageId());
+        }
+        @Override public void response(String c, String text) {
+            long chatId = Long.parseLong(c);
+            Integer msgId = thinkingMsg.remove(chatId);
+            if (msgId != null && text != null && text.length() <= 4096
+                    && bot.execute(new EditMessageText(chatId, msgId, text)).isOk()) return;
+            sendMessage(chatId, text);
+        }
+        @Override public void typing(String c, String chunk) {
+            long chatId = Long.parseLong(c);
+            if (!thinkingMsg.containsKey(chatId)) startTypingLoop(chatId);
+        }
+        @Override public void file(String c, Path f) { sendFile(Long.parseLong(c), f); }
+        @Override public void redact(String c, Object ref) {
+            if (ref instanceof Integer id) try { bot.execute(new DeleteMessage(Long.parseLong(c), id)); } catch (Exception ignored) {}
+        }
+        @Override public void idle(String c) { stopTypingLoop(Long.parseLong(c)); }
+    };
 
     // ── Main ──────────────────────────────────────────────────────────────────
 
@@ -86,6 +100,7 @@ public class TelegramPlugin {
                 .writeTimeout(60, TimeUnit.SECONDS)
                 .build();
         bot = new TelegramBot.Builder(BOT_TOKEN).okHttpClient(okHttp).build();
+        channel = new Channel(pluginId, "tg", System.getenv(Channel.allowListEnv(pluginId)), SURFACE, () -> globalOut);
 
         PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, TelegramPlugin::handle);
     }
@@ -95,7 +110,6 @@ public class TelegramPlugin {
     static void handle(String json, OutputStream out) throws Exception {
         globalOut = out;
         KernelEvent ev = KernelEvent.MAPPER.readValue(json, KernelEvent.class);
-
         switch (ev.type()) {
             case "plugin.ready" -> {
                 if (polling.compareAndSet(false, true)) {
@@ -104,81 +118,7 @@ public class TelegramPlugin {
                 }
             }
             case "capability.system.telegram.send" -> handleTelegramSend(ev, out);
-            case "secret.elicit" -> handleElicit(ev);
-            case "owner.notify"  -> handleOwnerNotify(ev);
-            default -> routeToTelegram(ev);
-        }
-    }
-
-    /**
-     * owner.notify {text} — something needs the owner although no conversation is going on (e.g. a
-     * pending approval). Sent to every allowed user (a private chat's id is the user id, so this
-     * survives a restart); with TELEGRAM_ALLOWED_USERS=* only the chats seen since start can be reached.
-     */
-    static void handleOwnerNotify(KernelEvent ev) {
-        if (bot == null) return;
-        String text = readField(ev.payload(), "text", "");
-        if (text.isBlank()) return;
-        Set<Long> chats = new HashSet<>(allowedUsers);
-        chats.addAll(sessionToChat.values());
-        chats.forEach(chatId -> sendMessage(chatId, "🔔 " + text));
-        log("owner.notify → " + chats.size() + " chat(s)");
-    }
-
-    /** Vault asked for a secret in some session → ask that chat and arm out-of-band capture. */
-    static void handleElicit(KernelEvent ev) {
-        try {
-            JsonNode p = KernelEvent.MAPPER.readTree(ev.payload());
-            Long chatId = sessionToChat.get(p.path("sessionId").asText(""));
-            if (chatId == null) return; // not one of our sessions
-            awaitingSecret.put(chatId, p.path("key").asText());
-            bot.execute(new SendMessage(chatId, "🔐 " + p.path("prompt").asText("Envie o segredo:")
-                    + "\n(será apagada após salvar e não será enviada ao modelo)"));
-            log("elicit chatId=" + chatId + " key=" + p.path("key").asText());
-        } catch (Exception e) {
-            log("elicit error: " + e.getMessage());
-        }
-    }
-
-    static void routeToTelegram(KernelEvent ev) {
-        String sid = ev.sessionId();
-        if (sid == null) return;
-        Long chatId = sessionToChat.get(sid);
-        if (chatId == null) return; // not our session
-
-        switch (ev.type()) {
-            case "chat.thinking" -> {
-                stopTypingLoop(chatId);
-                String status = readField(ev.payload(), "status", "⏳ Thinking...");
-                var resp = bot.execute(new SendMessage(chatId, status));
-                if (resp.isOk()) thinkingMsg.put(chatId, resp.message().messageId());
-            }
-            case "chat.response" -> {
-                stopTypingLoop(chatId);
-                String response = readField(ev.payload(), "response", ev.payload());
-                Integer msgId = thinkingMsg.remove(chatId);
-                if (msgId != null && response != null && response.length() <= 4096
-                        && bot.execute(new EditMessageText(chatId, msgId, response)).isOk()) {
-                    log("← chat.response (edited) chatId=" + chatId);
-                } else {
-                    log("← chat.response chatId=" + chatId);
-                    sendMessage(chatId, response);
-                }
-                sendPendingFiles(chatId, response);
-            }
-            case "workspace.file.updated" -> {
-                String path = readField(ev.payload(), "path", null);
-                if (path != null)
-                    pendingFiles.computeIfAbsent(chatId, k -> Collections.synchronizedSet(new LinkedHashSet<>()))
-                                .add(Path.of(path));
-            }
-            case "chat.command.result" -> {
-                stopTypingLoop(chatId);
-                thinkingMsg.remove(chatId);
-                log("← chat.command.result chatId=" + chatId);
-                sendMessage(chatId, readField(ev.payload(), "result", ev.payload()));
-            }
-            case "chat.typing" -> { if (!thinkingMsg.containsKey(chatId)) startTypingLoop(chatId); }
+            default -> channel.handle(ev);
         }
     }
 
@@ -195,7 +135,7 @@ public class TelegramPlugin {
                     for (Update u : resp.updates()) {
                         offset[0] = u.updateId() + 1;
                         final Update upd = u;
-                        executor.submit(() -> handleUpdate(upd, out));
+                        executor.submit(() -> handleUpdate(upd));
                     }
                 }
             } catch (Exception e) {
@@ -206,102 +146,18 @@ public class TelegramPlugin {
         }
     }
 
-    static void handleUpdate(Update update, OutputStream out) {
+    static void handleUpdate(Update update) {
         try {
             Message msg = update.message();
             if (msg == null || msg.text() == null) return;
-
-            Chat   chat   = msg.chat();
-            long   chatId = chat.id();
-            long   userId = msg.from() != null ? msg.from().id() : chatId;
-            String text   = msg.text().trim();
-
-            if (!isAllowed(userId)) {
-                bot.execute(new SendMessage(chatId, "Access denied. Your Telegram user id is " + userId
-                        + " — add it to TELEGRAM_ALLOWED_USERS to enable access."));
-                log("denied user " + userId);
-                return;
-            }
-
-            // Out-of-band secret capture: this message is the secret value, not a chat prompt.
-            // It goes straight to the vault and is deleted — it never reaches the LLM.
-            String pendingKey = awaitingSecret.remove(chatId);
-            if (pendingKey != null) {
-                if (text.equalsIgnoreCase("/cancel")) {
-                    bot.execute(new SendMessage(chatId, "Captura de segredo cancelada."));
-                    return;
-                }
-                String payload = KernelEvent.MAPPER.writeValueAsString(Map.of(
-                        "name", "secret.set", "input", Map.of("key", pendingKey, "value", text)));
-                PluginBase.publishSafe(KernelEvent.of("capability.invoke", payload, pluginId), out);
-                try { bot.execute(new DeleteMessage(chatId, msg.messageId())); } catch (Exception ignored) {}
-                bot.execute(new SendMessage(chatId, "✅ Segredo salvo com segurança."));
-                log("secret captured (redacted) chatId=" + chatId);
-                // Nudge the assistant (in-conversation) to retry the action that needed the secret.
-                String sid = chatToSession.computeIfAbsent(chatId, id -> "tg-" + id);
-                sessionToChat.putIfAbsent(sid, chatId);
-                String nudge = KernelEvent.MAPPER.writeValueAsString(Map.of("text",
-                        "O segredo solicitado foi configurado com sucesso. Execute novamente a ação que o solicitou."));
-                PluginBase.publishSafe(KernelEvent.withSession("chat.prompt", nudge, pluginId, sid), out);
-                return;
-            }
-
-            String sessionId = chatToSession.computeIfAbsent(chatId, id -> "tg-" + id);
-            sessionToChat.putIfAbsent(sessionId, chatId);
-
-            if (text.startsWith("/")) {
-                handleCommand(text, chatId, sessionId, out);
-            } else {
-                startTypingLoop(chatId);
-                String payload = KernelEvent.MAPPER.writeValueAsString(Map.of("text", text));
-                PluginBase.publishSafe(
-                        KernelEvent.withSession("chat.prompt", payload, pluginId, sessionId), out);
-                log("→ chat.prompt chatId=" + chatId + " session=" + sessionId);
-            }
+            long chatId = msg.chat().id();
+            long userId = msg.from() != null ? msg.from().id() : chatId;
+            String text = msg.text().trim();
+            if (!text.startsWith("/") && channel.allowed(String.valueOf(userId))) startTypingLoop(chatId);
+            channel.inbound(String.valueOf(chatId), String.valueOf(userId), text, msg.messageId());
+            log("→ inbound chatId=" + chatId);
         } catch (Exception e) {
             log("handleUpdate error: " + e.getMessage());
-        }
-    }
-
-    // ── Slash commands ────────────────────────────────────────────────────────
-
-    static void handleCommand(String text, long chatId, String sessionId, OutputStream out) {
-        String[] parts = text.split("\\s+", 2);
-        String cmd = parts[0].toLowerCase();
-
-        switch (cmd) {
-            case "/start" -> bot.execute(new SendMessage(chatId,
-                "Kiwi Bot\n\n" +
-                "Send me any message and I'll connect you to the AI assistant.\n" +
-                "Files saved to the workspace during a request will be sent back automatically.\n\n" +
-                "/reset — start a new conversation\n" +
-                "/help  — show all available dynamic system commands"));
-
-            case "/reset" -> {
-                String newSession = "tg-" + chatId + "-" + UUID.randomUUID().toString().substring(0, 8);
-                String oldSession = chatToSession.put(chatId, newSession);
-                if (oldSession != null) sessionToChat.remove(oldSession);
-                sessionToChat.put(newSession, chatId);
-                pendingFiles.remove(chatId);
-                stopTypingLoop(chatId);
-                bot.execute(new SendMessage(chatId, "New session started."));
-                log("reset chatId=" + chatId + " newSession=" + newSession);
-            }
-
-            default -> {
-                // Unknown slash command — route dynamically as a system command request.
-                try {
-                    String[] cmdParts = text.split("\\s+", 2);
-                    String command = cmdParts[0].toLowerCase();
-                    String cmdArgs = cmdParts.length > 1 ? cmdParts[1].trim() : "";
-                    String payload = KernelEvent.MAPPER.writeValueAsString(Map.of("command", command, "args", cmdArgs));
-                    PluginBase.publishSafe(
-                            KernelEvent.withSession("chat.command.request", payload, pluginId, sessionId), out);
-                    log("→ chat.command.request: " + command + " session=" + sessionId);
-                } catch (Exception e) {
-                    log("Failed to publish command: " + e.getMessage());
-                }
-            }
         }
     }
 
@@ -311,28 +167,14 @@ public class TelegramPlugin {
         try {
             JsonNode input = KernelEvent.MAPPER.readTree(event.payload());
             if (input.has("input")) input = input.get("input");
-            String message   = input.has("message")   ? input.get("message").asText("")    : "";
-            String sessionId = input.has("sessionId") ? input.get("sessionId").asText(null) : null;
-
-            if (message.isBlank()) {
-                PluginBase.publishSafe(KernelEvent.withCorrelation("capability.error",
-                    KernelEvent.MAPPER.writeValueAsString(Map.of("reason", "message is blank")),
-                    "telegram", event.correlationId(), event.sessionId()), out);
-                return;
-            }
-
-            if (sessionId != null) {
-                Long chatId = sessionToChat.get(sessionId);
-                if (chatId != null) sendMessage(chatId, message);
-            } else {
-                sessionToChat.values().forEach(chatId -> sendMessage(chatId, message));
-            }
-
+            String result = channel.send(input.path("message").asText(""), input.path("sessionId").asText(null));
             PluginBase.publish(KernelEvent.withCorrelation("capability.result",
-                KernelEvent.MAPPER.writeValueAsString(Map.of("result", "sent")),
-                "telegram", event.correlationId(), event.sessionId()), out);
+                KernelEvent.MAPPER.writeValueAsString(Map.of("result", result)),
+                pluginId, event.correlationId(), event.sessionId()), out);
         } catch (Exception e) {
-            log("telegram.send error: " + e.getMessage());
+            PluginBase.publishSafe(KernelEvent.withCorrelation("capability.error",
+                Channel.json(Map.of("reason", String.valueOf(e.getMessage()))),
+                pluginId, event.correlationId(), event.sessionId()), out);
         }
     }
 
@@ -362,23 +204,6 @@ public class TelegramPlugin {
         if (loop != null) loop.stop();
     }
 
-    // ── Workspace file detection ──────────────────────────────────────────────
-
-    static void sendPendingFiles(long chatId, String text) {
-        if (text != null && text.contains("segundo plano")) return; // background job — deliver with its final answer
-        Set<Path> files = pendingFiles.remove(chatId);
-        if (files == null) return;
-        synchronized (files) {
-            for (Path p : files) {
-                try {
-                    if (p.getFileName().toString().startsWith(".") || !Files.isRegularFile(p)) continue;
-                    log("→ sendFile " + p.getFileName() + " chatId=" + chatId);
-                    sendFile(chatId, p);
-                } catch (Exception e) { log("sendFile error: " + e.getMessage()); }
-            }
-        }
-    }
-
     static void sendFile(long chatId, Path file) {
         String name = file.getFileName().toString().toLowerCase();
         boolean tryPhoto = name.endsWith(".jpg") || name.endsWith(".jpeg")
@@ -406,16 +231,6 @@ public class TelegramPlugin {
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    /** Reads a string field from a JSON payload, falling back to the given default. */
-    static String readField(String payload, String field, String fallback) {
-        try {
-            JsonNode p = KernelEvent.MAPPER.readTree(payload);
-            return p.has(field) ? p.get(field).asText(fallback) : fallback;
-        } catch (Exception e) {
-            return fallback;
-        }
-    }
-
     static List<String> splitMessage(String text, int maxLen) {
         if (text.length() <= maxLen) return List.of(text);
         List<String> chunks = new ArrayList<>();
@@ -427,19 +242,6 @@ public class TelegramPlugin {
         }
         if (!text.isBlank()) chunks.add(text);
         return chunks;
-    }
-
-    static boolean isAllowed(long userId) {
-        return allowAll || allowedUsers.contains(userId);
-    }
-
-    static Set<Long> parseAllowedUsers() {
-        if (ALLOWED_ENV == null || ALLOWED_ENV.isBlank()) return Set.of();
-        Set<Long> ids = new HashSet<>();
-        for (String s : ALLOWED_ENV.split(",")) {
-            try { ids.add(Long.parseLong(s.trim())); } catch (NumberFormatException ignored) {}
-        }
-        return Collections.unmodifiableSet(ids);
     }
 
     static void log(String msg) {

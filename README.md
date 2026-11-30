@@ -293,7 +293,7 @@ MK8/
 │   │   ├── system/                      # budget, console, context, dashboard, heartbeat, telegram, vault, workflow, plugin-installer
 │   │   ├── helpers/                     # Workspace, KernelClient, SecretClient (shared via //SOURCES)
 │   │   ├── dev/                         # Dev, Stop, Health, DevClient
-│   │   └── docs/steward-design.md       # Steward design and roadmap (Phases 0–5 done; Phase 6: MCP bridge, multi-provider LLM, workspace per agent)
+│   │   └── docs/steward-design.md       # Steward design and roadmap (Phases 0–6 done)
 │   │
 │   ├── Agents/ · BlackboardProject/ · SupervisorProject/   # Smaller demos
 │   │
@@ -313,6 +313,7 @@ MK8/
 │   ├── WorkflowTests.java               # Durable workflow engine: recovery, late answers, cancel
 │   ├── McpTests.java                    # MCP bridge against tests/fixtures/FakeMcpServer.java
 │   ├── WorkspaceTests.java              # Workspace per agent: scratch overlay and promote
+│   ├── ChannelTests.java                # Channel contract: sessions, allow-list, secrets, files, owner.notify
 │   └── Smoke.java                       # Builds every entry point + runs a demo end-to-end
 │
 └── docs/                                # Documentation
@@ -334,6 +335,7 @@ jbang tests/InstallerTests.java # Kiwi plugin installer: validation, rollback, s
 jbang tests/WorkflowTests.java  # Kiwi workflow engine: SQLite persistence and restart recovery
 jbang tests/McpTests.java       # Kiwi MCP bridge: handshake, env isolation, registration, calls, restart
 jbang tests/WorkspaceTests.java # Kiwi workspace per agent: scratch writes, overlay reads, promote guards
+jbang tests/ChannelTests.java   # Kiwi channel contract (helpers/Channel.java) with a recording surface
 jbang tests/Smoke.java         # builds every JBang entry point, then runs the InterceptorsProject demo
 jbang tests/Smoke.java --no-build
 ```

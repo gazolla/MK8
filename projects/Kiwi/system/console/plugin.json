@@ -2,20 +2,19 @@
   "id": "console",
   "type": "system",
   "version": "1.0.0",
-  "description": "Terminal UI — reads user input, routes slash commands, displays responses.",
+  "description": "Terminal channel (helpers/Channel.java contract) — the local user is the owner; one session, console-local.",
   "lifecycle": { "mode": "persistent" },
   "subscribes": [
     "chat.response",
     "chat.typing",
     "chat.thinking",
-    "chat.command.result",
     "secret.elicit",
     "owner.notify",
+    "workspace.file.updated",
     "plugin.ready"
   ],
   "publishes": [
     "chat.prompt",
-    "chat.command.request",
     "capability.invoke"
   ],
   "launch": {

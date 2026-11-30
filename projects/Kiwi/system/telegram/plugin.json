@@ -2,7 +2,7 @@
   "id": "telegram",
   "type": "system",
   "version": "1.0.0",
-  "description": "Telegram Bot interface — long-polling, routes messages to chat.prompt, delivers responses.",
+  "description": "Telegram channel (helpers/Channel.java contract) — long-polling; the owner's chats become sessions tg-<chatId>.",
   "lifecycle": { "mode": "persistent" },
 
   "capabilities": [
@@ -30,7 +30,6 @@
     "chat.response",
     "chat.typing",
     "chat.thinking",
-    "chat.command.result",
     "secret.elicit",
     "owner.notify",
     "workspace.file.updated",
@@ -39,7 +38,6 @@
   ],
   "publishes": [
     "chat.prompt",
-    "chat.command.request",
     "capability.invoke",
     "capability.register",
     "capability.result",
