@@ -117,8 +117,9 @@ public final class Channel {
         if (text == null) return;
         text = text.strip();
         if (!allowed(user)) {
-            surface.text(conversation, "Access denied. Your user id here is " + user + " — add it to "
-                    + allowListEnv(id) + " to enable access.");
+            // Code spans keep the id and the variable name intact where messages are Markdown (Telegram).
+            surface.text(conversation, "Access denied. Your user id here is `" + user + "` — add it to `"
+                    + allowListEnv(id) + "` to enable access.");
             return;
         }
         String key = awaitingSecret.remove(conversation);

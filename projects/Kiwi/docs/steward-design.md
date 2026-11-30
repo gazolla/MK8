@@ -162,8 +162,11 @@ Fase 6 (contrato de canal), verificado num boot real: o Console rodou de verdade
 pipe) — `/help` respondido pelo próprio canal, a pergunta foi e voltou na sessão
 `console-local` ("Paris"), um `owner.notify` apareceu com 🔔 e uma `chat.response` de outra
 sessão (`tg-123`) não apareceu. O Telegram usa o mesmo helper (as sessões continuam `tg-<chatId>`,
-o histórico é mantido), mas não foi exercitado ao vivo (sem usar o bot real); os testes cobrem o
-contrato com uma surface falsa. Fase 6 completa.
+o histórico é mantido). Depois, ao vivo com um bot de teste do dono: sem allow-list a primeira
+mensagem foi negada com o id do usuário (isso revelou que o Markdown do Telegram comia os `_` do
+nome da variável — agora vão em código); com o id liberado, um `owner.notify` chegou com 🔔,
+`/help` foi respondido pelo canal e a pergunta foi respondida na sessão `tg-<chatId>` ("Lima").
+O `/reset` só foi coberto pelos testes. Fase 6 completa.
 
 Próximo: Fase 7 (D4).
 
