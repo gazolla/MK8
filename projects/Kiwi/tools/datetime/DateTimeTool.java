@@ -17,8 +17,9 @@ import java.util.Map;
  * DateTimeTool — returns the current date/time for a given IANA timezone.
  *
  * Trigger event: capability.tool.datetime.now
- * Input payload:  {"name": "tool.datetime.now", "input": {"timezone": "America/Sao_Paulo"}}
- * Result payload: {"result": "2024-01-15T10:30:00-03:00[America/Sao_Paulo]"}
+ * Input payload:  {"name": "tool.datetime.now", "input": {"timezone": "America/Sao_Paulo", "format": "date"}}
+ * Result payload: {"result": "2024-01-15"}  (when format=date)
+ * Result payload: {"result": "2024-01-15T10:30:00-03:00"}  (default)
  */
 public class DateTimeTool {
 
@@ -35,8 +36,9 @@ public class DateTimeTool {
         try {
             JsonNode payload  = KernelEvent.MAPPER.readTree(event.payload());
             JsonNode input    = payload.has("input") ? payload.get("input") : KernelEvent.MAPPER.createObjectNode();
-            // No timezone given → use the host's zone (consistent with the user's locale, not hardcoded UTC).
-            String tzId       = input.hasNonNull("timezone") ? input.get("timezone").asText() : ZoneId.systemDefault().getId();
+
+            // Timezone: use host's zone when not given
+            String tzId = input.hasNonNull("timezone") ? input.get("timezone").asText() : ZoneId.systemDefault().getId();
 
             ZoneId zone;
             try {
@@ -46,14 +48,23 @@ public class DateTimeTool {
                 log("WARN: Unknown timezone '" + tzId + "', defaulting to " + zone.getId());
             }
 
-            String now = ZonedDateTime.now(zone).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
-            String result = KernelEvent.MAPPER.writeValueAsString(Map.of("result", now));
+            // Format: "date" → YYYY-MM-DD; anything else → full ISO-8601 offset date-time
+            String format = input.hasNonNull("format") ? input.get("format").asText() : "";
+            ZonedDateTime now = ZonedDateTime.now(zone);
+            String result;
+            if ("date".equals(format)) {
+                result = now.format(DateTimeFormatter.ISO_LOCAL_DATE);
+            } else {
+                result = now.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
+            }
+
+            String resultJson = KernelEvent.MAPPER.writeValueAsString(Map.of("result", result));
 
             PluginBase.publish(
-                    KernelEvent.withCorrelation("capability.result", result, "tool-datetime",
+                    KernelEvent.withCorrelation("capability.result", resultJson, "tool-datetime",
                             event.correlationId(), event.sessionId()),
                     out);
-            log("Responded: " + now);
+            log("Responded: " + result);
 
         } catch (Exception e) {
             String errPayload = KernelEvent.MAPPER.writeValueAsString(Map.of("reason", e.getMessage()));
