@@ -45,7 +45,7 @@ One or two tool calls, direct summary answer.
 
 ## Deep output
 
-Use when the invocation specifies `depth: "deep"`, or when the Blackboard `task.context` signals a long document is needed ("article," "5 pages," "detailed," "report," "comprehensive").
+Use when the invocation specifies `depth: "deep"`, or when the conversation context signals a long document is needed ("article," "5 pages," "detailed," "report," "comprehensive").
 
 Return structured findings with enough content to support a long article. Each section should have at least 3–4 substantive sentences — no bullet-point skeletons.
 

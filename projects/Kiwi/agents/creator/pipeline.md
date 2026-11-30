@@ -24,7 +24,7 @@ When the invocation input has `modify: true`, the plugin `<type>/<name>` is alre
   unless the change says otherwise.", `context` = the current plugin.json, Java source and
   regression cases, verbatim. Keep the same `id`, class name and file name.
 - **Step 3**: call the capability whose description mentions **proposing a change to an installed
-  plugin** (not the installer) with the same fields as an install (no `overwrite`). For tools,
+  plugin** (not the installer) with the same fields as an install (`javaCode`, no `overwrite`). For tools,
   `smokeTest` exercises the **change** (an input that uses the new behavior), and add
   `"contains": ["<text the answer must have>"]` when the change has a checkable output. The
   proposal is built and must pass the installed tool's regression suite plus the new case.
@@ -45,7 +45,7 @@ Execute these steps strictly in order. Wait for each tool/capability call result
 ### Step 0 — Research (conditional: only when spec involves an external API or service)
 
 If the spec mentions calling an external API, web service, or third-party integration:
-- Call the capability whose description mentions **searching current information from the web**
+- Delegate to the specialist whose description mentions **researching a topic** (`agent.research`)
 - Ask specifically: Is this API still publicly available? What is the current endpoint and required parameters? What does a working request and response look like?
 - Pass the research result verbatim as the `context` field in the Step 1 invocation
 
@@ -71,29 +71,21 @@ Call the capability whose description mentions **reviewing or validating MK8 plu
 - `spec`: the original spec
 
 Check result:
-- `approved: yes` → continue to Step 2.5
+- `approved: yes` → continue to Step 3
 - `approved: no` → one retry allowed: re-invoke code generation with original `spec`, `type`, `name`, and a `context` that includes prior research findings AND the full issues list. Then re-invoke code review.
   - Re-review `approved: yes` → continue
   - Re-review `approved: no` → report failure with both issues lists
-
-### Step 2.5 — Save Java source to workspace (tool and system types only; skip for agent)
-
-Call the filesystem capability with:
-- `op`: `write`
-- `path`: `<name>.java`
-- `content`: the extracted java section verbatim — copy character-for-character
-
-Wait for confirmation before proceeding.
 
 ### Step 3 — Install
 
 Call the capability whose description mentions **installing MK8 plugins**.
 
-**For tool and system types** (after Step 2.5):
+**For tool and system types**:
 - `type`: `tool` or `system`
 - `name`: the plugin name (MUST match the original invocation input, NOT the `id` from plugin.json)
 - `pluginJson`: the extracted section
-- `javaFilePath`: `<name>.java`
+- `javaCode`: the extracted java section, verbatim — copied character-for-character (nothing is
+  written to the owner's workspace)
 - `overwrite`: `true` **only** if the original invocation input included `overwrite: true`. Never set
   it on your own — not even after "Directory already exists": that ends the pipeline as a failure
   ("already exists"); replacing an installed plugin is the caller's decision, not mine.
@@ -101,7 +93,7 @@ Call the capability whose description mentions **installing MK8 plugins**.
 
 The installer builds the plugin and runs the smoke gate on an isolated kernel **before** installing it. A plugin that does not compile, does not register, or answers with an error is never installed — and when `overwrite` is true the previous version stays in place.
 
-**If the install returns an error** that mentions `jbang build failed` or `smoke gate failed`: one correction cycle — re-run Step 1 with the original `spec`, `type`, `name` and a `context` holding the full error text, then Steps 2, 2.5 and 3 again. If the second install also fails, report failure at Step 3 with both errors. Any other install error is final.
+**If the install returns an error** that mentions `jbang build failed` or `smoke gate failed`: one correction cycle — re-run Step 1 with the original `spec`, `type`, `name` and a `context` holding the full error text, then Steps 2 and 3 again. If the second install also fails, report failure at Step 3 with both errors. Any other install error is final.
 
 **For agent type** (no Java file):
 - `type`: `agent`
@@ -137,7 +129,7 @@ Extraction rules:
 - Do NOT paraphrase, summarize, truncate, or reconstruct from memory
 - Do NOT add or remove fields from the extracted JSON
 - The `-- section-name --` delimiter line itself is NOT part of the content
-- For agents, `-- java --` may be empty — pass an empty string as `javaCode`
+- For agents, `-- java --` is empty — omit `javaCode`
 - If `-- persona.md --` is absent (tool or system type), omit `personaMd` from the install input
 
 ---
@@ -146,17 +138,16 @@ Extraction rules:
 
 | Step | Delegation or tool call |
 |------|------------------------|
-| Pre-pipeline — Read existing code (overwrite=true) | 2–3 tool calls (optional) |
+| Step M — Read the current version (modify mode) | 2–3 tool calls |
 | Step 0 — Research | 1 delegation (optional) |
 | Step 1 — Generate | 1 delegation |
 | Step 2 — Review | 1 delegation |
-| Step 2 retry — Re-generate | 1 delegation (optional) |
-| Step 2 retry — Re-review | 1 delegation (optional) |
-| Step 2.5 — Save Java | 1 tool call (tool/system only) |
-| Step 3 — Install | 1 tool call |
-| Step 4.5 — Smoke test | 1 tool call |
+| Step 2 retry — Re-generate + re-review | 2 delegations (optional) |
+| Step 3 correction cycle — Re-generate + re-review | 2 delegations (optional) |
+| Step 3 — Install or propose | 1 tool call (2 with the correction cycle) |
 
-**Budget allocation**: maxToolCalls=10 (for tool calls). maxDelegations=5 (for agent delegations). These budgets are tracked separately — tool calls do not consume delegation budget and vice versa.
+Delegations and tool calls are counted separately; my limits are in my runtime identity. The
+worst case — research, generate, review, the review retry and the correction cycle — is 7 delegations.
 
 ---
 
@@ -164,7 +155,7 @@ Extraction rules:
 
 Following the autoconsciência model, do not assume hardcoded capability names. Discover the appropriate capability dynamically from the native `ToolSpecification` list provided by the API:
 
-- For **saving/reading files, checking file existence, or listing files**, find and use the tool whose description includes executing sandboxed filesystem operations.
+- For **reading files** (modify mode), find and use the tool whose description mentions file operations.
 - For **compiling and deploying plugins**, find and use the tool whose description mentions installing or updating plugins.
 - For **generating code from a natural language spec**, find and invoke the specialist whose description mentions code generation or producing Java and json plugins.
 - For **reviewing and validating Java/json plugin code**, find and invoke the specialist whose description mentions code review or validating plugins against conventions.

@@ -117,7 +117,7 @@ public class Agent {
 
         PluginBase.publish(KernelEvent.of(EVT_CHAT_THINKING,
                 KernelEvent.MAPPER.writeValueAsString(
-                        Map.of("status", config.thinkingBackground())),
+                        Map.of("status", java.util.Objects.requireNonNullElse(config.thinkingStatus(), "⏳ Thinking..."))),
                 config.id()), out);
 
         // LLM call in virtual thread — never blocks the PluginBase event loop

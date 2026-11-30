@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
  * in the nested shape the ported MK7 agent stack expects:
  *
  *   config.agent().maxRoundsOrDefault()    config.llm().modelOrDefault()
- *   config.thinking()                      config.capabilitiesOrEmpty()
+ *   config.thinkingStatus()                config.capabilitiesOrEmpty()
  *
  * Lives in the agent layer only — the kernel's PluginConfig is untouched and shared
  * unchanged by tools and system plugins (Open/Closed: extension via adapter, zero
@@ -42,7 +42,8 @@ public final class AgentConfig {
     // ── Nested views (null when the block is absent, mirroring MK7 semantics) ──
     public AgentView agent()    { return pc.raw().has("agent") ? new AgentView(pc) : null; }
     public LlmView   llm()      { return pc.raw().has("llm")   ? new LlmView(pc)   : null; }
-    public JsonNode  thinking() { JsonNode t = pc.raw().path("thinking"); return t.isMissingNode() ? null : t; }
+    /** thinking.status — shown to the user while a chat message is being answered; null when absent. */
+    public String    thinkingStatus() { return pc.thinkingStatus(); }
 
     /** eventTriggers[] — bus events that start a conversation turn; empty when absent. */
     public List<EventTrigger> eventTriggers() {
@@ -109,11 +110,9 @@ public final class AgentConfig {
         public int          maxToolCallsOrDefault()    { return pc.agentMaxToolCalls(); }
         public int          maxDelegationsOrDefault()  { return pc.agentMaxDelegations(); }
         public int          maxConcurrentOrDefault()   { return pc.agentMaxConcurrent(); }
-        public String       contextLoadingOrDefault()  { return pc.agentContextLoading(); }
-        public int          negotiatingTimeoutOrDefault()        { return pc.agentNegotiatingTimeout(); }
         public boolean      seeInternalToolsOrDefault()          { return pc.agentSeeInternalTools(); }
-        public boolean      requireToolOnRound1OrDefault()       { return pc.agentRequireToolOnRound1(); }
-        public boolean      requireDelegationOnRound1OrDefault() { return pc.agentRequireDelegationOnRound1(); }
+        /** The whole kernel catalog as text in the system prompt (a planner names capabilities it does not call). */
+        public boolean      catalogInPromptOrDefault()           { return pc.agentCatalogInPrompt(); }
         public List<String> toolTagsOrDefault()        { return pc.agentToolTags(); }
         /** Relative skills directory; defaults to "." (the agent's own folder). */
         public String       skillsDir()                { return pc.raw().path("agent").path("skillsDir").asText("."); }

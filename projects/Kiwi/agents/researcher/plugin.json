@@ -1,21 +1,18 @@
 {
   "id": "researcher",
   "type": "agent",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "On-demand research agent. Investigates topics and returns structured findings.",
-
   "lifecycle": {
     "mode": "on-demand",
     "idleTimeoutSeconds": 600
   },
-
   "llm": {
     "model": "qwen/qwen3.7-max",
     "provider": "openrouter",
-    "maxTokens": 4096,
+    "maxTokens": 8192,
     "temperature": 0.2
   },
-
   "agent": {
     "skillsDir": ".",
     "maxRounds": 14,
@@ -23,29 +20,34 @@
     "maxToolCalls": 10,
     "maxConcurrentMissions": 3,
     "seeInternalTools": true,
-    "toolTags": ["search", "browser", "wikipedia"]
+    "toolTags": ["search", "browser", "wikipedia", "news", "datetime"]
   },
-
   "capabilities": [
     {
       "name": "agent.research",
       "description": "Research a topic and return structured findings.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "replyEvent": "capability.result",
       "inputSchema": {
         "required": ["query"],
-        "optional": ["depth", "sessionId"],
+        "optional": ["depth"],
         "properties": {
-          "query":     { "type": "string" },
-          "depth":     { "type": "string", "enum": ["shallow", "deep"] },
-          "sessionId": { "type": "string" }
+          "query": {
+            "type": "string"
+          },
+          "depth": {
+            "type": "string",
+            "enum": ["shallow", "deep"],
+            "description": "shallow (default): a quick answer; deep: rich findings for a long document"
+          }
         }
       },
       "outputSchema": {
         "properties": {
-          "summary":    { "type": "string" },
-          "sources":    { "type": "array", "items": { "type": "string" } },
-          "confidence": { "type": "string" }
+          "result": {
+            "type": "string",
+            "description": "Markdown findings: summary (or sections when deep), sources, confidence — or the saved file when a file was asked for"
+          }
         }
       },
       "exclusive": false,
@@ -53,7 +55,6 @@
       "tags": ["agent", "research"]
     }
   ],
-
   "subscribes": [
     "message.researcher",
     "capability.bid.request",
@@ -61,25 +62,19 @@
     "system.error",
     "system.catalog.ready"
   ],
-
-  "wildcardSubscribes": [
-    "blackboard.updated.session.research.*"
-  ],
-
   "publishes": [
     "capability.register",
+    "capability.invoke",
     "capability.result",
     "capability.error",
-    "capability.invoke",
     "capability.bid.response",
     "blackboard.read",
     "blackboard.write"
   ],
-
   "launch": {
-    "name":         "Researcher",
-    "command":      ["jbang", "../../../../agent/Agent.java", "."],
-    "order":        40,
+    "name": "Researcher",
+    "command": ["jbang", "../../../../agent/Agent.java", "."],
+    "order": 40,
     "delayAfterMs": 300
   }
 }

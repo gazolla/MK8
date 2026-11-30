@@ -245,8 +245,8 @@ public class AgentCore {
         PluginBase.publishSafe(KernelEvent.withSession(EVT_CHAT_TYPING,
                 KernelEvent.MAPPER.writeValueAsString(Map.of("text", "⏳")), config.id(), sessionId), out);
 
-        if (config.thinking() != null) {
-            String status = config.thinking().path("background").asText("⏳ Thinking...");
+        String status = config.thinkingStatus();
+        if (status != null) {
             PluginBase.publishSafe(KernelEvent.withSession(EVT_CHAT_THINKING,
                     KernelEvent.MAPPER.writeValueAsString(Map.of("status", status)), config.id(), sessionId), out);
         }
@@ -446,7 +446,7 @@ public class AgentCore {
     static String buildCapabilityQuery(JsonNode payload) throws Exception {
         if (!payload.has("input")) return KernelEvent.MAPPER.writeValueAsString(payload);
         JsonNode input = payload.get("input");
-        if (input.has("query")) return input.get("query").asText();
+        if (input.has("query") && input.size() == 1) return input.get("query").asText();   // other fields (e.g. depth) must reach the model
         if (input.isTextual()) return input.asText();
         return KernelEvent.MAPPER.writeValueAsString(input);
     }

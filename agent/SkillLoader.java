@@ -6,11 +6,8 @@ import dev.langchain4j.model.chat.request.json.*;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Stream;
 
@@ -22,28 +19,22 @@ public class SkillLoader {
 
     public record DiscoveredTools(List<ToolSpecification> specs, Map<String, String> toolToCapability) {}
 
-    static final YearMonth TRAINING_CUTOFF        = YearMonth.of(2024, 4);
-    static final int       STALE_MONTHS_THRESHOLD = 6;            // emit the "must use a tool" warning beyond this
     static final int       DEFAULT_MAX_TOOL_CALLS = 10;           // fallback when config.agent() is absent
-    static final String    PERSONA_FILE           = "persona.md"; // loaded first, and the only file in lazy round 1
+    static final String    PERSONA_FILE           = "persona.md"; // loaded first
 
-    static String loadSystemPrompt(String skillsDir, boolean lazyRound1,
-                                   AgentConfig config) throws Exception {
+    /** persona.md, then every other *.md of skillsDir (subfolders are read on demand), then the runtime identity. */
+    static String loadSystemPrompt(String skillsDir, AgentConfig config) throws Exception {
         Path dir = Path.of(skillsDir);
         if (!Files.isDirectory(dir)) {
             return "You are a helpful assistant.";
         }
 
-        List<Path> mdFiles = Files.list(dir)
-                .filter(p -> p.toString().endsWith(".md"))
-                .sorted(Comparator.<Path, Integer>comparing(
-                        p -> p.getFileName().toString().equals(PERSONA_FILE) ? 0 : 1)
-                        .thenComparing(Comparator.naturalOrder()))
-                .toList();
-
-        if (lazyRound1) {
-            mdFiles = mdFiles.stream()
-                    .filter(p -> p.getFileName().toString().equals(PERSONA_FILE))
+        List<Path> mdFiles;
+        try (Stream<Path> files = Files.list(dir)) {
+            mdFiles = files.filter(p -> p.toString().endsWith(".md"))
+                    .sorted(Comparator.<Path, Integer>comparing(
+                            p -> p.getFileName().toString().equals(PERSONA_FILE) ? 0 : 1)
+                            .thenComparing(Comparator.naturalOrder()))
                     .toList();
         }
 
@@ -77,12 +68,12 @@ public class SkillLoader {
         if (skillsDirPath != null) {
             Path absSkills = skillsDirPath.toAbsolutePath().normalize();
             s.append("- **Skills directory**: `").append(absSkills).append("`\n");
-            Path root = findProjectRoot(absSkills);
+            Path root = SessionStore.findProjectRoot(absSkills);
             if (root != null) {
+                String ws = System.getenv("MK8_WORKSPACE_DIR");
                 s.append("- **Project root**: `").append(root).append("`\n");
-                s.append("- **Workspace**: `").append(root.resolve("workspace")).append("`\n");
-                s.append("- **Restart command**: `jbang Start.java` (run from `").append(root).append("`)\n");
-                s.append("- **Logs**: `").append(root.resolve("logs")).append("/`\n");
+                s.append("- **Workspace**: `").append(ws != null && !ws.isBlank() ? Path.of(ws).toAbsolutePath().normalize()
+                        : root.resolve("workspace")).append("`\n");
             }
         }
 
@@ -106,15 +97,8 @@ public class SkillLoader {
         if (config.llm() != null)
             s.append("- **LLM model**: `").append(config.llm().modelOrDefault()).append("`\n");
 
-        LocalDate today = LocalDate.now();
-        String tz = TimeZone.getDefault().getID();
-        YearMonth nowYM = YearMonth.from(today);
-        long monthsStale = ChronoUnit.MONTHS.between(TRAINING_CUTOFF, nowYM);
-
         s.append("\n## Current date, time and location\n\n");
-        s.append("- **Timezone**: ").append(tz).append("\n");
-        s.append("- **Training cutoff**: approx. ").append(TRAINING_CUTOFF)
-         .append(" (").append(monthsStale).append(" months ago)\n");
+        s.append("- **Timezone**: ").append(TimeZone.getDefault().getID()).append("\n");
 
         return s.toString();
     }
@@ -127,23 +111,15 @@ public class SkillLoader {
         if (config == null) return s.toString();
 
         int maxTC = config.agent() != null ? config.agent().maxToolCallsOrDefault() : DEFAULT_MAX_TOOL_CALLS;
-        LocalDate today = LocalDate.now();
-        YearMonth nowYM = YearMonth.from(today);
-        long monthsStale = ChronoUnit.MONTHS.between(TRAINING_CUTOFF, nowYM);
-
-        if (monthsStale > STALE_MONTHS_THRESHOLD) {
-            if (round == 1 && toolCallsSoFar == 0) {
-                s.append("\n**⚠ MANDATORY**: Training data is ").append(monthsStale)
-                 .append(" months old. For ANY query about current events, world leaders, recent news,")
-                 .append(" or anything that could have changed since ").append(TRAINING_CUTOFF)
-                 .append(", you MUST invoke the appropriate tool/capability BEFORE answering.")
-                 .append(" Do NOT answer from memory. Failing to call a tool for changing facts is an error.\n");
-            } else if (toolCallsSoFar > 0 && toolCallsSoFar >= maxTC - 2) {
-                s.append("\n**→ Tool budget nearly exhausted** (").append(toolCallsSoFar)
-                 .append("/").append(maxTC).append(" calls used).")
-                 .append(" Do NOT call any more tools. Synthesize the information you have")
-                 .append(" and produce your final answer now.\n");
-            }
+        if (round == 1 && toolCallsSoFar == 0) {
+            s.append("\n**⚠ MANDATORY**: your training data is older than today. For ANY query about current")
+             .append(" events, people in roles, recent news, prices or versions — anything that may have changed —")
+             .append(" you MUST invoke the appropriate tool/capability BEFORE answering. Do NOT answer from memory.\n");
+        } else if (toolCallsSoFar > 0 && toolCallsSoFar >= maxTC - 2) {
+            s.append("\n**→ Tool budget nearly exhausted** (").append(toolCallsSoFar)
+             .append("/").append(maxTC).append(" calls used).")
+             .append(" Do NOT call any more tools. Synthesize the information you have")
+             .append(" and produce your final answer now.\n");
         }
 
         return s.toString().trim();
@@ -262,16 +238,6 @@ public class SkillLoader {
         return builder.build();
     }
 
-    private static Path findProjectRoot(Path start) {
-        Path current = start;
-        while (current != null) {
-            if (Files.exists(current.resolve("PLAN.md")) || Files.exists(current.resolve("Start.java"))) {
-                return current;
-            }
-            current = current.getParent();
-        }
-        return null;
-    }
 
     // ── Instance wrapper with cache ───────────────────────────────────────────
 
@@ -283,14 +249,45 @@ public class SkillLoader {
     SkillLoader(String skillsDir, AgentConfig config) throws Exception {
         this.instanceSkillsDir = skillsDir;
         this.instanceConfig    = config;
-        this.cachedPrompt      = loadSystemPrompt(skillsDir, false, config);
+        this.cachedPrompt      = loadSystemPrompt(skillsDir, config);
         this.cachedTools       = new DiscoveredTools(List.of(), Map.of()); // filled once connected
     }
 
     /** Reloads the skill files and rebuilds the tools from a fresh kernel catalog. */
     void refresh(String catalogJson) throws Exception {
-        this.cachedPrompt = loadSystemPrompt(instanceSkillsDir, false, instanceConfig);
+        String prompt = loadSystemPrompt(instanceSkillsDir, instanceConfig);
+        if (instanceConfig.agent() != null && instanceConfig.agent().catalogInPromptOrDefault())
+            prompt += "\n\n" + catalogSection(instanceConfig, catalogJson);
+        this.cachedPrompt = prompt;
         this.cachedTools  = discoverTools(instanceConfig, catalogJson);
+    }
+
+    /**
+     * agent.catalogInPrompt: every capability of the kernel catalog (but this agent's own), as text —
+     * name, kind, description and input fields (* = required). For an agent that names
+     * capabilities it does not call itself, e.g. the planner writing a DAG.
+     */
+    static String catalogSection(AgentConfig self, String catalogJson) {
+        StringBuilder s = new StringBuilder("## Capabilities in the system\n\n"
+                + "Every capability a plan may use (dot-notation names). You do not call these yourself.\n\n");
+        try {
+            for (JsonNode cap : KernelEvent.MAPPER.readTree(catalogJson == null ? "[]" : catalogJson)) {
+                String name = cap.path("capability").asText("");
+                if (name.isBlank() || cap.path("provider").asText("").equals(self.id())) continue;
+                Set<String> required = new HashSet<>();
+                cap.path("inputSchema").path("required").forEach(r -> required.add(r.asText()));
+                List<String> fields = new ArrayList<>();
+                cap.path("inputSchema").path("properties").fieldNames()
+                        .forEachRemaining(f -> fields.add(required.contains(f) ? f + "*" : f));
+                s.append("- `").append(name).append("` (").append(cap.path("type").asText("?")).append(") — ")
+                 .append(cap.path("description").asText("").strip().replace('\n', ' '));
+                if (!fields.isEmpty()) s.append(" Input: ").append(String.join(", ", fields)).append(".");
+                s.append("\n");
+            }
+        } catch (Exception e) {
+            s.append("(catalog unavailable: ").append(e.getMessage()).append(")\n");
+        }
+        return s.toString().trim();
     }
 
     String systemPrompt()      { return cachedPrompt; }

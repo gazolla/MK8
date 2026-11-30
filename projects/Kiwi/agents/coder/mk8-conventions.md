@@ -44,10 +44,10 @@ agent — see `docs/en/PLUGIN_MANUAL.md` §13.
 //JAVA 21+
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
 //DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
-//SOURCES ../../../kernel/KernelEvent.java
-//SOURCES ../../../kernel/Log.java
-//SOURCES ../../../kernel/interceptors/plugin/PluginConfig.java
-//SOURCES ../../../kernel/interceptors/plugin/PluginBase.java
+//SOURCES ../../../../kernel/KernelEvent.java
+//SOURCES ../../../../kernel/Log.java
+//SOURCES ../../../../kernel/interceptors/plugin/PluginConfig.java
+//SOURCES ../../../../kernel/interceptors/plugin/PluginBase.java
 ```
 
 The `//SOURCES` prefix is the depth from the plugin dir up to the MK8 root:
@@ -107,13 +107,19 @@ public class MyTool {
         KernelEvent event = KernelEvent.MAPPER.readValue(json, KernelEvent.class); // declare BEFORE any try
         if (!EVT_TRIGGER.equals(event.type())) return;
 
-        JsonNode input = KernelEvent.MAPPER.readTree(event.payload()).path("input"); // NESTED — see below
-        // ... do the work ...
-
-        PluginBase.publish(KernelEvent.withCorrelation(
-            "capability.result",
-            KernelEvent.MAPPER.writeValueAsString(Map.of("result", result)),
-            SOURCE_ID, event.correlationId(), event.sessionId()), out);
+        try {
+            JsonNode input = KernelEvent.MAPPER.readTree(event.payload()).path("input"); // NESTED — see below
+            // ... do the work ...
+            PluginBase.publish(KernelEvent.withCorrelation(
+                "capability.result",
+                KernelEvent.MAPPER.writeValueAsString(Map.of("result", result)),
+                SOURCE_ID, event.correlationId(), event.sessionId()), out);
+        } catch (Exception e) {                                   // every failure answers the caller
+            PluginBase.publish(KernelEvent.withCorrelation(
+                "capability.error",
+                KernelEvent.MAPPER.writeValueAsString(Map.of("reason", String.valueOf(e.getMessage()))),
+                SOURCE_ID, event.correlationId(), event.sessionId()), out);
+        }
     }
 }
 ```
@@ -140,7 +146,8 @@ arguments from `payload.path("input")`. Reply results are wrapped as `{ "result"
   also appear in `subscribes`; `lifecycle.mode` usually `on-demand`.
 - Agent: `type:"agent"`, capability has **no** `triggerEvent`; `subscribes` includes
   `message.<id>`; launch runs the structural runtime. See `docs/en/PLUGIN_MANUAL.md` §13.
-- System: `type:"system"`, broadcast pub/sub; `lifecycle.mode:"persistent"`.
+- System: `type:"system"`, broadcast pub/sub; `persistent` when it must watch the bus or keep
+  state in memory, otherwise `on-demand` like a tool.
 - `id` must equal `SOURCE_ID`. Never hardcode an LLM API key — use `apiKeyEnv`.
 - `launch.order`: logger 10, system 20, tools 30, agents 40, interactive UI 50.
 - **Secrets** (password / API key / token): never put the value in `plugin.json`. Declare it in a
@@ -153,5 +160,6 @@ arguments from `payload.path("input")`. Reply results are wrapped as `{ "result"
 
 - String literals use double quotes `"` — **never** backticks.
 - Declare `KernelEvent event = ...readValue(...)` **before** any `try {` so it is visible in `catch`.
-- Wrap slow work (HTTP, LLM, DB, sleep) in `Thread.ofVirtual().start(...)` so the event loop stays responsive.
+- Each event already runs in its own virtual thread (`PluginBase`): slow work (HTTP, LLM, DB) can
+  simply block inside `handle` — give every HTTP call a connect and a request timeout.
 - One-time init on `plugin.ready` must be guarded with `AtomicBoolean.compareAndSet(false, true)`.

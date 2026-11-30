@@ -1,29 +1,37 @@
 # Code Review Guide
 
-When the payload has `code` and `pluginJson`:
+When the payload has `code` and `pluginJson`. The kernel contract is `mk8-conventions.md` — this
+list only says what to check against it.
 
-1. Read all three fields (`code`, `pluginJson`, `spec`)
+1. Read all three fields (`code`, `pluginJson`, `spec`).
 
-2. Check **correctness**: does the code implement what `spec` says?
+2. **Correctness**: does the code implement what `spec` says?
 
-3. Check **syntax completeness**:
-   - Count `{` vs `}` — they must be equal. Unclosed class or method is a fatal error.
-   - The Java source must end with `}`. If the last non-whitespace char is not `}`, the code is truncated.
-   - JBang header directives (`//JAVA`, `//DEPS`, `//SOURCES`) must have a **space** between the `//KEYWORD` and the value: `//SOURCES ../../kernel/Event.java` not `//SOURCES../../`. Missing space breaks jbang parsing.
-   - `Event event` variable scope: must be declared BEFORE any `try {` block in `handle()`. If inside a try block, the catch block can't access it — fatal compilation error.
+3. **Syntax completeness**:
+   - `{` and `}` balance, and the source ends with `}` (otherwise it was truncated — fatal).
+   - Every class used has its `import` (common omissions: `java.util.Map`, `List`, `HashMap`,
+     `java.time.Instant`, `java.time.Duration`).
+   - `KernelEvent event = KernelEvent.MAPPER.readValue(...)` is declared **before** any `try {` in
+     `handle()`, so the `catch` can reply with the event's correlation.
 
-4. Check **MK8 conventions**:
-   - JBang header present and correct (for tools/system)
-   - For `type: "tool"` or `type: "agent"`: every capability in `plugin.json` has a corresponding handler AND a `capability.bid.request` handler in the Java code
-   - For `type: "system"`: system plugins are always persistent. They MAY have capabilities (with bid handlers) when they provide services to agents — e.g. `system.workflow.submit`, `system.agent.spawn`. If a system plugin has capabilities, it must handle `capability.bid.request` and publish `capability.result`/`capability.error` like any other plugin.
-   - All errors caught; `capability.error` published (not thrown uncaught) — applies to ALL types
-   - No hardcoded absolute paths; no path traversal
-   - `result` field always present in `capability.result` payload
+4. **MK8 conventions** (`mk8-conventions.md` is the reference):
+   - The JBang header: `///usr/bin/env jbang …`, `//JAVA 21+`, `//DEPS`, and `//SOURCES` with a
+     space after the keyword and **four** `../` for a Kiwi plugin (`../../../../kernel/KernelEvent.java`).
+   - Only `KernelEvent` / `PluginBase` / `PluginConfig` from the kernel — no `Event`, `BasePlugin`,
+     `import dev.mk8.*` or `config.get(...)`.
+   - Every capability of `plugin.json` is handled: the code tests its `triggerEvent` and answers
+     with `capability.result` (always a `result` field) or `capability.error` (a `reason` field).
+   - **No** `capability.bid.request` handler: `PluginBase` answers bids itself. A manual one is an issue.
+   - Every exception is caught and answered with `capability.error` — never thrown out of `handle()`.
+   - No hardcoded absolute paths; files are written only under the workspace; secrets come from
+     `SecretClient.get`, never from `plugin.json`.
 
-5. Check **imports**: every class used has a corresponding `import` statement. Common omissions: `java.util.Map`, `java.util.List`, `java.util.HashMap`, `java.util.concurrent.atomic.AtomicLong`, `java.time.Instant`.
+5. **plugin.json**: `id`, `type`, `version`, `description`, `lifecycle`, `capabilities` (each with
+   `name`, `description`, `triggerEvent`, `inputSchema`), `subscribes` (every `triggerEvent` and
+   `capability.bid.request`), `publishes` (`capability.register`, `capability.result`,
+   `capability.error`, `capability.bid.response`) and `launch` naming the Java file. Tools and
+   system plugins may be `on-demand` or `persistent`.
 
-6. Check **plugin.json**: all required fields; for tools, `triggerEvent` matches what the code subscribes to; `subscribes`/`publishes` complete
+6. Output with the delimited format of `output-format.md`.
 
-7. Output using the delimited section format in `output-format.md`
-
-**I NEVER write files to workspace during review. My only output channel is my final response.**
+**I never write files during a review. My only output channel is my final response.**

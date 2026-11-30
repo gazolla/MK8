@@ -32,7 +32,7 @@ You can contribute directly to the core kernel logic inside the `kernel/` folder
 1. Fork the repository.
 2. Create a branch for your feature (`git checkout -b feature/amazing-plugin`).
 3. Format your Java code conforming to standard conventions.
-4. Verify your changes: `jbang tests/KernelTests.java` (kernel regression tests), `jbang tests/AgentTests.java` (agent runtime), `jbang tests/InstallerTests.java` (Kiwi installer), `jbang tests/DocExamplesTests.java` (the manuals' examples), `jbang tests/ToolsTests.java` (the Kiwi tools) and `jbang tests/Smoke.java` (builds every entry point and runs a demo end-to-end). Kernel and agent changes should come with a test. Respect the [decoupling rules](docs/en/ARCHITECTURE.md#decoupling-rules): never read another plugin's files, include its code, or touch its process — use capabilities and events.
+4. Verify your changes: `jbang tests/KernelTests.java` (kernel regression tests), `jbang tests/AgentTests.java` (agent runtime), `jbang tests/InstallerTests.java` (Kiwi installer), `jbang tests/DocExamplesTests.java` (the manuals' examples), `jbang tests/ToolsTests.java` (the Kiwi tools), `jbang tests/AgentPluginsTests.java` (the Kiwi agents) and `jbang tests/Smoke.java` (builds every entry point and runs a demo end-to-end). Kernel and agent changes should come with a test. Respect the [decoupling rules](docs/en/ARCHITECTURE.md#decoupling-rules): never read another plugin's files, include its code, or touch its process — use capabilities and events.
 5. Commit your changes (`git commit -m 'feat: add image resizing tool plugin'`).
 6. Push to the branch (`git push origin feature/amazing-plugin`).
 7. Open a Pull Request.

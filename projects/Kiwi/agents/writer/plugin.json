@@ -1,7 +1,7 @@
 {
   "id": "writer",
   "type": "agent",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "On-demand writing agent. Composes structured Markdown articles and reports from research findings.",
   "lifecycle": {
     "mode": "on-demand",
@@ -20,23 +20,17 @@
     "maxToolCalls": 10,
     "maxConcurrentMissions": 2,
     "seeInternalTools": true,
-    "toolTags": ["filesystem"]
+    "toolTags": ["filesystem", "datetime"]
   },
   "capabilities": [
     {
       "name": "agent.write",
       "description": "Compose a structured Markdown article or report from provided findings and save to workspace.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "replyEvent": "capability.result",
       "inputSchema": {
-        "required": [
-          "topic",
-          "findings"
-        ],
-        "optional": [
-          "filename",
-          "language"
-        ],
+        "required": ["topic", "findings"],
+        "optional": ["filename", "language"],
         "properties": {
           "topic": {
             "type": "string",
@@ -58,23 +52,15 @@
       },
       "outputSchema": {
         "properties": {
-          "file": {
+          "result": {
             "type": "string",
-            "description": "Workspace-relative path of the saved file"
-          },
-          "summary": {
-            "type": "string",
-            "description": "One-sentence description of what was written"
+            "description": "**File:** <name>.md and **Summary:** <one sentence>"
           }
         }
       },
       "exclusive": false,
       "bidWeight": 1.0,
-      "tags": [
-        "agent",
-        "writing",
-        "document"
-      ]
+      "tags": ["agent", "writing", "document"]
     }
   ],
   "subscribes": [
@@ -84,25 +70,18 @@
     "system.error",
     "system.catalog.ready"
   ],
-  "wildcardSubscribes": [
-    "blackboard.updated.session.research.*"
-  ],
   "publishes": [
     "capability.register",
+    "capability.invoke",
     "capability.result",
     "capability.error",
-    "capability.invoke",
     "capability.bid.response",
     "blackboard.read",
     "blackboard.write"
   ],
   "launch": {
     "name": "Writer",
-    "command": [
-      "jbang",
-      "../../../../agent/Agent.java",
-      "."
-    ],
+    "command": ["jbang", "../../../../agent/Agent.java", "."],
     "order": 40,
     "delayAfterMs": 500
   }

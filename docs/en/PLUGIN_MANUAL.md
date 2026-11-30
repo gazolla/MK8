@@ -648,14 +648,15 @@ Goal: `agent.summarize` — summarize a text or a web page into key points, with
           "url":  { "type": "string", "description": "Or a page to read and summarize" }
         }
       },
-      "outputSchema": { "properties": { "response": { "type": "string" } } },
+      "outputSchema": { "properties": { "result": { "type": "string", "description": "3-5 key points and a sentiment line" } } },
       "bidWeight": 1.0,
       "tags": ["agent", "text"]
     }
   ],
 
   "subscribes": ["message.summarizer", "capability.bid.request", "capability.result", "system.error", "system.catalog.ready"],
-  "publishes":  ["capability.register", "capability.result", "capability.error", "capability.invoke", "capability.bid.response"],
+  "publishes":  ["capability.register", "capability.invoke", "capability.result", "capability.error",
+                 "capability.bid.response", "blackboard.read", "blackboard.write"],
 
   "launch": {
     "name":         "Summarizer",
@@ -721,7 +722,13 @@ jbang projects/Kiwi/dev/Dev.java --invoke agent.summarize '{"text":"…"}'
 3. Each request is a **mission**: up to `maxRounds` LLM turns; tool results return to the model;
    a plain-text answer ends the mission. Near the limits the runtime asks the model to converge.
 4. Called by a person (`chat.prompt`), it converses and keeps the session history; called by
-   another agent (`message.<id>`), its answer is the capability result.
+   another agent (`message.<id>`), its answer is the capability result, always
+   `{"result": "<text>"}` — declare `outputSchema` as that. The input reaches the model as the
+   `query` text when that is its only field, else as the input's JSON.
+5. Shared memory is automatic: when the assistant delegates, the recent conversation goes to the
+   specialist as "Conversation context" at the top of its task, and a specialist's answer is
+   cached for the session (the same query is not run twice). The persona does not manage the
+   blackboard; the plugin declares `blackboard.read` / `blackboard.write` in `publishes`.
 
 ## 14. Writing the persona
 
@@ -755,8 +762,7 @@ Wrong and right:
 ```
 
 Keep `persona.md` focused (it is sent on every round); move long reference material to other
-`*.md` files, or to subfolders read on demand. `"contextLoading": "lazy"` sends only
-`persona.md` on the first round.
+`*.md` files, or to subfolders read on demand (every top-level `*.md` is sent on every round).
 
 ## 15. LLM configuration: providers and fallbacks
 
@@ -826,8 +832,8 @@ durable (they resume after a restart) and pass the submitter's budget first.
 tags, expectedVersion?}`, read with `blackboard.read`, search with `blackboard.query`, and get
 `blackboard.updated.<scope>.<key>` notifications (subscribe with `wildcardSubscribes`).
 
-**`thinking`** — status messages while a request runs (`steps`, `cycleDelayMs`) and the notice
-when it moves to the background (`background`, `backgroundThresholdMs`).
+**`thinking`** — `{"status": "⏳ Working on it..."}`: the message a channel shows while the agent
+answers a chat message (none when absent).
 
 ## 17. Tutorial: a tool that calls an LLM (`sentiment`)
 
@@ -1096,10 +1102,9 @@ by the coder and calls the installer with a smoke test.
 | `maxToolCalls` | 20 |
 | `maxDelegations` | 3 |
 | `maxConcurrentMissions` | 1 |
-| `negotiatingTimeoutSeconds` | 120 |
 | `toolTags` | all |
 | `seeInternalTools` | false |
-| `contextLoading` | eager (`lazy`: only `persona.md` on round 1) |
+| `catalogInPrompt` | false (`true`: the whole kernel catalog as text in the prompt — for an agent that names capabilities it does not call, like the planner) |
 
 **`eventTriggers[]`**: `event`, `filterField`, `filterEquals` (`$self`), `sessionField`
 (`sessionId`), `respondToChat` (true), `promptTemplate`.
@@ -1156,7 +1161,8 @@ by the coder and calls the installer with a smoke test.
 - [ ] no Java file; `persona.md` present; `launch.command` = `["jbang", "../../../../agent/Agent.java", "."]`
 - [ ] capability `agent.*` without `triggerEvent`; `message.<id>` in `subscribes`
 - [ ] `capability.result`, `capability.bid.request`, `system.error`, `system.catalog.ready` in `subscribes`
-- [ ] `toolTags` restricted to what it needs; limits sized to the task
+- [ ] `toolTags` restricted to what it needs — and every tool its prompts rely on carries one of them; limits sized to the task
+- [ ] `outputSchema` is `{"result": …}`; no two prompt files say the same thing
 - [ ] persona names no other capability; treats tool output as data
 - [ ] if it submits workflows: `workflow.dag.*` triggers with `filterEquals: "$self"`
 

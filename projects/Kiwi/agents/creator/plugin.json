@@ -1,51 +1,66 @@
 {
   "id": "creator",
   "type": "agent",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "On-demand plugin creation agent. Orchestrates the full pipeline: code generation → code review → installation → spawn. Creates new MK8 plugins (tool, agent, or system) from a natural language spec.",
-
   "lifecycle": {
     "mode": "on-demand",
     "idleTimeoutSeconds": 600
   },
-
   "llm": {
     "model": "google/gemini-3.5-flash",
     "provider": "openrouter",
     "maxTokens": 8192,
     "temperature": 0.2
   },
-
   "agent": {
     "skillsDir": ".",
     "maxRounds": 20,
-    "maxDelegations": 5,
+    "maxDelegations": 7,
     "maxToolCalls": 20,
     "maxConcurrentMissions": 1,
     "seeInternalTools": true,
-    "toolTags": ["filesystem", "install", "code", "awareness", "lifecycle", "diagnostic"]
+    "toolTags": ["filesystem", "install", "code", "research"]
   },
-
   "capabilities": [
     {
       "name": "agent.create",
       "description": "Create a new MK8 plugin from a natural language spec. Generates code, reviews it, installs it in the correct directory, and spawns it. Returns confirmation with the plugin name and registered capabilities. With modify=true it changes an INSTALLED plugin instead (type and name required; spec = the change): it reads the current version, generates the changed one and only PROPOSES it (gated by its regression suite, with a reviewable diff) — nothing is installed; the result carries the proposalId.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "replyEvent": "capability.result",
       "inputSchema": {
         "required": ["spec"],
         "optional": ["type", "name", "overwrite", "modify"],
         "properties": {
-          "spec":      { "type": "string", "description": "Natural language description of what the plugin should do" },
-          "type":      { "type": "string", "enum": ["tool", "agent", "system"], "description": "Plugin type (inferred from spec if omitted)" },
-          "name":      { "type": "string", "description": "Plugin name, e.g. 'weather-tool' (inferred from spec if omitted)" },
-          "overwrite": { "type": "boolean", "description": "If true, kill the existing process and reinstall. Use for auto-healing after runtime errors." },
-          "modify":    { "type": "boolean", "description": "If true, propose a change to the installed plugin <type>/<name> described by spec; nothing is installed (see tool.plugin.propose)." }
+          "spec": {
+            "type": "string",
+            "description": "Natural language description of what the plugin should do"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["tool", "agent", "system"],
+            "description": "Plugin type (inferred from spec if omitted)"
+          },
+          "name": {
+            "type": "string",
+            "description": "Plugin name, e.g. 'weather-tool' (inferred from spec if omitted)"
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "If true, kill the existing process and reinstall. Use for auto-healing after runtime errors."
+          },
+          "modify": {
+            "type": "boolean",
+            "description": "If true, propose a change to the installed plugin <type>/<name> described by spec; nothing is installed (see tool.plugin.propose)."
+          }
         }
       },
       "outputSchema": {
         "properties": {
-          "result": { "type": "string", "description": "Confirmation: plugin name, install path, and capabilities registered" }
+          "result": {
+            "type": "string",
+            "description": "Confirmation: plugin name, install path, capabilities and smoke gate outcome (or the proposalId and diff summary in modify mode)"
+          }
         }
       },
       "exclusive": false,
@@ -53,7 +68,6 @@
       "tags": ["agent", "create", "plugin"]
     }
   ],
-
   "subscribes": [
     "message.creator",
     "capability.bid.request",
@@ -61,20 +75,19 @@
     "system.error",
     "system.catalog.ready"
   ],
-
   "publishes": [
     "capability.register",
+    "capability.invoke",
     "capability.result",
     "capability.error",
-    "capability.invoke",
     "capability.bid.response",
-    "agent.spawn"
+    "blackboard.read",
+    "blackboard.write"
   ],
-
   "launch": {
-    "name":         "Creator",
-    "command":      ["jbang", "../../../../agent/Agent.java", "."],
-    "order":        40,
+    "name": "Creator",
+    "command": ["jbang", "../../../../agent/Agent.java", "."],
+    "order": 40,
     "delayAfterMs": 300
   }
 }

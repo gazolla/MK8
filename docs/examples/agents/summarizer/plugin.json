@@ -35,14 +35,15 @@
           "url":  { "type": "string", "description": "Or a page to read and summarize" }
         }
       },
-      "outputSchema": { "properties": { "response": { "type": "string" } } },
+      "outputSchema": { "properties": { "result": { "type": "string", "description": "3-5 key points and a sentiment line" } } },
       "bidWeight": 1.0,
       "tags": ["agent", "text"]
     }
   ],
 
   "subscribes": ["message.summarizer", "capability.bid.request", "capability.result", "system.error", "system.catalog.ready"],
-  "publishes":  ["capability.register", "capability.result", "capability.error", "capability.invoke", "capability.bid.response"],
+  "publishes":  ["capability.register", "capability.invoke", "capability.result", "capability.error",
+                 "capability.bid.response", "blackboard.read", "blackboard.write"],
 
   "launch": {
     "name":         "Summarizer",

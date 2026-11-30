@@ -21,7 +21,7 @@
     "negotiatingTimeoutSeconds": 120
   },
   "thinking": {
-    "background": "⏳ Still working on it. I'll notify you here when ready! 🔔"
+    "status": "⏳ Working on it..."
   },
   "capabilities": [
     {

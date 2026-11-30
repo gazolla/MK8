@@ -21,24 +21,11 @@
     "maxRounds": 7,
     "maxDelegations": 3,
     "maxToolCalls": 10,
-    "maxConcurrentMissions": 5,
-    "negotiatingTimeoutSeconds": 120
+    "maxConcurrentMissions": 5
   },
 
   "thinking": {
-    "cycleDelayMs": 12000,
-    "backgroundThresholdMs": 120000,
-    "steps": [
-      "⏳ Thinking...",
-      "⏳ Analyzing...",
-      "⏳ Gathering data...",
-      "⏳ Processing...",
-      "⏳ Almost there...",
-      "⏳ Refining...",
-      "⏳ Finalizing...",
-      "⏳ One more moment..."
-    ],
-    "background": "⏳ Still working on it. I'll notify you here when ready! 🔔"
+    "status": "⏳ Working on it..."
   },
 
   "capabilities": [

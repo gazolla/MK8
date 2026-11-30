@@ -1,7 +1,7 @@
 {
   "id": "coder",
   "type": "agent",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "On-demand code generation agent. Generates and reviews Java plugin code for the MK8 microkernel.",
   "lifecycle": {
     "mode": "on-demand",
@@ -26,17 +26,11 @@
     {
       "name": "agent.code.generate",
       "description": "Generate a complete MK8 plugin: plugin.json + Java source (+ persona.md if agent type). Returns delimited sections: -- plugin.json --, -- java --, optionally -- persona.md --.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "replyEvent": "capability.result",
       "inputSchema": {
-        "required": [
-          "spec",
-          "type",
-          "name"
-        ],
-        "optional": [
-          "context"
-        ],
+        "required": ["spec", "type", "name"],
+        "optional": ["context"],
         "properties": {
           "spec": {
             "type": "string",
@@ -44,11 +38,7 @@
           },
           "type": {
             "type": "string",
-            "enum": [
-              "tool",
-              "agent",
-              "system"
-            ],
+            "enum": ["tool", "agent", "system"],
             "description": "Plugin type"
           },
           "name": {
@@ -71,23 +61,16 @@
       },
       "exclusive": false,
       "bidWeight": 1.0,
-      "tags": [
-        "agent",
-        "code",
-        "generate"
-      ]
+      "tags": ["agent", "code", "generate"],
+      "internal": true
     },
     {
       "name": "agent.code.review",
       "description": "Review MK8 plugin Java code and plugin.json against the spec and MK8 conventions. Returns approved status, issues list, and optionally a fully corrected Java source.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "replyEvent": "capability.result",
       "inputSchema": {
-        "required": [
-          "code",
-          "pluginJson",
-          "spec"
-        ],
+        "required": ["code", "pluginJson", "spec"],
         "properties": {
           "code": {
             "type": "string",
@@ -107,17 +90,14 @@
         "properties": {
           "result": {
             "type": "string",
-            "description": "Delimited: -- review -- section with approved: yes/no, issues, and optionally -- fixedCode --"
+            "description": "Delimited: -- review -- (approved: yes/no, issues), optionally -- fixedCode --"
           }
         }
       },
       "exclusive": false,
       "bidWeight": 1.0,
-      "tags": [
-        "agent",
-        "code",
-        "review"
-      ]
+      "tags": ["agent", "code", "review"],
+      "internal": true
     }
   ],
   "subscribes": [
@@ -127,25 +107,18 @@
     "system.error",
     "system.catalog.ready"
   ],
-  "wildcardSubscribes": [
-    "blackboard.updated.session.research.*"
-  ],
   "publishes": [
     "capability.register",
+    "capability.invoke",
     "capability.result",
     "capability.error",
-    "capability.invoke",
     "capability.bid.response",
     "blackboard.read",
     "blackboard.write"
   ],
   "launch": {
     "name": "Coder",
-    "command": [
-      "jbang",
-      "../../../../agent/Agent.java",
-      "."
-    ],
+    "command": ["jbang", "../../../../agent/Agent.java", "."],
     "order": 40,
     "delayAfterMs": 300
   }

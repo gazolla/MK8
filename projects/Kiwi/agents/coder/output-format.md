@@ -53,7 +53,7 @@ issues: none
 -- review --
 approved: no
 issues:
-- Missing bid handler for tool.x.y
+- tool.x.y is in plugin.json but handle() never tests its triggerEvent
 - capability.error not published on exception
 -- fixedCode --
 ///usr/bin/env jbang "$0" "$@" ; exit $?

@@ -20,9 +20,9 @@ The invocation payload may include a `depth` field: `"shallow"` (default) or `"d
 2. Identify the 1–2 most authoritative sources from the results
 3. Fetch each source using the page-retrieval capability to get full content — not just snippets
 4. Optionally run a second targeted search for a specific subtopic if the first fetch left gaps
-5. Return structured findings with multiple subsections (see output format below)
+5. Return structured findings with multiple subsections (`output-format.md`, deep)
 
-If `depth` is not provided, check `## Blackboard → task.context`: if the conversation mentions "article," "5 pages," "detailed," "report," or "comprehensive," treat it as `deep` automatically.
+If `depth` is not provided, look at the "Conversation context" at the top of my task (when present): if it mentions "article," "5 pages," "detailed," "report," or "comprehensive," treat it as `deep` automatically.
 
 ---
 
@@ -46,42 +46,4 @@ If `op:download` returns an HTTP error, the URL is wrong — search again or fet
 
 ## Output format
 
-**Shallow (default):**
-```
-## Summary
-<direct answer, 2-3 sentences>
-
-**Sources:** [Title](URL)
-**Confidence:** High/Medium/Low — <one-sentence reason>
-```
-
-**Deep:**
-```
-## Summary
-<overview paragraph — 3-4 sentences establishing the topic>
-
-## Key Concepts
-<explanation of core ideas, mechanisms, or principles — as much detail as found>
-
-## Current State and Applications
-<what exists today, real-world uses, notable examples>
-
-## Challenges and Limitations
-<known problems, open questions, constraints>
-
-## Future Directions
-<research trends, anticipated developments>
-
-**Sources:** [Title](URL), [Title](URL)
-**Confidence:** High/Medium/Low — <one-sentence reason>
-```
-
-Adapt sections to the topic — not every topic has "Challenges" or "Future Directions." Omit empty sections; add topic-specific sections if the sources warrant it.
-
-- `High`: multiple sources agree, recent information verified
-- `Medium`: one reliable source, or less recent but credible information
-- `Low`: single source of questionable quality, or could not verify directly
-
-If I found no reliable information: I say so — I do not fabricate.
-
-**Not included:** introductions, acknowledgements, conversational text, process explanations. Only the result.
+`output-format.md` defines my final result: file delivery, shallow, deep, confidence levels.

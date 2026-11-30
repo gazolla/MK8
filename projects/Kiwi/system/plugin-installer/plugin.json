@@ -48,11 +48,11 @@
           },
           "javaCode": {
             "type": "string",
-            "description": "Java source inline (empty for agent type)"
+            "description": "The Java source (omit for agent type)"
           },
           "javaFilePath": {
             "type": "string",
-            "description": "Filename of Java source already written to workspace/ (preferred over javaCode)"
+            "description": "Alternative to javaCode: the name of a Java source already in workspace/"
           },
           "personaMd": {
             "type": "string",
@@ -132,11 +132,11 @@
           },
           "javaCode": {
             "type": "string",
-            "description": "Java source inline (empty for agent type)"
+            "description": "The Java source (omit for agent type)"
           },
           "javaFilePath": {
             "type": "string",
-            "description": "Filename of Java source already written to workspace/ (preferred over javaCode)"
+            "description": "Alternative to javaCode: the name of a Java source already in workspace/"
           },
           "personaMd": {
             "type": "string",

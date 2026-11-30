@@ -1,50 +1,61 @@
 {
   "id": "steward",
   "type": "agent",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Deliberative goal keeper. Keeps the owner's long-term goal (Goal.md) and its journal, reports progress and proposes the next steps. Autonomy level D4: on its own (heartbeat cycle) it runs reversible work within its budget; an irreversible step, creating a new capability (through the creator, for a missing tool or a repeated pattern), or improving an existing one (a reviewed proposal: the owner approves generating it, then applying it after seeing its diff; it installs only if the old regression suite stays green) runs only after the owner approves that exact DAG.",
-
   "lifecycle": {
     "mode": "on-demand",
     "idleTimeoutSeconds": 1800
   },
-
   "llm": {
     "model": "google/gemini-3.5-flash",
     "provider": "openrouter",
     "maxTokens": 4096,
     "temperature": 0.2
   },
-
   "agent": {
     "skillsDir": ".",
-    "maxRounds": 12,
+    "maxRounds": 16,
     "maxDelegations": 1,
-    "maxToolCalls": 16,
+    "maxToolCalls": 24,
     "maxConcurrentMissions": 1,
     "seeInternalTools": false,
     "toolTags": ["context", "planning", "workflow", "budget", "filesystem"]
   },
-
   "capabilities": [
     {
       "name": "agent.steward",
       "description": "The owner's long-term goal keeper. action=set_goal: record a new or changed goal (goal = what the owner wants, criteria = how success is measured, optional). action=status: how the goal is going, with the next proposed step. action=propose: a concrete step-by-step plan for the goal. action=reflect: condense the journal into the summary (durable learnings). action=cycle: one autonomous step (called by the heartbeat). Asked by the user it only proposes; it never executes the plan.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "replyEvent": "capability.result",
       "inputSchema": {
         "required": ["action"],
         "optional": ["goal", "criteria", "notes"],
         "properties": {
-          "action":   { "type": "string", "enum": ["set_goal", "status", "propose", "reflect", "cycle"] },
-          "goal":     { "type": "string", "description": "set_goal: the goal in the owner's words" },
-          "criteria": { "type": "string", "description": "set_goal: how success is measured" },
-          "notes":    { "type": "string", "description": "status: a topic or question to recall from the journal (e.g. what was tried about X); otherwise anything else the owner said that matters" }
+          "action": {
+            "type": "string",
+            "enum": ["set_goal", "status", "propose", "reflect", "cycle"]
+          },
+          "goal": {
+            "type": "string",
+            "description": "set_goal: the goal in the owner's words"
+          },
+          "criteria": {
+            "type": "string",
+            "description": "set_goal: how success is measured"
+          },
+          "notes": {
+            "type": "string",
+            "description": "status: a topic or question to recall from the journal (e.g. what was tried about X); otherwise anything else the owner said that matters"
+          }
         }
       },
       "outputSchema": {
         "properties": {
-          "response": { "type": "string" }
+          "result": {
+            "type": "string",
+            "description": "A short answer the assistant passes to the owner"
+          }
         }
       },
       "exclusive": false,
@@ -52,7 +63,40 @@
       "tags": ["agent", "goal"]
     }
   ],
-
+  "eventTriggers": [
+    {
+      "event": "approval.decided",
+      "filterField": "subject",
+      "filterEquals": "$self",
+      "sessionField": "sessionId",
+      "respondToChat": false,
+      "promptTemplate": "The owner {{status}} your approval request {{approvalId}} ({{summary}}). Do what the persona says for a decided approval: if granted, submit exactly the approved DAG with this approvalId and journal it; if denied, journal it and do not ask again."
+    },
+    {
+      "event": "workflow.dag.result",
+      "filterField": "originAgent",
+      "filterEquals": "$self",
+      "sessionField": "sessionId",
+      "respondToChat": false,
+      "promptTemplate": "Workflow {{workflowId}} that you submitted finished with status {{status}}. Do EVALUATE now (see persona): journal the outcome as kind=resultado with the workflow id and the key findings, and update the goal's Estado atual if it moved. Do not submit anything in this turn."
+    },
+    {
+      "event": "workflow.dag.partial",
+      "filterField": "originAgent",
+      "filterEquals": "$self",
+      "sessionField": "sessionId",
+      "respondToChat": false,
+      "promptTemplate": "Workflow {{workflowId}} that you submitted finished with status {{status}}; some tasks were skipped. Do EVALUATE now (see persona): journal kind=resultado with the workflow id, the findings and what was skipped. Do not submit anything in this turn."
+    },
+    {
+      "event": "workflow.dag.error",
+      "filterField": "originAgent",
+      "filterEquals": "$self",
+      "sessionField": "sessionId",
+      "respondToChat": false,
+      "promptTemplate": "Workflow {{workflowId}} that you submitted failed. Do EVALUATE now (see persona): journal kind=bloqueio with the workflow id, which tasks failed and why. Do not retry in this turn."
+    }
+  ],
   "subscribes": [
     "message.steward",
     "capability.bid.request",
@@ -64,34 +108,19 @@
     "workflow.dag.error",
     "approval.decided"
   ],
-
-  "eventTriggers": [
-    { "event": "approval.decided", "filterField": "subject", "filterEquals": "$self",
-      "sessionField": "sessionId", "respondToChat": false,
-      "promptTemplate": "The owner {{status}} your approval request {{approvalId}} ({{summary}}). Do what the persona says for a decided approval: if granted, submit exactly the approved DAG with this approvalId and journal it; if denied, journal it and do not ask again." },
-    { "event": "workflow.dag.result",  "filterField": "originAgent", "filterEquals": "$self",
-      "sessionField": "sessionId", "respondToChat": false,
-      "promptTemplate": "Workflow {{workflowId}} that you submitted finished with status {{status}}. Do EVALUATE now (see persona): journal the outcome as kind=resultado with the workflow id and the key findings, and update the goal's Estado atual if it moved. Do not submit anything in this turn." },
-    { "event": "workflow.dag.partial", "filterField": "originAgent", "filterEquals": "$self",
-      "sessionField": "sessionId", "respondToChat": false,
-      "promptTemplate": "Workflow {{workflowId}} that you submitted finished with status {{status}}; some tasks were skipped. Do EVALUATE now (see persona): journal kind=resultado with the workflow id, the findings and what was skipped. Do not submit anything in this turn." },
-    { "event": "workflow.dag.error",   "filterField": "originAgent", "filterEquals": "$self",
-      "sessionField": "sessionId", "respondToChat": false,
-      "promptTemplate": "Workflow {{workflowId}} that you submitted failed. Do EVALUATE now (see persona): journal kind=bloqueio with the workflow id, which tasks failed and why. Do not retry in this turn." }
-  ],
-
   "publishes": [
     "capability.register",
+    "capability.invoke",
     "capability.result",
     "capability.error",
-    "capability.invoke",
-    "capability.bid.response"
+    "capability.bid.response",
+    "blackboard.read",
+    "blackboard.write"
   ],
-
   "launch": {
-    "name":         "Steward",
-    "command":      ["jbang", "../../../../agent/Agent.java", "."],
-    "order":        40,
+    "name": "Steward",
+    "command": ["jbang", "../../../../agent/Agent.java", "."],
+    "order": 40,
     "delayAfterMs": 300
   }
 }

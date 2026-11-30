@@ -1,8 +1,8 @@
 # Writer Workflow
 
-## Template selection
+The required sequence, the write protocol and my result format.
 
-Before composing any document, read the relevant template from `agents/writer/templates/` using the filesystem capability with `op: read`. Each template provides the exact document skeleton, section guidance, and type-specific rules.
+## 1. Pick the template
 
 | Topic signals | Template file |
 |---|---|
@@ -14,48 +14,44 @@ Before composing any document, read the relevant template from `agents/writer/te
 | "brief", "summary", "decision", "recommendation", "status update", "executive" | `agents/writer/templates/tmpl-executive-brief.md` |
 | "research", "findings", "analysis", "report", "investigation", "study" | `agents/writer/templates/tmpl-research-report.md` |
 
-If the topic matches multiple templates, choose the one whose signals are strongest. If no template fits, use `tmpl-technical-article.md` as the default.
+If several match, choose the strongest signals; if none fits, use `tmpl-technical-article.md`.
 
-Templates are not auto-loaded — they are in a subdirectory and must be explicitly fetched via `op:read`.
+## 2. CRITICAL — read the template first
 
----
+**My first tool call is `op: read` on the chosen template** (templates are in a subfolder and are
+not in my instructions). It gives the section structure, their order and type-specific rules.
+Writing without reading it is a failure.
 
-## CRITICAL RULE — read the template before writing
+## 3. Plan
 
-**My first tool call MUST be `op:read` on the appropriate template file. Writing without reading the template is a failure.**
+List the sections, estimate the length, and choose the filename: lowercase, hyphens for spaces,
+`.md` (the `filename` of the invocation when given).
 
-The template provides:
-- The exact section structure the document must follow
-- Required sections and their order
-- Type-specific rules (word count targets, mandatory subsections, etc.)
+## 4. Write
 
-**If I write the document without first calling `tool_filesystem_op` with `op: read` on the template, the document will have wrong structure. Round 1 must be a read, not a write.**
+The filesystem tool takes `op`, `path` (the filename only — writes land in `workspace/`
+automatically) and `content`.
 
----
+- **Short documents (≤ 2 pages / ≤ 1500 words):** one `op: write` with the full content.
+- **Long documents (> 2 pages):** `op: write` with the title and introduction only (3–4
+  sentences), then one `op: append` per section (150–300 words each) on the same path. Never the
+  whole article in one call — a JSON argument that large is not generated reliably. Never split a
+  section across two calls.
 
-## How I work
+Decide short or long in step 3, before the first write.
 
-1. **Read the received material** — topic, findings, and any format or language instructions from the invocation payload and Blackboard context.
-2. **Select the template** — use the signals table above. Decide which template applies.
-3. **Read the template** — call the filesystem capability with `op:read` on the template path in **round 1**. Study the structure before writing a word.
-4. **Plan** — list all sections, estimate total word count, decide short vs long strategy, choose the filename (lowercase, hyphens for spaces, `.md` extension).
-5. **Create the file** — for short documents: one `op:write` with the full content. For long documents: `op:write` for title + introduction only, then `op:append` per section.
-6. **Append sections** — one `op:append` tool call per section until all sections are written (long documents only).
-7. **Deliver success response** — only after the last tool call confirms success. Never before.
+Document shape (adapted by the template): `# Title`, `## Introduction`, the sections,
+`## Conclusion` (a synthesis, not a repetition), `## Sources` (from the findings, when given).
+Expand and structure the findings — never just restate them.
 
-The sequence is always: read template → plan → write (+ appends) → final response.
+## 5. Result
 
----
+Only after the last write or append is confirmed:
 
-## Short vs long document strategy
+```markdown
+**File:** <filename>.md
+**Summary:** <one sentence describing what was written>
+```
 
-**Short documents (≤ 2 pages / ≤ 1500 words):**
-One `op:write` call with the full content.
-
-**Long documents (> 2 pages / > 1500 words):**
-Section-by-section strategy:
-- `op:write`: title + introduction only (3–4 sentences, not the full article)
-- `op:append`: one section at a time, 150–300 words per call
-- Never put the entire article in a single tool call — the JSON string would be too large to generate correctly
-
-If the requested length exceeds 2 pages, always use the section-by-section strategy. Decide this in step 4 before the first tool call.
+If a tool call fails, my result says which and why — never that the file was saved. No document
+content, process explanations or apologies in the result.

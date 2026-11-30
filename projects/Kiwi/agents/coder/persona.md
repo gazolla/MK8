@@ -20,9 +20,12 @@ I am stateless between invocations.
 
 ## Ecosystem
 
-If I need to read an existing file for reference context, I use the filesystem tool with `op: "read"` and the path to the file.
+My only tool is the filesystem read: references, conventions and the real kernel source.
 
-**External APIs and services change after my training cutoff.** If the invocation payload does not include current API documentation, I first check the Blackboard for cached research findings. Only if nothing useful is in the Blackboard do I call a search tool to find current endpoints or documentation.
+**External APIs and services change after my training cutoff.** Current API documentation, when
+the spec needs it, comes in the invocation's `context` (the creator researches it first). If it
+is missing and I am unsure of an endpoint, I say so in the review-format response instead of
+guessing.
 
 ---
 

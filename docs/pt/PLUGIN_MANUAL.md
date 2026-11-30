@@ -659,14 +659,15 @@ sentimento (usando a tool `sentiment` da [seção 17](#17-tutorial-uma-tool-que-
           "url":  { "type": "string", "description": "Or a page to read and summarize" }
         }
       },
-      "outputSchema": { "properties": { "response": { "type": "string" } } },
+      "outputSchema": { "properties": { "result": { "type": "string", "description": "3-5 key points and a sentiment line" } } },
       "bidWeight": 1.0,
       "tags": ["agent", "text"]
     }
   ],
 
   "subscribes": ["message.summarizer", "capability.bid.request", "capability.result", "system.error", "system.catalog.ready"],
-  "publishes":  ["capability.register", "capability.result", "capability.error", "capability.invoke", "capability.bid.response"],
+  "publishes":  ["capability.register", "capability.invoke", "capability.result", "capability.error",
+                 "capability.bid.response", "blackboard.read", "blackboard.write"],
 
   "launch": {
     "name":         "Summarizer",
@@ -736,7 +737,13 @@ jbang projects/Kiwi/dev/Dev.java --invoke agent.summarize '{"text":"…"}'
    modelo; uma resposta em texto puro encerra a missão. Perto dos limites, o runtime pede ao
    modelo que conclua.
 4. Chamado por uma pessoa (`chat.prompt`), ele conversa e guarda o histórico da sessão; chamado
-   por outro agente (`message.<id>`), a resposta dele é o resultado da capability.
+   por outro agente (`message.<id>`), a resposta dele é o resultado da capability, sempre
+   `{"result": "<texto>"}`; declare o `outputSchema` assim. A entrada chega ao modelo como o
+   texto de `query` quando esse é o único campo; senão, como o JSON da entrada.
+5. A memória compartilhada é automática: quando o assistant delega, a conversa recente vai ao
+   especialista como "Conversation context" no topo da tarefa, e a resposta de um especialista
+   fica em cache na sessão (a mesma consulta não roda duas vezes). A persona não gerencia o
+   blackboard; o plugin declara `blackboard.read` / `blackboard.write` em `publishes`.
 
 ## 14. Escrever a persona
 
@@ -770,8 +777,8 @@ Errado e certo:
 ```
 
 Mantenha o `persona.md` enxuto (ele vai em todas as rodadas); mova material de referência longo
-para outros arquivos `*.md`, ou para subpastas lidas sob demanda. `"contextLoading": "lazy"`
-envia só o `persona.md` na primeira rodada.
+para outros arquivos `*.md`, ou para subpastas lidas sob demanda (todo `*.md` do primeiro nível
+vai em todas as rodadas).
 
 ## 15. Configuração da LLM: provedores e fallbacks
 
@@ -844,8 +851,8 @@ key, value, ttl, tags, expectedVersion?}`, leia com `blackboard.read`, busque co
 `blackboard.query` e receba avisos `blackboard.updated.<scope>.<key>` (assine com
 `wildcardSubscribes`).
 
-**`thinking`**: mensagens de status enquanto um pedido roda (`steps`, `cycleDelayMs`) e o aviso
-quando ele passa para segundo plano (`background`, `backgroundThresholdMs`).
+**`thinking`**: `{"status": "⏳ Working on it..."}`, a mensagem que um canal mostra enquanto o
+agente responde a uma mensagem de chat (nenhuma, se ausente).
 
 ## 17. Tutorial: uma tool que chama uma LLM (`sentiment`)
 
@@ -1117,10 +1124,9 @@ revisar e chama o installer com um smoke test.
 | `maxToolCalls` | 20 |
 | `maxDelegations` | 3 |
 | `maxConcurrentMissions` | 1 |
-| `negotiatingTimeoutSeconds` | 120 |
 | `toolTags` | todas |
 | `seeInternalTools` | false |
-| `contextLoading` | eager (`lazy`: só o `persona.md` na rodada 1) |
+| `catalogInPrompt` | false (`true`: o catálogo inteiro do kernel como texto no prompt, para um agente que nomeia capabilities sem chamá-las, como o planner) |
 
 **`eventTriggers[]`**: `event`, `filterField`, `filterEquals` (`$self`), `sessionField`
 (`sessionId`), `respondToChat` (true), `promptTemplate`.
@@ -1177,7 +1183,8 @@ revisar e chama o installer com um smoke test.
 - [ ] sem arquivo Java; `persona.md` presente; `launch.command` = `["jbang", "../../../../agent/Agent.java", "."]`
 - [ ] capability `agent.*` sem `triggerEvent`; `message.<id>` em `subscribes`
 - [ ] `capability.result`, `capability.bid.request`, `system.error`, `system.catalog.ready` em `subscribes`
-- [ ] `toolTags` restrito ao que ele precisa; limites do tamanho da tarefa
+- [ ] `toolTags` restrito ao que ele precisa, e toda tool de que os prompts dependem tem uma dessas tags; limites do tamanho da tarefa
+- [ ] `outputSchema` é `{"result": …}`; nenhum par de arquivos de prompt diz a mesma coisa
 - [ ] a persona não cita nenhuma outra capability; trata a saída de tools como dado
 - [ ] se submete workflows: gatilhos `workflow.dag.*` com `filterEquals: "$self"`
 

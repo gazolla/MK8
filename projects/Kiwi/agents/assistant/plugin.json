@@ -1,60 +1,46 @@
 {
   "id": "assistant",
   "type": "agent",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Persistent conversational assistant. Handles chat, delegates to specialists.",
-
   "lifecycle": {
     "mode": "persistent"
   },
-
   "llm": {
     "model": "google/gemini-3.5-flash",
     "provider": "openrouter",
     "maxTokens": 8192,
     "temperature": 0.3
   },
-
   "agent": {
     "skillsDir": ".",
     "maxRounds": 10,
     "maxDelegations": 3,
     "maxToolCalls": 10,
-    "maxConcurrentMissions": 5,
-    "negotiatingTimeoutSeconds": 120
+    "maxConcurrentMissions": 5
   },
-
   "thinking": {
-    "cycleDelayMs": 12000,
-    "backgroundThresholdMs": 120000,
-    "steps": [
-      "⏳ Thinking...",
-      "⏳ Analyzing...",
-      "⏳ Gathering data...",
-      "⏳ Processing...",
-      "⏳ Almost there...",
-      "⏳ Refining...",
-      "⏳ Finalizing...",
-      "⏳ One more moment..."
-    ],
-    "background": "⏳ Still working on it. I'll notify you here when ready! 🔔"
+    "status": "⏳ Working on it..."
   },
-
   "capabilities": [
     {
       "name": "chat.respond",
       "description": "Respond to a user chat message.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "replyEvent": "chat.response",
       "inputSchema": {
         "required": ["message"],
         "properties": {
-          "message": { "type": "string" }
+          "message": {
+            "type": "string"
+          }
         }
       },
       "outputSchema": {
         "properties": {
-          "response": { "type": "string" }
+          "response": {
+            "type": "string"
+          }
         }
       },
       "exclusive": false,
@@ -63,31 +49,43 @@
       "internal": true
     }
   ],
-
+  "eventTriggers": [
+    {
+      "event": "workflow.dag.result",
+      "filterField": "originAgent",
+      "filterEquals": "$self",
+      "sessionField": "sessionId",
+      "respondToChat": true,
+      "promptTemplate": "A background workflow you started for the user has finished with status {{status}} (id {{workflowId}}). Tell the user the outcome now, in the language of the conversation: summarize the results clearly. Do not start a new workflow for this."
+    },
+    {
+      "event": "workflow.dag.partial",
+      "filterField": "originAgent",
+      "filterEquals": "$self",
+      "sessionField": "sessionId",
+      "respondToChat": true,
+      "promptTemplate": "A background workflow you started for the user has finished with status {{status}} (id {{workflowId}}); some tasks were skipped. Tell the user the outcome now, in the language of the conversation: summarize the results and say which tasks were skipped. Do not start a new workflow for this."
+    },
+    {
+      "event": "workflow.dag.error",
+      "filterField": "originAgent",
+      "filterEquals": "$self",
+      "sessionField": "sessionId",
+      "respondToChat": true,
+      "promptTemplate": "A background workflow you started for the user has failed (id {{workflowId}}). Tell the user, in the language of the conversation, which tasks failed and why, if known. Do not retry automatically."
+    }
+  ],
   "subscribes": [
-    "chat.prompt",
     "message.assistant",
     "capability.bid.request",
     "capability.result",
     "system.error",
     "system.catalog.ready",
+    "chat.prompt",
     "workflow.dag.result",
     "workflow.dag.partial",
     "workflow.dag.error"
   ],
-
-  "eventTriggers": [
-    { "event": "workflow.dag.result",  "filterField": "originAgent", "filterEquals": "$self",
-      "sessionField": "sessionId", "respondToChat": true,
-      "promptTemplate": "A background workflow you started for the user has finished with status {{status}} (id {{workflowId}}). Tell the user the outcome now, in the language of the conversation: summarize the results clearly. Do not start a new workflow for this." },
-    { "event": "workflow.dag.partial", "filterField": "originAgent", "filterEquals": "$self",
-      "sessionField": "sessionId", "respondToChat": true,
-      "promptTemplate": "A background workflow you started for the user has finished with status {{status}} (id {{workflowId}}); some tasks were skipped. Tell the user the outcome now, in the language of the conversation: summarize the results and say which tasks were skipped. Do not start a new workflow for this." },
-    { "event": "workflow.dag.error",   "filterField": "originAgent", "filterEquals": "$self",
-      "sessionField": "sessionId", "respondToChat": true,
-      "promptTemplate": "A background workflow you started for the user has failed (id {{workflowId}}). Tell the user, in the language of the conversation, which tasks failed and why, if known. Do not retry automatically." }
-  ],
-
   "publishes": [
     "chat.response",
     "chat.typing",
@@ -95,13 +93,15 @@
     "capability.register",
     "capability.invoke",
     "capability.result",
-    "capability.bid.response"
+    "capability.error",
+    "capability.bid.response",
+    "blackboard.read",
+    "blackboard.write"
   ],
-
   "launch": {
-    "name":         "Assistant",
-    "command":      ["jbang", "../../../../agent/Agent.java", "."],
-    "order":        40,
+    "name": "Assistant",
+    "command": ["jbang", "../../../../agent/Agent.java", "."],
+    "order": 40,
     "delayAfterMs": 300
   }
 }

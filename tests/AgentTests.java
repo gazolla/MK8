@@ -40,6 +40,8 @@ public class AgentTests {
         test("tools: own capability and internal ones are hidden",        AgentTests::hidesSelfAndInternal);
         test("tools: toolTags filter and inputSchema mapping",            AgentTests::filtersByTagAndMapsSchema);
         test("tools: empty or invalid catalog yields no tools",           AgentTests::toleratesBadCatalog);
+        test("catalog: catalogInPrompt lists the catalog, not itself",    AgentTests::catalogInPrompt);
+        test("query: fields beside 'query' reach the model",              AgentTests::queryKeepsOtherFields);
         test("triggers: $self, filter field and event type",              AgentTests::triggerMatching);
         test("triggers: template fields, missing ones empty",             AgentTests::triggerRendering);
         test("triggers: payload is delimited data in the prompt",         AgentTests::triggerPromptDelimitsData);
@@ -229,6 +231,23 @@ public class AgentTests {
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────
+
+    static void catalogInPrompt() throws Exception {
+        var planner = config("{\"id\":\"me\",\"type\":\"agent\",\"agent\":{\"catalogInPrompt\":true}}");
+        check(planner.agent().catalogInPromptOrDefault(), "flag not read");
+        String section = SkillLoader.catalogSection(planner, CATALOG);
+        check(section.contains("`tool.wiki.lookup` (tool) — Wikipedia lookup Input: query*."), "entry: " + section);
+        check(section.contains("`tool.secret`"), "internal capabilities belong in a plan");
+        check(!section.contains("`agent.me`"), "its own capability listed");
+        check(!config("{\"id\":\"x\",\"type\":\"agent\",\"agent\":{}}").agent().catalogInPromptOrDefault(), "default must be off");
+    }
+
+    static void queryKeepsOtherFields() throws Exception {
+        var only = KernelEvent.MAPPER.readTree("{\"input\":{\"query\":\"Lima\"}}");
+        check(AgentCore.buildCapabilityQuery(only).equals("Lima"), "a lone query stays plain text");
+        var deep = KernelEvent.MAPPER.readTree("{\"input\":{\"query\":\"Lima\",\"depth\":\"deep\"}}");
+        check(AgentCore.buildCapabilityQuery(deep).contains("\"depth\":\"deep\""), "depth dropped");
+    }
 
     static AgentConfig config(String json) throws Exception {
         Path f = Files.createTempFile("agent", ".json");

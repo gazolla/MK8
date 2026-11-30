@@ -16,8 +16,7 @@ import java.util.List;
  * capability declarations, wildcard subscriptions, and launch commands.
  *
  * Provides typed getters with safe defaults for LLM configurations (model, baseUrl,
- * apiKeyEnv), agent execution limits (max rounds, tool calls, tool tags), and
- * progressive user-facing thinking indicators. Safe fallback values ensure that
+ * apiKeyEnv) and agent execution limits (max rounds, tool calls, tool tags). Safe fallback values ensure that
  * missing json fields never throw Exceptions, making it extremely robust.
  * Loader method automatically handles reading from disk and parsing into records.
  */
@@ -47,18 +46,12 @@ record PluginConfig(JsonNode raw) {
     public int     agentMaxDelegations()            { return raw.path("agent").path("maxDelegations").asInt(3); }
     public int     agentMaxToolCalls()              { return raw.path("agent").path("maxToolCalls").asInt(20); }
     public int     agentMaxConcurrent()             { return raw.path("agent").path("maxConcurrentMissions").asInt(1); }
-    public String  agentContextLoading()            { return raw.path("agent").path("contextLoading").asText("lazy"); }
-    public int     agentNegotiatingTimeout()        { return raw.path("agent").path("negotiatingTimeoutSeconds").asInt(120); }
     public boolean agentSeeInternalTools()          { return raw.path("agent").path("seeInternalTools").asBoolean(false); }
-    public boolean agentRequireToolOnRound1()       { return raw.path("agent").path("requireToolOnRound1").asBoolean(true); }
-    public boolean agentRequireDelegationOnRound1() { return raw.path("agent").path("requireDelegationOnRound1").asBoolean(true); }
+    public boolean agentCatalogInPrompt()           { return raw.path("agent").path("catalogInPrompt").asBoolean(false); }
     public List<String> agentToolTags()             { return stringList("agent", "toolTags"); }
 
-    // thinking
-    public long         thinkingCycleDelayMs()         { return raw.path("thinking").path("cycleDelayMs").asLong(12_000L); }
-    public long         thinkingBackgroundThresholdMs(){ return raw.path("thinking").path("backgroundThresholdMs").asLong(120_000L); }
-    public String       thinkingBackground()           { return raw.path("thinking").path("background").asText("⏳ Still working on it. I'll notify you here when ready! 🔔"); }
-    public List<String> thinkingSteps()                { return stringList("thinking", "steps"); }
+    // thinking — the status a channel shows while a chat message is answered; null when absent
+    public String  thinkingStatus()                 { return raw.path("thinking").path("status").asText(null); }
 
     // launch
     public String launchName() { return raw.path("launch").path("name").asText(""); }
