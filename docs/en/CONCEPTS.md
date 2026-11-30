@@ -51,7 +51,7 @@ This single envelope means every part of the system can handle any event without
 
 ## Concept 2 — Unix Domain Socket Transport
 
-The physical communication between the Kernel and plugins uses a **Unix Domain Socket (UDS)** — a special file on disk (`/tmp/mk8/kernel.sock`) that acts as a high-speed channel between processes on the same machine.
+The physical communication between the Kernel and plugins uses a **Unix Domain Socket (UDS)** — a special file on disk that acts as a high-speed channel between processes on the same machine. Its path is `-Dmk8.socket`, else the environment variable `MK8_SOCKET`, else `/tmp/mk8/kernel.sock`; the variable is inherited by every process a launcher starts, so several systems can run side by side on different sockets.
 
 UDS is faster than TCP because it bypasses the network stack entirely. Each plugin is a separate OS process, but they all communicate as if sharing memory.
 
@@ -143,7 +143,7 @@ Before any event reaches its subscribers through broadcast, it passes through a 
 - **Observe** and let the event pass — return `false`
 - **Consume** the event and stop all further routing — return `true`
 
-The current chain:
+The standard chain (each project's launcher names the interceptors it wants):
 
 ```
 Incoming event
@@ -152,12 +152,16 @@ Incoming event
       ↓
 [CapabilityInterceptor]    ← resolve provider, run auction, spawn if needed
       ↓
-[PluginInterceptor]        ← handle lifecycle events
+[PluginInterceptor]        ← discovery, process lifecycle, supervision
+      ↓
+[BlackboardInterceptor]    ← shared key-value store (blackboard.*)
+      ↓
+[LogInterceptor]           ← consolidated log (log.*) → logs/system.log
       ↓
 Broadcast to subscribers
 ```
 
-Think of it like an airport: the event is a passenger passing through immigration (idempotency), then check-in (capability routing), then the gate (plugin lifecycle) — only then does it board the plane (broadcast to subscribers).
+Think of it like an airport: the event is a passenger passing through immigration (idempotency), then check-in (capability routing), then the gate (plugin lifecycle) — only then does it board the plane (broadcast to subscribers). Each interceptor only looks at its own event types, so their order rarely matters.
 
 Interceptors are **completely decoupled**: they never import each other. They coordinate only through events on the bus.
 
@@ -323,22 +327,22 @@ new ProcessBuilder(command)
     .start();
 ```
 
-Each plugin has its own isolated log file under the project's `logs/` directory:
+Each plugin has its own isolated log file under the project's `logs/` directory, named after its `launch.name`:
 
 ```
-logs/kernel.log
-logs/word-count.log
-logs/summary-agent.log
-logs/assistant.log
+logs/Kernel.log
+logs/WordCount.log
+logs/Assistant.log
+logs/system.log      ← every component in one timeline (LogInterceptor)
 ```
 
-Plugins write to `System.out` as normal. The OS-level capture is fully transparent — no logging framework, no shared log handler, no configuration inside the plugin.
+Plugins write to `System.out` as normal. The OS-level capture is fully transparent — no logging framework, no configuration inside the plugin. A plugin that also wants its lines in the shared timeline uses the `Log` API (`Log.configure(id, out)`, `Log.info(...)`), which publishes `log.<level>` events consumed by the `LogInterceptor`.
 
 ---
 
 ## Characteristic — Total Decoupling
 
-No component knows about the existence of any other component. `CapabilityInterceptor` does not import `PluginInterceptor`. `SummaryAgent` does not import `WordCountTool`. `ConsolePlugin` does not import `Agent`.
+No component knows about the existence of any other component. `CapabilityInterceptor` does not import `PluginInterceptor`. `SummaryAgent` does not import `WordCountTool`. `ConsolePlugin` does not import `Agent`. The rules are listed in [Architecture → Decoupling Rules](ARCHITECTURE.md#decoupling-rules).
 
 Components know each other only by the **event type names** they publish and consume. Replacing any piece with a different implementation requires changing no other file in the system.
 
@@ -362,6 +366,8 @@ Plugin B ──UDS───►  │  │  [IdempotencyInterceptor]         │ �
 Plugin C ──UDS───►  │  │  [CapabilityInterceptor]          │ │  registry / auction
                     │  │           ↓                       │ │
                     │  │  [PluginInterceptor]              │ │  spawn / kill
+                    │  │           ↓                       │ │
+                    │  │  [Blackboard] [Log]               │ │  shared KV / log
                     │  │           ↓                       │ │
                     │  │  [Broadcast / Direct Delivery]    │ │
                     │  └──────────────────────────────────┘ │

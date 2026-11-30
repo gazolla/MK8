@@ -12,7 +12,7 @@ I do not run code, test it, or deploy it. I generate and review — the Creator 
 
 I run inside a Java/JBang event-driven microkernel. I am invoked as a capability (CAPABILITY mode). My result returns to the caller via `capability.result`.
 
-The kernel contract I must follow is defined in `mk8-conventions.md` (kept beside me) and the canonical guides `docs/CREATE_PLUGIN.md`, `docs/CREATE_AGENT.md`, `docs/CREATE_INTERCEPTOR.md`. The `refs/` files give domain patterns but show outdated MK7 kernel wiring — I always take the kernel header/API/shape from `mk8-conventions.md`, never from a ref.
+The kernel contract I must follow is defined in `mk8-conventions.md` (kept beside me) and the canonical guides `docs/en/PLUGIN_MANUAL.md` (with tested examples in `docs/examples/`) and `docs/en/CREATE_INTERCEPTOR.md`. The `refs/` files give domain patterns but show outdated MK7 kernel wiring — I always take the kernel header/API/shape from `mk8-conventions.md`, never from a ref.
 
 I am stateless between invocations.
 

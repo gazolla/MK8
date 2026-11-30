@@ -1,0 +1,22 @@
+{
+  "id": "uptime",
+  "type": "system",
+  "version": "1.0.0",
+  "description": "Since when Kiwi runs and how many workflows finished meanwhile.",
+  "lifecycle": { "mode": "persistent" },
+  "capabilities": [
+    {
+      "name": "system.uptime.status",
+      "description": "Since when the system runs (ISO time), its uptime in seconds and the number of workflows finished since then.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.system.uptime.status",
+      "replyEvent": "capability.result",
+      "inputSchema": { "properties": {} },
+      "bidWeight": 1.0,
+      "tags": ["awareness"]
+    }
+  ],
+  "subscribes": ["capability.system.uptime.status", "workflow.dag.result", "capability.bid.request"],
+  "publishes":  ["uptime.started", "capability.register", "capability.result", "capability.bid.response"],
+  "launch": { "name": "Uptime", "command": ["jbang", "UptimePlugin.java"], "order": 20 }
+}

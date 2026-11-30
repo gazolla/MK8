@@ -1,30 +1,44 @@
-# Creating a Custom Interceptor
+# Criar um Interceptor
 
-This guide walks you through building a new interceptor for the MK8 MicroKernel. Every interceptor in the system — `IdempotencyInterceptor`, `CapabilityInterceptor`, and `PluginInterceptor` — follows the same set of conventions described here.
+Este guia mostra como construir um interceptor novo para o microkernel MK8: código que roda
+*dentro* do kernel, para todo evento. Todo interceptor do sistema (`IdempotencyInterceptor`,
+`CapabilityInterceptor`, `PluginInterceptor`, `BlackboardInterceptor` e `LogInterceptor`) segue
+as convenções descritas aqui.
+
+> A maioria das extensões **não** precisa de um interceptor: um plugin
+> ([Manual de Plugins](PLUGIN_MANUAL.md)) roda no seu próprio processo e não consegue quebrar o
+> kernel. Escreva um interceptor só para uma preocupação transversal que precisa ver todo evento
+> (cache, roteamento, auditoria).
 
 ---
 
-## What Is an Interceptor?
+## O que é um interceptor?
 
-An interceptor is a class that plugs into the Kernel's event routing pipeline. Before any event is broadcast to subscribed plugins, the Kernel runs it through the interceptor chain sequentially. Each interceptor can:
+Um interceptor é uma classe que se encaixa na cadeia de roteamento de eventos do Kernel. Antes de
+qualquer evento ir para o broadcast aos plugins assinantes, o Kernel o passa pela cadeia de
+interceptors, em sequência. Cada interceptor pode:
 
-- **Observe** the event and update internal state (return `false`).
-- **Consume** the event and stop all further routing (return `true`).
-- **React** by publishing new events back into the bus via `KernelBus`.
+- **Observar** o evento e atualizar o seu estado interno (devolve `false`).
+- **Consumir** o evento e parar todo o roteamento seguinte (devolve `true`).
+- **Reagir** publicando eventos novos de volta no bus, via `KernelBus`.
 
-Interceptors are loaded at boot from positional CLI arguments — no registration file, no annotation, no configuration:
+Os interceptors são carregados no boot a partir dos argumentos posicionais da linha de comando:
+nenhum arquivo de registro, nenhuma anotação, nenhuma configuração:
 
 ```bash
-jbang Kernel.java IdempotencyInterceptor CapabilityInterceptor PluginInterceptor MyInterceptor
+jbang Kernel.java IdempotencyInterceptor CapabilityInterceptor PluginInterceptor BlackboardInterceptor LogInterceptor MyInterceptor
 ```
 
-Order matters: each interceptor sees the event before the ones listed after it.
+O launcher de cada projeto monta essa linha de comando: o Kiwi lista os seus interceptors em
+`projects/Kiwi/Boot.java`.
+
+A ordem importa: cada interceptor vê o evento antes dos que vêm depois dele na lista.
 
 ---
 
-## Step 1 — Implement `EventInterceptor`
+## Passo 1 — Implementar `EventInterceptor`
 
-Every interceptor must implement the `EventInterceptor` interface defined in `Kernel.java`:
+Todo interceptor precisa implementar a interface `EventInterceptor`, definida em `Kernel.java`:
 
 ```java
 interface EventInterceptor {
@@ -35,22 +49,26 @@ interface EventInterceptor {
 }
 ```
 
-### `intercept()` — the core method
+### `intercept()`: o método central
 
-Called by the Kernel for every event that passes the `handles()` filter.
+Chamado pelo Kernel para todo evento que passa pelo filtro `handles()`.
 
-| Return value | Meaning |
+| Valor devolvido | Significado |
 |---|---|
-| `true` | Event **consumed** — the interceptor chain stops and broadcast is skipped entirely. |
-| `false` | Side-effect only — the chain continues and the event is broadcast normally afterward. |
+| `true` | Evento **consumido**: a cadeia de interceptors para e o broadcast é totalmente pulado. |
+| `false` | Só efeito colateral: a cadeia continua e o evento vai para o broadcast normalmente depois. |
 
-**Return `true`** when you have fully handled the event: you sent a reply, served a cache hit, or spawned a process and do not want the event broadcast further.
+**Devolva `true`** quando você tratou o evento por completo: enviou uma resposta, serviu um acerto
+de cache ou iniciou um processo e não quer que o evento siga para o broadcast.
 
-**Return `false`** when you only observed the event to update internal state (e.g., tracking usage timestamps, updating a registry, building a local index).
+**Devolva `false`** quando você só observou o evento para atualizar o estado interno (por exemplo,
+acompanhar carimbos de uso, atualizar um registro, montar um índice local).
 
-### `handles()` — the pre-filter
+### `handles()`: o pré-filtro
 
-Called by the Kernel *before* `intercept()`. If it returns `false`, `intercept()` is never called for that event type. Always implement this — without it the Kernel calls `intercept()` for every single event on the bus.
+Chamado pelo Kernel *antes* de `intercept()`. Se devolver `false`, `intercept()` nunca é chamado
+para aquele tipo de evento. Implemente sempre: sem ele, o Kernel chama `intercept()` para todo
+evento do bus.
 
 ```java
 // Exact match — most efficient
@@ -67,9 +85,10 @@ public boolean handles(String type) {
 }
 ```
 
-### `publishes()` and `subscribes()` — contract declarations
+### `publishes()` e `subscribes()`: declarações do contrato
 
-These are not used at runtime for routing. The Kernel reads them once at boot for logging and introspection. Implement both to make the interceptor's contract explicit and machine-readable.
+Não são usados em runtime para rotear. O Kernel os lê uma vez no boot, para log e introspecção.
+Implemente os dois para deixar o contrato do interceptor explícito e legível por máquina.
 
 ```java
 @Override public Set<String> publishes()  { return Set.of("my.event.result", "my.event.error"); }
@@ -78,9 +97,9 @@ These are not used at runtime for routing. The Kernel reads them once at boot fo
 
 ---
 
-## Step 2 — Choose the Right Constructor
+## Passo 2 — Escolher o construtor certo
 
-The Kernel instantiates interceptors by convention, trying constructors in this order:
+O Kernel instancia os interceptors por convenção, tentando os construtores nesta ordem:
 
 ```
 1. MyInterceptor(KernelBus bus, KernelConfig config)
@@ -88,7 +107,7 @@ The Kernel instantiates interceptors by convention, trying constructors in this 
 3. MyInterceptor()
 ```
 
-Declare only what you need:
+Declare só o que você precisa:
 
 ```java
 // Needs to publish events back into the bus
@@ -108,17 +127,22 @@ MyInterceptor(KernelBus bus, KernelConfig config) {
 MyInterceptor() { }
 ```
 
-`KernelConfig` provides:
-- `config.scanRoot()` — the project root directory used for `plugin.json` discovery.
-- `config.logsOverride()` — an optional explicit log directory (may be `null`).
+O `KernelConfig` fornece:
+- `config.scanRoot()`: o diretório raiz do projeto, usado para descobrir os `plugin.json`.
+- `config.logsOverride()`: um diretório de logs explícito opcional (pode ser `null`).
+- `config.scanExclude()`: os nomes de diretório dados com `--scan-exclude=a,b`.
 
-> **Never start background threads in the constructor.** The `KernelBus` is not yet wired to live connections at construction time. Use `InterceptorLifecycle.onStart()` for that (see Step 3).
+> **Nunca inicie threads em segundo plano no construtor.** O `KernelBus` ainda não está ligado às
+> conexões vivas no momento da construção. Use `InterceptorLifecycle.onStart()` para isso (veja o
+> Passo 3).
 
 ---
 
-## Step 3 — Add Background Work with `InterceptorLifecycle` (Optional)
+## Passo 3 — Trabalho em segundo plano com `InterceptorLifecycle` (opcional)
 
-If your interceptor needs to start background threads, schedulers, or scans, implement `InterceptorLifecycle` alongside `EventInterceptor`. The Kernel calls `onStart()` immediately after construction, before the accept loop begins.
+Se o seu interceptor precisa iniciar threads, agendadores ou varreduras em segundo plano,
+implemente `InterceptorLifecycle` junto com `EventInterceptor`. O Kernel chama `onStart()` logo
+depois da construção, antes de começar o laço de accept.
 
 ```java
 class MyInterceptor implements EventInterceptor, InterceptorLifecycle {
@@ -139,13 +163,14 @@ class MyInterceptor implements EventInterceptor, InterceptorLifecycle {
 }
 ```
 
-Use a **daemon thread** for schedulers so they do not prevent JVM shutdown.
+Use uma **thread daemon** nos agendadores, para que eles não impeçam a JVM de encerrar.
 
 ---
 
-## Step 4 — Route Events via `KernelBus`
+## Passo 4 — Rotear eventos via `KernelBus`
 
-Interceptors must never reference each other directly. All communication happens through events on the bus. `KernelBus` provides four methods:
+Os interceptors nunca devem referenciar uns aos outros diretamente. Toda comunicação acontece por
+eventos no bus. O `KernelBus` oferece quatro métodos:
 
 ```java
 // Injects an event into the full Kernel pipeline (runs through all interceptors + broadcast)
@@ -161,9 +186,9 @@ bus.addPendingRoute(event.correlationId(), event.source());
 String callerId = bus.removePendingRoute(event.correlationId());
 ```
 
-### Request-Reply Pattern
+### Padrão de pedido e resposta
 
-The standard pattern for routing a request to a plugin and delivering the reply back to the original caller:
+O padrão para rotear um pedido até um plugin e entregar a resposta a quem chamou:
 
 ```java
 // On invoke: record who is waiting
@@ -179,13 +204,14 @@ private void handleResult(KernelEvent event, String json) {
 }
 ```
 
-Always call `bus.removePendingRoute()` when a result arrives to prevent memory leaks.
+Chame sempre `bus.removePendingRoute()` quando um resultado chega, para não vazar memória.
 
 ---
 
-## Step 5 — Use `switch` to Dispatch Event Types
+## Passo 5 — Usar `switch` para despachar os tipos de evento
 
-The idiomatic internal structure of `intercept()` is a `switch` expression that dispatches to private handler methods and simultaneously declares the return value:
+A estrutura interna idiomática de `intercept()` é uma expressão `switch` que despacha para
+métodos privados e, ao mesmo tempo, declara o valor devolvido:
 
 ```java
 @Override
@@ -200,25 +226,28 @@ public boolean intercept(KernelEvent event, String json) throws Exception {
 }
 ```
 
-Keep each handler in its own private method — `intercept()` should read like a routing table, not contain business logic.
+Mantenha cada handler no seu próprio método privado: `intercept()` deve se ler como uma tabela de
+roteamento, sem conter regra de negócio.
 
 ---
 
-## Step 6 — Thread Safety
+## Passo 6 — Segurança entre threads
 
-Interceptors receive events from many concurrent virtual threads. Never use unsynchronized mutable state.
+Os interceptors recebem eventos de muitas virtual threads concorrentes. Nunca use estado mutável
+sem sincronização.
 
-| Use this | Instead of |
+| Use isto | Em vez de |
 |---|---|
 | `ConcurrentHashMap<K,V>` | `HashMap<K,V>` |
 | `CopyOnWriteArrayList<E>` | `ArrayList<E>` |
-| `map.compute(key, (k, v) -> ...)` | separate get + put |
+| `map.compute(key, (k, v) -> ...)` | get + put separados |
 | `ConcurrentHashMap.newKeySet()` | `HashSet<E>` |
-| `AtomicBoolean` / `AtomicReference` | plain `boolean` / reference |
+| `AtomicBoolean` / `AtomicReference` | `boolean` / referência simples |
 
-### The Atomic Compute Pattern
+### O padrão do compute atômico
 
-When you need to check-and-act atomically (avoiding a race between reading and writing), use `compute()` on a `ConcurrentHashMap`:
+Quando você precisa verificar e agir de forma atômica (evitando uma corrida entre ler e
+escrever), use `compute()` num `ConcurrentHashMap`:
 
 ```java
 // Classic race condition — DO NOT do this:
@@ -241,9 +270,10 @@ inFlight.compute(corrId, (k, existing) -> {
 
 ---
 
-## Step 7 — Declare Event Name Constants
+## Passo 7 — Declarar constantes com os nomes dos eventos
 
-Never scatter string literals across the code. Declare all event type names as private constants at the top of the class:
+Nunca espalhe strings literais pelo código. Declare todos os nomes de tipo de evento como
+constantes privadas no topo da classe:
 
 ```java
 class MyInterceptor implements EventInterceptor {
@@ -261,11 +291,12 @@ class MyInterceptor implements EventInterceptor {
 }
 ```
 
-This makes `handles()`, `intercept()`, `publishes()`, and `subscribes()` all reference the same constant — rename once, everything stays in sync.
+Assim `handles()`, `intercept()`, `publishes()` e `subscribes()` referenciam todos a mesma
+constante: renomeie uma vez e tudo continua em sincronia.
 
 ---
 
-## Minimal Template
+## Modelo mínimo
 
 ```java
 // No JBang header — this file is included via //SOURCES in Kernel.java
@@ -338,7 +369,7 @@ class MyInterceptor implements EventInterceptor {
 
 ---
 
-## Template with Background Work
+## Modelo com trabalho em segundo plano
 
 ```java
 class MyInterceptor implements EventInterceptor, InterceptorLifecycle {
@@ -390,15 +421,17 @@ class MyInterceptor implements EventInterceptor, InterceptorLifecycle {
 
 ## Checklist
 
-Before shipping your interceptor, verify:
+Antes de entregar o seu interceptor, confira:
 
-- [ ] `handles()` is implemented and filters only the event types you care about.
-- [ ] `intercept()` returns `true` only when the event is fully handled.
-- [ ] `intercept()` returns `false` when only updating internal state.
-- [ ] `publishes()` and `subscribes()` list all event types accurately.
-- [ ] All mutable state uses `java.util.concurrent` structures.
-- [ ] No direct reference to another interceptor class — events only.
-- [ ] Background threads (if any) are started in `onStart()`, not the constructor.
-- [ ] `bus.removePendingRoute()` is called whenever a result is delivered.
-- [ ] The class is added to `//SOURCES` in `Kernel.java` if it lives in a separate file.
-- [ ] The class name is added to the CLI launch command in the project's `Start.java`.
+- [ ] `handles()` está implementado e filtra só os tipos de evento que importam.
+- [ ] `intercept()` devolve `true` só quando o evento foi totalmente tratado.
+- [ ] `intercept()` devolve `false` quando só atualiza o estado interno.
+- [ ] `publishes()` e `subscribes()` listam todos os tipos de evento com exatidão.
+- [ ] Todo estado mutável usa estruturas de `java.util.concurrent`.
+- [ ] Nenhuma referência direta a outra classe de interceptor: só eventos.
+- [ ] Threads em segundo plano (se houver) iniciam em `onStart()`, não no construtor.
+- [ ] `bus.removePendingRoute()` é chamado sempre que um resultado é entregue.
+- [ ] A classe está nos `//SOURCES` de `Kernel.java`, se ficar num arquivo separado.
+- [ ] O nome da classe está na linha de comando do kernel montada pelo launcher do projeto (`Boot.java` no Kiwi, `Start.java` nas demos).
+- [ ] O kernel continua genérico: nenhum id de plugin, nome de projeto ou evento definido por plugin no interceptor.
+- [ ] `jbang tests/KernelTests.java` passa, com um teste para o comportamento novo.

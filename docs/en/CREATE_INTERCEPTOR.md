@@ -1,6 +1,8 @@
 # Creating a Custom Interceptor
 
-This guide walks you through building a new interceptor for the MK8 MicroKernel. Every interceptor in the system — `IdempotencyInterceptor`, `CapabilityInterceptor`, and `PluginInterceptor` — follows the same set of conventions described here.
+This guide walks you through building a new interceptor for the MK8 MicroKernel — code that runs *inside* the kernel for every event. Every interceptor in the system — `IdempotencyInterceptor`, `CapabilityInterceptor`, `PluginInterceptor`, `BlackboardInterceptor` and `LogInterceptor` — follows the conventions described here.
+
+> Most extensions do **not** need an interceptor: a plugin ([Plugin Manual](PLUGIN_MANUAL.md)) runs in its own process and cannot break the kernel. Write an interceptor only for a cross-cutting concern that must see every event (caching, routing, auditing).
 
 ---
 
@@ -15,8 +17,10 @@ An interceptor is a class that plugs into the Kernel's event routing pipeline. B
 Interceptors are loaded at boot from positional CLI arguments — no registration file, no annotation, no configuration:
 
 ```bash
-jbang Kernel.java IdempotencyInterceptor CapabilityInterceptor PluginInterceptor MyInterceptor
+jbang Kernel.java IdempotencyInterceptor CapabilityInterceptor PluginInterceptor BlackboardInterceptor LogInterceptor MyInterceptor
 ```
+
+A project's launcher builds this command line: Kiwi lists its interceptors in `projects/Kiwi/Boot.java`.
 
 Order matters: each interceptor sees the event before the ones listed after it.
 
@@ -111,6 +115,7 @@ MyInterceptor() { }
 `KernelConfig` provides:
 - `config.scanRoot()` — the project root directory used for `plugin.json` discovery.
 - `config.logsOverride()` — an optional explicit log directory (may be `null`).
+- `config.scanExclude()` — directory names given with `--scan-exclude=a,b`.
 
 > **Never start background threads in the constructor.** The `KernelBus` is not yet wired to live connections at construction time. Use `InterceptorLifecycle.onStart()` for that (see Step 3).
 
@@ -401,4 +406,6 @@ Before shipping your interceptor, verify:
 - [ ] Background threads (if any) are started in `onStart()`, not the constructor.
 - [ ] `bus.removePendingRoute()` is called whenever a result is delivered.
 - [ ] The class is added to `//SOURCES` in `Kernel.java` if it lives in a separate file.
-- [ ] The class name is added to the CLI launch command in the project's `Start.java`.
+- [ ] The class name is added to the kernel command line built by the project's launcher (`Boot.java` in Kiwi, `Start.java` in the demos).
+- [ ] The kernel stays generic: no plugin id, project name or plugin-defined event in the interceptor.
+- [ ] `jbang tests/KernelTests.java` passes, with a test for the new behavior.

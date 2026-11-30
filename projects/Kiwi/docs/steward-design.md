@@ -50,7 +50,7 @@ Steward é construído **100% dentro de `projects/Kiwi/`**, sem tocar `kernel/` 
 
 - `respondToChat: false` mantém a regra de ouro: o Steward pensa e jornaliza; quem fala com o usuário é o Assistant.
 - O `heartbeat` (Fase 3) publica `steward.tick` com `{"goalId": …, "session": "steward-<goalId>"}` — a sessão própria do §6 sai de graça do `sessionField`.
-- Regra (docs/CREATE_AGENT.md): todo agente que enxerga `system.workflow.submit` precisa declarar os triggers de `workflow.dag.*`, senão o resultado dos seus DAGs não chega a ninguém. Repetir os de `partial`/`error` no Steward.
+- Regra (docs/pt/PLUGIN_MANUAL.md §16): todo agente que enxerga `system.workflow.submit` precisa declarar os triggers de `workflow.dag.*`, senão o resultado dos seus DAGs não chega a ninguém. Repetir os de `partial`/`error` no Steward.
 - Ao submeter um DAG, o Steward deve usar a sua sessão (`steward-<goalId>`) — é ela que volta no `sessionId` do resultado.
 
 ### 0.2 Implementado (Fases 0 a 5 — nov/2026)

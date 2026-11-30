@@ -1,0 +1,6 @@
+{
+  "cases": [
+    { "capability": "tool.text.stats", "input": { "text": "One two three. Four!" },
+      "contains": ["\"words\":4", "\"sentences\":2"] }
+  ]
+}

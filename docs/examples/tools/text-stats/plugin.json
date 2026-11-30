@@ -1,0 +1,36 @@
+{
+  "id": "text-stats",
+  "type": "tool",
+  "version": "1.0.0",
+  "description": "Counts words, characters and sentences of a text.",
+  "lifecycle": { "mode": "on-demand", "idleTimeoutSeconds": 120 },
+
+  "capabilities": [
+    {
+      "name": "tool.text.stats",
+      "description": "Counts the words, characters and sentences of the given text.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.tool.text.stats",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "required": ["text"],
+        "properties": { "text": { "type": "string", "description": "The text to measure" } }
+      },
+      "outputSchema": {
+        "properties": { "result": { "type": "object", "description": "{words, characters, sentences}" } }
+      },
+      "idempotent": true,
+      "bidWeight": 1.0,
+      "tags": ["tool", "text"]
+    }
+  ],
+
+  "subscribes": ["capability.tool.text.stats", "capability.bid.request"],
+  "publishes":  ["capability.register", "capability.result", "capability.error", "capability.bid.response"],
+
+  "launch": {
+    "name":    "TextStats",
+    "command": ["jbang", "TextStatsTool.java"],
+    "order":   30
+  }
+}

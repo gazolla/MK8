@@ -1,0 +1,53 @@
+{
+  "id": "summarizer",
+  "type": "agent",
+  "version": "1.0.0",
+  "description": "Summarizes a text or a web page into key points, with its sentiment.",
+  "lifecycle": { "mode": "on-demand", "idleTimeoutSeconds": 600 },
+
+  "llm": {
+    "provider":    "openrouter",
+    "model":       "google/gemini-3.5-flash",
+    "maxTokens":   4096,
+    "temperature": 0.2,
+    "fallbacks":   [ { "model": "meta-llama/llama-3.3-70b-instruct" } ]
+  },
+
+  "agent": {
+    "skillsDir":             ".",
+    "maxRounds":             6,
+    "maxDelegations":        0,
+    "maxToolCalls":          4,
+    "maxConcurrentMissions": 2,
+    "toolTags":              ["text", "browser"]
+  },
+
+  "capabilities": [
+    {
+      "name": "agent.summarize",
+      "description": "Summarize a text (or the page at a URL) into 3-5 key points and say its overall sentiment.",
+      "version": "1.0.0",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "optional": ["text", "url"],
+        "properties": {
+          "text": { "type": "string", "description": "The text to summarize" },
+          "url":  { "type": "string", "description": "Or a page to read and summarize" }
+        }
+      },
+      "outputSchema": { "properties": { "response": { "type": "string" } } },
+      "bidWeight": 1.0,
+      "tags": ["agent", "text"]
+    }
+  ],
+
+  "subscribes": ["message.summarizer", "capability.bid.request", "capability.result", "system.error", "system.catalog.ready"],
+  "publishes":  ["capability.register", "capability.result", "capability.error", "capability.invoke", "capability.bid.response"],
+
+  "launch": {
+    "name":         "Summarizer",
+    "command":      ["jbang", "../../../../agent/Agent.java", "."],
+    "order":        40,
+    "delayAfterMs": 300
+  }
+}

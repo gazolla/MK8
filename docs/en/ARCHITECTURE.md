@@ -153,7 +153,7 @@ interface InterceptorLifecycle {
 
 ## Layer 2 — The Interceptors
 
-Four interceptors execute sequentially for every incoming event. Each has a single responsibility:
+Five interceptors execute sequentially for every incoming event (each project's launcher names the ones it loads; Kiwi loads all five). Each has a single responsibility:
 
 ```
 Incoming event
@@ -201,12 +201,19 @@ Incoming event
 └──────────────────────────────────────────────────────────────────────┘
       │
       ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│ LogInterceptor                                                       │
+│ "Is this a log.* event?"                                             │
+│ log.<level>       → append to logs/system.log, STOP   (true)         │
+└──────────────────────────────────────────────────────────────────────┘
+      │
+      ▼
 Broadcast to all subscribers
 ```
 
 Their event types are disjoint, so the relative order in the chain does not
 matter — each interceptor's `handles()` filters to its own events. The blackboard
-sits last only by convention.
+and the log sit last only by convention.
 
 ### `IdempotencyInterceptor`
 
@@ -281,11 +288,20 @@ A shared in-memory key-value store for inter-agent context passing — a "whiteb
 
 Events handled (all consumed — `intercept()` returns `true`): `blackboard.read` → `blackboard.read.result`, `blackboard.query` → `blackboard.query.result`, `blackboard.write` (store + notify), `blackboard.purge` (delete a scope). It needs no `pendingRoutes`: the direct `sendTo` reply makes return-routing unnecessary.
 
+### `LogInterceptor`
+
+A consolidated, asynchronous log sink. Plugins that use the `Log` API publish `log.{level}`
+events; the interceptor appends them to one `logs/system.log`, giving a single chronological
+view across every process. It never blocks routing: `intercept()` only enqueues a formatted line
+on a bounded queue (8,192 lines) and a daemon thread writes the file; under a log storm new
+lines are dropped and counted. Log events are consumed, never broadcast. Opt-in: active only
+when named on the kernel command line.
+
 ---
 
 ## Layer 3 — The Plugins
 
-Every plugin is an independent JVM process. All plugins built with `PluginBase` share the same three-method skeleton:
+Every plugin is an independent JVM process. Agents are the exception in code only: they have no Java file of their own and run on the shared runtime `agent/` (see the [Plugin Manual](PLUGIN_MANUAL.md#13-tutorial-an-agent-step-by-step-summarizer)). All plugins built with `PluginBase` share the same three-method skeleton:
 
 ```java
 main()  →  new Plugin().start()  →  PluginBase.run("plugin.json", socket, this::handle)
@@ -325,7 +341,7 @@ Three distinct plugin profiles exist in the codebase:
 |---|---|---|
 | **Tool** | `triggerEvent` subscription | `capability.result` / `capability.error` |
 | **Agent** | `message.<id>` direct frame | `capability.result` / `capability.error` |
-| **System** | broadcast subscription | domain-specific events (no capability result) |
+| **System** | broadcast subscription (and `triggerEvent` for any capability it offers) | domain events; `capability.result` / `capability.error` for its capabilities |
 
 ---
 
@@ -420,19 +436,24 @@ Here is the complete path of a `capability.invoke` from `DemoRunner` to `WordCou
 MK8/
 ├── kernel/                          ← Layer 1 + Layer 2
 │   ├── Kernel.java                  ← UDS server, routing tables, core interfaces
-│   ├── KernelEvent.java             ← universal envelope, frame protocol, logging
+│   ├── KernelEvent.java             ← universal envelope, frame protocol (plugin SDK)
+│   ├── KernelSocket.java            ← socket path, liveness, claim, pid file
+│   ├── ProcessTree.java / Jbang.java← stopping process trees, portable jbang command
+│   ├── Log.java                     ← logging API (plugin SDK)
 │   └── interceptors/
 │       ├── CatalogView.java             ← staged/swapped view of the scanned catalog (shared helper)
-│       ├── capability/
-│       │   └── CapabilityInterceptor.java   ← registry, auctions, routing
-│       ├── idempotency/
-│       │   └── IdempotencyInterceptor.java  ← cache, single-flight collapsing
-│       ├── blackboard/
-│       │   └── BlackboardInterceptor.java   ← shared KV store, scopes, TTL, versioning
+│       ├── capability/CapabilityInterceptor.java   ← registry, auctions, routing
+│       ├── idempotency/IdempotencyInterceptor.java ← cache, single-flight collapsing
+│       ├── blackboard/BlackboardInterceptor.java   ← shared KV store, scopes, TTL, versioning
+│       ├── log/LogInterceptor.java                 ← consolidated system.log
 │       └── plugin/
-│           ├── PluginBase.java          ← plugin connection framework
-│           ├── PluginConfig.java        ← plugin.json typed accessor
-│           └── PluginInterceptor.java   ← discovery, catalog, process lifecycle
+│           ├── PluginBase.java          ← plugin connection framework (plugin SDK)
+│           ├── PluginConfig.java        ← plugin.json typed accessor (plugin SDK)
+│           └── PluginInterceptor.java   ← discovery, catalog, process lifecycle, supervision
+│
+├── agent/                           ← shared agent runtime (Layer 3 library): Agent, AgentCore,
+│                                       MissionRunner, SkillLoader, CapabilityRouter, LlmProviders…
+├── helpers/BootHelper.java          ← shared launcher logic for the projects
 │
 └── projects/                        ← Layer 3
     ├── SimpleProject/               ← raw UDS plugins (no PluginBase)
@@ -440,10 +461,13 @@ MK8/
     ├── InterceptorsProject/         ← tool + agent + transient client demo
     ├── BlackboardProject/           ← writer/reader demo for the shared blackboard
     ├── SupervisorProject/           ← crash-detection + auto-restart demo
-    └── ChatAI/                      ← LLM agent + interactive console UI
+    ├── ChatAI/                      ← LLM agent + interactive console UI
+    ├── Agents/                      ← one agent on the shared runtime + console
+    ├── LogStorm/                    ← JavaFX load-test dashboard
+    └── Kiwi/                        ← the full multi-agent system (agents/, tools/, system/, helpers/)
 ```
 
-`kernel/` never imports anything from `projects/`. Projects import from `kernel/` via `//SOURCES` JBang directives. The dependency arrow always points downward, never up.
+`kernel/` never imports anything from `projects/` or `agent/`. Projects import from `kernel/` (and agents from `agent/`) via `//SOURCES` JBang directives. The dependency arrow always points downward, never up.
 
 ---
 
@@ -459,9 +483,11 @@ MK8/
 | `CapabilityInterceptor` | Know who offers each capability and route to them |
 | `PluginInterceptor` | Know what exists on disk, manage process lifecycle, and supervise (crash detection + restart) |
 | `BlackboardInterceptor` | Store and serve shared key-value state across plugins |
+| `LogInterceptor` | Collect every plugin's `log.*` events into one log file |
 | `PluginBase` | Abstract the UDS connection so plugins only write business logic |
 | `PluginBoot` | Handle the low-level UDS boot handshake for plugins |
 | `PluginConfig` | Read `plugin.json` and expose typed configuration |
+| `agent/` runtime | Run every agent's reasoning loop from its configuration |
 | Plugins | Implement the business logic of each capability |
 
 Each component does exactly one thing. None knows the internals of any other.

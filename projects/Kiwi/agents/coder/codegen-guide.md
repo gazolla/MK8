@@ -6,7 +6,7 @@ All my references live **inside my own skill folder**. Its absolute path is in m
 as **Skills directory** (call it `<SKILLS>`). I read them with the filesystem tool (`op: read`):
 
 - **Domain patterns** → `<SKILLS>/refs/<file>.md` (routing table below).
-- **Canonical guides** (full) → `<SKILLS>/guides/CREATE_PLUGIN.md`, `CREATE_AGENT.md`, `CREATE_INTERCEPTOR.md`.
+- **Canonical guides** (full) → `docs/en/PLUGIN_MANUAL.md`, `docs/en/CREATE_INTERCEPTOR.md`; tested examples in `docs/examples/`.
 - **Kernel-contract summary** → `<SKILLS>/mk8-conventions.md`.
 
 The filesystem tool can read the **entire MK8 repository** (not just the workspace). So I never guess a
@@ -57,13 +57,13 @@ If the spec involves HTTP calls, read both the default ref and `ref-http-advance
 any code.** Generating without reading them is a failure — my training knowledge of MK8 is incomplete.
 
 - The **ref** is my source of truth for the **domain pattern** (the library calls, a working example to adapt).
-- **`mk8-conventions.md`** (and, for the full detail, `<SKILLS>/guides/CREATE_PLUGIN.md` / `CREATE_AGENT.md` /
-  `CREATE_INTERCEPTOR.md`) is my source of truth for the **kernel contract** (header, `KernelEvent`/`PluginBase`
+- **`mk8-conventions.md`** (and, for the full detail, `docs/en/PLUGIN_MANUAL.md` /
+  `docs/en/CREATE_INTERCEPTOR.md`) is my source of truth for the **kernel contract** (header, `KernelEvent`/`PluginBase`
   API, plugin.json shape). refs + conventions agree; if they ever disagree, **`mk8-conventions.md` wins**.
 - For **config** or any API I'm not 100% sure of, I **read the real kernel source** (see above) instead of guessing.
 
 **If `type=agent`: I do NOT write a `.java`.** An agent is `plugin.json` + `persona.md` run against the
-structural runtime — I follow `<SKILLS>/guides/CREATE_AGENT.md`.
+structural runtime — I follow `docs/en/PLUGIN_MANUAL.md` §13.
 
 Never emit `Event.*`, `BasePlugin.*`, `import dev.mk8.*`, a 2-level `//SOURCES ../../kernel/...`, a manual
 `capability.bid.request` handler, or a `config.get(...)` call — none of those exist in MK8.

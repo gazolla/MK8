@@ -1,0 +1,22 @@
+{
+  "id": "text-report",
+  "type": "tool",
+  "version": "1.0.0",
+  "description": "A dated one-line report on a text, built from tool.text.stats and tool.datetime.now.",
+  "lifecycle": { "mode": "on-demand", "idleTimeoutSeconds": 120 },
+  "capabilities": [
+    {
+      "name": "tool.text.report",
+      "description": "Returns a one-line dated report (words and sentences) on the given text.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.tool.text.report",
+      "replyEvent": "capability.result",
+      "inputSchema": { "required": ["text"], "properties": { "text": { "type": "string" } } },
+      "bidWeight": 1.0,
+      "tags": ["tool", "text"]
+    }
+  ],
+  "subscribes": ["capability.tool.text.report", "capability.bid.request"],
+  "publishes":  ["capability.register", "capability.result", "capability.error", "capability.bid.response", "capability.invoke"],
+  "launch": { "name": "TextReport", "command": ["jbang", "TextReportTool.java"], "order": 30 }
+}

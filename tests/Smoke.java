@@ -45,7 +45,9 @@ public class Smoke {
         List<Path> entries;
         try (Stream<Path> walk = Files.walk(root)) {
             entries = walk.filter(p -> p.toString().endsWith(".java"))
-                    .filter(p -> !p.startsWith(root.resolve(".git")) && !p.startsWith(root.resolve("tests")))
+                    .filter(p -> !p.startsWith(root.resolve(".git")) && !p.startsWith(root.resolve("tests"))
+                            && !p.startsWith(root.resolve("docs")))   // docs/examples: built by DocExamplesTests
+                    .filter(p -> !isRuntimeData(root.relativize(p)))
                     .filter(Smoke::isEntryPoint)
                     .sorted().toList();
         }
@@ -82,6 +84,20 @@ public class Smoke {
         String out = new String(Files.readAllBytes(log), java.nio.charset.StandardCharsets.UTF_8);
         Files.deleteIfExists(log);
         return new Result(done && p.exitValue() == 0, done ? out : out + "\n[timeout after " + timeoutMin + " min]");
+    }
+
+    /**
+     * Runtime state a project writes inside its tree (sessions, proposals with a previous plugin
+     * version, agent drafts, logs) and staging/hidden folders — the same folders the kernel scan
+     * skips. Their .java files are copies or drafts, not entry points of the repository.
+     */
+    static boolean isRuntimeData(Path rel) {
+        for (Path part : rel) {
+            String s = part.toString();
+            if (s.equals("data") || s.equals("workspace") || s.equals("scratch") || s.equals("logs")
+                    || s.startsWith("_") || s.startsWith(".")) return true;
+        }
+        return false;
     }
 
     static boolean isEntryPoint(Path p) {

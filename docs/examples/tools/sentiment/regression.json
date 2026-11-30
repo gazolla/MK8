@@ -1,0 +1,2 @@
+{ "cases": [ { "capability": "tool.text.sentiment", "input": { "text": "I love this, it works perfectly!" },
+               "contains": ["positive"], "timeoutSec": 60 } ] }

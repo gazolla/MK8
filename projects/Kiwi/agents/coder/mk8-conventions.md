@@ -1,12 +1,14 @@
 # MK8 Plugin Conventions (authoritative)
 
 This file is the **single source of truth** for the MK8 kernel contract. The full canonical guides
-are replicated **inside this skill** (under my Skills directory `<SKILLS>`, see runtime identity) —
-read them for anything non-trivial via the filesystem tool:
+are in the repository's `docs/` — read them for anything non-trivial via the filesystem tool
+(relative paths resolve from the MK8 root):
 
-- `<SKILLS>/guides/CREATE_PLUGIN.md` — tools and system plugins
-- `<SKILLS>/guides/CREATE_AGENT.md` — agents (config-only personas)
-- `<SKILLS>/guides/CREATE_INTERCEPTOR.md` — kernel cross-cutting concerns
+- `docs/en/PLUGIN_MANUAL.md` — tools, system plugins, channels, agents (config-only personas),
+  tools that call an LLM, testing and installing (§7–§11 without AI, §12–§17 with AI, §21 the
+  full `plugin.json` reference)
+- `docs/en/CREATE_INTERCEPTOR.md` — kernel cross-cutting concerns
+- `docs/examples/` — complete, tested example plugins to adapt
 
 The filesystem tool reads the whole MK8 repo, so the **real kernel source** is also available for
 ground-truth on any API: `kernel/KernelEvent.java`, `kernel/interceptors/plugin/PluginConfig.java`,
@@ -31,7 +33,7 @@ Dev/maintenance utilities live in `dev/`.
 
 **Agents have NO `.java` file.** An agent is `plugin.json` + `persona.md` (+ optional `.md`),
 run against the shared structural runtime `agent/Agent.java`. Never generate a `.java` for an
-agent — see `docs/CREATE_AGENT.md`.
+agent — see `docs/en/PLUGIN_MANUAL.md` §13.
 
 ---
 
@@ -137,7 +139,7 @@ arguments from `payload.path("input")`. Reply results are wrapped as `{ "result"
 - Tool: `type:"tool"`, capability has `triggerEvent` (e.g. `capability.tool.my.op`) which MUST
   also appear in `subscribes`; `lifecycle.mode` usually `on-demand`.
 - Agent: `type:"agent"`, capability has **no** `triggerEvent`; `subscribes` includes
-  `message.<id>`; launch runs the structural runtime. See `docs/CREATE_AGENT.md`.
+  `message.<id>`; launch runs the structural runtime. See `docs/en/PLUGIN_MANUAL.md` §13.
 - System: `type:"system"`, broadcast pub/sub; `lifecycle.mode:"persistent"`.
 - `id` must equal `SOURCE_ID`. Never hardcode an LLM API key — use `apiKeyEnv`.
 - `launch.order`: logger 10, system 20, tools 30, agents 40, interactive UI 50.

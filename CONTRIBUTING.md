@@ -20,7 +20,7 @@ As an experimental project utilizing **Java 21+ Virtual Threads**, **Unix Domain
 MK8 thrives on its decoupled, dynamic plugin architecture. You can contribute new plugins by placing them in the `tools/` or `system/` directory:
 - **Tools:** Specialized mathematical or operational computational units running in `"on-demand"` lifecycle mode (e.g., Sentiment Analysis, File System tools).
 - **Agents:** Intelligent orchestrators utilizing prompt instructions and structured skill specs.
-- Ensure your plugin contains a compliant `plugin.json` declaring its type, launcher parameters, subscribes/publishes namespaces, and capability schemas (following the **[Plugin Schemas Guide](docs/PLUGIN_SCHEMAS.md)**).
+- Ensure your plugin contains a compliant `plugin.json` declaring its type, launcher parameters, subscribes/publishes namespaces, and capability schemas (following the **Plugin Manual**, [en](docs/en/PLUGIN_MANUAL.md#21-pluginjson-reference) · [pt](docs/pt/PLUGIN_MANUAL.md#21-referência-do-pluginjson)).
 
 ### 3. Core Infrastructure Enhancements
 You can contribute directly to the core kernel logic inside the `kernel/` folder:
@@ -32,7 +32,7 @@ You can contribute directly to the core kernel logic inside the `kernel/` folder
 1. Fork the repository.
 2. Create a branch for your feature (`git checkout -b feature/amazing-plugin`).
 3. Format your Java code conforming to standard conventions.
-4. Verify your changes: `jbang tests/KernelTests.java` (kernel regression tests), `jbang tests/AgentTests.java` (agent runtime), `jbang tests/InstallerTests.java` (Kiwi installer) and `jbang tests/Smoke.java` (builds every entry point and runs a demo end-to-end). Kernel and agent changes should come with a test. Respect the [decoupling rules](docs/ARCHITECTURE.md#decoupling-rules): never read another plugin's files, include its code, or touch its process — use capabilities and events.
+4. Verify your changes: `jbang tests/KernelTests.java` (kernel regression tests), `jbang tests/AgentTests.java` (agent runtime), `jbang tests/InstallerTests.java` (Kiwi installer), `jbang tests/DocExamplesTests.java` (the manuals' examples) and `jbang tests/Smoke.java` (builds every entry point and runs a demo end-to-end). Kernel and agent changes should come with a test. Respect the [decoupling rules](docs/en/ARCHITECTURE.md#decoupling-rules): never read another plugin's files, include its code, or touch its process — use capabilities and events.
 5. Commit your changes (`git commit -m 'feat: add image resizing tool plugin'`).
 6. Push to the branch (`git push origin feature/amazing-plugin`).
 7. Open a Pull Request.

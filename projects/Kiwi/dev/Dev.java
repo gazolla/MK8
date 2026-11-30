@@ -138,7 +138,9 @@ public class Dev {
                 System.out.println("\n[ERROR] " + r.path("reason").asText(ev.payload()));
                 System.exit(1);
             }
-            System.out.println("\n[RESULT]\n" + (r.has("result") ? r.get("result").asText() : ev.payload()));
+            JsonNode res = r.get("result");
+            // A text result is printed as is; an object or array (e.g. {"words":4,…}) as JSON.
+            System.out.println("\n[RESULT]\n" + (res == null ? ev.payload() : res.isValueNode() ? res.asText() : res.toPrettyString()));
         }
     }
 

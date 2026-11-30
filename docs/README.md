@@ -1,0 +1,25 @@
+# MK8 Documentation · Documentação do MK8
+
+Every document exists in **English** ([`en/`](en/)) and **Portuguese** ([`pt/`](pt/)), with the
+same file names: to switch language, swap the folder.
+Todo documento existe em **inglês** ([`en/`](en/)) e em **português** ([`pt/`](pt/)), com os
+mesmos nomes de arquivo: para trocar de idioma, troque a pasta.
+
+| I want to… · Eu quero… | English | Português |
+|---|---|---|
+| Install, run and use Kiwi day to day · Instalar, rodar e usar o Kiwi no dia a dia | [User Manual](en/USER_MANUAL.md) | [Manual de Uso](pt/USER_MANUAL.md) |
+| Build plugins: tools, system plugins, channels, agents, AI tools · Construir plugins: tools, plugins de sistema, canais, agentes, tools com IA | [Plugin Manual](en/PLUGIN_MANUAL.md) | [Manual de Plugins](pt/PLUGIN_MANUAL.md) |
+| Understand the core ideas · Entender as ideias centrais | [Concepts](en/CONCEPTS.md) | [Conceitos](pt/CONCEPTS.md) |
+| Know every component and the event flow · Conhecer cada componente e o fluxo de eventos | [Architecture](en/ARCHITECTURE.md) | [Arquitetura](pt/ARCHITECTURE.md) |
+| Extend the kernel itself · Estender o próprio kernel | [Creating an Interceptor](en/CREATE_INTERCEPTOR.md) | [Criar um Interceptor](pt/CREATE_INTERCEPTOR.md) |
+
+**Examples · Exemplos** — [`examples/`](examples/): the plugins the Plugin Manual builds, ready
+to copy into `projects/Kiwi/`, tested by `jbang tests/DocExamplesTests.java` · os plugins que o
+Manual de Plugins constrói, prontos para copiar em `projects/Kiwi/`, testados por
+`jbang tests/DocExamplesTests.java`.
+
+**Elsewhere · Em outros lugares** — [README](../README.md) (overview, quick start, guarantees,
+tests · visão geral, início rápido, garantias, testes), [Kiwi README](../projects/Kiwi/README.md)
+(every Kiwi component in detail · cada componente do Kiwi em detalhe),
+[Steward design](../projects/Kiwi/docs/steward-design.md) (autonomy roadmap, in Portuguese ·
+roadmap de autonomia, em português), [Contributing](../CONTRIBUTING.md).

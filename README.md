@@ -2,9 +2,7 @@
 
 A modular, asynchronous, and event-driven MicroKernel implemented in Java 21+. Independent OS processes (plugins) discover and invoke each other's capabilities over Unix Domain Sockets (UDS) using JSON event frames — no compile-time dependencies, no shared memory, no service registry.
 
-The **[System Concepts Guide](docs/CONCEPTS.md)** explains the core design patterns: capability bidding auctions, idempotency caching, Single-Flight request collapsing, on-demand process lifecycles, and distributed tracing. The **[System Architecture Reference](docs/ARCHITECTURE.md)** covers the three-layer structure, every class's responsibility, and the end-to-end event flow from invocation to response.
-
-To extend the system, two step-by-step guides are available. **[Creating a Custom Interceptor](docs/CREATE_INTERCEPTOR.md)** walks through building a new pipeline component that plugs into the Kernel's event chain — covering the `EventInterceptor` contract, constructor conventions, thread-safe state management, and the `InterceptorLifecycle` hook for background work. **[Creating a Custom Plugin](docs/CREATE_PLUGIN.md)** covers the full plugin lifecycle: `plugin.json` schema, the three plugin profiles (tool, agent, system), capability declaration, the `PluginBase.run()` skeleton, request-reply patterns, and the three ready-to-use templates.
+Documentation, in English and Portuguese ([index](docs/README.md)): the **User Manual** ([en](docs/en/USER_MANUAL.md) · [pt](docs/pt/USER_MANUAL.md)) shows how to install, run and use Kiwi; the **Plugin Manual** ([en](docs/en/PLUGIN_MANUAL.md) · [pt](docs/pt/PLUGIN_MANUAL.md)) builds tools, system plugins, channels, agents and AI tools step by step, with tested examples. **Concepts** ([en](docs/en/CONCEPTS.md) · [pt](docs/pt/CONCEPTS.md)), **Architecture** ([en](docs/en/ARCHITECTURE.md) · [pt](docs/pt/ARCHITECTURE.md)) and **Creating an Interceptor** ([en](docs/en/CREATE_INTERCEPTOR.md) · [pt](docs/pt/CREATE_INTERCEPTOR.md)) cover the kernel itself.
 
 ---
 
@@ -51,7 +49,7 @@ Every plugin is an independent OS process. The Kernel is the only meeting point.
           dependencies point down only; plugins talk only through the bus
 ```
 
-A lower layer never names anything above it: the kernel holds no plugin or project id, the agent runtime discovers tools from the kernel catalog (`system.capability.list`), and plugins never read each other's files. See the [decoupling rules](docs/ARCHITECTURE.md#decoupling-rules).
+A lower layer never names anything above it: the kernel holds no plugin or project id, the agent runtime discovers tools from the kernel catalog (`system.capability.list`), and plugins never read each other's files. See the [decoupling rules](docs/en/ARCHITECTURE.md#decoupling-rules).
 
 ---
 
@@ -314,14 +312,13 @@ MK8/
 │   ├── McpTests.java                    # MCP bridge against tests/fixtures/FakeMcpServer.java
 │   ├── WorkspaceTests.java              # Workspace per agent: scratch overlay and promote
 │   ├── ChannelTests.java                # Channel contract: sessions, allow-list, secrets, files, owner.notify
+│   ├── DocExamplesTests.java            # The manuals' example plugins: built and gate-checked in place
 │   └── Smoke.java                       # Builds every entry point + runs a demo end-to-end
 │
-└── docs/                                # Documentation
-    ├── CONCEPTS.md                      # Core design patterns and system concepts
-    ├── ARCHITECTURE.md                  # Three-layer architecture and class reference
-    ├── CREATE_INTERCEPTOR.md            # Guide to building a custom interceptor
-    ├── CREATE_PLUGIN.md                 # Guide to building a custom plugin
-    └── PLUGIN_SCHEMAS.md               # plugin.json field reference for all plugin types
+└── docs/                                # Documentation (index: docs/README.md)
+    ├── en/                              # English: USER_MANUAL, PLUGIN_MANUAL, CONCEPTS, ARCHITECTURE, CREATE_INTERCEPTOR
+    ├── pt/                              # Português: the same files
+    └── examples/                        # Tested example plugins (tools, system, agents)
 ```
 
 ---
@@ -336,11 +333,12 @@ jbang tests/WorkflowTests.java  # Kiwi workflow engine: SQLite persistence and r
 jbang tests/McpTests.java       # Kiwi MCP bridge: handshake, env isolation, registration, calls, restart
 jbang tests/WorkspaceTests.java # Kiwi workspace per agent: scratch writes, overlay reads, promote guards
 jbang tests/ChannelTests.java   # Kiwi channel contract (helpers/Channel.java) with a recording surface
+jbang tests/DocExamplesTests.java # docs/examples: each plugin built in place, its regression cases run, manuals in sync
 jbang tests/Smoke.java         # builds every JBang entry point, then runs the InterceptorsProject demo
 jbang tests/Smoke.java --no-build
 ```
 
-All exit with code `0` on success, on Linux, macOS and Windows. The [decoupling rules](docs/ARCHITECTURE.md#decoupling-rules) they protect: plugins and kernel share only the protocol and capability/event contracts.
+All exit with code `0` on success, on Linux, macOS and Windows. The [decoupling rules](docs/en/ARCHITECTURE.md#decoupling-rules) they protect: plugins and kernel share only the protocol and capability/event contracts.
 
 ---
 
@@ -348,11 +346,11 @@ All exit with code `0` on success, on Linux, macOS and Windows. The [decoupling 
 
 | Document | Contents |
 |---|---|
-| [System Concepts](docs/CONCEPTS.md) | Event envelope, UDS framing, pub/sub, capabilities, auctions, idempotency, on-demand lifecycle, virtual threads |
-| [System Architecture](docs/ARCHITECTURE.md) | Three-layer design, all class responsibilities, end-to-end invocation flow |
-| [Creating an Interceptor](docs/CREATE_INTERCEPTOR.md) | `EventInterceptor` contract, constructor conventions, thread safety, templates |
-| [Creating a Plugin](docs/CREATE_PLUGIN.md) | `plugin.json` schema, Tool/Agent/System templates, routing patterns, checklist |
-| [Plugin Schemas](docs/PLUGIN_SCHEMAS.md) | Full `plugin.json` field reference: `tool`, `agent`, `system`, `launch`, `llm`, `capabilities`, `eventTriggers`, `workflow.dag.*` |
-| [Creating an Agent](docs/CREATE_AGENT.md) | Persona files, agent `plugin.json`, tool discovery, delegation, `eventTriggers` |
+| User Manual ([en](docs/en/USER_MANUAL.md) · [pt](docs/pt/USER_MANUAL.md)) | Install, run and use Kiwi: channels, goals, approvals, budget, MCP, providers, monitoring, troubleshooting |
+| Plugin Manual ([en](docs/en/PLUGIN_MANUAL.md) · [pt](docs/pt/PLUGIN_MANUAL.md)) | Tools, system plugins, channels, agents, AI tools — tutorials, patterns, testing, installing, full `plugin.json` and events reference |
+| Concepts ([en](docs/en/CONCEPTS.md) · [pt](docs/pt/CONCEPTS.md)) | Event envelope, UDS framing, pub/sub, capabilities, auctions, idempotency, on-demand lifecycle, virtual threads |
+| Architecture ([en](docs/en/ARCHITECTURE.md) · [pt](docs/pt/ARCHITECTURE.md)) | Three-layer design, all class responsibilities, end-to-end invocation flow, decoupling rules |
+| Creating an Interceptor ([en](docs/en/CREATE_INTERCEPTOR.md) · [pt](docs/pt/CREATE_INTERCEPTOR.md)) | `EventInterceptor` contract, constructor conventions, thread safety, templates |
+| [Examples](docs/examples/README.md) | The Plugin Manual's plugins, ready to copy, tested by `DocExamplesTests` |
 | [Kiwi](projects/Kiwi/README.md) | The multi-agent system: services, agents, tools, boot behaviour |
 | [Steward design](projects/Kiwi/docs/steward-design.md) | Roadmap for the autonomous Steward agent (pt-BR) |

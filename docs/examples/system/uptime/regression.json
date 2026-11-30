@@ -1,0 +1,1 @@
+{ "cases": [ { "capability": "system.uptime.status", "input": {}, "contains": ["uptimeSeconds"] } ] }

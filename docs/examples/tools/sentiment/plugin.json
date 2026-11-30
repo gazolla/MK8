@@ -1,0 +1,33 @@
+{
+  "id": "sentiment",
+  "type": "tool",
+  "version": "1.0.0",
+  "description": "Classifies the sentiment of a text with an LLM.",
+  "lifecycle": { "mode": "on-demand", "idleTimeoutSeconds": 300 },
+
+  "llm": {
+    "model":       "google/gemini-3.5-flash",
+    "baseUrl":     "https://openrouter.ai/api/v1",
+    "apiKeyEnv":   "OPENROUTER_API_KEY",
+    "maxTokens":   1000,
+    "temperature": 0.0
+  },
+
+  "capabilities": [
+    {
+      "name": "tool.text.sentiment",
+      "description": "Classifies the sentiment of a text as positive, negative or neutral, with a confidence between 0 and 1.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.tool.text.sentiment",
+      "replyEvent": "capability.result",
+      "inputSchema": { "required": ["text"], "properties": { "text": { "type": "string" } } },
+      "outputSchema": { "properties": { "result": { "type": "object", "description": "{sentiment, confidence}" } } },
+      "bidWeight": 1.0,
+      "tags": ["tool", "text", "ai"]
+    }
+  ],
+
+  "subscribes": ["capability.tool.text.sentiment", "capability.bid.request"],
+  "publishes":  ["capability.register", "capability.result", "capability.error", "capability.bid.response"],
+  "launch": { "name": "Sentiment", "command": ["jbang", "SentimentTool.java"], "order": 30 }
+}

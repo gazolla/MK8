@@ -1,0 +1,359 @@
+# User Manual
+
+How to install, run and use MK8 and Kiwi — its multi-agent assistant — day to day.
+No programming needed. To build your own plugins, see the [Plugin Manual](PLUGIN_MANUAL.md).
+
+**Contents**
+
+1. [What MK8 and Kiwi are](#1-what-mk8-and-kiwi-are)
+2. [Installation](#2-installation)
+3. [The demo projects](#3-the-demo-projects)
+4. [Starting and stopping Kiwi](#4-starting-and-stopping-kiwi)
+5. [Talking to Kiwi](#5-talking-to-kiwi)
+6. [First conversation: guided setup](#6-first-conversation-guided-setup)
+7. [What you can ask](#7-what-you-can-ask)
+8. [Files and the workspace](#8-files-and-the-workspace)
+9. [Secrets (API keys, passwords)](#9-secrets-api-keys-passwords)
+10. [Long-term goals and the steward](#10-long-term-goals-and-the-steward)
+11. [Approvals: you stay in control](#11-approvals-you-stay-in-control)
+12. [Budget](#12-budget)
+13. [New and improved capabilities](#13-new-and-improved-capabilities)
+14. [External tools (MCP servers)](#14-external-tools-mcp-servers)
+15. [Choosing the LLM provider](#15-choosing-the-llm-provider)
+16. [Monitoring: dashboard, health, logs](#16-monitoring-dashboard-health-logs)
+17. [Where Kiwi keeps its data](#17-where-kiwi-keeps-its-data)
+18. [Environment variables](#18-environment-variables)
+19. [Troubleshooting](#19-troubleshooting)
+
+---
+
+## 1. What MK8 and Kiwi are
+
+**MK8** is a microkernel: one small process (the *kernel*) through which many independent
+processes (*plugins*) talk, using events over a local socket. Plugins are of three kinds:
+
+| Kind | What it is | Examples |
+|---|---|---|
+| **tool** | Does one thing and answers; no reasoning | weather, web search, files, date/time |
+| **agent** | Reasons with an LLM, calls tools, delegates to other agents | assistant, researcher, writer |
+| **system** | Infrastructure | console, Telegram, workflows, budget, vault |
+
+**Kiwi** (`projects/Kiwi/`) is the complete assistant built on MK8: you chat with the
+**assistant**, which researches, writes, plans, creates new tools when one is missing, and —
+through the **steward** — keeps track of your long-term goals. Anything irreversible waits for
+your approval.
+
+## 2. Installation
+
+You need:
+
+- **JDK 21 or newer** (`java -version`).
+- **[JBang](https://www.jbang.dev/download/)** on your `PATH` (`jbang version`).
+- For Kiwi's real answers: an **LLM API key**. Kiwi's agents use OpenRouter by default
+  (`OPENROUTER_API_KEY`); any OpenAI-compatible provider works (see [section 15](#15-choosing-the-llm-provider)).
+- Optional: `BRAVE_API_KEY` (web search), a Telegram bot token (see [section 5](#telegram)).
+
+```bash
+git clone https://github.com/gazolla/MK8.git
+cd MK8
+```
+
+Set the key in your shell (never write it into a file of the repository):
+
+```bash
+export OPENROUTER_API_KEY=sk-or-...          # Linux / macOS
+```
+```powershell
+$env:OPENROUTER_API_KEY = "sk-or-..."        # Windows PowerShell
+```
+
+The first run downloads dependencies and compiles; later runs start fast.
+
+## 3. The demo projects
+
+Each folder in `projects/` is a self-contained system. They are a good way to see MK8 work
+before using Kiwi:
+
+| Command | What you see |
+|---|---|
+| `jbang projects/SimpleProject/Start.java` | Two raw plugins exchanging events |
+| `jbang projects/PluginProject/Start.java` | Plugins built on the SDK |
+| `jbang projects/InterceptorsProject/Start.java` | A tool, an agent and caching/collapsing of duplicate requests |
+| `jbang projects/BlackboardProject/Start.java` | Plugins sharing data through the blackboard |
+| `jbang projects/SupervisorProject/Start.java` | A crashing plugin being restarted |
+| `jbang projects/ChatAI/Start.java` | A terminal chat with an LLM (needs a key) |
+| `jbang projects/Agents/Start.java` | One assistant agent on the shared agent runtime, with a console (needs a key) |
+| `jbang projects/LogStorm/Start.java` | A JavaFX load-test dashboard |
+
+They also run straight from GitHub, without cloning:
+`jbang https://raw.githubusercontent.com/gazolla/MK8/main/projects/SimpleProject/Start.java`.
+
+## 4. Starting and stopping Kiwi
+
+```bash
+jbang projects/Kiwi/Start.java                  # everything + the terminal console
+jbang projects/Kiwi/Boot.java --dev             # headless (no console); stays up until Ctrl+C
+jbang projects/Kiwi/Start.java --clean          # clear the logs first
+jbang projects/Kiwi/Start.java --reset-memory   # forget all conversations first
+jbang projects/Kiwi/dev/Stop.java               # stop the running system
+```
+
+Flags combine (`--dev --clean`). What happens at boot:
+
+- The kernel starts, then the plugins in tiers (system → tools → agents → console). Each tier
+  is compiled first; progress is in `projects/Kiwi/logs/prebuild.log`.
+- **Tools and most agents are not started at boot**: they start on first use and stop after
+  some idle minutes. So the first question to a specialist takes a little longer.
+- Only one Kiwi runs per socket. To run a second one side by side (e.g. for tests), give it its
+  own socket: `MK8_SOCKET=/tmp/kiwi2.sock`.
+- `Stop.java` stops exactly the system on the current `MK8_SOCKET`, with all its processes.
+
+## 5. Talking to Kiwi
+
+Kiwi has two **channels**. Both follow the same rules: each conversation has its own session
+(its own history), and a channel only shows its own conversations.
+
+### Console
+
+`jbang projects/Kiwi/Start.java` opens it. Type and press Enter.
+
+| Command | Effect |
+|---|---|
+| `/help` | List the commands |
+| `/reset` | Start a new conversation (the assistant forgets this one's history) |
+| `/cancel` | Cancel a pending secret capture |
+| `/quit` | Exit (and stop Kiwi) |
+
+Any other text starting with `/` goes to the assistant as a normal message.
+
+### Telegram
+
+1. Create a bot with **@BotFather** (`/newbot`) and copy its token.
+2. Start Kiwi with the token and **your** Telegram user id:
+   ```bash
+   export TELEGRAM_BOT_TOKEN=123456:ABC...
+   export TELEGRAM_ALLOWED_USERS=219345020        # comma-separated ids
+   ```
+   Don't know your id? Start without `TELEGRAM_ALLOWED_USERS`, send the bot any message: it
+   answers *Access denied* with your id. Add it and restart.
+3. Talk to the bot. The same `/help`, `/reset`, `/cancel` work there.
+
+Access is **deny-by-default**: only listed ids reach Kiwi. `TELEGRAM_ALLOWED_USERS=*` opens the
+bot to anyone — don't: the agents can install plugins and read your vault.
+
+Files Kiwi produces during your request arrive in Telegram with the answer (images as photos).
+
+> Keep the token secret. If it leaks, `/revoke` it in @BotFather and use the new one.
+
+## 6. First conversation: guided setup
+
+On your first message the assistant offers a short **guided setup** (you may decline; ask for
+it later with "/config" or "quero mudar minhas preferências"):
+
+1. **About you** (`User.md`): name, context, how you like answers (language, length, style),
+   what to avoid. From then on every answer follows these preferences.
+2. **Kiwi's identity** (`Soul.md`): mission, values and hard rules. The assistant shows you a
+   draft; it is saved only when **you** explicitly approve it ("aprovo", "ratifico").
+3. **A long-term goal** (optional) — handed to the steward ([section 10](#10-long-term-goals-and-the-steward)).
+
+Later, tell it durable facts ("prefiro respostas curtas", "moro em Curitiba") and it records
+them; one-off requests are not recorded.
+
+## 7. What you can ask
+
+Just ask in your own words. The assistant decides whom to involve:
+
+| You ask | Who works |
+|---|---|
+| A quick fact, the time, the weather, a crypto price | the assistant with a tool |
+| "Research X and give me sources" | the **researcher** (search, Wikipedia, browser) |
+| "Write an article/report about X" | the **writer** (saves a Markdown file in the workspace) |
+| A task with several steps | the **planner** turns it into a workflow (a DAG of steps, some in parallel) |
+| "Create a tool that …" | the **creator** generates, reviews, tests and installs a new plugin ([section 13](#13-new-and-improved-capabilities)) |
+| "Read my notes in …" | an external MCP server, when configured ([section 14](#14-external-tools-mcp-servers)) |
+
+Long tasks continue in the background: you get a "still working" message, and the answer arrives
+in the same conversation when ready, so you can ask follow-up questions about it.
+
+## 8. Files and the workspace
+
+- Everything agents write goes to **`projects/Kiwi/workspace/`** — they cannot write anywhere
+  else (they can *read* the whole repository, to understand the system).
+- In Telegram, files produced during your request are sent to you; in the console the path is
+  printed.
+- The **steward** never writes your workspace directly: its files go to its own draft folder,
+  `projects/Kiwi/scratch/steward/`, and reach your workspace only when you approve
+  ("traga o rascunho do steward" also works).
+
+## 9. Secrets (API keys, passwords)
+
+When a tool needs a secret (an SMTP password, an API key), Kiwi asks for it with 🔐. **Your next
+message is the secret**: it goes straight to the encrypted vault (`~/.kiwi/secrets.enc`,
+AES-256-GCM), is deleted from the chat when possible, and is **never shown to the LLM**. Send
+`/cancel` to give up. Afterwards the assistant retries what needed it.
+
+## 10. Long-term goals and the steward
+
+The **steward** keeps one long-term goal for you and a journal of what was tried, decided and
+learned.
+
+| Say | Effect |
+|---|---|
+| "Novo objetivo: …" / "Quero alcançar …" | Records the goal (and how success is measured, if you say) |
+| "Como vai o objetivo?" | Progress and the next proposed step |
+| "O que já tentamos sobre X?" | Searches the journal |
+| "Qual o próximo passo?" / "Monte um plano" | A concrete step-by-step plan |
+| "Pause meu objetivo" / "Retome o objetivo" | Stops / resumes the background work |
+
+While the goal is active, the **heartbeat** wakes the steward once per interval (default: every
+hour). In each cycle it may do **one small step that is reversible** — research, lookups,
+drafts in its scratch folder — within its daily budget. It never talks to you directly: the
+assistant relays what matters.
+
+## 11. Approvals: you stay in control
+
+Anything **irreversible** — sending a message or e-mail, putting a file in your workspace,
+installing, spending, creating a new capability, changing an existing one — the steward only
+**requests**. You get a 🔔 notification in every conversation (console and Telegram):
+
+> 🔔 steward pede sua aprovação (8204a4a8): …
+
+Answer in any channel: **"aprovo"** / "pode enviar" to grant, **"nego"** / "não faça isso" to
+deny. If several are pending, say which. Ask "o que está pendente?" to list them. An approval is
+valid for that exact plan, once; pending requests expire after 48 h.
+
+## 12. Budget
+
+The steward has daily limits (cycles, workflows, tasks) and a list of capabilities it may use on
+its own. Both are enforced outside the agent — by the workflow engine and the heartbeat — so the
+steward cannot exceed them, whatever the LLM decides. Ask "qual o orçamento de hoje?" to see what
+is used and left. The limits live in `projects/Kiwi/system/budget/plugin.json`.
+
+## 13. New and improved capabilities
+
+**Creating.** Ask "crie uma tool que …": the creator generates the code, has it reviewed,
+builds it and tests it on an isolated kernel (**smoke test**) before installing — a broken tool
+is never installed. The new capability is usable right away. When the steward finds a missing
+tool, or the same sequence of steps done 3+ times, it asks your approval to create one.
+
+**Improving (changing an existing one).** Two approvals:
+
+1. The creator only **proposes** the change. It must pass the tool's **regression suite** (all
+   the cases the old version passed) and keep every capability it had. You get a reviewable
+   diff in `projects/Kiwi/data/proposals/<id>/diff.txt` ("mostra o diff" asks the assistant to
+   read and summarize it).
+2. Applying the proposal is a second approval. It is refused if the installed version changed
+   meanwhile; the gates run again; the replaced version is kept in `previous/` inside the
+   proposal. If anything fails, the installed version stays as it was.
+
+## 14. External tools (MCP servers)
+
+Kiwi can use tools from any [MCP](https://modelcontextprotocol.io) server. Create
+`projects/Kiwi/data/mcp.json` in the usual MCP-client shape:
+
+```json
+{
+  "mcpServers": {
+    "notas": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:/Users/me/Notes"],
+      "tools": ["read_file", "list_directory", "search_files"]
+    }
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `command`, `args`, `cwd` | How to start the server (stdio) |
+| `env` | Variables given to the server |
+| `envFrom` | Names of Kiwi's variables copied to the server (e.g. an API key) |
+| `tools` | Only these tools are bridged (recommended: read-only ones) |
+| `tags` | Extra tags for the tools |
+| `disabled` | `true` to keep the entry without starting it |
+
+Each tool appears as `mcp.<server>.<tool>` (e.g. `mcp.notas.read_file`). The server gets only a
+minimal environment — no access to Kiwi's socket or vault. A server that crashes is restarted up
+to 3 times. MCP tools are not on the steward's allow-list: using them in the background needs
+your approval.
+
+## 15. Choosing the LLM provider
+
+Each agent's `plugin.json` has an `llm` block. To switch provider, change `provider` and
+`model`, and set that provider's key variable:
+
+| `provider` | Key variable |
+|---|---|
+| `openrouter` (default in Kiwi) | `OPENROUTER_API_KEY` |
+| `openai` | `OPENAI_API_KEY` |
+| `anthropic` | `ANTHROPIC_API_KEY` |
+| `gemini` | `GEMINI_API_KEY` |
+| `nvidia` | `NVIDIA_API_KEY` |
+| `groq` | `GROQ_API_KEY` |
+| `mistral` | `MISTRAL_API_KEY` |
+| `deepseek` | `DEEPSEEK_API_KEY` |
+| `ollama` (local) | none |
+
+Add **fallbacks** so an agent keeps working when its provider is down:
+
+```json
+"llm": { "provider": "openrouter", "model": "google/gemini-3.5-flash",
+         "fallbacks": [ { "model": "meta-llama/llama-3.3-70b-instruct" },
+                        { "provider": "groq", "model": "llama-3.3-70b-versatile" } ] }
+```
+
+Entries are tried in order; a failed one is skipped for 60 s; a fallback whose key is not set is
+ignored.
+
+## 16. Monitoring: dashboard, health, logs
+
+- **Dashboard** — <http://127.0.0.1:8080>: live plugins, capabilities, events, blackboard, logs
+  and request traces. It has no authentication: keep it on `127.0.0.1`.
+- **Health check** — `jbang projects/Kiwi/dev/Health.java`: environment variables, kernel,
+  registered capabilities, workspace.
+- **Command line** (with Kiwi running):
+  ```bash
+  jbang projects/Kiwi/dev/Dev.java --prompt "qual a capital do Peru?"     # ask the assistant
+  jbang projects/Kiwi/dev/Dev.java --invoke tool.weather.get '{"city":"Lisboa"}'
+  jbang projects/Kiwi/dev/Dev.java --assert-capability tool.weather.get
+  ```
+- **Logs** — `projects/Kiwi/logs/`: one file per component (`Assistant.log`, `Kernel.log`, …)
+  plus `system.log`, all components in one timeline.
+
+## 17. Where Kiwi keeps its data
+
+| Path | Content | In git? |
+|---|---|---|
+| `projects/Kiwi/mind/` | `Soul.md`, `User.md`, `Goal.md`, `Journal.md`, `Summary.md`, journal index | no |
+| `projects/Kiwi/data/` | conversations (`sessions-*.db`), workflows, budget, approvals, `mcp.json`, proposals | no |
+| `projects/Kiwi/workspace/` | files the agents produced for you | no |
+| `projects/Kiwi/scratch/` | agents' drafts (steward) | no |
+| `projects/Kiwi/logs/` | logs | no |
+| `~/.kiwi/` | encrypted vault and its key | — |
+
+Back up `mind/`, `data/` and `~/.kiwi/` to keep Kiwi's memory.
+
+## 18. Environment variables
+
+| Variable | Purpose |
+|---|---|
+| `OPENROUTER_API_KEY` (or another provider's) | LLM access |
+| `BRAVE_API_KEY` | Web search |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_ALLOWED_USERS` | Telegram channel / who may use it |
+| `MK8_SOCKET` | Kernel socket (default `/tmp/mk8/kernel.sock`; `C:\tmp\mk8\kernel.sock` on Windows) |
+| `MK8_DASHBOARD_HOST` / `MK8_DASHBOARD_PORT` | Dashboard address (default `127.0.0.1:8080`) |
+| `MK8_HEARTBEAT_SECONDS` | Steward cycle interval (default 3600, minimum 10) |
+| `MK8_MIND_DIR`, `MK8_WORKFLOW_DB`, `MK8_BUDGET_FILE`, `MK8_MCP_CONFIG`, `MK8_WORKSPACE_DIR`, `MK8_SCRATCH_DIR` | Move Kiwi's files (useful for a test instance) |
+
+## 19. Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| "a kernel is already running on …" | Another Kiwi uses this socket: `jbang projects/Kiwi/dev/Stop.java`, or set another `MK8_SOCKET` |
+| Answers say the LLM call failed | Key not set in *this* shell, wrong model id, or provider down — add `fallbacks` |
+| First answer from a specialist is slow | It is compiled and started on first use; later calls are fast |
+| A plugin fails to start on Windows right after boot | JBang cache collision; Boot retries twice. If it persists, run again with `--clean` |
+| Telegram: "Access denied" | Add the id it shows to `TELEGRAM_ALLOWED_USERS` and restart |
+| The steward does nothing | Goal paused, no active goal, or today's budget is used up ("qual o orçamento de hoje?") |
+| A created tool "already exists" | Kiwi never overwrites a tool silently; ask to *improve* it instead ([section 13](#13-new-and-improved-capabilities)) |
+| See what happened | `projects/Kiwi/logs/system.log`, or the dashboard's traces |
