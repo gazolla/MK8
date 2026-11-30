@@ -45,7 +45,6 @@ agent — see `docs/en/PLUGIN_MANUAL.md` §13.
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
 //DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
 //SOURCES ../../../../kernel/KernelEvent.java
-//SOURCES ../../../../kernel/Log.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginConfig.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginBase.java
 ```
@@ -129,7 +128,9 @@ What `PluginBase.run` already does for you (do **not** re-implement it):
 - **auto-answers `capability.bid.request`** for your capabilities — never write manual bid handling;
 - loads trace/span context per frame.
 
-Logging: `Log.rawInfo(...)` / `Log.info/warn/error(...)` (configure once with `Log.configure(SOURCE_ID, out)` inside `handle`). Do not invent a `publishLog` helper.
+Logging: `System.out.println("[MY-TOOL] …")` is enough (the launcher keeps it in the plugin's
+log). `Log` and `KernelEvent.initLogging()` are optional extras — add `//SOURCES ../../../../kernel/Log.java`
+only if the code uses `Log.*`. Their absence is never a review issue. Do not invent a `publishLog` helper.
 
 ---
 

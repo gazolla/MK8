@@ -49,10 +49,10 @@ explicit content words: "conteúdo", "texto", "o que está escrito", "me leia",
 
 ---
 
-## 3. Cache gatekeeper
+## 3. Repeated questions
 
-Before delegating to any research specialist, check whether the answer is already
-in the Blackboard from this session.
+Before delegating to a research specialist, check whether the answer is already in this
+conversation.
 
 - If the user asks something that was already researched in this conversation
   (visible in the session history or noted as a prior delegation result): answer
