@@ -151,6 +151,7 @@ The plugin's stdout/stderr also go to its own log file (`logs/<launch.name>.log`
 |---|---|
 | `KernelClient.invoke(capability, input, timeoutMs)` | Call another capability and wait for its `Reply(type, payload)`; `null` on timeout |
 | `SecretClient.get("KEY")` | Read a secret from the vault (`null` if absent) |
+| `Net.get(uri, request, handler)` / `Net.requirePublic(uri)` | Fetch a URL someone else chose (an LLM, a feed, a redirect) reaching only the public internet: every hop is checked, never `localhost` or a private network |
 | `Workspace.ROOT` / `Workspace.announce(file, origin, source, out)` | The workspace folder; announce a produced file (`workspace.file.updated`) so channels deliver it |
 | `Channel` | The channel contract ([section 11](#11-channel-plugins)) |
 
@@ -315,7 +316,10 @@ The kernel spawns the tool on first use (a few seconds the first time), and it a
 
 **External HTTP APIs.** Use `java.net.http.HttpClient` with a connect timeout and a request
 timeout well under the caller's (90 s); check the status code; return only the fields that
-matter (agents pay for every token you return).
+matter (agents pay for every token you return). When the URL comes from the caller rather
+than from your code, fetch it with `Net.get` (helper above): an agent could otherwise be talked
+into reaching the dashboard on `localhost` or the cloud metadata address. Validate any input that
+becomes part of a URL (a language code, a symbol, a date) with a pattern before using it.
 
 **Secrets.** Never read API keys of third-party services from your own files. Use the vault:
 
@@ -988,11 +992,13 @@ Lessons this example learned the hard way (each one was a real failure while wri
 **Regression cases** (`regression.json` in the plugin folder):
 
 ```json
-{ "cases": [ { "capability": "tool.x", "input": { … }, "contains": ["…"], "timeoutSec": 25 } ] }
+{ "cases": [ { "capability": "tool.x", "input": { … }, "contains": ["…"], "matches": "…", "timeoutSec": 25 } ] }
 ```
 
 Each case invokes the capability on an **isolated kernel** (own socket, only your plugin); the
-answer must be a non-empty `capability.result` containing every `contains` string. The installer
+answer must be a non-empty `capability.result` containing every `contains` string and, when
+`matches` is given, a match of that regular expression (the answer is the raw JSON payload, e.g.
+`"matches": "\"result\":\"\d{4}-\d{2}-\d{2}\""` for a date-only result). The installer
 adds each passing smoke test to the file, and replacing the tool later must pass them all.
 
 **Run the gate yourself** — `tests/DocExamplesTests.java` shows how: copy the plugin to its

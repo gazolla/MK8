@@ -1,8 +1,8 @@
 {
   "id" : "rss-news-tool",
   "type" : "tool",
-  "version" : "1.0.0",
-  "description" : "Ferramenta de pesquisa de notícias via RSS. Verifica se um site suporta RSS e retorna as notícias encontradas.",
+  "version" : "1.1.0",
+  "description" : "News through RSS/Atom: finds a site's feed (linked or at a common path) and returns its latest items. Public internet URLs only.",
   "lifecycle" : {
     "mode" : "on-demand",
     "idleTimeoutSeconds" : 300
@@ -10,13 +10,15 @@
   "launch" : {
     "command" : [ "jbang", "RssNewsTool.java" ],
     "name" : "rss-news-tool",
-    "order" : 10,
-    "delayAfterMs" : 2000
+    "order" : 30,
+    "delayAfterMs" : 0
   },
   "capabilities" : [ {
     "name" : "tool.rss.fetch",
-    "description" : "Busca notícias de um site via RSS. Retorna as notícias se o site suportar RSS, ou informa que o site não suporta.",
+    "description" : "Fetches the latest news of a site through its RSS/Atom feed (up to 20 items: title, link, description, date, author). Reports rssSupported=false when the site has no feed.",
+    "version" : "1.1.0",
     "triggerEvent" : "capability.tool.rss.fetch",
+    "replyEvent" : "capability.result",
     "idempotent" : true,
     "idempotentTtlSeconds" : 300,
     "inputSchema" : {
@@ -24,12 +26,23 @@
       "properties" : {
         "url" : {
           "type" : "string",
-          "description" : "URL do site para buscar notícias via RSS (ex: https://g1.globo.com)"
+          "description" : "Site or feed URL, e.g. https://g1.globo.com"
         }
       },
       "required" : [ "url" ]
-    }
+    },
+    "outputSchema" : {
+      "properties" : {
+        "result" : { "type" : "string" },
+        "rssSupported" : { "type" : "boolean" },
+        "feedUrl" : { "type" : "string" },
+        "news" : { "type" : "array" }
+      }
+    },
+    "exclusive" : false,
+    "bidWeight" : 1.0,
+    "tags" : [ "tool", "news", "rss" ]
   } ],
   "subscribes" : [ "capability.bid.request", "capability.tool.rss.fetch" ],
-  "publishes" : [ "capability.bid.response", "capability.result", "capability.error" ]
+  "publishes" : [ "capability.register", "capability.bid.response", "capability.result", "capability.error" ]
 }

@@ -5,52 +5,56 @@
 //SOURCES ../../../../kernel/KernelEvent.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginConfig.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginBase.java
+//SOURCES ../../helpers/Net.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.ByteArrayInputStream;
 import java.io.OutputStream;
+import java.io.StringReader;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
-
+import javax.xml.parsers.DocumentBuilderFactory;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-import java.util.HashMap;
+import org.xml.sax.InputSource;
 
+/**
+ * RssNewsTool — finds a site's RSS/Atom feed and returns its latest items (at most 20).
+ *
+ * Capability: tool.rss.fetch {url}
+ *   1. the page itself is a feed, or it links one (<link type="application/rss+xml">);
+ *   2. otherwise the common feed paths (/rss, /feed, …) are tried, within a total deadline.
+ * Only public internet URLs (helpers/Net.java). The text is decoded with the charset the server or
+ * the XML declaration names (many Brazilian feeds are ISO-8859-1), UTF-8 otherwise.
+ */
 public class RssNewsTool {
 
-    static final Set<String> CAPABILITIES = Set.of("tool.rss.fetch");
-
-    static final HttpClient HTTP = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .build();
-
-    static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(15);
+    static final String SOURCE = "rss-news-tool";
+    static final int MAX_ITEMS = 20;
+    static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
+    /** The whole discovery must fit well inside the caller's tool timeout (90 s). */
+    static final Duration DEADLINE = Duration.ofSeconds(60);
+    static final String FEED_ACCEPT = "application/rss+xml, application/atom+xml, application/xml, text/xml";
 
     // Realistic browser UA — anti-bot defenses (Cloudflare etc.) reject obvious bot agents.
     static final String USER_AGENT =
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
             + "(KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 
-    // Common RSS/Atom feed paths to try
     static final String[] COMMON_FEED_PATHS = {
             "/rss", "/feed", "/rss.xml", "/feed.xml",
             "/atom.xml", "/feeds/posts/default",
@@ -58,15 +62,12 @@ public class RssNewsTool {
             "/rss/feed", "/?feed=rss2"
     };
 
-    // Pattern to find RSS/Atom link tags in HTML
     static final Pattern LINK_RSS_PATTERN = Pattern.compile(
-            "<link[^>]+type\\s*=\\s*[\"']application/(?:rss|atom)\\+xml[\"'][^>]*>",
-            Pattern.CASE_INSENSITIVE
-    );
-    static final Pattern HREF_PATTERN = Pattern.compile(
-            "href\\s*=\\s*[\"']([^\"']+)[\"']",
-            Pattern.CASE_INSENSITIVE
-    );
+            "<link[^>]+type\\s*=\\s*[\"']application/(?:rss|atom)\\+xml[\"'][^>]*>", Pattern.CASE_INSENSITIVE);
+    static final Pattern HREF_PATTERN = Pattern.compile("href\\s*=\\s*[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
+    static final Pattern CHARSET_HEADER = Pattern.compile("charset\\s*=\\s*\"?([\\w.:-]+)", Pattern.CASE_INSENSITIVE);
+    static final Pattern XML_ENCODING = Pattern.compile("^\\s*<\\?xml[^>]*encoding\\s*=\\s*[\"']([\\w.:-]+)[\"']");
+    static final Pattern HTML_CHARSET = Pattern.compile("<meta[^>]+charset\\s*=\\s*[\"']?([\\w.:-]+)", Pattern.CASE_INSENSITIVE);
 
     public static void main(String[] args) throws Exception {
         PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, RssNewsTool::handle);
@@ -74,365 +75,217 @@ public class RssNewsTool {
 
     static void handle(String json, OutputStream out) throws Exception {
         KernelEvent event = KernelEvent.MAPPER.readValue(json, KernelEvent.class);
-
-        if ("capability.tool.rss.fetch".equals(event.type())) {
-            handleFetch(event, out);
-        }
+        if ("capability.tool.rss.fetch".equals(event.type())) handleFetch(event, out);
     }
 
     static void handleFetch(KernelEvent event, OutputStream out) throws Exception {
         try {
-            JsonNode input = KernelEvent.MAPPER.readTree(event.payload()).path("input");
-            String siteUrl = input.path("url").asText("").trim();
+            String siteUrl = KernelEvent.MAPPER.readTree(event.payload()).path("input").path("url").asText("").trim();
+            if (siteUrl.isEmpty()) throw new IllegalArgumentException("'url' is required, e.g. https://g1.globo.com");
+            if (!siteUrl.startsWith("http://") && !siteUrl.startsWith("https://")) siteUrl = "https://" + siteUrl;
+            if (siteUrl.endsWith("/")) siteUrl = siteUrl.substring(0, siteUrl.length() - 1);
+            Net.requirePublic(URI.create(siteUrl));          // a clear error now, not a silent "no feed"
 
-            if (siteUrl.isEmpty()) {
-                reply(event, Map.of(
-                        "result", "Erro: parâmetro 'url' é obrigatório.",
-                        "rssSupported", false
-                ), out);
-                return;
-            }
-
-            // Normalize URL
-            if (!siteUrl.startsWith("http://") && !siteUrl.startsWith("https://")) {
-                siteUrl = "https://" + siteUrl;
-            }
-            // Remove trailing slash
-            if (siteUrl.endsWith("/")) {
-                siteUrl = siteUrl.substring(0, siteUrl.length() - 1);
-            }
-
-            // Step 1: Try to discover RSS feed URL
+            long deadline = System.nanoTime() + DEADLINE.toNanos();
             String feedUrl = discoverFeedUrl(siteUrl);
+            if (feedUrl == null) feedUrl = tryCommonPaths(siteUrl, deadline);
 
+            ObjectNode result = KernelEvent.MAPPER.createObjectNode();
+            result.put("site", siteUrl);
             if (feedUrl == null) {
-                // Step 2: Try common feed paths
-                feedUrl = tryCommonPaths(siteUrl);
-            }
-
-            if (feedUrl == null) {
-                reply(event, Map.of(
-                        "result", "O site " + siteUrl + " não parece suportar RSS. Nenhum feed RSS/Atom foi encontrado.",
-                        "rssSupported", false,
-                        "site", siteUrl
-                ), out);
+                result.put("result", "No RSS/Atom feed found for " + siteUrl + ".");
+                result.put("rssSupported", false);
+                reply(event, "capability.result", result, out);
                 return;
             }
-
-            // Step 3: Parse the feed
             List<Map<String, String>> items = parseFeed(feedUrl);
-
-            if (items.isEmpty()) {
-                reply(event, Map.of(
-                        "result", "Feed RSS encontrado em " + feedUrl + " mas nenhuma notícia foi extraída.",
-                        "rssSupported", true,
-                        "feedUrl", feedUrl,
-                        "site", siteUrl,
-                        "newsCount", 0
-                ), out);
-                return;
-            }
-
-            // Build result
-            ObjectNode resultNode = KernelEvent.MAPPER.createObjectNode();
-            resultNode.put("result", "Foram encontradas " + items.size() + " notícias via RSS no site " + siteUrl + ".");
-            resultNode.put("rssSupported", true);
-            resultNode.put("feedUrl", feedUrl);
-            resultNode.put("site", siteUrl);
-            resultNode.put("newsCount", items.size());
-
-            ArrayNode newsArray = KernelEvent.MAPPER.createArrayNode();
-            for (Map<String, String> item : items) {
-                ObjectNode newsItem = KernelEvent.MAPPER.createObjectNode();
-                item.forEach(newsItem::put);
-                newsArray.add(newsItem);
-            }
-            resultNode.set("news", newsArray);
-
-            String resultPayload = KernelEvent.MAPPER.writeValueAsString(resultNode);
-            PluginBase.publish(
-                    KernelEvent.withCorrelation("capability.result", resultPayload,
-                            "rss-news-tool", event.correlationId(), event.sessionId()),
-                    out);
+            result.put("result", items.isEmpty()
+                    ? "Feed found at " + feedUrl + " but no items could be extracted."
+                    : items.size() + " news items from the RSS feed of " + siteUrl + ".");
+            result.put("rssSupported", true);
+            result.put("feedUrl", feedUrl);
+            result.put("newsCount", items.size());
+            ArrayNode news = result.putArray("news");
+            for (Map<String, String> item : items) item.forEach(news.addObject()::put);
+            reply(event, "capability.result", result, out);
 
         } catch (Exception e) {
-            error(event, e, out);
+            ObjectNode err = KernelEvent.MAPPER.createObjectNode();
+            err.put("reason", e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+            reply(event, "capability.error", err, out);
         }
     }
 
-    /**
-     * Fetches the site's HTML and looks for <link> tags pointing to RSS/Atom feeds.
-     */
+    /** The site itself if it is a feed, else the feed its HTML links to, else null. */
     static String discoverFeedUrl(String siteUrl) {
-        try {
-            String body = fetch(siteUrl, "text/html,application/xhtml+xml");
-            if (body == null) {
-                return null;
-            }
-
-            // Check if the response itself is an RSS/Atom feed
-            if (isRssContent(body)) {
-                return siteUrl;
-            }
-
-            // Look for <link type="application/rss+xml"> or <link type="application/atom+xml">
-            Matcher linkMatcher = LINK_RSS_PATTERN.matcher(body);
-            if (linkMatcher.find()) {
-                String linkTag = linkMatcher.group();
-                Matcher hrefMatcher = HREF_PATTERN.matcher(linkTag);
-                if (hrefMatcher.find()) {
-                    String href = hrefMatcher.group(1);
-                    return resolveUrl(siteUrl, href);
-                }
-            }
-
-        } catch (Exception e) {
-            // Silently fail — will try common paths next
+        String body = fetch(siteUrl, "text/html,application/xhtml+xml");
+        if (body == null) return null;
+        if (isRssContent(body)) return siteUrl;
+        Matcher link = LINK_RSS_PATTERN.matcher(body);
+        if (link.find()) {
+            Matcher href = HREF_PATTERN.matcher(link.group());
+            if (href.find()) return resolveUrl(siteUrl, href.group(1).replace("&amp;", "&"));
         }
         return null;
     }
 
-    /**
-     * Tries common RSS feed paths on the given site.
-     */
-    static String tryCommonPaths(String siteUrl) {
+    static String tryCommonPaths(String siteUrl, long deadline) {
         for (String path : COMMON_FEED_PATHS) {
-            String candidateUrl = siteUrl + path;
-            String body = fetch(candidateUrl, "application/rss+xml, application/atom+xml, application/xml, text/xml");
-            if (body != null && isRssContent(body)) {
-                return candidateUrl;
-            }
+            if (System.nanoTime() > deadline) return null;
+            String candidate = siteUrl + path;
+            String body = fetch(candidate, FEED_ACCEPT);
+            if (body != null && isRssContent(body)) return candidate;
         }
         return null;
     }
 
     /**
-     * GETs a URL and returns the body as a UTF-8 string, transparently decoding gzip.
-     * Some CDNs (e.g. metropoles.com) return Content-Encoding: gzip even when not requested;
-     * the JDK HttpClient does not auto-decompress, so the raw bytes would corrupt the XML prolog.
-     * Returns null on non-200 or any failure (callers fall through to the next strategy).
+     * GETs a URL and returns the body decoded with its declared charset, transparently un-gzipping
+     * (some CDNs send Content-Encoding: gzip unasked; the JDK client does not decompress).
+     * Null on non-200 or any failure (callers fall through to the next strategy).
      */
     static String fetch(String url, String accept) {
         try {
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(url))
+            HttpResponse<byte[]> response = Net.get(URI.create(url), u -> HttpRequest.newBuilder(u)
                     .header("User-Agent", USER_AGENT)
                     .header("Accept", accept)
-                    .timeout(REQUEST_TIMEOUT)
-                    .GET()
-                    .build();
-
-            HttpResponse<byte[]> response = HTTP.send(request, HttpResponse.BodyHandlers.ofByteArray());
+                    .timeout(REQUEST_TIMEOUT), HttpResponse.BodyHandlers.ofByteArray());
             if (response.statusCode() != 200) return null;
-
             byte[] body = response.body();
             boolean gzipped = response.headers().firstValue("Content-Encoding")
                     .map(e -> e.toLowerCase().contains("gzip")).orElse(false);
-            if (gzipped) {
-                try (GZIPInputStream gz = new GZIPInputStream(new ByteArrayInputStream(body))) {
-                    body = gz.readAllBytes();
-                }
-            }
-            return new String(body, StandardCharsets.UTF_8);
+            if (gzipped)
+                try (GZIPInputStream gz = new GZIPInputStream(new ByteArrayInputStream(body))) { body = gz.readAllBytes(); }
+            return decode(body, response.headers().firstValue("Content-Type").orElse(""));
         } catch (Exception e) {
             return null;
         }
     }
 
-    /**
-     * Checks if the content looks like an RSS or Atom feed.
-     */
+    /** Charset: Content-Type header, else the XML declaration or HTML meta, else UTF-8. BOM dropped. */
+    static String decode(byte[] body, String contentType) {
+        Charset cs = charset(CHARSET_HEADER.matcher(contentType));
+        if (cs == null) {
+            String head = new String(body, 0, Math.min(body.length, 2048), StandardCharsets.ISO_8859_1);
+            cs = charset(XML_ENCODING.matcher(head.replace("\uFEFF", "").replace("ï»¿", "")));
+            if (cs == null) cs = charset(HTML_CHARSET.matcher(head));
+        }
+        String s = new String(body, cs != null ? cs : StandardCharsets.UTF_8);
+        return s.startsWith("\uFEFF") ? s.substring(1) : s;
+    }
+
+    static Charset charset(Matcher m) {
+        if (!m.find()) return null;
+        try { return Charset.forName(m.group(1)); } catch (Exception e) { return null; }
+    }
+
     static boolean isRssContent(String content) {
         if (content == null || content.isBlank()) return false;
         String lower = content.toLowerCase();
-        return lower.contains("<rss") || lower.contains("<feed") ||
-               lower.contains("<channel>") || lower.contains("xmlns:atom");
+        return lower.contains("<rss") || lower.contains("<feed") || lower.contains("<channel>") || lower.contains("xmlns:atom");
     }
 
-    /**
-     * Detects an anti-bot interstitial (Cloudflare "Just a moment...", JS challenge) that
-     * returns HTTP 200 with an HTML body where a feed was expected.
-     */
+    /** An anti-bot interstitial (Cloudflare "Just a moment...") returned with HTTP 200 instead of a feed. */
     static boolean looksLikeChallenge(String content) {
-        if (content == null || content.isBlank()) return false;
         String lower = content.toLowerCase();
-        return lower.contains("just a moment")
-            || lower.contains("cf-browser-verification")
-            || lower.contains("challenge-platform")
-            || lower.contains("enable javascript and cookies");
+        return lower.contains("just a moment") || lower.contains("cf-browser-verification")
+                || lower.contains("challenge-platform") || lower.contains("enable javascript and cookies");
     }
 
-    /**
-     * Parses an RSS or Atom feed and extracts news items.
-     */
     static List<Map<String, String>> parseFeed(String feedUrl) throws Exception {
-        List<Map<String, String>> items = new ArrayList<>();
-
-        String xml = fetch(feedUrl, "application/rss+xml, application/atom+xml, application/xml, text/xml");
-        if (xml == null) {
-            return items;
-        }
-
-        // Strip BOM / leading whitespace before the XML prolog. A stray byte before
-        // <?xml triggers the strict parser's "content not allowed in prolog" fatal error.
-        int lt = xml.indexOf('<');
+        String xml = fetch(feedUrl, FEED_ACCEPT);
+        if (xml == null) return List.of();
+        int lt = xml.indexOf('<');                       // stray bytes before <?xml break the strict parser
         if (lt > 0) xml = xml.substring(lt);
-
-        // Anti-bot challenge or plain HTML returned instead of a feed → no items (handled gracefully upstream).
-        if (looksLikeChallenge(xml) || !isRssContent(xml)) {
-            return items;
-        }
+        if (looksLikeChallenge(xml) || !isRssContent(xml)) return List.of();
 
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);   // no XXE
         factory.setNamespaceAware(true);
-        DocumentBuilder builder = factory.newDocumentBuilder();
-        Document doc = builder.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        // Parsed from the already-decoded text: the reader's characters win over the declared encoding.
+        Document doc = factory.newDocumentBuilder().parse(new InputSource(new StringReader(xml)));
         doc.getDocumentElement().normalize();
 
-        String rootTag = doc.getDocumentElement().getTagName().toLowerCase();
-
-        if (rootTag.contains("feed")) {
-            // Atom feed
-            items = parseAtomFeed(doc);
-        } else {
-            // RSS feed
-            items = parseRssFeed(doc);
-        }
-
-        // Limit to 20 items
-        if (items.size() > 20) {
-            items = items.subList(0, 20);
-        }
-
-        return items;
+        List<Map<String, String>> items = doc.getDocumentElement().getTagName().toLowerCase().contains("feed")
+                ? parseAtomFeed(doc) : parseRssFeed(doc);
+        return items.size() > MAX_ITEMS ? items.subList(0, MAX_ITEMS) : items;
     }
 
     static List<Map<String, String>> parseRssFeed(Document doc) {
         List<Map<String, String>> items = new ArrayList<>();
-        NodeList itemNodes = doc.getElementsByTagName("item");
-
-        for (int i = 0; i < itemNodes.getLength(); i++) {
-            Element item = (Element) itemNodes.item(i);
-            Map<String, String> newsItem = new LinkedHashMap<>();
-
-            newsItem.put("title", getElementText(item, "title"));
-            newsItem.put("link", getElementText(item, "link"));
-            newsItem.put("description", cleanHtml(getElementText(item, "description")));
-            newsItem.put("pubDate", getElementText(item, "pubDate"));
-            newsItem.put("author", getElementText(item, "author"));
-
-            // Remove empty fields
-            newsItem.values().removeIf(v -> v == null || v.isBlank());
-            if (!newsItem.isEmpty()) {
-                items.add(newsItem);
-            }
+        NodeList nodes = doc.getElementsByTagName("item");
+        for (int i = 0; i < nodes.getLength(); i++) {
+            Element item = (Element) nodes.item(i);
+            Map<String, String> n = new LinkedHashMap<>();
+            n.put("title", text(item, "title"));
+            n.put("link", text(item, "link"));
+            n.put("description", cleanHtml(text(item, "description")));
+            n.put("pubDate", text(item, "pubDate"));
+            n.put("author", text(item, "author"));
+            n.values().removeIf(String::isBlank);
+            if (!n.isEmpty()) items.add(n);
         }
         return items;
     }
 
     static List<Map<String, String>> parseAtomFeed(Document doc) {
         List<Map<String, String>> items = new ArrayList<>();
-        NodeList entryNodes = doc.getElementsByTagNameNS("*", "entry");
-
-        for (int i = 0; i < entryNodes.getLength(); i++) {
-            Element entry = (Element) entryNodes.item(i);
-            Map<String, String> newsItem = new LinkedHashMap<>();
-
-            newsItem.put("title", getElementText(entry, "title"));
-            newsItem.put("link", getAtomLink(entry));
-            newsItem.put("description", cleanHtml(getElementText(entry, "summary")));
-            newsItem.put("pubDate", getElementText(entry, "updated"));
-            newsItem.put("author", getAtomAuthor(entry));
-
-            newsItem.values().removeIf(v -> v == null || v.isBlank());
-            if (!newsItem.isEmpty()) {
-                items.add(newsItem);
-            }
+        NodeList nodes = doc.getElementsByTagNameNS("*", "entry");
+        for (int i = 0; i < nodes.getLength(); i++) {
+            Element entry = (Element) nodes.item(i);
+            Map<String, String> n = new LinkedHashMap<>();
+            n.put("title", text(entry, "title"));
+            n.put("link", atomLink(entry));
+            n.put("description", cleanHtml(text(entry, "summary")));
+            n.put("pubDate", text(entry, "updated"));
+            n.put("author", atomAuthor(entry));
+            n.values().removeIf(String::isBlank);
+            if (!n.isEmpty()) items.add(n);
         }
         return items;
     }
 
-    static String getElementText(Element parent, String tagName) {
+    static String text(Element parent, String tagName) {
         NodeList nodes = parent.getElementsByTagName(tagName);
-        if (nodes.getLength() == 0) {
-            // Try with namespace wildcard
-            nodes = parent.getElementsByTagNameNS("*", tagName);
-        }
-        if (nodes.getLength() > 0) {
-            return nodes.item(0).getTextContent().trim();
-        }
-        return "";
+        if (nodes.getLength() == 0) nodes = parent.getElementsByTagNameNS("*", tagName);
+        return nodes.getLength() > 0 ? nodes.item(0).getTextContent().trim() : "";
     }
 
-    static String getAtomLink(Element entry) {
+    static String atomLink(Element entry) {
         NodeList links = entry.getElementsByTagNameNS("*", "link");
         for (int i = 0; i < links.getLength(); i++) {
             Element link = (Element) links.item(i);
             String rel = link.getAttribute("rel");
-            if (rel.isEmpty() || "alternate".equals(rel)) {
-                return link.getAttribute("href");
-            }
+            if (rel.isEmpty() || "alternate".equals(rel)) return link.getAttribute("href");
         }
         return "";
     }
 
-    static String getAtomAuthor(Element entry) {
+    static String atomAuthor(Element entry) {
         NodeList authors = entry.getElementsByTagNameNS("*", "author");
-        if (authors.getLength() > 0) {
-            Element author = (Element) authors.item(0);
-            return getElementText(author, "name");
-        }
-        return "";
+        return authors.getLength() > 0 ? text((Element) authors.item(0), "name") : "";
     }
 
     static String cleanHtml(String html) {
         if (html == null || html.isBlank()) return "";
-        // Simple HTML tag removal
-        String cleaned = html.replaceAll("<[^>]+>", "").trim();
-        // Decode common HTML entities
-        cleaned = cleaned.replace("&amp;", "&")
-                         .replace("&lt;", "<")
-                         .replace("&gt;", ">")
-                         .replace("&quot;", "\"")
-                         .replace("&#39;", "'")
-                         .replace("&nbsp;", " ");
-        // Collapse whitespace
-        cleaned = cleaned.replaceAll("\\s+", " ").trim();
-        // Limit length
-        if (cleaned.length() > 500) {
-            cleaned = cleaned.substring(0, 497) + "...";
-        }
-        return cleaned;
+        String cleaned = html.replaceAll("<[^>]+>", "")
+                .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+                .replace("&quot;", "\"").replace("&#39;", "'").replace("&nbsp;", " ")
+                .replaceAll("\\s+", " ").trim();
+        return cleaned.length() > 500 ? cleaned.substring(0, 497) + "..." : cleaned;
     }
 
     static String resolveUrl(String baseUrl, String href) {
-        if (href.startsWith("http://") || href.startsWith("https://")) {
-            return href;
-        }
+        if (href.startsWith("http://") || href.startsWith("https://")) return href;
         try {
-            URI base = URI.create(baseUrl);
-            return base.resolve(href).toString();
+            return URI.create(baseUrl + "/").resolve(href).toString();
         } catch (Exception e) {
             return baseUrl + (href.startsWith("/") ? href : "/" + href);
         }
     }
 
-    static void reply(KernelEvent event, Map<?, ?> data, OutputStream out) throws Exception {
-        PluginBase.publish(
-                KernelEvent.withCorrelation("capability.result",
-                        KernelEvent.MAPPER.writeValueAsString(data),
-                        "rss-news-tool", event.correlationId(), event.sessionId()),
-                out);
-    }
-
-    static void error(KernelEvent event, Exception e, OutputStream out) throws Exception {
-        PluginBase.publish(
-                KernelEvent.withCorrelation("capability.error",
-                        KernelEvent.MAPPER.writeValueAsString(Map.of(
-                                "error", e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName(),
-                                "source", "rss-news-tool")),
-                        "rss-news-tool", event.correlationId(), event.sessionId()),
-                out);
+    static void reply(KernelEvent event, String type, JsonNode body, OutputStream out) throws Exception {
+        PluginBase.publish(KernelEvent.withCorrelation(type, KernelEvent.MAPPER.writeValueAsString(body),
+                SOURCE, event.correlationId(), event.sessionId()), out);
     }
 }

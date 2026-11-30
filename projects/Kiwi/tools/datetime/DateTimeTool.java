@@ -42,10 +42,10 @@ public class DateTimeTool {
 
             ZoneId zone;
             try {
-                zone = ZoneId.of(tzId);
-            } catch (Exception e) {
-                zone = ZoneId.systemDefault();
-                log("WARN: Unknown timezone '" + tzId + "', defaulting to " + zone.getId());
+                zone = ZoneId.of(tzId.strip());
+            } catch (Exception e) {                  // a wrong zone must not pass as the right time
+                throw new IllegalArgumentException("unknown timezone '" + tzId
+                        + "': use an IANA name such as America/Sao_Paulo, Europe/Lisbon or UTC");
             }
 
             // Format: "date" → YYYY-MM-DD; anything else → full ISO-8601 offset date-time
@@ -67,7 +67,7 @@ public class DateTimeTool {
             log("Responded: " + result);
 
         } catch (Exception e) {
-            String errPayload = KernelEvent.MAPPER.writeValueAsString(Map.of("reason", e.getMessage()));
+            String errPayload = KernelEvent.MAPPER.writeValueAsString(Map.of("reason", String.valueOf(e.getMessage())));
             PluginBase.publish(
                     KernelEvent.withCorrelation("capability.error", errPayload, "tool-datetime",
                             event.correlationId(), event.sessionId()),

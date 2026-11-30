@@ -12,8 +12,10 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * CryptoQuoteTool — Cryptocurrency price quotation tool.
@@ -28,15 +30,14 @@ import java.util.Set;
  */
 public class CryptoQuoteTool {
 
-    static final String PLUGIN_ID = "crypto-quote-tool";
-    static final String SOURCE = PLUGIN_ID;
-
-    static final Set<String> CAPABILITIES = Set.of("tool.crypto.quote");
+    static final String SOURCE = "crypto-quote-tool";
+    /** A ticker as DIA knows it (BTC, USDC, 1INCH, …): it becomes part of the API path. */
+    static final Pattern SYMBOL = Pattern.compile("[A-Z0-9]{1,15}");
 
     // DIA API base URL — free, no API key required
     static final String DIA_QUOTATION_URL = "https://api.diadata.org/v1/quotation/";
 
-    static final HttpClient HTTP = HttpClient.newHttpClient();
+    static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
     // Built-in name-to-symbol mapping for popular cryptocurrencies
     static final Map<String, String> NAME_TO_SYMBOL = Map.ofEntries(
@@ -114,12 +115,15 @@ public class CryptoQuoteTool {
 
             // Resolve the user input to a cryptocurrency symbol
             String symbol = resolveSymbol(query);
+            if (!SYMBOL.matcher(symbol).matches())
+                throw new IllegalArgumentException("'" + query + "' is not a coin symbol or known name. "
+                        + "Use a symbol (BTC, ETH), a pair (BTC/USD) or a name (Solana)");
 
             // Build and send HTTP request to DIA API
-            String url = DIA_QUOTATION_URL + symbol.toUpperCase();
             HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(url))
+                    .uri(URI.create(DIA_QUOTATION_URL + symbol))
                     .header("Accept", "application/json")
+                    .timeout(Duration.ofSeconds(20))
                     .GET()
                     .build();
 
@@ -137,7 +141,7 @@ public class CryptoQuoteTool {
             String name = data.path("Name").asText("N/A");
             double price = data.path("Price").asDouble(-1);
             double priceYesterday = data.path("PriceYesterday").asDouble(-1);
-            double volume = data.path("VolumeYesterdayUSD").asDouble(-1);
+            Double volume = data.path("VolumeYesterdayUSD").isNumber() ? data.path("VolumeYesterdayUSD").asDouble() : null;
             String time = data.path("Time").asText("N/A");
             String blockchain = data.path("Blockchain").asText("N/A");
 
@@ -149,28 +153,27 @@ public class CryptoQuoteTool {
             String change24h = "N/A";
             if (priceYesterday > 0) {
                 double pctChange = ((price - priceYesterday) / priceYesterday) * 100.0;
-                change24h = String.format("%+.2f%%", pctChange);
+                change24h = String.format(java.util.Locale.ROOT, "%+.2f%%", pctChange);
             }
 
             // Human-readable summary
-            String result = String.format(
-                    "%s (%s) | Blockchain: %s | Price: $%,.2f USD | 24h Change: %s | Volume (24h): $%,.2f | Time: %s | Source: diadata.org",
-                    sym, name, blockchain, price, change24h, volume, time
-            );
+            String result = String.format(java.util.Locale.ROOT,
+                    "%s (%s) | Blockchain: %s | Price: $%,.2f USD | 24h Change: %s | Volume (24h): %s | Time: %s | Source: diadata.org",
+                    sym, name, blockchain, price, change24h,
+                    volume == null ? "N/A" : String.format(java.util.Locale.ROOT, "$%,.2f", volume), time);
 
-            // Return both the summary string and structured fields
-            Map<String, Object> resultData = Map.of(
-                    "result", result,
-                    "symbol", sym,
-                    "name", name,
-                    "blockchain", blockchain,
-                    "price", price,
-                    "priceYesterday", priceYesterday,
-                    "change24h", change24h,
-                    "volume24h", volume,
-                    "time", time,
-                    "source", "diadata.org"
-            );
+            // Both the summary string and structured fields (missing values are null)
+            Map<String, Object> resultData = new LinkedHashMap<>();
+            resultData.put("result", result);
+            resultData.put("symbol", sym);
+            resultData.put("name", name);
+            resultData.put("blockchain", blockchain);
+            resultData.put("price", price);
+            resultData.put("priceYesterday", priceYesterday > 0 ? priceYesterday : null);
+            resultData.put("change24h", change24h);
+            resultData.put("volume24h", volume);
+            resultData.put("time", time);
+            resultData.put("source", "diadata.org");
 
             reply(event, resultData, out);
 
@@ -189,10 +192,7 @@ public class CryptoQuoteTool {
      */
     static String resolveSymbol(String query) {
         // Case 1: Currency pair like "BTC/USD" or "eth/usdt"
-        if (query.contains("/")) {
-            String base = query.split("/")[0].trim().toUpperCase();
-            return base;
-        }
+        if (query.contains("/")) return query.split("/")[0].trim().toUpperCase();
 
         // Case 2: Check if it matches a known coin name (case-insensitive)
         String lowerQuery = query.toLowerCase().trim();

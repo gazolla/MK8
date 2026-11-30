@@ -1,0 +1,24 @@
+{
+  "cases": [
+    {
+      "capability": "tool.filesystem.op",
+      "input": {
+        "op": "exists",
+        "path": "kernel/Kernel.java"
+      },
+      "contains": [
+        "\"result\":\"true\""
+      ]
+    },
+    {
+      "capability": "tool.filesystem.op",
+      "input": {
+        "op": "read",
+        "path": "docs/README.md"
+      },
+      "contains": [
+        "MK8 Documentation"
+      ]
+    }
+  ]
+}

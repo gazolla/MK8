@@ -14,17 +14,24 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
+/**
+ * WeatherTool — daily forecast for a city (Open-Meteo, no API key).
+ *
+ * Capability: tool.weather.get {city, date? | startDate?, endDate?}
+ * Dates are YYYY-MM-DD; with none, "today" is today in the city's own time zone.
+ */
 public class WeatherTool {
 
-    static final Set<String> CAPABILITIES = Set.of("tool.weather.get");
-    static final HttpClient HTTP = HttpClient.newHttpClient();
+    static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(20);
 
     public static void main(String[] args) throws Exception {
         PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, WeatherTool::handle);
@@ -51,20 +58,17 @@ public class WeatherTool {
             String startDate = input.has("startDate") ? input.path("startDate").asText(null) : null;
             String endDate = input.has("endDate") ? input.path("endDate").asText(null) : null;
 
-            // Determine effective start and end dates
-            String effectiveStart;
-            String effectiveEnd;
-
+            // Requested dates (validated: they go into the forecast URL); null = today in the city
+            String effectiveStart = null;
+            String effectiveEnd = null;
             if (date != null && !date.isBlank()) {
-                effectiveStart = date;
-                effectiveEnd = date;
+                effectiveStart = isoDate(date, "date");
+                effectiveEnd = effectiveStart;
             } else if (startDate != null && !startDate.isBlank()) {
-                effectiveStart = startDate;
-                effectiveEnd = (endDate != null && !endDate.isBlank()) ? endDate : startDate;
-            } else {
-                String today = LocalDate.now().toString();
-                effectiveStart = today;
-                effectiveEnd = today;
+                effectiveStart = isoDate(startDate, "startDate");
+                effectiveEnd = (endDate != null && !endDate.isBlank()) ? isoDate(endDate, "endDate") : effectiveStart;
+                if (effectiveEnd.compareTo(effectiveStart) < 0)
+                    throw new IllegalArgumentException("endDate " + effectiveEnd + " is before startDate " + effectiveStart);
             }
 
             // Step 1: Geocode city to get lat/lon
@@ -74,6 +78,7 @@ public class WeatherTool {
 
             HttpRequest geoReq = HttpRequest.newBuilder()
                     .uri(URI.create(geoUrl))
+                    .timeout(REQUEST_TIMEOUT)
                     .GET()
                     .build();
 
@@ -95,6 +100,12 @@ public class WeatherTool {
             double lon = location.path("longitude").asDouble();
             String resolvedCity = location.path("name").asText(city);
             String country = location.path("country").asText("");
+            if (effectiveStart == null) {
+                ZoneId zone;
+                try { zone = ZoneId.of(location.path("timezone").asText("")); }
+                catch (Exception e) { zone = ZoneId.systemDefault(); }
+                effectiveStart = effectiveEnd = LocalDate.now(zone).toString();
+            }
 
             // Step 2: Fetch weather forecast from Open-Meteo
             String forecastUrl = "https://api.open-meteo.com/v1/forecast"
@@ -107,12 +118,16 @@ public class WeatherTool {
 
             HttpRequest forecastReq = HttpRequest.newBuilder()
                     .uri(URI.create(forecastUrl))
+                    .timeout(REQUEST_TIMEOUT)
                     .GET()
                     .build();
 
             HttpResponse<String> forecastResp = HTTP.send(forecastReq, HttpResponse.BodyHandlers.ofString());
             if (forecastResp.statusCode() != 200) {
-                error(event, "Forecast API returned HTTP " + forecastResp.statusCode(), out);
+                // Open-Meteo explains a refusal (e.g. a date out of its range) in {"reason": …}
+                String why = "";
+                try { why = KernelEvent.MAPPER.readTree(forecastResp.body()).path("reason").asText(""); } catch (Exception ignored) {}
+                error(event, "Forecast API returned HTTP " + forecastResp.statusCode() + (why.isBlank() ? "" : ": " + why), out);
                 return;
             }
 
@@ -154,6 +169,14 @@ public class WeatherTool {
 
         } catch (Exception e) {
             error(event, e, out);
+        }
+    }
+
+    static String isoDate(String value, String field) {
+        try {
+            return LocalDate.parse(value.strip()).toString();
+        } catch (Exception e) {
+            throw new IllegalArgumentException("'" + field + "' must be a date as YYYY-MM-DD, got '" + value + "'");
         }
     }
 
@@ -205,7 +228,7 @@ public class WeatherTool {
         PluginBase.publish(
                 KernelEvent.withCorrelation("capability.error",
                         KernelEvent.MAPPER.writeValueAsString(
-                                Map.of("error", message != null ? message : "unknown")),
+                                Map.of("reason", message != null ? message : "unknown")),
                         "tool-weather",
                         event.correlationId(), event.sessionId()),
                 out);

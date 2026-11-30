@@ -26,7 +26,8 @@ import java.util.stream.Collectors;
  *     skill files and refs/). This lets agents introspect the real system instead of relying on
  *     hardcoded knowledge — e.g. the coder can read kernel/interceptors/plugin/PluginConfig.java to
  *     learn the actual config API. Reads may use absolute paths (inside the repo) or relative paths
- *     (resolved against the MK8 root, then the Kiwi project root).
+ *     (resolved against the MK8 root, then the Kiwi project root). Runtime state is excluded:
+ *     mind/, data/ (except data/proposals/), logs/, scratch/, .git and .env files.
  *   - WRITES/deletes remain sandboxed to workspace/ (path traversal blocked).
  *
  * Workspace per agent: a caller listed in this plugin's {@code workspace.isolated} (e.g. the
@@ -329,11 +330,12 @@ public class FileSystemTool {
             target = resolveReadable(pathStr);
         }
         if (!Files.isDirectory(target)) throw new IOException("Not a directory: " + pathStr);
-        List<String> entries = Files.list(target)
-                .map(p -> p.getFileName().toString() + (Files.isDirectory(p) ? "/" : ""))
-                .sorted()
-                .collect(Collectors.toList());
-        return KernelEvent.MAPPER.writeValueAsString(entries);
+        try (var st = Files.list(target)) {
+            List<String> entries = st.map(p -> p.getFileName().toString() + (Files.isDirectory(p) ? "/" : ""))
+                    .sorted()
+                    .collect(Collectors.toList());
+            return KernelEvent.MAPPER.writeValueAsString(entries);
+        }
     }
 
     static String opExists(String pathStr) throws IOException {
@@ -381,18 +383,37 @@ public class FileSystemTool {
         Path p = Path.of(pathStr);
         if (p.isAbsolute()) {
             Path n = p.normalize();
-            if (n.startsWith(MK8_ROOT)) return n;
+            if (n.startsWith(MK8_ROOT)) return requireNotPrivate(n, pathStr);
             throw new SecurityException("Read blocked outside MK8 root: " + pathStr);
         }
 
         for (Path base : new Path[]{ MK8_ROOT, PROJECT_ROOT }) {
             Path r = base.resolve(pathStr).normalize();
-            if (r.startsWith(MK8_ROOT) && Files.exists(r)) return r;
+            if (r.startsWith(MK8_ROOT) && Files.exists(r)) return requireNotPrivate(r, pathStr);
         }
         // Not found under either root — return an MK8-root resolution so opRead raises a clear error.
         Path r = MK8_ROOT.resolve(pathStr).normalize();
         if (!r.startsWith(MK8_ROOT)) throw new SecurityException("Path traversal blocked: " + pathStr);
-        return r;
+        return requireNotPrivate(r, pathStr);
+    }
+
+    /**
+     * Runtime state inside the repository is not readable through this tool, whoever asks: the
+     * identity files (mind/ — owned by context.*), data/ (sessions, budget, approvals, MCP server
+     * config), logs/, the agents' scratches, .git and .env files. data/proposals/ stays readable:
+     * the assistant and the steward show the owner a proposal's diff.
+     */
+    static Path requireNotPrivate(Path abs, String pathStr) {
+        Path rel = MK8_ROOT.relativize(abs);
+        for (int i = 0; i < rel.getNameCount(); i++) {
+            String s = rel.getName(i).toString();
+            boolean proposals = s.equals("data") && i + 1 < rel.getNameCount() && rel.getName(i + 1).toString().equals("proposals");
+            if ((s.equals("data") && !proposals) || s.equals("mind") || s.equals("logs") || s.equals("scratch")
+                    || s.equals(".git") || s.startsWith(".env"))
+                throw new SecurityException("Read blocked: " + pathStr + " is private runtime state ("
+                        + s + "/); identity files are read through context.*");
+        }
+        return abs;
     }
 
     /** Resolves a path strictly within WORKSPACE — used for write and delete. */

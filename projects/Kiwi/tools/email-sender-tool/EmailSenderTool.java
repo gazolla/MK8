@@ -8,20 +8,34 @@
 //SOURCES ../../../../kernel/interceptors/plugin/PluginConfig.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginBase.java
 //SOURCES ../../helpers/SecretClient.java
+//SOURCES ../../helpers/Workspace.java
 
 import com.fasterxml.jackson.databind.JsonNode;
+import jakarta.activation.DataHandler;
+import jakarta.activation.FileDataSource;
 import jakarta.mail.*;
 import jakarta.mail.internet.*;
-import jakarta.activation.*;
-import java.io.File;
 import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.Properties;
 
+/**
+ * EmailSenderTool — sends one email over SMTP (Gmail by default), with an optional attachment.
+ *
+ * Capability: tool.email.send {to, subject, body, attachment?}
+ *   (the former Portuguese names emaildestino / titulo / msg / anexo are still accepted)
+ *
+ * Safety: exactly one recipient; the attachment must be a file inside workspace/ (no other file of
+ * the machine can be mailed out); the sender address and its app password come from the vault
+ * (EMAIL_SMTP_USERNAME, EMAIL_SMTP_PASSWORD), so no personal address lives in plugin.json.
+ */
 public class EmailSenderTool {
 
     static final String EVT_TRIGGER = "capability.tool.email.send";
-    static final String SOURCE_ID = "email-sender-tool";
+    static final String SOURCE_ID   = "email-sender-tool";
+    static final String TIMEOUT_MS  = "20000";
     static PluginConfig config;
 
     public static void main(String[] args) throws Exception {
@@ -38,32 +52,27 @@ public class EmailSenderTool {
             JsonNode input = KernelEvent.MAPPER.readTree(event.payload()).path("input");
             JsonNode cfg = config.raw().path("config");
 
-            String emaildestino = input.path("emaildestino").asText();
-            String titulo = input.path("titulo").asText();
-            String msg = input.path("msg").asText();
-            String anexo = input.path("anexo").asText("");
+            InternetAddress to = recipient(field(input, "to", "emaildestino"));
+            String subject = field(input, "subject", "titulo");
+            String body = field(input, "body", "msg");
+            String attachment = field(input, "attachment", "anexo");
+            Path file = attachment.isBlank() ? null : attachmentPath(attachment);
 
-            String host = cfg.path("mail.smtp.host").asText("smtp.gmail.com");
-            int port = cfg.path("mail.smtp.port").asInt(587);
-            String username = cfg.path("mail.smtp.username").asText("");
+            String username = SecretClient.get("EMAIL_SMTP_USERNAME");
             String password = SecretClient.get("EMAIL_SMTP_PASSWORD");
-
-            if (password == null || password.isBlank()) {
-                PluginBase.publish(KernelEvent.withCorrelation(
-                    "capability.error",
-                    KernelEvent.MAPPER.writeValueAsString(Map.of(
-                        "reason", "Secret EMAIL_SMTP_PASSWORD não configurada. Por favor, forneça a senha de app SMTP via vault."
-                    )),
-                    SOURCE_ID, event.correlationId(), event.sessionId()
-                ), out);
-                return;
-            }
+            if (username == null || username.isBlank() || password == null || password.isBlank())
+                throw new IllegalStateException("secret " + (username == null || username.isBlank()
+                        ? "EMAIL_SMTP_USERNAME" : "EMAIL_SMTP_PASSWORD")
+                        + " is not set: provide the sender address and its SMTP app password via the vault");
 
             Properties props = new Properties();
             props.put("mail.smtp.auth", "true");
             props.put("mail.smtp.starttls.enable", "true");
-            props.put("mail.smtp.host", host);
-            props.put("mail.smtp.port", String.valueOf(port));
+            props.put("mail.smtp.host", cfg.path("mail.smtp.host").asText("smtp.gmail.com"));
+            props.put("mail.smtp.port", cfg.path("mail.smtp.port").asText("587"));
+            props.put("mail.smtp.connectiontimeout", TIMEOUT_MS);
+            props.put("mail.smtp.timeout", TIMEOUT_MS);
+            props.put("mail.smtp.writetimeout", TIMEOUT_MS);
 
             Session session = Session.getInstance(props, new Authenticator() {
                 @Override
@@ -72,50 +81,63 @@ public class EmailSenderTool {
                 }
             });
 
-            Message message = new MimeMessage(session);
+            MimeMessage message = new MimeMessage(session);
             message.setFrom(new InternetAddress(username));
-            message.setRecipients(Message.RecipientType.TO, InternetAddress.parse(emaildestino));
-            message.setSubject(titulo);
+            message.setRecipient(Message.RecipientType.TO, to);
+            message.setSubject(subject, "UTF-8");
 
-            if (anexo.isBlank()) {
-                message.setText(msg);
+            if (file == null) {
+                message.setText(body, "UTF-8");
             } else {
                 MimeMultipart multipart = new MimeMultipart();
-
-                MimeBodyPart messageBodyPart = new MimeBodyPart();
-                messageBodyPart.setText(msg);
-                multipart.addBodyPart(messageBodyPart);
-
-                File file = new File(anexo);
-                if (file.exists()) {
-                    MimeBodyPart attachmentPart = new MimeBodyPart();
-                    DataSource source = new FileDataSource(file);
-                    attachmentPart.setDataHandler(new DataHandler(source));
-                    attachmentPart.setFileName(file.getName());
-                    multipart.addBodyPart(attachmentPart);
-                }
-
+                MimeBodyPart text = new MimeBodyPart();
+                text.setText(body, "UTF-8");
+                multipart.addBodyPart(text);
+                MimeBodyPart part = new MimeBodyPart();
+                part.setDataHandler(new DataHandler(new FileDataSource(file.toFile())));
+                part.setFileName(file.getFileName().toString());
+                multipart.addBodyPart(part);
                 message.setContent(multipart);
             }
 
             Transport.send(message);
-
-            PluginBase.publish(KernelEvent.withCorrelation(
-                "capability.result",
-                KernelEvent.MAPPER.writeValueAsString(Map.of(
-                    "result", "Email enviado com sucesso para " + emaildestino
-                )),
-                SOURCE_ID, event.correlationId(), event.sessionId()
-            ), out);
+            reply(event, "capability.result", Map.of("result", "Email sent to " + to.getAddress()
+                    + (file == null ? "" : " with attachment " + file.getFileName())), out);
 
         } catch (Exception e) {
-            PluginBase.publish(KernelEvent.withCorrelation(
-                "capability.error",
-                KernelEvent.MAPPER.writeValueAsString(Map.of(
-                    "reason", "Erro ao enviar email: " + e.getMessage()
-                )),
-                SOURCE_ID, event.correlationId(), event.sessionId()
-            ), out);
+            reply(event, "capability.error", Map.of("reason", "email not sent: " + e.getMessage()), out);
         }
+    }
+
+    /** The value of {@code name}, or of its former Portuguese name. */
+    static String field(JsonNode input, String name, String legacy) {
+        return input.path(name).asText(input.path(legacy).asText("")).strip();
+    }
+
+    /** Exactly one, syntactically valid address. */
+    static InternetAddress recipient(String to) throws AddressException {
+        if (to.isBlank()) throw new IllegalArgumentException("'to' is required");
+        InternetAddress[] all = InternetAddress.parse(to, true);
+        if (all.length != 1) throw new IllegalArgumentException("exactly one recipient is allowed, got " + all.length);
+        all[0].validate();
+        return all[0];
+    }
+
+    /** An existing regular file inside workspace/ ("workspace/" prefix optional). */
+    static Path attachmentPath(String attachment) throws java.io.IOException {
+        String rel = attachment.replace('\\', '/');
+        if (rel.startsWith("workspace/")) rel = rel.substring("workspace/".length());
+        Path p = Workspace.ROOT.resolve(rel).normalize();
+        if (!p.startsWith(Workspace.ROOT))
+            throw new SecurityException("the attachment must be a file inside workspace/: " + attachment);
+        if (!Files.isRegularFile(p)) throw new IllegalArgumentException("attachment not found in workspace/: " + attachment);
+        if (!p.toRealPath().startsWith(Workspace.ROOT.toRealPath()))          // a link out of the workspace
+            throw new SecurityException("the attachment must be a file inside workspace/: " + attachment);
+        return p;
+    }
+
+    static void reply(KernelEvent event, String type, Map<String, ?> body, OutputStream out) throws Exception {
+        PluginBase.publish(KernelEvent.withCorrelation(type, KernelEvent.MAPPER.writeValueAsString(body),
+                SOURCE_ID, event.correlationId(), event.sessionId()), out);
     }
 }

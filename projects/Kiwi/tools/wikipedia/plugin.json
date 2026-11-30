@@ -1,7 +1,7 @@
 {
   "id": "tool-wikipedia",
   "type": "tool",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Fetches introductory extracts from Wikipedia articles. No API key required.",
   "lifecycle": { "mode": "on-demand", "idleTimeoutSeconds": 300 },
 
@@ -9,7 +9,7 @@
     {
       "name": "tool.wikipedia.lookup",
       "description": "Fetches introductory extract from a Wikipedia article.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "triggerEvent": "capability.tool.wikipedia.lookup",
       "replyEvent": "capability.result",
       "inputSchema": {
@@ -17,7 +17,7 @@
         "optional": ["lang"],
         "properties": {
           "query": { "type": "string" },
-          "lang":  { "type": "string", "description": "Wikipedia language code, default 'en'" }
+          "lang":  { "type": "string", "description": "Wikipedia language code (en, pt, es, …), default 'en'" }
         }
       },
       "outputSchema": {

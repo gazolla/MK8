@@ -1,0 +1,14 @@
+{
+  "cases": [
+    {
+      "capability": "tool.rss.fetch",
+      "input": {
+        "url": "https://hnrss.org/frontpage"
+      },
+      "contains": [
+        "\"rssSupported\":true"
+      ],
+      "timeoutSec": 80
+    }
+  ]
+}

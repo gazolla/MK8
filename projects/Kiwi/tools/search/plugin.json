@@ -1,15 +1,15 @@
 {
   "id": "tool-search",
   "type": "tool",
-  "version": "1.0.0",
-  "description": "Performs web searches via the Brave Search API. Requires BRAVE_API_KEY env var.",
+  "version": "1.1.0",
+  "description": "Web, image and news search via the Brave Search API. Needs the secret BRAVE_API_KEY (vault, or an environment variable).",
   "lifecycle": { "mode": "on-demand", "idleTimeoutSeconds": 300 },
 
   "capabilities": [
     {
       "name": "tool.search.query",
       "description": "Searches the web using Brave. type=web (default): title+URL+description. type=images: returns direct image URLs ready to download. type=news: returns recent articles with source and date.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "triggerEvent": "capability.tool.search.query",
       "replyEvent": "capability.result",
       "inputSchema": {
@@ -18,7 +18,7 @@
         "properties": {
           "query": { "type": "string" },
           "type":  { "type": "string", "enum": ["web", "images", "news"], "default": "web" },
-          "count": { "type": "integer", "default": 5 }
+          "count": { "type": "integer", "default": 5, "description": "Number of results, 1 to 20" }
         }
       },
       "outputSchema": {

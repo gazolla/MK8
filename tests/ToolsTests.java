@@ -1,0 +1,202 @@
+///usr/bin/env jbang "$0" "$@" ; exit $?
+//JAVA 21+
+//SOURCES ../projects/Kiwi/system/plugin-installer/PluginInstallerTool.java
+//SOURCES ../projects/Kiwi/tools/filesystem/FileSystemTool.java
+//SOURCES ../projects/Kiwi/tools/email-sender-tool/EmailSenderTool.java
+//SOURCES ../projects/Kiwi/tools/wikipedia/WikipediaTool.java
+//SOURCES ../projects/Kiwi/tools/rss-news-tool/RssNewsTool.java
+//SOURCES ../projects/Kiwi/tools/datetime/DateTimeTool.java
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.io.ByteArrayOutputStream;
+import java.net.InetAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+/**
+ * ToolsTests — the tools of projects/Kiwi/tools/:
+ *   1. contract: each tool is a JBang script tied to its plugin.json — the launch file exists and
+ *      carries the JBang header, every //SOURCES resolves, every capability's triggerEvent is the
+ *      event the code handles and is subscribed, every inputSchema field is read by the code, and
+ *      the plugin registers and bids like the others;
+ *   2. guards: public-internet-only URLs, the filesystem's private areas, the email attachment and
+ *      recipient, the Wikipedia language, the RSS charset, the datetime zone;
+ *   3. regression: each tool's regression.json run by the installer's own gate on an isolated
+ *      kernel (copied to tools/_tt-<name>/). These cases reach public APIs; --offline skips them.
+ *
+ * Run from the repository root:   jbang tests/ToolsTests.java [--offline]
+ */
+public class ToolsTests {
+
+    static final Path ROOT  = Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize();
+    static final Path TOOLS = ROOT.resolve("projects/Kiwi/tools");
+    static int passed = 0, failed = 0, skipped = 0;
+
+    public static void main(String[] args) throws Exception {
+        List<Path> tools;
+        try (Stream<Path> s = Files.list(TOOLS)) {
+            tools = s.filter(p -> Files.isRegularFile(p.resolve("plugin.json")))
+                    .filter(p -> !p.getFileName().toString().startsWith("_")).sorted().toList();
+        }
+        for (Path t : tools) test("contract: " + t.getFileName(), () -> contract(t));
+
+        test("net: localhost, private, link-local and metadata addresses are refused", ToolsTests::netGuard);
+        test("filesystem: runtime state is not readable, the repository is",           ToolsTests::filesystemPrivate);
+        test("email: attachment only from workspace/, exactly one recipient",          ToolsTests::emailGuards);
+        test("wikipedia: lang must be a language code (it is part of the host)",       ToolsTests::wikipediaLang);
+        test("rss: decodes the charset the server or the XML declares",                ToolsTests::rssCharset);
+        test("datetime: an unknown zone is an error, not the host's time",            ToolsTests::datetimeZone);
+
+        if (List.of(args).contains("--offline")) { skipped++; System.out.println("  SKIP  regression suites (--offline)"); }
+        else for (Path t : tools) regression(t);
+
+        System.out.println("\n" + passed + " passed, " + failed + " failed, " + skipped + " skipped");
+        System.exit(failed == 0 ? 0 : 1);
+    }
+
+    // ── 1. Code ↔ plugin.json ─────────────────────────────────────────────────
+
+    static final Pattern SOURCES = Pattern.compile("(?m)^//SOURCES\\s+(\\S+)");
+
+    static void contract(Path dir) throws Exception {
+        JsonNode pj = KernelEvent.MAPPER.readTree(Files.readString(dir.resolve("plugin.json")));
+        PluginInstallerTool.parseAndValidatePluginJson(pj.toString());
+        List<String> problems = new ArrayList<>();
+        String java = null;
+        for (JsonNode c : pj.path("launch").path("command")) if (c.asText().endsWith(".java")) java = c.asText();
+        if (java == null || !Files.isRegularFile(dir.resolve(java))) throw new AssertionError("launch.command names no .java file of the folder: " + java);
+        String src = Files.readString(dir.resolve(java));
+        if (!src.startsWith("///usr/bin/env jbang")) problems.add(java + " lacks the JBang header");
+        var m = SOURCES.matcher(src);
+        while (m.find()) if (!Files.isRegularFile(dir.resolve(m.group(1)).normalize())) problems.add("//SOURCES not found: " + m.group(1));
+        if (pj.path("description").asText("").isBlank()) problems.add("no description");
+        Set<String> subs = texts(pj.path("subscribes")), pubs = texts(pj.path("publishes"));
+        if (!subs.contains("capability.bid.request")) problems.add("does not subscribe capability.bid.request");
+        for (String e : List.of("capability.register", "capability.result", "capability.error"))
+            if (!pubs.contains(e)) problems.add("does not publish " + e);
+        for (JsonNode cap : pj.path("capabilities")) {
+            String name = cap.path("name").asText(), trigger = cap.path("triggerEvent").asText();
+            if (!src.contains("\"" + trigger + "\"")) problems.add(name + ": the code never handles " + trigger);
+            if (!subs.contains(trigger)) problems.add(name + ": " + trigger + " is not subscribed");
+            if (cap.path("description").asText("").isBlank()) problems.add(name + ": no description");
+            cap.path("inputSchema").path("properties").fieldNames().forEachRemaining(f -> {
+                if (!src.contains("\"" + f + "\"")) problems.add(name + ": input field " + f + " is never read");
+            });
+        }
+        if (!problems.isEmpty()) throw new AssertionError(String.join("; ", problems));
+    }
+
+    static Set<String> texts(JsonNode a) { Set<String> s = new HashSet<>(); a.forEach(n -> s.add(n.asText())); return s; }
+
+    // ── 2. Guards ─────────────────────────────────────────────────────────────
+
+    static void netGuard() throws Exception {
+        for (String ip : List.of("127.0.0.1", "10.1.2.3", "192.168.0.1", "172.16.5.5", "169.254.169.254",
+                "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1"))
+            check(!Net.isPublic(InetAddress.getByName(ip)), ip + " counted as public");
+        check(Net.isPublic(InetAddress.getByName("93.184.215.14")), "a public address was refused");
+        for (String url : List.of("http://localhost:8080/", "http://127.0.0.1/", "http://169.254.169.254/latest/meta-data/"))
+            expect(SecurityException.class, () -> Net.requirePublic(URI.create(url)), url);
+        expect(IllegalArgumentException.class, () -> Net.requirePublic(URI.create("file:///etc/passwd")), "file: URL");
+    }
+
+    static void filesystemPrivate() throws Exception {
+        for (String p : List.of("projects/Kiwi/mind/User.md", "mind/Goal.md", "projects/Kiwi/data/budget.json",
+                "data/mcp.json", "projects/Kiwi/logs/system.log", "scratch/steward/x.md", ".git/config", ".env",
+                ROOT.resolve("projects/Kiwi/data/approvals.json").toString()))
+            expect(SecurityException.class, () -> FileSystemTool.resolveReadable(p), p);
+        check(Files.isRegularFile(FileSystemTool.resolveReadable("kernel/Kernel.java")), "kernel/Kernel.java not readable");
+        FileSystemTool.resolveReadable("projects/Kiwi/data/proposals/p-1/diff.txt");     // allowed (shown to the owner)
+        expect(SecurityException.class, () -> FileSystemTool.resolveReadable("../../outside.txt"), "traversal");
+    }
+
+    static void emailGuards() throws Exception {
+        expect(SecurityException.class, () -> EmailSenderTool.attachmentPath("../README.md"), "../README.md");
+        expect(SecurityException.class, () -> EmailSenderTool.attachmentPath(ROOT.resolve("README.md").toString()), "absolute path");
+        expect(IllegalArgumentException.class, () -> EmailSenderTool.attachmentPath("workspace/__no_such_file__.pdf"), "missing file");
+        expect(IllegalArgumentException.class, () -> EmailSenderTool.recipient("a@example.com, b@example.com"), "two recipients");
+        expect(IllegalArgumentException.class, () -> EmailSenderTool.recipient(""), "no recipient");
+        expect(Exception.class, () -> EmailSenderTool.recipient("not an address"), "invalid address");
+        check(EmailSenderTool.recipient("a@example.com").getAddress().equals("a@example.com"), "valid address refused");
+        check(EmailSenderTool.field(KernelEvent.MAPPER.readTree("{\"emaildestino\":\"x@example.com\"}"), "to", "emaildestino")
+                .equals("x@example.com"), "the former field name is not accepted");
+    }
+
+    static void wikipediaLang() {
+        for (String ok : List.of("en", "pt", "zh-yue", "simple")) check(WikipediaTool.LANG.matcher(ok).matches(), ok + " refused");
+        for (String bad : List.of("attacker.example/#", "en.evil", "", "EN ", "127.0.0.1"))
+            check(!WikipediaTool.LANG.matcher(bad).matches(), "'" + bad + "' accepted");
+    }
+
+    static void rssCharset() {
+        String xml = "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><rss><channel><item><title>Notícia São Paulo</title></item></channel></rss>";
+        byte[] latin1 = xml.getBytes(StandardCharsets.ISO_8859_1);
+        check(RssNewsTool.decode(latin1, "application/rss+xml").contains("Notícia São Paulo"), "XML declaration ignored");
+        check(RssNewsTool.decode(latin1, "text/xml; charset=ISO-8859-1").contains("São"), "Content-Type charset ignored");
+        byte[] utf8Bom = ("﻿" + xml.replace("ISO-8859-1", "UTF-8")).getBytes(StandardCharsets.UTF_8);
+        String s = RssNewsTool.decode(utf8Bom, "");
+        check(s.startsWith("<?xml") && s.contains("São"), "UTF-8 with BOM");
+    }
+
+    static void datetimeZone() throws Exception {
+        check(answer(DateTimeTool::handle, "tool.datetime.now", "{\"timezone\":\"Sao Paulo\"}").contains("capability.error"),
+                "an unknown zone was answered");
+        check(answer(DateTimeTool::handle, "tool.datetime.now", "{\"timezone\":\"Asia/Tokyo\"}").contains("+09:00"),
+                "Asia/Tokyo not answered");
+    }
+
+    interface Handler { void handle(String json, java.io.OutputStream out) throws Exception; }
+
+    static String answer(Handler h, String capability, String input) throws Exception {
+        String payload = "{\"name\":\"" + capability + "\",\"input\":" + input + "}";
+        String json = KernelEvent.MAPPER.writeValueAsString(KernelEvent.withCorrelation(
+                "capability." + capability, payload, "test", "corr-1", null));
+        var out = new ByteArrayOutputStream();
+        h.handle(json, out);
+        return out.toString(StandardCharsets.UTF_8);
+    }
+
+    // ── 3. Regression suites through the installer's gate ─────────────────────
+
+    static void regression(Path tool) {
+        String name = tool.getFileName().toString();
+        Path dest = TOOLS.resolve("_tt-" + name);
+        try {
+            var cases = PluginInstallerTool.loadSuite(tool);
+            if (cases.isEmpty()) { skipped++; System.out.println("  SKIP  regression: " + name + " (no regression.json)"); return; }
+            JsonNode pj = KernelEvent.MAPPER.readTree(Files.readString(tool.resolve("plugin.json")));
+            String javaFile = null;
+            for (var c : pj.path("launch").path("command")) if (c.asText().endsWith(".java")) javaFile = c.asText();
+            PluginInstallerTool.deleteDirectory(dest);
+            PluginInstallerTool.copyDir(tool, dest);
+            PluginInstallerTool.prebuild(dest, javaFile, null);
+            pass("regression: " + name + " — " + PluginInstallerTool.smokeGate(ROOT, dest, pj, null, cases, cases.size(), null));
+        } catch (Throwable t) {
+            failed++; System.out.println("  FAIL  regression: " + name + " → " + t.getMessage());
+        } finally {
+            try { PluginInstallerTool.deleteDirectory(dest); } catch (Exception ignored) {}
+        }
+    }
+
+    // ── helpers ───────────────────────────────────────────────────────────────
+
+    interface Body { void run() throws Exception; }
+
+    static void test(String name, Body b) {
+        try { b.run(); pass(name); }
+        catch (Throwable t) { failed++; System.out.println("  FAIL  " + name + " → " + t.getMessage()); }
+    }
+
+    static void expect(Class<? extends Throwable> type, Body b, String what) {
+        try { b.run(); }
+        catch (Throwable t) { if (type.isInstance(t)) return; throw new AssertionError(what + ": expected " + type.getSimpleName() + ", got " + t); }
+        throw new AssertionError(what + ": expected " + type.getSimpleName() + ", nothing thrown");
+    }
+
+    static void check(boolean ok, String why) { if (!ok) throw new AssertionError(why); }
+    static void pass(String what) { passed++; System.out.println("  PASS  " + what); }
+}

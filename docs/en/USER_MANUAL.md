@@ -178,7 +178,11 @@ in the same conversation when ready, so you can ask follow-up questions about it
 ## 8. Files and the workspace
 
 - Everything agents write goes to **`projects/Kiwi/workspace/`** — they cannot write anywhere
-  else (they can *read* the whole repository, to understand the system).
+  else. They can *read* the repository, to understand the system, but not Kiwi's private state:
+  `mind/`, `data/` (except a proposal's diff), `logs/`, the drafts in `scratch/` and `.env` files.
+- An e-mail can only attach a file from the workspace, and goes to exactly one recipient.
+- Tools that open a URL (browser, RSS) reach only the public internet — never `localhost` or your
+  local network.
 - In Telegram, files produced during your request are sent to you; in the console the path is
   printed.
 - The **steward** never writes your workspace directly: its files go to its own draft folder,
@@ -191,6 +195,10 @@ When a tool needs a secret (an SMTP password, an API key), Kiwi asks for it with
 message is the secret**: it goes straight to the encrypted vault (`~/.kiwi/secrets.enc`,
 AES-256-GCM), is deleted from the chat when possible, and is **never shown to the LLM**. Send
 `/cancel` to give up. Afterwards the assistant retries what needed it.
+
+The e-mail tool asks for two secrets the first time: `EMAIL_SMTP_USERNAME` (the sender address)
+and `EMAIL_SMTP_PASSWORD` (its app password). Web search takes `BRAVE_API_KEY` from the
+environment or, if it is not set there, from the vault.
 
 ## 10. Long-term goals and the steward
 
@@ -338,11 +346,12 @@ Back up `mind/`, `data/` and `~/.kiwi/` to keep Kiwi's memory.
 | Variable | Purpose |
 |---|---|
 | `OPENROUTER_API_KEY` (or another provider's) | LLM access |
-| `BRAVE_API_KEY` | Web search |
+| `BRAVE_API_KEY` | Web search (or keep it in the vault, [section 9](#9-secrets-api-keys-passwords)) |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_ALLOWED_USERS` | Telegram channel / who may use it |
 | `MK8_SOCKET` | Kernel socket (default `/tmp/mk8/kernel.sock`; `C:\tmp\mk8\kernel.sock` on Windows) |
 | `MK8_DASHBOARD_HOST` / `MK8_DASHBOARD_PORT` | Dashboard address (default `127.0.0.1:8080`) |
 | `MK8_HEARTBEAT_SECONDS` | Steward cycle interval (default 3600, minimum 10) |
+| `MK8_NET_ALLOW_PRIVATE` | `true` lets the browser and RSS tools reach `localhost` and private networks (testing against a local server only) |
 | `MK8_MIND_DIR`, `MK8_WORKFLOW_DB`, `MK8_BUDGET_FILE`, `MK8_MCP_CONFIG`, `MK8_WORKSPACE_DIR`, `MK8_SCRATCH_DIR` | Move Kiwi's files (useful for a test instance) |
 
 ## 19. Troubleshooting

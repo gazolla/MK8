@@ -5,6 +5,7 @@
 //SOURCES ../../../../kernel/KernelEvent.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginConfig.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginBase.java
+//SOURCES ../../helpers/SecretClient.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.OutputStream;
@@ -14,18 +15,20 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Map;
 
 /**
  * SearchTool — web, image and news search via the Brave Search API.
  *
- * Requires env var: BRAVE_API_KEY
+ * Requires the secret BRAVE_API_KEY: the environment variable of that name, else the vault.
  * Trigger event: capability.tool.search.query
  * Input:  {"name": "tool.search.query", "input": {"query": "...", "type": "web|images|news", "count": 5}}
  *
  * type=web    → numbered list of title, URL, description (default)
  * type=images → numbered list of title, direct image URL, page URL
  * type=news   → numbered list of title, URL, source, age, description
+ * count is kept within 1..20 (Brave's limit).
  */
 public class SearchTool {
 
@@ -33,7 +36,8 @@ public class SearchTool {
     static final String BRAVE_IMAGES = "https://api.search.brave.com/res/v1/images/search";
     static final String BRAVE_NEWS   = "https://api.search.brave.com/res/v1/news/search";
 
-    static final HttpClient HTTP = HttpClient.newHttpClient();
+    static final int MAX_COUNT = 20;
+    static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
     public static void main(String[] args) throws Exception {
         System.out.println("[TOOL-SEARCH] Starting...");
@@ -46,9 +50,9 @@ public class SearchTool {
         if (!"capability.tool.search.query".equals(event.type())) return;
 
         try {
-            String apiKey = System.getenv("BRAVE_API_KEY");
+            String apiKey = apiKey();
             if (apiKey == null || apiKey.isBlank())
-                throw new IllegalStateException("BRAVE_API_KEY environment variable is not set");
+                throw new IllegalStateException("BRAVE_API_KEY is not configured: ask the owner to provide it (it is kept in the vault)");
 
             JsonNode payload = KernelEvent.MAPPER.readTree(event.payload());
             JsonNode input   = payload.has("input") ? payload.get("input") : KernelEvent.MAPPER.createObjectNode();
@@ -61,6 +65,7 @@ public class SearchTool {
                          : payload.has("count") ? payload.get("count").asInt(5) : 5;
 
             if (query.isBlank()) throw new IllegalArgumentException("query must not be empty");
+            count = Math.clamp(count, 1, MAX_COUNT);
 
             String endpoint = switch (type) {
                 case "images" -> BRAVE_IMAGES;
@@ -75,6 +80,7 @@ public class SearchTool {
                     .uri(URI.create(url))
                     .header("Accept", "application/json")
                     .header("X-Subscription-Token", apiKey)
+                    .timeout(Duration.ofSeconds(20))
                     .GET()
                     .build();
 
@@ -84,6 +90,7 @@ public class SearchTool {
                 throw new RuntimeException("Brave API returned HTTP " + response.statusCode());
 
             JsonNode body = KernelEvent.MAPPER.readTree(response.body());
+            JsonNode results = "images".equals(type) || "news".equals(type) ? body.path("results") : body.path("web").path("results");
             String formatted = switch (type) {
                 case "images" -> formatImages(body);
                 case "news"   -> formatNews(body);
@@ -95,16 +102,22 @@ public class SearchTool {
                             KernelEvent.MAPPER.writeValueAsString(Map.of("result", formatted)),
                             "tool-search", event.correlationId(), event.sessionId()),
                     out);
-            log("Search [" + type + "]: \"" + query + "\" → " + count + " results", out);
+            log("Search [" + type + "]: \"" + query + "\" → " + results.size() + " of " + count + " results", out);
 
         } catch (Exception e) {
             PluginBase.publish(
                     KernelEvent.withCorrelation("capability.error",
-                            KernelEvent.MAPPER.writeValueAsString(Map.of("reason", e.getMessage())),
+                            KernelEvent.MAPPER.writeValueAsString(Map.of("reason", String.valueOf(e.getMessage()))),
                             "tool-search", event.correlationId(), event.sessionId()),
                     out);
             log("ERROR: " + e.getMessage(), out);
         }
+    }
+
+    /** An environment variable (no round trip), else the vault — where the owner provides keys. */
+    static String apiKey() {
+        String k = System.getenv("BRAVE_API_KEY");
+        return k != null && !k.isBlank() ? k : SecretClient.get("BRAVE_API_KEY");
     }
 
     // ── Formatters ────────────────────────────────────────────────────────────

@@ -1,7 +1,8 @@
 {
   "id" : "tool-datetime",
   "type" : "tool",
-  "version" : "1.0.0",
+  "version" : "1.1.0",
+  "description" : "Current date and time in any IANA time zone (ISO-8601, or the date only).",
   "launch" : {
     "name" : "DateTime",
     "command" : [ "jbang", "DateTimeTool.java" ],
@@ -16,7 +17,7 @@
   "subscribes" : [ "capability.tool.datetime.now", "capability.bid.request" ],
   "capabilities" : [ {
     "name" : "tool.datetime.now",
-    "version" : "1.0.0",
+    "version" : "1.1.0",
     "description" : "Returns the current ISO-8601 date and time, or just the date.",
     "tags" : [ "tool", "datetime" ],
     "triggerEvent" : "capability.tool.datetime.now",
@@ -27,7 +28,7 @@
       "properties" : {
         "timezone" : {
           "type" : "string",
-          "description" : "IANA timezone name, default is the host system timezone"
+          "description" : "IANA timezone name (e.g. America/Sao_Paulo); default is the host system timezone; an unknown name is an error"
         },
         "format" : {
           "type" : "string",

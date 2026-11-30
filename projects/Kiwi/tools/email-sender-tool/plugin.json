@@ -1,53 +1,66 @@
 {
   "id" : "email-sender-tool",
   "type" : "tool",
-  "version" : "1.0.0",
-  "description" : "Ferramenta de envio de emails via SMTP do Gmail com suporte a anexos",
+  "version" : "1.1.0",
+  "description" : "Sends one email over SMTP (Gmail by default) with an optional attachment from workspace/. Sender address and app password come from the vault.",
   "lifecycle" : {
     "mode" : "on-demand",
     "idleTimeoutSeconds" : 300
   },
   "capabilities" : [ {
     "name" : "tool.email.send",
-    "description" : "Envia um email com anexo opcional",
+    "description" : "Sends an email to exactly one recipient. attachment: optional path of a file inside workspace/ (no other file can be attached).",
+    "version" : "1.1.0",
     "triggerEvent" : "capability.tool.email.send",
+    "replyEvent" : "capability.result",
     "inputSchema" : {
       "type" : "object",
-      "required" : [ "emaildestino", "titulo", "msg" ],
+      "required" : [ "to", "subject", "body" ],
       "properties" : {
-        "emaildestino" : {
+        "to" : {
           "type" : "string",
-          "description" : "Email do destinatário"
+          "description" : "Recipient email address (one)"
         },
-        "titulo" : {
+        "subject" : {
           "type" : "string",
-          "description" : "Assunto do email"
+          "description" : "Email subject"
         },
-        "msg" : {
+        "body" : {
           "type" : "string",
-          "description" : "Corpo da mensagem"
+          "description" : "Message body (plain text)"
         },
-        "anexo" : {
+        "attachment" : {
           "type" : "string",
-          "description" : "Caminho opcional para arquivo anexo no workspace"
+          "description" : "Optional file inside workspace/ to attach, e.g. workspace/report.pdf"
         }
       }
-    }
+    },
+    "outputSchema" : {
+      "properties" : {
+        "result" : { "type" : "string" }
+      }
+    },
+    "exclusive" : false,
+    "bidWeight" : 1.0,
+    "tags" : [ "tool", "email", "smtp" ]
   } ],
-  "subscribes" : [ "capability.tool.email.send" ],
-  "publishes" : [ "capability.result", "capability.error" ],
+  "subscribes" : [ "capability.tool.email.send", "capability.bid.request" ],
+  "publishes" : [ "capability.register", "capability.result", "capability.error", "capability.bid.response" ],
   "config" : {
     "mail.smtp.host" : "smtp.gmail.com",
-    "mail.smtp.port" : "587",
-    "mail.smtp.username" : "gazolla.tech@gmail.com"
+    "mail.smtp.port" : "587"
   },
   "secrets" : [ {
+    "key" : "EMAIL_SMTP_USERNAME",
+    "prompt" : "Sender email address (the SMTP account)"
+  }, {
     "key" : "EMAIL_SMTP_PASSWORD",
-    "prompt" : "Senha de app SMTP para gazolla.tech@gmail.com"
+    "prompt" : "SMTP app password for the sender account"
   } ],
   "launch" : {
     "name" : "EmailSenderTool",
     "command" : [ "jbang", "EmailSenderTool.java" ],
-    "order" : 30
+    "order" : 30,
+    "delayAfterMs" : 0
   }
 }

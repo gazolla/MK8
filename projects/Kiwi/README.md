@@ -88,7 +88,7 @@ Tools are plugins that run on-demand to provide specific capabilities. They comp
 * **Browser (`tools/browser`)**: Performs browser automation to extract page text and data.
 * **Crypto Quote (`tools/crypto-quote-tool`)**: Retrieves market pricing for cryptocurrencies.
 * **DateTime (`tools/datetime`)**: Returns the ISO-8601 date and time for a given timezone.
-* **Email Sender (`tools/email-sender-tool`)**: Sends email notifications via SMTP.
+* **Email Sender (`tools/email-sender-tool`)**: Sends an email via SMTP to one recipient, optionally attaching a file from `workspace/`; the sender address and app password come from the vault.
 * **Filesystem (`tools/filesystem`)**: Performs file operations (read, write, list, exists, delete) sandboxed inside the `workspace/` directory.
 * **RSS News (`tools/rss-news-tool`)**: Parses RSS feeds to extract headlines and content.
 * **Search (`tools/search`)**: Queries search engines via API to find web pages.
@@ -102,7 +102,7 @@ Tools are plugins that run on-demand to provide specific capabilities. They comp
 * Java 21 or higher
 * JBang installation
 * OpenRouter API key configured in the environment (`OPENROUTER_API_KEY`) — the agents use `"provider": "openrouter"`; any agent can switch to another OpenAI-compatible provider (`openai`, `anthropic`, `gemini`, `nvidia`, `groq`, `mistral`, `deepseek`, `ollama`) or add `llm.fallbacks`, tried in order when one fails (a failed provider is skipped for 60 s; a fallback whose key is not set is left out)
-* Brave API key (`BRAVE_API_KEY`) for web search
+* Brave API key (`BRAVE_API_KEY`, environment or vault) for web search
 * Telegram Token (`TELEGRAM_BOT_TOKEN`) for Telegram bot functionality (optional), plus `TELEGRAM_ALLOWED_USERS` with your Telegram user id
 
 ### Booting the System

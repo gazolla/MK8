@@ -155,6 +155,7 @@ O stdout/stderr do plugin também vão para o seu arquivo de log próprio (`logs
 |---|---|
 | `KernelClient.invoke(capability, input, timeoutMs)` | Chama outra capability e espera a `Reply(type, payload)`; `null` se der timeout |
 | `SecretClient.get("KEY")` | Lê um segredo do vault (`null` se não existir) |
+| `Net.get(uri, request, handler)` / `Net.requirePublic(uri)` | Busca uma URL escolhida por outro (uma LLM, um feed, um redirect) alcançando só a internet pública: cada salto é verificado, nunca `localhost` nem rede privada |
 | `Workspace.ROOT` / `Workspace.announce(file, origin, source, out)` | A pasta do workspace; anuncia um arquivo produzido (`workspace.file.updated`) para os canais o entregarem |
 | `Channel` | O contrato de canal ([seção 11](#11-plugins-de-canal)) |
 
@@ -324,7 +325,10 @@ mostrado a quem chamou, sem alteração.
 
 **APIs HTTP externas.** Use `java.net.http.HttpClient` com timeout de conexão e um timeout de
 requisição bem abaixo do de quem chama (90 s); confira o código de status; devolva só os campos
-que importam (os agentes pagam por cada token que você devolve).
+que importam (os agentes pagam por cada token que você devolve). Quando a URL vem de quem chama, e
+não do seu código, busque-a com `Net.get` (helper acima); do contrário, um agente pode ser levado
+a acessar o dashboard em `localhost` ou o endereço de metadados da nuvem. Valide com um padrão
+toda entrada que vira parte de uma URL (um código de idioma, um símbolo, uma data) antes de usá-la.
 
 **Segredos.** Nunca leia chaves de serviços de terceiros de arquivos seus. Use o vault:
 
@@ -1007,11 +1011,13 @@ Lições que este exemplo aprendeu na prática (cada uma foi uma falha real enqu
 **Casos de regressão** (`regression.json` na pasta do plugin):
 
 ```json
-{ "cases": [ { "capability": "tool.x", "input": { … }, "contains": ["…"], "timeoutSec": 25 } ] }
+{ "cases": [ { "capability": "tool.x", "input": { … }, "contains": ["…"], "matches": "…", "timeoutSec": 25 } ] }
 ```
 
 Cada caso invoca a capability num **kernel isolado** (socket próprio, só o seu plugin); a
-resposta precisa ser um `capability.result` não vazio que contenha cada texto de `contains`. O
+resposta precisa ser um `capability.result` não vazio que contenha cada texto de `contains` e,
+quando `matches` é dado, um trecho que case com essa expressão regular (a resposta é o payload JSON
+cru; por exemplo, `"matches": "\"result\":\"\d{4}-\d{2}-\d{2}\""` para um resultado só com a data). O
 installer acrescenta ao arquivo cada smoke test que passa, e substituir a tool depois exige passar
 em todos.
 

@@ -30,7 +30,9 @@ public class WikipediaTool {
             + "?action=query&prop=extracts&exintro=true&explaintext=true"
             + "&generator=search&gsrsearch=%s&gsrlimit=1&format=json&redirects=1";
     static final int MAX_EXTRACT_CHARS = 1200;
-    static final HttpClient HTTP = HttpClient.newHttpClient();
+    /** A Wikipedia language code (en, pt, zh-yue, simple…) — it becomes part of the host name. */
+    static final java.util.regex.Pattern LANG = java.util.regex.Pattern.compile("[a-z]{2,3}(-[a-z]{2,8})*|simple");
+    static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(10)).build();
 
     public static void main(String[] args) throws Exception {
         System.out.println("[TOOL-WIKIPEDIA] Starting...");
@@ -52,6 +54,9 @@ public class WikipediaTool {
                              : payload.has("lang") ? payload.get("lang").asText("en") : "en";
 
             if (query.isBlank()) throw new IllegalArgumentException("query must not be empty");
+            lang = lang.strip().toLowerCase();
+            if (!LANG.matcher(lang).matches())
+                throw new IllegalArgumentException("invalid lang '" + lang + "': use a Wikipedia language code such as en, pt, es");
 
             String url = String.format(WIKI_API, lang, URLEncoder.encode(query, StandardCharsets.UTF_8));
 
@@ -59,6 +64,7 @@ public class WikipediaTool {
                     .uri(URI.create(url))
                     .header("Accept", "application/json")
                     .header("User-Agent", "Kiwi-WikipediaTool/1.0 (microkernel research agent)")
+                    .timeout(java.time.Duration.ofSeconds(20))
                     .GET()
                     .build();
 
@@ -78,7 +84,7 @@ public class WikipediaTool {
             log("Wikipedia: \"" + query + "\" (lang=" + lang + ")", out);
 
         } catch (Exception e) {
-            String errPayload = KernelEvent.MAPPER.writeValueAsString(Map.of("reason", e.getMessage()));
+            String errPayload = KernelEvent.MAPPER.writeValueAsString(Map.of("reason", String.valueOf(e.getMessage())));
             PluginBase.publish(
                     KernelEvent.withCorrelation("capability.error", errPayload, "tool-wikipedia",
                             event.correlationId(), event.sessionId()),

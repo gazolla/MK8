@@ -6,8 +6,10 @@
 //SOURCES ../../../../kernel/interceptors/plugin/PluginConfig.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginBase.java
 //SOURCES ../../helpers/Workspace.java
+//SOURCES ../../helpers/Net.java
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;
 import java.net.http.*;
@@ -21,14 +23,19 @@ import java.util.Map;
  *
  * Capability: tool.browser.fetch
  *   op:read     → Fetches URL via Jina AI Reader (renders JS, returns clean Markdown). Best for modern sites.
+ *                 The URL is sent to the third-party service r.jina.ai, which fetches it.
  *   op:fetch    → Raw GET, returns HTML/JSON/plain text. Fast but no JS rendering.
  *   op:download → GET URL, save bytes to workspace/. Rejects HTML responses.
  *
  * Marked internal:true — visible to researcher/writer (seeInternalTools), not to assistant.
+ * Every URL — and every redirect — must reach the public internet (helpers/Net.java: no localhost,
+ * no private network). A download stops at MAX_DOWNLOAD_BYTES.
  */
 public class BrowserTool {
 
     static final int     DEFAULT_MAX_CHARS = 8000;
+    static final int     MAX_CHARS_LIMIT   = 100_000;
+    static final long    MAX_DOWNLOAD_BYTES = 100L * 1024 * 1024;
     static final String  JINA_PREFIX       = "https://r.jina.ai/";
     static final String  USER_AGENT        =
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) " +
@@ -36,10 +43,6 @@ public class BrowserTool {
             "Chrome/125.0.0.0 Safari/537.36";
 
     static final Path    WORKSPACE = Workspace.ROOT;
-    static final HttpClient HTTP = HttpClient.newBuilder()
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .connectTimeout(Duration.ofSeconds(15))
-            .build();
 
     public static void main(String[] args) throws Exception {
         Files.createDirectories(WORKSPACE);
@@ -61,10 +64,11 @@ public class BrowserTool {
             if (url.isBlank()) throw new IllegalArgumentException("'url' is required");
             if (!url.startsWith("http://") && !url.startsWith("https://"))
                 throw new IllegalArgumentException("Only http/https URLs are supported");
+            int maxChars = Math.clamp(input.path("maxChars").asInt(DEFAULT_MAX_CHARS), 1, MAX_CHARS_LIMIT);
 
             String result = switch (op) {
-                case "read"     -> opRead(url, input.path("maxChars").asInt(DEFAULT_MAX_CHARS));
-                case "fetch"    -> opFetch(url, input.path("maxChars").asInt(DEFAULT_MAX_CHARS));
+                case "read"     -> opRead(url, maxChars);
+                case "fetch"    -> opFetch(url, maxChars);
                 case "download" -> opDownload(url, input.path("dest").asText(""),
                         saved -> Workspace.announce(saved, event, "tool-browser", out));
                 default         -> throw new IllegalArgumentException(
@@ -77,12 +81,12 @@ public class BrowserTool {
                             KernelEvent.MAPPER.writeValueAsString(Map.of("result", result)),
                             "tool-browser", event.correlationId(), event.sessionId()),
                     out);
-            log("op=" + op + " url=" + truncate(url, 80), out);
+            log("op=" + op + " url=" + shorten(url, 80), out);
 
         } catch (Exception e) {
             PluginBase.publish(
                     KernelEvent.withCorrelation("capability.error",
-                            KernelEvent.MAPPER.writeValueAsString(Map.of("reason", e.getMessage())),
+                            KernelEvent.MAPPER.writeValueAsString(Map.of("reason", String.valueOf(e.getMessage()))),
                             "tool-browser", event.correlationId(), event.sessionId()),
                     out);
             log("ERROR: " + e.getMessage(), out);
@@ -92,21 +96,17 @@ public class BrowserTool {
     // ── op: read (Jina AI — JS-aware, returns clean Markdown) ────────────────
 
     static String opRead(String url, int maxChars) throws Exception {
+        Net.requirePublic(URI.create(url));                  // Jina would fetch it, but refuse internal targets here
         String jinaUrl = JINA_PREFIX + url;
-        var req  = request(jinaUrl, 45);
-        var resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+        var resp = Net.get(URI.create(jinaUrl), u -> request(u, 45), HttpResponse.BodyHandlers.ofString());
         assertOk(resp.statusCode(), jinaUrl);
-        String body = resp.body();
-        if (body.length() > maxChars)
-            return body.substring(0, maxChars) + "\n...[truncated at " + maxChars + " of " + body.length() + " chars]";
-        return body;
+        return truncate(resp.body(), maxChars);
     }
 
     // ── op: fetch (raw HTTP, no JS) ───────────────────────────────────────────
 
     static String opFetch(String url, int maxChars) throws Exception {
-        var req  = request(url, 30);
-        var resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+        var resp = Net.get(URI.create(url), u -> request(u, 30), HttpResponse.BodyHandlers.ofString());
         assertOk(resp.statusCode(), url);
 
         String ct = contentType(resp);
@@ -114,10 +114,12 @@ public class BrowserTool {
             throw new IllegalStateException(
                     "URL returns binary content (" + ct + "). Use op:download to save it to workspace/.");
 
-        String body = resp.body();
-        if (body.length() > maxChars)
-            return body.substring(0, maxChars) + "\n...[truncated at " + maxChars + " of " + body.length() + " chars]";
-        return body;
+        return truncate(resp.body(), maxChars);
+    }
+
+    static String truncate(String body, int maxChars) {
+        if (body.length() <= maxChars) return body;
+        return body.substring(0, maxChars) + "\n...[truncated at " + maxChars + " of " + body.length() + " chars]";
     }
 
     // ── op: download ──────────────────────────────────────────────────────────
@@ -132,9 +134,11 @@ public class BrowserTool {
 
         Path temp = Files.createTempFile(WORKSPACE, ".dl-", ".tmp");
         try {
-            var req  = request(url, 120);
-            var resp = HTTP.send(req, HttpResponse.BodyHandlers.ofFile(temp));
-            assertOk(resp.statusCode(), url);
+            var resp = Net.get(URI.create(url), u -> request(u, 120), HttpResponse.BodyHandlers.ofInputStream());
+            try (InputStream in = resp.body()) {
+                assertOk(resp.statusCode(), url);
+                copyLimited(in, temp);
+            }
 
             if (dest.isBlank()) {
                 String better = resolveFilename(url, resp);
@@ -168,16 +172,29 @@ public class BrowserTool {
         return "saved " + filename + " (" + humanSize(size) + ") → workspace/" + filename;
     }
 
+    /** Copies the body to {@code temp}, refusing anything larger than MAX_DOWNLOAD_BYTES. */
+    static void copyLimited(InputStream in, Path temp) throws java.io.IOException {
+        try (OutputStream os = Files.newOutputStream(temp)) {
+            byte[] buf = new byte[64 * 1024];
+            long total = 0;
+            for (int n; (n = in.read(buf)) > 0; ) {
+                total += n;
+                if (total > MAX_DOWNLOAD_BYTES)
+                    throw new java.io.IOException("download larger than " + humanSize(MAX_DOWNLOAD_BYTES) + ": refused");
+                os.write(buf, 0, n);
+            }
+        }
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    static HttpRequest request(String url, int timeoutSecs) {
+    static HttpRequest.Builder request(URI uri, int timeoutSecs) {
         return HttpRequest.newBuilder()
-                .uri(URI.create(url))
+                .uri(uri)
                 .header("User-Agent", USER_AGENT)
                 .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
                 .header("Accept-Language", "en-US,en;q=0.5")
-                .timeout(Duration.ofSeconds(timeoutSecs))
-                .GET().build();
+                .timeout(Duration.ofSeconds(timeoutSecs));
     }
 
     static void assertOk(int status, String url) {
@@ -208,8 +225,8 @@ public class BrowserTool {
 
     static String humanSize(long bytes) {
         if (bytes < 1024)           return bytes + " B";
-        if (bytes < 1024 * 1024)    return String.format("%.1f KB", bytes / 1024.0);
-        return String.format("%.1f MB", bytes / (1024.0 * 1024));
+        if (bytes < 1024 * 1024)    return String.format(java.util.Locale.ROOT, "%.1f KB", bytes / 1024.0);
+        return String.format(java.util.Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024));
     }
 
     static String resolveFilename(String url, HttpResponse<?> resp) {
@@ -235,7 +252,7 @@ public class BrowserTool {
         System.out.println("[TOOL-BROWSER] " + msg);
     }
 
-    static String truncate(String s, int max) {
+    static String shorten(String s, int max) {
         return s != null && s.length() > max ? s.substring(0, max) + "…" : s;
     }
 }

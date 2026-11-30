@@ -1,7 +1,7 @@
 {
   "id" : "tool-weather",
   "type" : "tool",
-  "version" : "1.1.0",
+  "version" : "1.2.0",
   "description" : "Returns weather forecast for a given city, supporting single date or date range via Open-Meteo API.",
   "lifecycle" : {
     "mode" : "on-demand",
@@ -9,8 +9,8 @@
   },
   "capabilities" : [ {
     "name" : "tool.weather.get",
-    "description" : "Return weather forecast for a city. Supports single date, date range (startDate/endDate), or defaults to current date.",
-    "version" : "1.1.0",
+    "description" : "Return the daily weather forecast for a city. Supports a single date, a date range (startDate/endDate, YYYY-MM-DD), or defaults to today in the city's time zone. A date outside Open-Meteo's forecast range (about 16 days ahead) is reported as an error.",
+    "version" : "1.2.0",
     "triggerEvent" : "capability.tool.weather.get",
     "replyEvent" : "capability.result",
     "inputSchema" : {

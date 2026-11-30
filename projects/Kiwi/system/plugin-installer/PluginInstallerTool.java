@@ -38,7 +38,7 @@ import java.util.regex.*;
  *      system.catalog.refresh → the kernel re-scans; on-demand plugins spawn on first use.
  *
  * Regression suite (D4): a tool keeps the cases it has passed in its own regression.json
- * ({"cases":[{"capability","input","contains"?:[...],"timeoutSec"?}]}): every passing smokeTest is
+ * ({"cases":[{"capability","input","contains"?:[...],"timeoutSec"?}]}) — "matches"? is a regex the answer must contain a match of: every passing smokeTest is
  * added. Replacing an installed tool runs ALL its old cases plus the new smokeTest on the isolated
  * kernel, and the new plugin.json must still declare every old capability; a tool with no case to
  * run cannot be replaced (give a smokeTest with an input), and its suite can never be skipped.
@@ -262,13 +262,17 @@ public class PluginInstallerTool {
 
     static final String SUITE_FILE = "regression.json";
 
-    /** One regression case: invoke capability with input; the answer must be a usable result containing each string. */
-    record Case(String capability, JsonNode input, List<String> contains, int timeoutSec) {
+    /**
+     * One regression case: invoke capability with input; the answer must be a usable result containing
+     * each string and, when given, matching the regular expression {@code matches} (found anywhere).
+     */
+    record Case(String capability, JsonNode input, List<String> contains, String matches, int timeoutSec) {
         ObjectNode toJson() {
             ObjectNode n = KernelEvent.MAPPER.createObjectNode();
             n.put("capability", capability);
             n.set("input", input);
             if (!contains.isEmpty()) contains.forEach(n.putArray("contains")::add);
+            if (matches != null) n.put("matches", matches);
             if (timeoutSec != SMOKE_TIMEOUT_SEC) n.put("timeoutSec", timeoutSec);
             return n;
         }
@@ -280,8 +284,10 @@ public class PluginInstallerTool {
         if (t == null || !t.has("input") || t.path("capability").asText("").isBlank()) return null;
         List<String> contains = new ArrayList<>();
         for (JsonNode c : t.path("contains")) if (!c.asText("").isEmpty()) contains.add(c.asText());
+        String matches = t.path("matches").asText("");
+        if (!matches.isEmpty()) java.util.regex.Pattern.compile(matches);      // a bad pattern fails here, clearly
         return new Case(t.path("capability").asText(), t.get("input"), List.copyOf(contains),
-                t.path("timeoutSec").asInt(SMOKE_TIMEOUT_SEC));
+                matches.isEmpty() ? null : matches, t.path("timeoutSec").asInt(SMOKE_TIMEOUT_SEC));
     }
 
     static List<Case> loadSuite(Path dir) throws Exception {
@@ -666,6 +672,8 @@ public class PluginInstallerTool {
                     for (String must : c.contains())
                         if (!r.payload().contains(must))
                             throw new IllegalStateException("answer lacks \"" + must + "\": " + truncate(r.payload(), 300));
+                    if (c.matches() != null && !java.util.regex.Pattern.compile(c.matches()).matcher(r.payload()).find())
+                        throw new IllegalStateException("answer does not match /" + c.matches() + "/: " + truncate(r.payload(), 300));
                     last = c.capability() + " answered " + truncate(r.payload(), 200);
                 } catch (Exception e) {
                     throw new IllegalStateException(which + " (" + c.label() + "): " + e.getMessage(), e);
