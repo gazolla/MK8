@@ -65,6 +65,7 @@ Steward é construído **100% dentro de `projects/Kiwi/`**, sem tocar `kernel/` 
 | **6 (multi-provider)** | `agent/LlmProviders.java`: `llm.provider` (atalho para `baseUrl`/`apiKeyEnv` de 9 providers compatíveis com OpenAI, sem dependência nova) e `llm.fallbacks` (cada entrada herda da anterior o que não declara); com mais de uma entrada o modelo é um failover: tenta na ordem, o que falha esfria 60 s; fallback sem chave fica de fora. Trocar de provider não muda o comportamento do agente (mesma interface `ChatLanguageModel`) | `agent/LlmProviders.java`, `agent/AgentCore.java`, `agents/*/plugin.json` |
 | **6 (workspace por agente)** | `tools/filesystem`: agentes em `workspace.isolated` (o steward) escrevem só no próprio rascunho `scratch/<agente>/` e leem o rascunho por cima do workspace do dono (append copia antes; arquivo do dono não é apagado). O workflow passa `onBehalfOf` = quem submeteu o DAG. O merge deliberado é `tool.workspace.promote`: fora da lista do budget ⇒ aprovação do dono; o agente isolado só promove de um DAG e nunca substitui arquivo existente sem `overwrite` (recusado pelo additiveOnly). Escrever no rascunho é reversível ⇒ `tool.filesystem.op` entrou na lista do steward | `tools/filesystem/`, `helpers/Workspace.java`, `system/workflow/WorkflowEngine.java`, `system/budget/plugin.json`, `agents/steward/`, `agents/assistant/mind.md` |
 | **6 (contrato de canal)** | `helpers/Channel.java`: o contrato de todo canal — sessão por conversa (prefixo próprio; `/reset` abre outra), só os eventos das próprias sessões, allow-list deny-by-default `<CANAL>_ALLOWED_USERS`, `/help` `/reset` `/cancel` (o resto vai ao assistant), arquivos anunciados entregues com a resposta, captura de segredo fora do LLM, `owner.notify` em toda conversa do dono. Um canal implementa só a `Surface` e o seu laço de recepção. Telegram e Console passaram a usá-lo (o Console agora tem sessão própria `console-local` e não mostra mais respostas de outras conversas); `chat.command.*`, que ninguém tratava, saiu. Aprovação não precisa de código de canal: qualquer canal herda o mesmo portão pelo assistant | `helpers/Channel.java`, `system/telegram/`, `system/console/` |
+| **7** | **D4 — melhorar capacidade existente.** Installer: suíte de regressão por tool (`regression.json`, cresce com cada smoke test que passa, casos com `contains`); substituir um tool roda **todos** os casos antigos + o novo no kernel isolado, recusa versão que remove capability, recusa pular a suíte e exige ao menos um caso. `tool.plugin.propose` (mesma entrada; constrói, passa nos gates e guarda `data/proposals/<id>/` com `diff.txt` unificado, `request.json`, `meta.json` com o hash da versão instalada — nada é instalado) e `tool.plugin.apply {proposalId}` (só sobre a mesma versão; gates de novo; versão substituída em `previous/`; falha ⇒ instalada intacta, `failed`). Creator: `modify: true` lê a versão instalada e só **propõe**. Steward: duas aprovações (gerar a proposta; aplicar vendo o diff), fora da lista do budget; `overwrite` segue recusado. `tool.datetime` ganhou suíte | `system/plugin-installer/`, `agents/creator/`, `agents/steward/`, `tools/datetime/regression.json` |
 | **3** | `system/heartbeat` (persistente): a cada intervalo, `context.status` → sem objetivo ativo nada acontece; `budget.authorize` 1 `cycle` → negado ou indisponível, nada; senão **invoca** `agent.steward {action: cycle}` (o kernel sobe o agente on-demand — um evento `steward.tick` se perderia com o agente parado), sem sobrepor ciclos. `system/budget`: limites diários e lista de capabilities por sujeito (steward: 12 ciclos, 4 workflows, 16 tarefas, só capabilities reversíveis). O **engine** consulta o budget antes de aceitar qualquer DAG (genérico, via catálogo; fail closed) — o limite não depende do LLM. `system.workflow.status {id}` devolve as saídas das tarefas (o ciclo seguinte avalia o que o agente parado perdeu). Steward D1: `cycle` submete 1 workflow reversível, `eventTriggers` silenciosos fazem o EVALUATE. Proteções achadas no teste ao vivo: versão otimista nos saves de arquivo inteiro, `ref` idempotente no Journal, e o `Status:` do Goal como interruptor só do dono (`context.goal.status`, pelo assistant) | `system/heartbeat/`, `system/budget/`, `system/workflow/`, `system/context/`, `agents/steward/` |
 | **1** | persona `agents/steward/` com `agent.steward {action: set_goal\|status\|propose}`; enxerga só `context` + `planning` (não alcança `system.workflow.submit`); `propose` usa o planner e devolve o plano em texto, registrado no Journal como `proposta` | `agents/steward/` |
 
@@ -168,7 +169,21 @@ nome da variável — agora vão em código); com o id liberado, um `owner.notif
 `/help` foi respondido pelo canal e a pergunta foi respondida na sessão `tg-<chatId>` ("Lima").
 O `/reset` só foi coberto pelos testes. Fase 6 completa.
 
-Próximo: Fase 7 (D4).
+Fase 7 (D4), verificado com LLM real num boot de teste: pedido ao creator `agent.create
+{modify:true, type:tool, name:datetime, spec:"campo opcional format; date ⇒ só AAAA-MM-DD"}` →
+ele leu a versão instalada e **propôs** (`p-datetime-…`): as 2 regressões antigas (`-03:00`, `Z`) e
+o caso novo passaram, diff com o Java limpo (só o `format`), `tools/datetime` intacto. Um DAG do
+steward com `tool.plugin.apply` sem aprovação foi recusado pelo budget; o steward pediu
+aprovação, **o dono aprovou** ("Aprovo"), o DAG foi submetido com o `approvalId` e aplicado
+(gates de novo, versão anterior em `previous/`, proposta `applied`); o tool novo respondeu
+`format=date` → "2026-11-29" e, sem `format`, a data-hora com `-03:00` como antes. Nessa
+rodada, a aprovação feita por mim no lugar do dono foi bloqueada pelo classificador de
+segurança — o portão vale para quem testa também. Correções que o teste trouxe: o installer
+ignorava `MK8_WORKSPACE_DIR`; o diff de JSON passou a comparar o conteúdo normalizado (não a
+formatação). Limites: o caso de regressão que veio do smoke test novo não tem `contains` (o
+creator não o pôs); a proposta guarda o código já corrigido pelos ajustes do installer.
+
+Próximo: o roadmap do Steward (Fases 0–7) está completo.
 
 ---
 

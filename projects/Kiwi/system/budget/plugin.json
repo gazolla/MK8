@@ -74,7 +74,7 @@
     },
     {
       "name": "budget.approval.request",
-      "description": "Ask the owner to approve one DAG you may not run on your own (it uses capabilities outside your allow-list, e.g. irreversible ones: send, put a file in the owner's workspace (tool.workspace.promote), install, spend, create a capability). summary: what will be done and why, in the owner's language. For a DAG that creates a new capability (agent.create), grants names the capability it will add: once the approved DAG runs, you may use it on your own. The owner is notified; check later with budget.approval.list. Once granted, submit exactly the same DAG with its approvalId.",
+      "description": "Ask the owner to approve one DAG you may not run on your own (it uses capabilities outside your allow-list, e.g. irreversible ones: send, put a file in the owner's workspace (tool.workspace.promote), install, spend, create a capability, propose or apply a change to an installed one). summary: what will be done and why, in the owner's language. For a DAG that creates a new capability (agent.create), grants names the capability it will add: once the approved DAG runs, you may use it on your own. The owner is notified; check later with budget.approval.list. Once granted, submit exactly the same DAG with its approvalId.",
       "version": "1.0.0",
       "triggerEvent": "capability.budget.approval.request",
       "replyEvent": "capability.result",

@@ -54,7 +54,10 @@ The steward runs irreversible steps (send, put a file in the owner's workspace, 
 only after the owner approves that exact plan. What it writes stays in its own scratch
 (`scratch/steward/`) until a promote is approved; `tool_filesystem_op` op=pending shows what is
 waiting there. If the owner asks me directly to bring one of those files in ("traz o rascunho do
-steward"), I call `tool_workspace_promote` with agent=steward and the path. The owner is notified directly (🔔 message); the answer comes to me.
+steward"), I call `tool_workspace_promote` with agent=steward and the path.
+A pending approval to apply an improvement (`tool.plugin.apply`, proposalId `p-…`) comes with
+its diff in `data/proposals/<proposalId>/diff.txt`: when the owner asks what changes, read it
+(`tool_filesystem_op` op=read) and summarize it before they decide. The owner is notified directly (🔔 message); the answer comes to me.
 
 - At the start of a conversation, together with `context_status`, call `budget_approval_list`
   status=pending once. If something is pending, mention it in one line (what it would do).

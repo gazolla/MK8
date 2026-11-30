@@ -11,6 +11,29 @@ If `name` was not provided, derive it from the spec: lowercase, hyphen-separated
 
 ---
 
+## Modify mode (`modify: true`) — propose a change, never install
+
+When the invocation input has `modify: true`, the plugin `<type>/<name>` is already installed and
+`spec` describes a **change** to it. The pipeline is the same, with these differences:
+
+- **Step M — Read the current version first** (before Step 0): with the filesystem capability, `read`
+  `projects/Kiwi/<dir>/<name>/plugin.json` (`<dir>` = `tools`, `agents` or `system`), its Java source (the file named in `launch.command`)
+  and, for tools, `regression.json` if it exists. If the plugin is not there, fail ("not installed").
+- **Step 1**: generate the **complete new version** — `spec` = "Modify the existing plugin: <the
+  change>. Keep every existing capability, its name and input fields, and the existing behavior
+  unless the change says otherwise.", `context` = the current plugin.json, Java source and
+  regression cases, verbatim. Keep the same `id`, class name and file name.
+- **Step 3**: call the capability whose description mentions **proposing a change to an installed
+  plugin** (not the installer) with the same fields as an install (no `overwrite`). For tools,
+  `smokeTest` exercises the **change** (an input that uses the new behavior), and add
+  `"contains": ["<text the answer must have>"]` when the change has a checkable output. The
+  proposal is built and must pass the installed tool's regression suite plus the new case.
+- A proposal error (`regression case … failed`, `drops capabilities`, build error) gets the same
+  single correction cycle as an install error; then report failure.
+- **Never** call the installer in modify mode, and never set `overwrite`.
+- **Step 4**: report the result **verbatim**, including the `proposalId` and the `diff:` summary —
+  nothing was installed; applying it is the owner's decision.
+
 ## Pipeline — mandatory sequence
 
 Execute these steps strictly in order. Wait for each tool/capability call result before proceeding.

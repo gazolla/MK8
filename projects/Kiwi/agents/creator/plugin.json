@@ -29,17 +29,18 @@
   "capabilities": [
     {
       "name": "agent.create",
-      "description": "Create a new MK8 plugin from a natural language spec. Generates code, reviews it, installs it in the correct directory, and spawns it. Returns confirmation with the plugin name and registered capabilities.",
+      "description": "Create a new MK8 plugin from a natural language spec. Generates code, reviews it, installs it in the correct directory, and spawns it. Returns confirmation with the plugin name and registered capabilities. With modify=true it changes an INSTALLED plugin instead (type and name required; spec = the change): it reads the current version, generates the changed one and only PROPOSES it (gated by its regression suite, with a reviewable diff) — nothing is installed; the result carries the proposalId.",
       "version": "1.0.0",
       "replyEvent": "capability.result",
       "inputSchema": {
         "required": ["spec"],
-        "optional": ["type", "name", "overwrite"],
+        "optional": ["type", "name", "overwrite", "modify"],
         "properties": {
           "spec":      { "type": "string", "description": "Natural language description of what the plugin should do" },
           "type":      { "type": "string", "enum": ["tool", "agent", "system"], "description": "Plugin type (inferred from spec if omitted)" },
           "name":      { "type": "string", "description": "Plugin name, e.g. 'weather-tool' (inferred from spec if omitted)" },
-          "overwrite": { "type": "boolean", "description": "If true, kill the existing process and reinstall. Use for auto-healing after runtime errors." }
+          "overwrite": { "type": "boolean", "description": "If true, kill the existing process and reinstall. Use for auto-healing after runtime errors." },
+          "modify":    { "type": "boolean", "description": "If true, propose a change to the installed plugin <type>/<name> described by spec; nothing is installed (see tool.plugin.propose)." }
         }
       },
       "outputSchema": {

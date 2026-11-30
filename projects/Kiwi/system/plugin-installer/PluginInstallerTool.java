@@ -37,6 +37,18 @@ import java.util.regex.*;
  *   6. Deletes the workspace source file (javaFilePath) only after success, then publishes
  *      system.catalog.refresh → the kernel re-scans; on-demand plugins spawn on first use.
  *
+ * Regression suite (D4): a tool keeps the cases it has passed in its own regression.json
+ * ({"cases":[{"capability","input","contains"?:[...],"timeoutSec"?}]}): every passing smokeTest is
+ * added. Replacing an installed tool runs ALL its old cases plus the new smokeTest on the isolated
+ * kernel, and the new plugin.json must still declare every old capability; a tool with no case to
+ * run cannot be replaced (give a smokeTest with an input), and its suite can never be skipped.
+ *
+ * Capability: tool.plugin.propose — the same input, for an installed plugin: stages, builds and
+ *   runs the gates, then keeps the change as a proposal (data/proposals/<id>/: request.json, a
+ *   unified diff.txt, meta.json with the installed version's hash) — nothing is installed.
+ * Capability: tool.plugin.apply {proposalId} — installs a proposal: refused if the installed version
+ *   changed since; the gates run again; the replaced version is kept in the proposal (previous/).
+ *
  * NOT sandboxed to workspace/ — writes into the Kiwi project tree.
  * Marked internal:true — only visible to agents with seeInternalTools:true.
  */
@@ -63,23 +75,28 @@ public class PluginInstallerTool {
     static void handle(String json, OutputStream out) throws Exception {
         KernelEvent event = KernelEvent.MAPPER.readValue(json, KernelEvent.class);
 
-        if (!"capability.tool.plugin.install".equals(event.type())) return;
+        String type = event.type();
+        if (!CAP_INSTALL.equals(type) && !CAP_PROPOSE.equals(type) && !CAP_APPLY.equals(type)) return;
 
         try {
             JsonNode payload = KernelEvent.MAPPER.readTree(event.payload());
             JsonNode input   = payload.has("input") ? payload.get("input") : KernelEvent.MAPPER.createObjectNode();
-            Request  req     = new Request(
-                    input.path("type").asText("").trim(),
-                    input.path("name").asText("").trim(),
-                    input.path("pluginJson").asText("").trim(),
-                    input.path("javaCode").asText("").trim(),
-                    input.path("javaFilePath").asText("").trim(),
-                    input.path("personaMd").asText("").trim(),
-                    input.path("overwrite").asBoolean(false),
-                    smokeTestOf(input.get("smokeTest")),
-                    input.path("skipSmokeTest").asBoolean(false),
-                    input.path("skipReason").asText("").trim());
-
+            if (CAP_APPLY.equals(type)) {
+                String result = apply(KIWI_ROOT, MK8_ROOT, input.path("proposalId").asText("").trim(), out);
+                reply(event, "capability.result", Map.of("result", result), out);
+                PluginBase.publish(KernelEvent.of("system.catalog.refresh",
+                        KernelEvent.MAPPER.writeValueAsString(Map.of("proposalId", input.path("proposalId").asText(""))),
+                        "plugin-installer"), out);
+                log("applied: " + result, out);
+                return;
+            }
+            Request  req     = requestOf(input);
+            if (CAP_PROPOSE.equals(type)) {
+                String result = propose(KIWI_ROOT, MK8_ROOT, req, out);
+                reply(event, "capability.result", Map.of("result", result), out);
+                log("proposed: " + result, out);
+                return;
+            }
             String result = install(KIWI_ROOT, MK8_ROOT, req, out);
 
             PluginBase.publish(
@@ -106,6 +123,29 @@ public class PluginInstallerTool {
         }
     }
 
+    static final String CAP_INSTALL = "capability.tool.plugin.install";
+    static final String CAP_PROPOSE = "capability.tool.plugin.propose";
+    static final String CAP_APPLY   = "capability.tool.plugin.apply";
+
+    static void reply(KernelEvent event, String type, Map<String, ?> body, OutputStream out) throws Exception {
+        PluginBase.publish(KernelEvent.withCorrelation(type, KernelEvent.MAPPER.writeValueAsString(body),
+                "plugin-installer", event.correlationId(), event.sessionId()), out);
+    }
+
+    static Request requestOf(JsonNode input) throws Exception {
+        return new Request(
+                    input.path("type").asText("").trim(),
+                    input.path("name").asText("").trim(),
+                    input.path("pluginJson").asText("").trim(),
+                    input.path("javaCode").asText("").trim(),
+                    input.path("javaFilePath").asText("").trim(),
+                    input.path("personaMd").asText("").trim(),
+                    input.path("overwrite").asBoolean(false),
+                    smokeTestOf(input.get("smokeTest")),
+                    input.path("skipSmokeTest").asBoolean(false),
+                    input.path("skipReason").asText("").trim());
+    }
+
     /** smokeTest arrives as an object or — from LLM tool calls — as a JSON string. */
     static JsonNode smokeTestOf(JsonNode node) throws Exception {
         if (node == null || node.isNull()) return null;
@@ -115,12 +155,30 @@ public class PluginInstallerTool {
 
     // ── Install pipeline ──────────────────────────────────────────────────────
 
+    /** A built, gate-checked staging copy, not installed yet. */
+    record Staged(Path staging, Path destDir, String smoke, Path srcFile, String stamp, String javaCode) {}
+
     /**
-     * Installs {@code req} under {@code kiwiRoot}. Steps that can fail (validation, build, smoke)
-     * run on a staging copy; the installed plugin is replaced only once they all passed.
+     * Installs {@code req} under {@code kiwiRoot}. Steps that can fail (validation, build, smoke and
+     * regression gate) run on a staging copy; the installed plugin is replaced only once they passed.
      * {@code out} may be null (tests): then no stop request is published for a replaced plugin.
      */
     static String install(Path kiwiRoot, Path mk8Root, Request req, OutputStream out) throws Exception {
+        Staged st = stage(kiwiRoot, mk8Root, req, out);
+        try {
+            // 5 — Promote atomically, with rollback
+            promote(st.staging(), st.destDir(), "_backup-" + st.stamp(), out);
+        } catch (Exception e) {
+            deleteDirectory(st.staging());
+            throw e;
+        }
+        // 6 — Only now is the handed-over source no longer needed
+        if (st.srcFile() != null) Files.deleteIfExists(st.srcFile());
+        return "installed " + relative(kiwiRoot, st.destDir()) + " — " + st.smoke() + " — available after catalog refresh";
+    }
+
+    /** Steps 1–4: validate, stage, build, gates. The caller promotes or discards the staging copy. */
+    static Staged stage(Path kiwiRoot, Path mk8Root, Request req, OutputStream out) throws Exception {
         // 1 — Validate everything before touching the disk
         if (req.type().isBlank())       throw new IllegalArgumentException("'type' is required");
         if (!NAME.matcher(req.name()).matches())
@@ -129,7 +187,8 @@ public class PluginInstallerTool {
         if (req.skipSmokeTest() && req.skipReason().isBlank())
             throw new IllegalArgumentException("skipSmokeTest requires a skipReason");
 
-        Path   workspace = kiwiRoot.resolve("workspace").normalize();
+        // The real Kiwi uses the shared workspace (MK8_WORKSPACE_DIR may move it); a test tree its own.
+        Path   workspace = kiwiRoot.equals(KIWI_ROOT) ? Workspace.ROOT : kiwiRoot.resolve("workspace").normalize();
         Path   srcFile   = null;
         String javaCode  = req.javaCode();
         if (!req.javaFilePath().isBlank()) {   // code handed over as a workspace file (preserves newlines)
@@ -158,16 +217,28 @@ public class PluginInstallerTool {
         }
 
         Path destDir = resolveDestination(kiwiRoot, req.type(), req.name());
-        if (Files.exists(destDir) && !req.overwrite())
+        boolean replacing = Files.exists(destDir);
+        if (replacing && !req.overwrite())
             throw new IllegalStateException("Directory already exists: " + relative(kiwiRoot, destDir)
                 + " — it is installed and was not replaced. Replacing it needs overwrite:true in the original"
                 + " request; do not retry with overwrite on your own: report that the plugin already exists");
+
+        // Regression suite: an installed tool's cases must keep passing, and no capability may vanish
+        boolean tool = "tool".equals(req.type());
+        List<Case> old = replacing && tool ? loadSuite(destDir) : List.of();
+        if (replacing && tool) requireCapabilitiesKept(destDir, pjNode);
+        List<Case> suite = merge(old, caseOf(req.smokeTest()));
+        if (replacing && tool && req.skipSmokeTest() && !old.isEmpty())
+            throw new IllegalStateException("the regression suite of an installed tool cannot be skipped ("
+                + old.size() + " case(s) in " + relative(kiwiRoot, destDir) + "/" + SUITE_FILE + ")");
+        if (replacing && tool && !req.skipSmokeTest() && suite.isEmpty())
+            throw new IllegalArgumentException("replacing " + relative(kiwiRoot, destDir) + " needs a regression case and it has"
+                + " none: give a smokeTest with an input (it becomes the tool's first case)");
 
         // 2 — Stage next to the destination (same depth → relative //SOURCES keep resolving)
         String stamp   = req.name() + "-" + System.currentTimeMillis();
         Path   staging = destDir.resolveSibling("_staging-" + stamp);
         Files.createDirectories(staging);
-        String smoke;
         try {
             int fileCount = writeFiles(staging, pjNode, javaFile, javaCode, req.personaMd());
             log("staged " + fileCount + " file(s) in " + relative(kiwiRoot, staging), out);
@@ -175,22 +246,272 @@ public class PluginInstallerTool {
             // 3 — Build (agents use the shared Agent.java — nothing to build)
             if (javaFile != null) prebuild(staging, javaFile, out);
 
-            // 4 — Smoke gate (tools only)
-            smoke = !"tool".equals(req.type()) ? "smoke gate: not applicable to type=" + req.type()
-                  : req.skipSmokeTest()        ? "smoke gate: skipped (" + req.skipReason() + ")"
-                  : smokeGate(mk8Root, staging, pjNode, req.smokeTest(), out);
-
-            // 5 — Promote atomically, with rollback
-            promote(staging, destDir, "_backup-" + stamp, out);
+            // 4 — Smoke and regression gate (tools only)
+            String smoke = !tool               ? "smoke gate: not applicable to type=" + req.type()
+                         : req.skipSmokeTest() ? "smoke gate: skipped (" + req.skipReason() + ")"
+                         : smokeGate(mk8Root, staging, pjNode, req.smokeTest(), suite, old.size(), out);
+            if (tool && !suite.isEmpty()) writeSuite(staging, suite);
+            return new Staged(staging, destDir, smoke, srcFile, stamp, javaCode);
         } catch (Exception e) {
             deleteDirectory(staging);
             throw e;
         }
+    }
 
-        // 6 — Only now is the handed-over source no longer needed
-        if (srcFile != null) Files.deleteIfExists(srcFile);
+    // ── Regression suite ──────────────────────────────────────────────────────
 
-        return "installed " + relative(kiwiRoot, destDir) + " — " + smoke + " — available after catalog refresh";
+    static final String SUITE_FILE = "regression.json";
+
+    /** One regression case: invoke capability with input; the answer must be a usable result containing each string. */
+    record Case(String capability, JsonNode input, List<String> contains, int timeoutSec) {
+        ObjectNode toJson() {
+            ObjectNode n = KernelEvent.MAPPER.createObjectNode();
+            n.put("capability", capability);
+            n.set("input", input);
+            if (!contains.isEmpty()) contains.forEach(n.putArray("contains")::add);
+            if (timeoutSec != SMOKE_TIMEOUT_SEC) n.put("timeoutSec", timeoutSec);
+            return n;
+        }
+        String label() { return capability + " " + truncate(input.toString(), 120); }
+    }
+
+    /** A smokeTest with an input becomes a case; without input it only checks start-and-register. */
+    static Case caseOf(JsonNode t) {
+        if (t == null || !t.has("input") || t.path("capability").asText("").isBlank()) return null;
+        List<String> contains = new ArrayList<>();
+        for (JsonNode c : t.path("contains")) if (!c.asText("").isEmpty()) contains.add(c.asText());
+        return new Case(t.path("capability").asText(), t.get("input"), List.copyOf(contains),
+                t.path("timeoutSec").asInt(SMOKE_TIMEOUT_SEC));
+    }
+
+    static List<Case> loadSuite(Path dir) throws Exception {
+        Path f = dir.resolve(SUITE_FILE);
+        if (!Files.isRegularFile(f)) return List.of();
+        List<Case> cases = new ArrayList<>();
+        for (JsonNode c : KernelEvent.MAPPER.readTree(Files.readString(f)).path("cases")) {
+            Case k = caseOf(c);
+            if (k != null) cases.add(k);
+        }
+        return cases;
+    }
+
+    static void writeSuite(Path dir, List<Case> suite) throws Exception {
+        ObjectNode root = KernelEvent.MAPPER.createObjectNode();
+        suite.forEach(c -> root.withArray("cases").add(c.toJson()));
+        Files.writeString(dir.resolve(SUITE_FILE), KernelEvent.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(root));
+    }
+
+    /** The old cases, then the new one unless it repeats an old case (same capability and input). */
+    static List<Case> merge(List<Case> old, Case fresh) {
+        List<Case> all = new ArrayList<>(old);
+        if (fresh != null && old.stream().noneMatch(c -> c.capability().equals(fresh.capability()) && c.input().equals(fresh.input())))
+            all.add(fresh);
+        return all;
+    }
+
+    /** A replacement must still declare every capability the installed version declares. */
+    static void requireCapabilitiesKept(Path destDir, JsonNode newPj) throws Exception {
+        Path f = destDir.resolve("plugin.json");
+        if (!Files.isRegularFile(f)) return;
+        Set<String> now = new HashSet<>();
+        for (JsonNode c : newPj.path("capabilities")) now.add(c.path("name").asText());
+        List<String> gone = new ArrayList<>();
+        for (JsonNode c : KernelEvent.MAPPER.readTree(Files.readString(f)).path("capabilities"))
+            if (!now.contains(c.path("name").asText())) gone.add(c.path("name").asText());
+        if (!gone.isEmpty())
+            throw new IllegalArgumentException("the new version drops capabilities the installed one provides: " + gone
+                    + " — a modification must keep every existing capability");
+    }
+
+    // ── Proposals (D4: change an installed plugin only after review) ──────────
+
+    static final Pattern PROPOSAL_ID = Pattern.compile("^p-[a-z0-9][a-z0-9-]{1,48}-\\d{10,}$");
+
+    static Path proposalsDir(Path kiwiRoot) { return kiwiRoot.resolve("data").resolve("proposals"); }
+
+    /** Stages and gate-checks a change to an installed plugin and keeps it, with its diff, as a proposal. */
+    static String propose(Path kiwiRoot, Path mk8Root, Request req, OutputStream out) throws Exception {
+        if (!NAME.matcher(req.name()).matches())
+            throw new IllegalArgumentException("invalid name '" + req.name() + "' — use ^[a-z0-9][a-z0-9-]{1,48}$");
+        Path destDir = resolveDestination(kiwiRoot, req.type(), req.name());
+        if (!Files.isDirectory(destDir))
+            throw new IllegalArgumentException("nothing installed at " + relative(kiwiRoot, destDir)
+                    + " — a proposal changes an existing plugin; a new one is installed with tool.plugin.install");
+        String installedHash = hashDir(destDir);
+        Staged st = stage(kiwiRoot, mk8Root, new Request(req.type(), req.name(), req.pluginJson(), req.javaCode(),
+                req.javaFilePath(), req.personaMd(), true, req.smokeTest(), req.skipSmokeTest(), req.skipReason()), out);
+        String id = "p-" + req.name() + "-" + System.currentTimeMillis();
+        Path dir = proposalsDir(kiwiRoot).resolve(id);
+        String diff;
+        try {
+            diff = diffDirs(destDir, st.staging());
+            if (diff.isBlank()) throw new IllegalArgumentException("the proposal changes nothing in " + relative(kiwiRoot, destDir));
+            Files.createDirectories(dir);
+            Files.writeString(dir.resolve("diff.txt"), diff);
+            ObjectNode r = KernelEvent.MAPPER.createObjectNode();
+            r.put("type", req.type()).put("name", req.name()).put("pluginJson", req.pluginJson())
+             .put("javaCode", st.javaCode()).put("personaMd", req.personaMd());
+            if (req.smokeTest() != null) r.set("smokeTest", req.smokeTest());
+            if (req.skipSmokeTest()) r.put("skipSmokeTest", true).put("skipReason", req.skipReason());
+            Files.writeString(dir.resolve("request.json"), KernelEvent.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(r));
+            ObjectNode meta = KernelEvent.MAPPER.createObjectNode();
+            meta.put("id", id).put("type", req.type()).put("name", req.name()).put("target", relative(kiwiRoot, destDir))
+                .put("installedHash", installedHash).put("status", "proposed")
+                .put("createdAt", java.time.Instant.now().toString()).put("gate", st.smoke());
+            writeMeta(dir, meta);
+        } finally {
+            deleteDirectory(st.staging());
+        }
+        if (st.srcFile() != null) Files.deleteIfExists(st.srcFile());
+        return "proposal " + id + " for " + relative(kiwiRoot, destDir) + " — " + st.smoke() + " — " + diffStat(diff)
+                + " — review data/proposals/" + id + "/diff.txt; nothing is installed until tool.plugin.apply"
+                + " {\"proposalId\": \"" + id + "\"} runs (it needs the owner's approval)";
+    }
+
+    /** Installs a proposal: only over the version it was made against; the gates run again. */
+    static String apply(Path kiwiRoot, Path mk8Root, String id, OutputStream out) throws Exception {
+        if (!PROPOSAL_ID.matcher(id).matches()) throw new IllegalArgumentException("invalid proposalId '" + id + "'");
+        Path dir = proposalsDir(kiwiRoot).resolve(id);
+        if (!Files.isRegularFile(dir.resolve("meta.json"))) throw new IllegalArgumentException("no proposal " + id);
+        ObjectNode meta = (ObjectNode) KernelEvent.MAPPER.readTree(Files.readString(dir.resolve("meta.json")));
+        if (!"proposed".equals(meta.path("status").asText()))
+            throw new IllegalStateException("proposal " + id + " is already " + meta.path("status").asText());
+        Request req = requestOf(KernelEvent.MAPPER.readTree(Files.readString(dir.resolve("request.json"))));
+        req = new Request(req.type(), req.name(), req.pluginJson(), req.javaCode(), "", req.personaMd(), true,
+                req.smokeTest(), req.skipSmokeTest(), req.skipReason());
+        Path destDir = resolveDestination(kiwiRoot, req.type(), req.name());
+        if (!Files.isDirectory(destDir) || !hashDir(destDir).equals(meta.path("installedHash").asText()))
+            throw new IllegalStateException("the installed " + relative(kiwiRoot, destDir) + " changed since proposal " + id
+                    + " was made — it was not applied; make a new proposal against the current version");
+        Path previous = dir.resolve("previous");
+        deleteDirectory(previous);
+        copyDir(destDir, previous);
+        try {
+            String r = install(kiwiRoot, mk8Root, req, out);
+            meta.put("status", "applied").put("appliedAt", java.time.Instant.now().toString());
+            writeMeta(dir, meta);
+            return "applied " + id + ": " + r + " — the replaced version is kept in data/proposals/" + id + "/previous/";
+        } catch (Exception e) {
+            deleteDirectory(previous);
+            meta.put("status", "failed").put("reason", String.valueOf(e.getMessage()));
+            writeMeta(dir, meta);
+            throw new IllegalStateException("proposal " + id + " was not applied, the installed version is unchanged: " + e.getMessage(), e);
+        }
+    }
+
+    static void writeMeta(Path dir, JsonNode meta) throws Exception {
+        Files.writeString(dir.resolve("meta.json"), KernelEvent.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(meta));
+    }
+
+    /** The plugin's files (relative path → content), skipping hidden and "_" entries. */
+    static SortedMap<String, String> files(Path dir) throws Exception {
+        SortedMap<String, String> m = new TreeMap<>();
+        if (!Files.isDirectory(dir)) return m;
+        try (var walk = Files.walk(dir)) {
+            for (Path f : walk.filter(Files::isRegularFile).toList()) {
+                String rel = dir.relativize(f).toString().replace('\\', '/');
+                if (Arrays.stream(rel.split("/")).anyMatch(part -> part.startsWith(".") || part.startsWith("_"))) continue;
+                m.put(rel, Files.size(f) > 512_000 ? "<binary or large file, " + Files.size(f) + " bytes>" : Files.readString(f));
+            }
+        }
+        return m;
+    }
+
+    static String hashDir(Path dir) throws Exception {
+        var md = java.security.MessageDigest.getInstance("SHA-256");
+        for (var e : files(dir).entrySet()) {
+            md.update(e.getKey().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            md.update((byte) 0);
+            md.update(e.getValue().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            md.update((byte) 0);
+        }
+        return HexFormat.of().formatHex(md.digest());
+    }
+
+    static void copyDir(Path from, Path to) throws Exception {
+        try (var walk = Files.walk(from)) {
+            for (Path f : walk.toList()) {
+                Path t = to.resolve(from.relativize(f).toString());
+                if (Files.isDirectory(f)) Files.createDirectories(t);
+                else Files.copy(f, t, StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+    }
+
+    /** A unified diff of every file that differs between the installed and the new version. */
+    static String diffDirs(Path installed, Path proposed) throws Exception {
+        var a = files(installed);
+        var b = files(proposed);
+        StringBuilder out = new StringBuilder();
+        for (String name : new TreeSet<>(union(a.keySet(), b.keySet()))) {
+            String x = a.getOrDefault(name, null), y = b.getOrDefault(name, null);
+            if (Objects.equals(x, y)) continue;
+            if (name.endsWith(".json")) { x = prettyJson(x); y = prettyJson(y); }   // formatting is not a change
+            if (Objects.equals(x, y)) continue;
+            out.append("--- a/").append(x == null ? "/dev/null" : name).append('\n')
+               .append("+++ b/").append(y == null ? "/dev/null" : name).append('\n')
+               .append(unifiedDiff(lines(x), lines(y), 3));
+        }
+        return out.toString();
+    }
+
+    static String prettyJson(String s) {
+        if (s == null) return null;
+        try { return KernelEvent.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(KernelEvent.MAPPER.readTree(s)); }
+        catch (Exception e) { return s; }
+    }
+
+    static Set<String> union(Set<String> a, Set<String> b) { Set<String> u = new HashSet<>(a); u.addAll(b); return u; }
+
+    static List<String> lines(String s) { return s == null ? List.of() : List.of(s.split("\r?\n", -1)); }
+
+    /** Line diff (LCS) printed as unified hunks with {@code ctx} lines of context. */
+    static String unifiedDiff(List<String> a, List<String> b, int ctx) {
+        int n = a.size(), m = b.size();
+        if ((long) n * m > 4_000_000L) return "@@ files too large to diff (" + n + " → " + m + " lines) @@\n";
+        int[][] l = new int[n + 1][m + 1];
+        for (int i = n - 1; i >= 0; i--)
+            for (int j = m - 1; j >= 0; j--)
+                l[i][j] = a.get(i).equals(b.get(j)) ? l[i + 1][j + 1] + 1 : Math.max(l[i + 1][j], l[i][j + 1]);
+        List<String> ops = new ArrayList<>();                       // " x", "-x", "+x"
+        int i = 0, j = 0;
+        while (i < n || j < m) {
+            if (i < n && j < m && a.get(i).equals(b.get(j))) { ops.add(" " + a.get(i)); i++; j++; }
+            else if (i < n && (j == m || l[i + 1][j] >= l[i][j + 1])) ops.add("-" + a.get(i++));   // removals first
+            else ops.add("+" + b.get(j++));
+        }
+        StringBuilder out = new StringBuilder();
+        int k = 0;
+        while (k < ops.size()) {
+            if (ops.get(k).startsWith(" ")) { k++; continue; }
+            int start = Math.max(0, k - ctx), end = k;
+            while (end < ops.size()) {                              // extend while changes are within 2*ctx
+                int next = end;
+                while (next < ops.size() && ops.get(next).startsWith(" ")) next++;
+                if (next >= ops.size() || next - end > 2 * ctx) break;
+                end = next;
+                while (end < ops.size() && !ops.get(end).startsWith(" ")) end++;
+            }
+            int stop = Math.min(ops.size(), end + ctx);
+            int aLine = 1, bLine = 1;
+            for (int q = 0; q < start; q++) { if (!ops.get(q).startsWith("+")) aLine++; if (!ops.get(q).startsWith("-")) bLine++; }
+            int aCount = 0, bCount = 0;
+            for (int q = start; q < stop; q++) { if (!ops.get(q).startsWith("+")) aCount++; if (!ops.get(q).startsWith("-")) bCount++; }
+            out.append("@@ -").append(aLine).append(',').append(aCount).append(" +").append(bLine).append(',').append(bCount).append(" @@\n");
+            for (int q = start; q < stop; q++) out.append(ops.get(q)).append('\n');
+            k = stop;
+        }
+        return out.toString();
+    }
+
+    static String diffStat(String diff) {
+        int files = 0, plus = 0, minus = 0;
+        for (String line : diff.split("\n")) {
+            if (line.startsWith("+++ ")) files++;
+            else if (line.startsWith("+")) plus++;
+            else if (line.startsWith("-") && !line.startsWith("--- ")) minus++;
+        }
+        return "diff: " + files + " file(s), +" + plus + " -" + minus + " lines";
     }
 
     static int writeFiles(Path dir, JsonNode pjNode, String javaFile, String javaCode, String personaMd) throws Exception {
@@ -289,12 +610,14 @@ public class PluginInstallerTool {
     /**
      * Starts a real kernel on a private socket, launches the staged plugin against it (env
      * MK8_SOCKET is inherited) and checks — through public capabilities only — that its
-     * capability goes live; with {@code smokeTest} it also invokes it and validates the answer.
+     * capability goes live; then it invokes every case of the suite (the installed version's
+     * regression cases first, then the new smokeTest) and validates each answer.
      */
     static String smokeGate(Path mk8Root, Path staging, JsonNode pjNode, JsonNode smokeTest,
-                            OutputStream out) throws Exception {
+                            List<Case> cases, int oldCases, OutputStream out) throws Exception {
         String capName = smokeTest != null && !smokeTest.path("capability").asText("").isBlank()
                 ? smokeTest.path("capability").asText()
+                : !cases.isEmpty() ? cases.get(0).capability()
                 : pjNode.path("capabilities").path(0).path("name").asText("");
         if (capName.isBlank()) return "smoke gate: skipped (no capability declared)";
         int timeoutSec = smokeTest != null ? smokeTest.path("timeoutSec").asInt(SMOKE_TIMEOUT_SEC) : SMOKE_TIMEOUT_SEC;
@@ -328,14 +651,28 @@ public class PluginInstallerTool {
                             + tail(logs.resolve("plugin.log")));
                 Thread.sleep(500);
             }
-            if (smokeTest == null || !smokeTest.has("input"))
+            if (cases.isEmpty())
                 return "smoke gate: passed (starts and registers " + capName + ")";
 
-            KernelClient.Reply r = KernelClient.invoke(socket, capName, smokeTest.get("input"), timeoutSec * 1000L);
-            if (r == null)  throw new IllegalStateException(capName + " did not answer within " + timeoutSec + "s");
-            if (!r.ok())    throw new IllegalStateException(capName + " answered capability.error: " + r.payload());
-            validateSmokePayload(r.payload());
-            return "smoke gate: passed (" + capName + " answered " + truncate(r.payload(), 200) + ")";
+            String last = "";
+            for (int i = 0; i < cases.size(); i++) {
+                Case c = cases.get(i);
+                String which = i < oldCases ? "regression case " + (i + 1) + "/" + oldCases : "new case";
+                try {
+                    KernelClient.Reply r = KernelClient.invoke(socket, c.capability(), c.input(), c.timeoutSec() * 1000L);
+                    if (r == null) throw new IllegalStateException("no answer within " + c.timeoutSec() + "s");
+                    if (!r.ok())   throw new IllegalStateException("answered capability.error: " + r.payload());
+                    validateSmokePayload(r.payload());
+                    for (String must : c.contains())
+                        if (!r.payload().contains(must))
+                            throw new IllegalStateException("answer lacks \"" + must + "\": " + truncate(r.payload(), 300));
+                    last = c.capability() + " answered " + truncate(r.payload(), 200);
+                } catch (Exception e) {
+                    throw new IllegalStateException(which + " (" + c.label() + "): " + e.getMessage(), e);
+                }
+            }
+            return "smoke gate: passed (" + (oldCases > 0 ? oldCases + " regression case(s) and " : "")
+                    + (cases.size() - oldCases) + " new — " + last + ")";
         } catch (Exception e) {
             throw new IllegalStateException("smoke gate failed: " + e.getMessage(), e);
         } finally {

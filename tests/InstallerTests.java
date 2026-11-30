@@ -30,6 +30,11 @@ public class InstallerTests {
         test("build: broken code keeps the installed version",           InstallerTests::brokenBuildKeepsOld);
         test("smoke gate: working tool is installed",                    InstallerTests::smokePassInstalls);
         test("smoke gate: tool answering an error is not installed",     InstallerTests::smokeFailBlocks);
+        test("regression: replacing a tool keeps capabilities and needs a case", InstallerTests::regressionPreconditions);
+        test("regression: old cases must pass, the new case joins the suite", InstallerTests::regressionGate);
+        test("proposal: gated, diff kept, nothing installed; apply installs once", InstallerTests::proposeAndApply);
+        test("proposal: refused if the installed version changed",       InstallerTests::applyRefusesStale);
+        test("diff: unified hunks with context",                         InstallerTests::unifiedDiff);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -86,7 +91,7 @@ public class InstallerTests {
         Files.writeString(dest.resolve("plugin.json"), "{\"id\":\"calc\",\"old\":true}");
         String broken = "///usr/bin/env jbang \"$0\" \"$@\" ; exit $?\npublic class Calc { void x( }\n";
         var e = expectThrows(RuntimeException.class,
-                () -> install(kiwi, req("tool", "calc", toolJson("calc", "Calc"), broken, "", true, null)));
+                () -> install(kiwi, req("tool", "calc", toolJson("calc", "Calc"), broken, "", true, smoke("hi", null))));
         check(e.getMessage().contains("jbang build failed"), "build failure reported: " + e.getMessage());
         check(Files.readString(dest.resolve("plugin.json")).contains("\"old\":true"), "installed version untouched");
         check(onlyChild(kiwi.resolve("tools"), "calc"), "staging removed");
@@ -108,6 +113,93 @@ public class InstallerTests {
                 () -> install(kiwi, req("tool", "echo-tool", toolJson("echo-tool", "EchoTool"), echoTool(true), "", false, smoke)));
         check(e.getMessage().contains("smoke gate failed"), "smoke failure reported: " + e.getMessage());
         check(emptyDir(kiwi.resolve("tools")), "tool not installed, staging removed");
+    }
+
+    // ── Regression suite and proposals (D4) ───────────────────────────────────
+
+    static JsonNode smoke(String text, String contains) throws Exception {
+        return KernelEvent.MAPPER.readTree("{\"capability\":\"tool.echo\",\"input\":{\"text\":\"" + text + "\"}"
+                + (contains != null ? ",\"contains\":[\"" + contains + "\"]" : "") + "}");
+    }
+
+    static void regressionPreconditions() throws Exception {
+        Path kiwi = kiwiTree();
+        Path dest = Files.createDirectories(kiwi.resolve("tools/echo-tool"));
+        Files.writeString(dest.resolve("plugin.json"), toolJson("echo-tool", "EchoTool"));
+        String noCaps = "{\"id\":\"echo-tool\",\"type\":\"tool\",\"version\":\"2.0.0\",\"launch\":{\"command\":[\"jbang\",\"EchoTool.java\"]}}";
+        var dropped = expectThrows(IllegalArgumentException.class,
+                () -> install(kiwi, req("tool", "echo-tool", noCaps, echoTool(false), "", true, smoke("hi", null))));
+        check(dropped.getMessage().contains("tool.echo"), "dropping a capability refused: " + dropped.getMessage());
+        var noCase = expectThrows(IllegalArgumentException.class,
+                () -> install(kiwi, req("tool", "echo-tool", toolJson("echo-tool", "EchoTool"), echoTool(false), "", true, null)));
+        check(noCase.getMessage().contains("regression case"), "no case to run refused: " + noCase.getMessage());
+        Files.writeString(dest.resolve("regression.json"), "{\"cases\":[{\"capability\":\"tool.echo\",\"input\":{\"text\":\"a\"}}]}");
+        var skip = expectThrows(IllegalStateException.class, () -> install(kiwi, new PluginInstallerTool.Request("tool", "echo-tool",
+                toolJson("echo-tool", "EchoTool"), echoTool(false), "", "", true, null, true, "no network")));
+        check(skip.getMessage().contains("cannot be skipped"), "suite cannot be skipped: " + skip.getMessage());
+        check(Files.readString(dest.resolve("plugin.json")).contains("tool.echo") && onlyChild(kiwi.resolve("tools"), "echo-tool"), "untouched");
+    }
+
+    static void regressionGate() throws Exception {
+        Path kiwi = kiwiTree();
+        install(kiwi, req("tool", "echo-tool", toolJson("echo-tool", "EchoTool"), echoTool(false), "", false, smoke("hi", "echo:hi")));
+        Path suite = kiwi.resolve("tools/echo-tool/regression.json");
+        check(Files.readString(suite).contains("echo:hi"), "the passing smoke test became a case");
+        var broken = expectThrows(IllegalStateException.class, () -> install(kiwi,
+                req("tool", "echo-tool", toolJson("echo-tool", "EchoTool"), echoTool(false).replace("\"echo:\" + text", "\"ECO \" + text"),
+                        "", true, smoke("oi", null))));
+        check(broken.getMessage().contains("regression case 1/1") && broken.getMessage().contains("echo:hi"), "old case failed: " + broken.getMessage());
+        check(Files.readString(kiwi.resolve("tools/echo-tool/EchoTool.java")).contains("\"echo:\" + text"), "installed version untouched");
+        String ok = install(kiwi, req("tool", "echo-tool", toolJson("echo-tool", "EchoTool"),
+                echoTool(false).replace("// v1", "// v2"), "", true, smoke("oi", "echo:oi")));
+        check(ok.contains("1 regression case(s) and 1 new"), "both ran: " + ok);
+        String cases = Files.readString(suite);
+        check(cases.contains("echo:hi") && cases.contains("echo:oi"), "suite grew: " + cases);
+    }
+
+    static void proposeAndApply() throws Exception {
+        Path kiwi = kiwiTree();
+        install(kiwi, req("tool", "echo-tool", toolJson("echo-tool", "EchoTool"), echoTool(false), "", false, smoke("hi", "echo:hi")));
+        Path code = kiwi.resolve("tools/echo-tool/EchoTool.java");
+        String before = Files.readString(code);
+        var change = req("tool", "echo-tool", toolJson("echo-tool", "EchoTool"), echoTool(false).replace("// v1", "// v2"), "", false, smoke("x", "echo:x"));
+        String r = PluginInstallerTool.propose(kiwi, MK8, change, null);
+        String id = r.replaceAll("^proposal (\\S+) .*$", "$1");
+        check(r.contains("smoke gate: passed (1 regression case(s)") && r.contains("diff: 2 file(s)"), "gated proposal: " + r);
+        check(Files.readString(code).equals(before) && onlyChild(kiwi.resolve("tools"), "echo-tool"), "nothing installed, no staging left");
+        String diff = Files.readString(kiwi.resolve("data/proposals/" + id + "/diff.txt"));
+        check(diff.contains("-") && diff.contains("// v2") && diff.contains("+++ b/EchoTool.java") && diff.contains("echo:x"), "diff: " + diff);
+        String applied = PluginInstallerTool.apply(kiwi, MK8, id, null);
+        check(applied.startsWith("applied " + id) && Files.readString(code).contains("// v2"), "applied: " + applied);
+        check(Files.readString(kiwi.resolve("data/proposals/" + id + "/previous/EchoTool.java")).equals(before), "previous kept");
+        var again = expectThrows(IllegalStateException.class, () -> PluginInstallerTool.apply(kiwi, MK8, id, null));
+        check(again.getMessage().contains("already applied"), "applied once: " + again.getMessage());
+        var none = expectThrows(IllegalArgumentException.class, () -> PluginInstallerTool.propose(kiwi, MK8,
+                req("tool", "new-tool", toolJson("new-tool", "EchoTool"), echoTool(false), "", false, smoke("x", null)), null));
+        check(none.getMessage().contains("nothing installed"), "propose is only for installed plugins: " + none.getMessage());
+        expectThrows(IllegalArgumentException.class, () -> PluginInstallerTool.apply(kiwi, MK8, "../../etc", null));
+    }
+
+    static void applyRefusesStale() throws Exception {
+        Path kiwi = kiwiTree();
+        install(kiwi, reqPersona("helper", "v1", false));
+        String r = PluginInstallerTool.propose(kiwi, MK8, reqPersona("helper", "v2", false), null);
+        String id = r.replaceAll("^proposal (\\S+) .*$", "$1");
+        check(Files.readString(kiwi.resolve("agents/helper/persona.md")).equals("v1"), "not installed by propose");
+        Files.writeString(kiwi.resolve("agents/helper/persona.md"), "v1-edited");
+        var stale = expectThrows(IllegalStateException.class, () -> PluginInstallerTool.apply(kiwi, MK8, id, null));
+        check(stale.getMessage().contains("changed since"), "stale refused: " + stale.getMessage());
+        check(Files.readString(kiwi.resolve("agents/helper/persona.md")).equals("v1-edited"), "untouched");
+        var same = expectThrows(IllegalArgumentException.class, () -> PluginInstallerTool.propose(kiwi, MK8, reqPersona("helper", "v1-edited", false), null));
+        check(same.getMessage().contains("changes nothing"), "empty proposal refused: " + same.getMessage());
+    }
+
+    static void unifiedDiff() throws Exception {
+        var a = List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
+        var b = List.of("1", "2", "3", "4", "cinco", "6", "7", "8", "9", "10", "11");
+        String d = PluginInstallerTool.unifiedDiff(a, b, 1);
+        check(d.equals("@@ -4,3 +4,3 @@\n 4\n-5\n+cinco\n 6\n@@ -10,1 +10,2 @@\n 10\n+11\n"), "hunks: [" + d.replace("\n", "|") + "]");
+        check(PluginInstallerTool.unifiedDiff(a, a, 3).isEmpty(), "no change, no hunk");
     }
 
     // ── Fixtures ──────────────────────────────────────────────────────────────
@@ -157,7 +249,7 @@ public class InstallerTests {
             //SOURCES %1$s/interceptors/plugin/PluginConfig.java
             //SOURCES %1$s/interceptors/plugin/PluginBase.java
             import java.util.Map;
-            public class EchoTool {
+            public class EchoTool { // v1
                 public static void main(String[] a) throws Exception {
                     PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, (json, out) -> {
                         KernelEvent ev = KernelEvent.MAPPER.readValue(json, KernelEvent.class);
