@@ -9,11 +9,13 @@
   },
 
   "llm": {
-    "model": "google/gemini-2.5-flash",
-    "baseUrl": "https://openrouter.ai/api/v1",
-    "apiKeyEnv": "OPENROUTER_API_KEY",
+    "provider": "openrouter",
+    "model": "google/gemini-3.5-flash",
     "maxTokens": 8192,
-    "temperature": 0.3
+    "temperature": 0.3,
+    "fallbacks": [
+      { "model": "meta-llama/llama-3.3-70b-instruct" }
+    ]
   },
 
   "agent": {
