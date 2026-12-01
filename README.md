@@ -315,7 +315,7 @@ MK8/
 │   ├── DocExamplesTests.java            # The manuals' example plugins: built and gate-checked in place
 │   ├── ToolsTests.java                  # Kiwi tools: code ↔ plugin.json contract, guards, regression suites
 │   ├── AgentPluginsTests.java           # Kiwi agents: plugin.json contract, prompt file refs, tools they can see
-│   └── Smoke.java                       # Builds every entry point + runs a demo end-to-end
+│   └── Smoke.java                       # Builds every entry point + runs all demo projects end-to-end
 │
 └── docs/                                # Documentation (index: docs/README.md)
     ├── en/                              # English: USER_MANUAL, PLUGIN_MANUAL, CONCEPTS, ARCHITECTURE, CREATE_INTERCEPTOR
@@ -338,7 +338,7 @@ jbang tests/ChannelTests.java   # Kiwi channel contract (helpers/Channel.java) w
 jbang tests/DocExamplesTests.java # docs/examples: each plugin built in place, its regression cases run, manuals in sync
 jbang tests/ToolsTests.java    # Kiwi tools: code ↔ plugin.json contract, security guards, regression suites (--offline skips them)
 jbang tests/AgentPluginsTests.java # Kiwi agents: plugin.json contract, files and tools their prompts name
-jbang tests/Smoke.java         # builds every JBang entry point, then runs the InterceptorsProject demo
+jbang tests/Smoke.java         # builds every JBang entry point, then runs all demo projects end-to-end
 jbang tests/Smoke.java --no-build
 ```
 

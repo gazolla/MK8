@@ -80,7 +80,7 @@ The UDS server and connection manager. Accepts plugin connections, runs the inte
 - `register(event, channel)` — creates a `Connection`, registers routes from the `plugin.register` payload.
 - `unregister(connection)` — removes all routes for a dropped connection and announces `system.plugin.disconnected` through the normal routing path (naming no listener), letting any interceptor react to the loss. Uses `byPluginId.remove(id, conn)`: if the plugin already reconnected under the same id, the new connection stays routable and the stale drop is **not** announced (it would otherwise trigger a spurious auto-restart).
 - `route(event, json, source)` — runs the interceptor chain, then broadcasts if not consumed.
-- `findProjectRoot()` — walks up from `user.dir` looking for `kernel/Kernel.java` to locate the project root.
+- `findProjectRoot()` — walks up from `user.dir` looking for a folder named `kernel` or a file named `Start.java` to locate the project root.
 
 #### `Connection`
 Manages a single plugin's socket channel and outbound write queue. One `Connection` is created per accepted UDS client.

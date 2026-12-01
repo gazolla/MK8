@@ -1040,7 +1040,7 @@ os frames de volta com `KernelEvent.readFrame` (veja `tests/WorkspaceTests.java`
 
 **As suítes do repositório**: `jbang tests/<Nome>Tests.java` (Kernel, Agent, Installer,
 Workflow, Context, Budget, Heartbeat, Mcp, Workspace, Channel, DocExamples) e
-`jbang tests/Smoke.java` (compila todo ponto de entrada e roda uma demo). Todas terminam com
+`jbang tests/Smoke.java` (compila todo ponto de entrada e roda todos os projetos demo). Todas terminam com
 código 0 quando passam.
 
 ## 19. Instalar um plugin

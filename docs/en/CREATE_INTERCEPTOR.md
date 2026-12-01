@@ -409,3 +409,5 @@ Before shipping your interceptor, verify:
 - [ ] The class name is added to the kernel command line built by the project's launcher (`Boot.java` in Kiwi, `Start.java` in the demos).
 - [ ] The kernel stays generic: no plugin id, project name or plugin-defined event in the interceptor.
 - [ ] `jbang tests/KernelTests.java` passes, with a test for the new behavior.
+
+See [Interceptor Ideas](INTERCEPTOR_IDEAS.md) for a categorized backlog of candidate kernel interceptors.

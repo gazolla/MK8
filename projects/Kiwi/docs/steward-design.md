@@ -211,7 +211,7 @@ Próximo: o roadmap do Steward (Fases 0–7) está completo.
 | Ator | Altitude | Função | Lifecycle | Já existe? |
 |---|---|---|---|---|
 | **Assistant** | reativo | única interface com o usuário; orquestra a equipe por requisição; é a voz | persistente (boot) | ✅ |
-| **Steward** | deliberativo | mantém o objetivo; decide o próximo passo; comissiona; reflete; aciona evolução | **pulsante** (tick+evento) | ❌ a criar |
+| **Steward** | deliberativo | mantém o objetivo; decide o próximo passo; comissiona; reflete; aciona evolução | **pulsante** (invocação+evento) | ✅ |
 | **planner** | executor | decompõe objetivo/sub-objetivo em DAG | on-demand | ✅ |
 | **workflow** | executor | executa o DAG até o fim (camadas paralelas, failure policy) | persistente | ✅ |
 | **researcher/writer/coder/creator** | executores | tarefas especializadas; `creator` gera plugins | on-demand | ✅ |

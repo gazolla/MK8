@@ -87,7 +87,7 @@ argumentos posicionais da linha de comando, sem registro nem configuração.
 - `register(event, channel)`: cria uma `Connection` e registra as rotas a partir do payload do `plugin.register`.
 - `unregister(connection)`: remove todas as rotas de uma conexão perdida e anuncia `system.plugin.disconnected` pelo caminho normal de roteamento (sem nomear ouvinte), deixando qualquer interceptor reagir à perda. Usa `byPluginId.remove(id, conn)`: se o plugin já reconectou com o mesmo id, a conexão nova continua roteável e a queda velha **não** é anunciada (senão dispararia um auto-reinício indevido).
 - `route(event, json, source)`: roda a cadeia de interceptors e, se ninguém consumiu, faz o broadcast.
-- `findProjectRoot()`: sobe a partir de `user.dir` procurando `kernel/Kernel.java` para achar a raiz do projeto.
+- `findProjectRoot()`: sobe a partir de `user.dir` procurando uma pasta `kernel` ou um arquivo `Start.java` para achar a raiz do projeto.
 
 #### `Connection`
 Gerencia o canal de socket de um plugin e a sua fila de escrita. Uma `Connection` é criada para

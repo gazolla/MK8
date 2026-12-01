@@ -12,12 +12,12 @@ As an experimental project utilizing **Java 21+ Virtual Threads**, **Unix Domain
 - Check the open issues in the repository to ensure the bug has not already been reported.
 - If it is new, open a new issue. Clearly describe the problem, including:
   - Your environment (OS, JRE/JDK vendor, and version).
-  - Terminal stdout logs from running `jbang Start.java`.
-  - Content of target files under `logs/` (e.g., `kernel.log`, `summary-agent.log`, or `word-count.log`).
+  - Terminal stdout logs from running `jbang projects/<App>/Start.java` (for example, `jbang projects/Kiwi/Start.java`).
+  - Content of target files under `projects/<App>/logs/` (e.g., `Kernel.log`, `system.log`, or component logs).
   - Clear steps to reproduce the issue.
 
 ### 2. Implementing Plugins (Tools and Agents)
-MK8 thrives on its decoupled, dynamic plugin architecture. You can contribute new plugins by placing them in the `tools/` or `system/` directory:
+MK8 thrives on its decoupled, dynamic plugin architecture. You can contribute new plugins inside a project folder (for example, `projects/Kiwi/tools/` or `projects/Kiwi/system/`):
 - **Tools:** Specialized mathematical or operational computational units running in `"on-demand"` lifecycle mode (e.g., Sentiment Analysis, File System tools).
 - **Agents:** Intelligent orchestrators utilizing prompt instructions and structured skill specs.
 - Ensure your plugin contains a compliant `plugin.json` declaring its type, launcher parameters, subscribes/publishes namespaces, and capability schemas (following the **Plugin Manual**, [en](docs/en/PLUGIN_MANUAL.md#21-pluginjson-reference) · [pt](docs/pt/PLUGIN_MANUAL.md#21-referência-do-pluginjson)).
@@ -26,13 +26,13 @@ MK8 thrives on its decoupled, dynamic plugin architecture. You can contribute ne
 You can contribute directly to the core kernel logic inside the `kernel/` folder:
 - **Interceptors:** Enhancing or writing new implementations of `EventInterceptor` (like security token validation or compression filters).
 - **Performance Optimizations:** Tuning UDS length-prefixed frame parsers or improving the concurrency throughput of Virtual Thread writers.
-- **Routing Rules:** Optimizing bidding auctions (`CapabilityInterceptor`), route caching, or idle sweepers (`ProcessManager`).
+- **Routing Rules:** Optimizing bidding auctions (`CapabilityInterceptor`), route caching, or idle sweepers / supervision (`PluginInterceptor`).
 
 ### 4. Code Submission Flow
 1. Fork the repository.
 2. Create a branch for your feature (`git checkout -b feature/amazing-plugin`).
 3. Format your Java code conforming to standard conventions.
-4. Verify your changes: `jbang tests/KernelTests.java` (kernel regression tests), `jbang tests/AgentTests.java` (agent runtime), `jbang tests/InstallerTests.java` (Kiwi installer), `jbang tests/DocExamplesTests.java` (the manuals' examples), `jbang tests/ToolsTests.java` (the Kiwi tools), `jbang tests/AgentPluginsTests.java` (the Kiwi agents) and `jbang tests/Smoke.java` (builds every entry point and runs a demo end-to-end). Kernel and agent changes should come with a test. Respect the [decoupling rules](docs/en/ARCHITECTURE.md#decoupling-rules): never read another plugin's files, include its code, or touch its process — use capabilities and events.
+4. Verify your changes: `jbang tests/KernelTests.java` (kernel regression tests), `jbang tests/AgentTests.java` (agent runtime), `jbang tests/InstallerTests.java` (Kiwi installer), `jbang tests/DocExamplesTests.java` (the manuals' examples), `jbang tests/ToolsTests.java` (the Kiwi tools), `jbang tests/AgentPluginsTests.java` (the Kiwi agents) and `jbang tests/Smoke.java` (builds every entry point and runs every demo project end-to-end). Kernel and agent changes should come with a test. Respect the [decoupling rules](docs/en/ARCHITECTURE.md#decoupling-rules): never read another plugin's files, include its code, or touch its process — use capabilities and events.
 5. Commit your changes (`git commit -m 'feat: add image resizing tool plugin'`).
 6. Push to the branch (`git push origin feature/amazing-plugin`).
 7. Open a Pull Request.

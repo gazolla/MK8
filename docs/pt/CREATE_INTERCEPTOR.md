@@ -435,3 +435,5 @@ Antes de entregar o seu interceptor, confira:
 - [ ] O nome da classe está na linha de comando do kernel montada pelo launcher do projeto (`Boot.java` no Kiwi, `Start.java` nas demos).
 - [ ] O kernel continua genérico: nenhum id de plugin, nome de projeto ou evento definido por plugin no interceptor.
 - [ ] `jbang tests/KernelTests.java` passa, com um teste para o comportamento novo.
+
+Veja [Ideias de Interceptors](INTERCEPTOR_IDEAS.md) para um backlog organizado de candidatos a interceptors do kernel.
