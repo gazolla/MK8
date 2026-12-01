@@ -2,18 +2,16 @@
   "id": "console",
   "type": "system",
   "version": "1.0.0",
-  "description": "Terminal UI — reads user input, routes slash commands, displays responses.",
+  "description": "Terminal UI — reads user input, displays responses.",
   "lifecycle": { "mode": "persistent" },
   "subscribes": [
     "chat.response",
     "chat.typing",
     "chat.thinking",
-    "chat.command.result",
     "plugin.ready"
   ],
   "publishes": [
-    "chat.prompt",
-    "chat.command.request"
+    "chat.prompt"
   ],
   "launch": {
     "name":        "Console",

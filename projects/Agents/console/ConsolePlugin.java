@@ -12,31 +12,26 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * ConsolePlugin — Interactive terminal UI for the MK8 ChatAI project.
+ * ConsolePlugin — Interactive terminal UI for the MK8 Agents project.
  *
  * Reads user input from stdin and publishes chat.prompt events to the bus.
- * Slash commands (/help, /quit, etc.) are sent as chat.command.request.
+ * Built-in commands: /help and /quit.
  * Displays chat.response, chat.thinking, and chat.typing events from the agent.
  *
  * Timestamps are intentionally suppressed (mk8.logging.redirected=true) so the
  * terminal UI remains clean for the end user.
  *
  * Contracts (mirrors plugin.json):
- *   Publishes:  chat.prompt, chat.command.request
- *   Subscribes: chat.response, chat.typing, chat.thinking, chat.command.result, plugin.ready
+ *   Publishes:  chat.prompt
+ *   Subscribes: chat.response, chat.typing, chat.thinking, plugin.ready
  */
 public class ConsolePlugin {
 
-    // ── Eventos que publica ───────────────────────────────────────────────────
-    static final String EVT_CHAT_PROMPT          = "chat.prompt";
-    static final String EVT_CHAT_COMMAND_REQUEST = "chat.command.request";
-
-    // ── Eventos que subscreve ─────────────────────────────────────────────────
-    static final String EVT_PLUGIN_READY        = "plugin.ready";
-    static final String EVT_CHAT_RESPONSE       = "chat.response";
-    static final String EVT_CHAT_TYPING         = "chat.typing";
-    static final String EVT_CHAT_THINKING       = "chat.thinking";
-    static final String EVT_CHAT_COMMAND_RESULT = "chat.command.result";
+    static final String EVT_CHAT_PROMPT   = "chat.prompt";
+    static final String EVT_PLUGIN_READY  = "plugin.ready";
+    static final String EVT_CHAT_RESPONSE = "chat.response";
+    static final String EVT_CHAT_TYPING   = "chat.typing";
+    static final String EVT_CHAT_THINKING = "chat.thinking";
 
     static final String SOURCE_ID = "console";
 
@@ -72,11 +67,6 @@ public class ConsolePlugin {
                 JsonNode p = KernelEvent.MAPPER.readTree(event.payload());
                 printResponse(p.path("response").asText(""));
             }
-            case EVT_CHAT_COMMAND_RESULT -> {
-                JsonNode p = KernelEvent.MAPPER.readTree(event.payload());
-                printStatus("\n" + p.path("result").asText("(no result)"));
-                prompt();
-            }
         }
     }
 
@@ -95,18 +85,16 @@ public class ConsolePlugin {
                     System.exit(0);
                 }
 
-                if (line.startsWith("/")) {
-                    String payload = KernelEvent.MAPPER.writeValueAsString(
-                            Map.of("command", line.substring(1).trim()));
-                    PluginBase.publish(
-                            KernelEvent.of(EVT_CHAT_COMMAND_REQUEST, payload, SOURCE_ID), out);
-                } else {
-                    String payload = KernelEvent.MAPPER.writeValueAsString(
-                            Map.of("text", line));
-                    PluginBase.publish(
-                            KernelEvent.of(EVT_CHAT_PROMPT, payload, SOURCE_ID), out);
+                if (line.equalsIgnoreCase("/help")) {
+                    printStatus("Commands: /help, /quit");
+                    prompt();
+                    continue;
                 }
+
+                String payload = KernelEvent.MAPPER.writeValueAsString(Map.of("text", line));
+                PluginBase.publish(KernelEvent.of(EVT_CHAT_PROMPT, payload, SOURCE_ID), out);
             }
+            System.exit(0);
         } catch (Exception e) {
             System.err.println("[CONSOLE] Input error: " + e.getMessage());
         }
@@ -116,8 +104,8 @@ public class ConsolePlugin {
 
     static synchronized void printBanner() {
         System.out.println("╔══════════════════════════════════════════╗");
-        System.out.println("║       MK8 Chat AI  —  type to chat       ║");
-        System.out.println("║       /quit to exit                      ║");
+        System.out.println("║        MK8 Agents  —  type to chat       ║");
+        System.out.println("║        /help · /quit                     ║");
         System.out.println("╚══════════════════════════════════════════╝");
         System.out.println();
     }
