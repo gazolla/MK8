@@ -1,7 +1,13 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
 
-import java.io.File;
+import java.io.*;
+import java.net.StandardProtocolFamily;
+import java.net.UnixDomainSocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
+import java.nio.channels.SocketChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
@@ -10,32 +16,45 @@ import java.util.stream.Stream;
 /**
  * Smoke — end-to-end sanity check for the whole repository.
  *
- *   jbang tests/Smoke.java            # build every entry point + run the InterceptorsProject demo
- *   jbang tests/Smoke.java --no-build # only the demo run
+ *   jbang tests/Smoke.java            # build every entry point + run every project smoke
+ *   jbang tests/Smoke.java --no-build # only the project smokes
  *
  * Stage 1 (build): `jbang build` on every file carrying the JBang header — catches compile
  *                  errors in plugins that the kernel tests never load.
- * Stage 2 (run):   boots InterceptorsProject (Kernel + 3 plugins) and expects the demo to
- *                  validate idempotency + single-flight collapsing end-to-end.
+ * Stage 2 (run):   runs each demo project end-to-end (SimpleProject, PluginProject,
+ *                  BlackboardProject, SupervisorProject, InterceptorsProject, ChatAI,
+ *                  Agents, and a headless LogStorm auction check).
  *
- * Exit code 0 = all good. Logs of failed builds are printed inline.
+ * Exit code 0 = all good. Logs of failed builds/runs are printed inline.
  */
 public class Smoke {
 
     static final String HEADER       = "///usr/bin/env jbang";
-    static final String DEMO_SUCCESS = "Idempotency & Collapsing successfully validated";
     static final long   BUILD_TIMEOUT_MIN = 10;
     static final long   DEMO_TIMEOUT_MIN  = 5;
     static final boolean WINDOWS = System.getProperty("os.name").toLowerCase().contains("win");
     // ProcessBuilder does not resolve .cmd shims on Windows.
     static final String  JBANG   = WINDOWS ? "jbang.cmd" : "jbang";
 
+    record Demo(String name, String expected) {}
+
+    static final List<Demo> DEMOS = List.of(
+            new Demo("SimpleProject",       "received 10/10 items"),
+            new Demo("PluginProject",       "All 10 items dispatched"),
+            new Demo("BlackboardProject",   "Blackboard test complete"),
+            new Demo("SupervisorProject",   "Supervision test complete"),
+            new Demo("InterceptorsProject", "Idempotency & Collapsing successfully validated")
+    );
+
     public static void main(String[] args) throws Exception {
         Path root = findRoot();
         boolean ok = true;
 
         if (!List.of(args).contains("--no-build")) ok &= buildAll(root);
-        ok &= runDemo(root);
+        ok &= runDemos(root);
+        ok &= runLogStormAuction(root);
+        ok &= runConsoleSmoke(root, "ChatAI");
+        ok &= runConsoleSmoke(root, "Agents");
 
         System.out.println(ok ? "\nSMOKE OK" : "\nSMOKE FAILED");
         System.exit(ok ? 0 : 1);
@@ -61,13 +80,135 @@ public class Smoke {
         return failures == 0;
     }
 
-    static boolean runDemo(Path root) throws Exception {
-        System.out.println("[SMOKE] Running InterceptorsProject demo...");
-        var r = exec(root.resolve("projects/InterceptorsProject").toFile(), DEMO_TIMEOUT_MIN, JBANG, "Start.java");
-        boolean ok = r.ok() && r.output().contains(DEMO_SUCCESS);
-        System.out.println("  " + (ok ? "OK  " : "FAIL") + "  InterceptorsProject");
-        if (!ok) System.out.println(indent(r.output()));
+    static boolean runDemos(Path root) throws Exception {
+        boolean allOk = true;
+        for (Demo d : DEMOS) {
+            System.out.println("[SMOKE] Running " + d.name() + "...");
+            var r = exec(root.resolve("projects").resolve(d.name()).toFile(), DEMO_TIMEOUT_MIN, JBANG, "Start.java");
+            boolean ok = r.ok() && r.output().contains(d.expected());
+            System.out.println("  " + (ok ? "OK  " : "FAIL") + "  " + d.name());
+            if (!ok) { allOk = false; System.out.println(indent(r.output())); }
+        }
+        return allOk;
+    }
+
+    static boolean runLogStormAuction(Path root) throws Exception {
+        System.out.println("[SMOKE] Running LogStorm auction (headless)...");
+        Path logs = Files.createTempDirectory("mk8-smoke-logstorm");
+        Path sock = Files.createTempDirectory("mk8-smoke-sock").resolve("k.sock");
+        ProcessBuilder pb = new ProcessBuilder(JBANG, "Kernel.java",
+                "--socket=" + sock, "--logs=" + logs, "--scan=" + root.resolve("projects/LogStorm"),
+                "IdempotencyInterceptor", "CapabilityInterceptor", "PluginInterceptor", "LogInterceptor")
+                .directory(root.resolve("kernel").toFile())
+                .redirectErrorStream(true)
+                .redirectOutput(logs.resolve("kernel.log").toFile());
+        pb.environment().put("MK8_SOCKET", sock.toString());
+        Process k = pb.start();
+        try {
+            long deadline = System.currentTimeMillis() + 30_000;
+            SocketChannel ch = null;
+            while (System.currentTimeMillis() < deadline && ch == null) {
+                if (Files.exists(sock)) {
+                    try { ch = SocketChannel.open(UnixDomainSocketAddress.of(sock)); }
+                    catch (IOException ignored) { Thread.sleep(100); }
+                } else Thread.sleep(100);
+            }
+            if (ch == null) { System.out.println("  FAIL  LogStorm (kernel did not open socket)"); return false; }
+            try (SocketChannel conn = ch) {
+                OutputStream out = Channels.newOutputStream(conn);
+                InputStream  in  = Channels.newInputStream(conn);
+                writeFrame(out, frame("plugin.register", "{\\\"id\\\":\\\"smoke-client\\\",\\\"subscribes\\\":[]}", "smoke-client", null));
+                String r1 = invokeRaw(out, in, "smoke-client", "log.process", "{\\\"service\\\":\\\"svc-api\\\",\\\"level\\\":\\\"INFO\\\",\\\"message\\\":\\\"warmup\\\"}");
+                Thread.sleep(1500);
+                String r2 = invokeRaw(out, in, "smoke-client", "log.process", "{\\\"service\\\":\\\"svc-api\\\",\\\"level\\\":\\\"WARN\\\",\\\"message\\\":\\\"auction\\\"}");
+                String klog = Files.readString(logs.resolve("kernel.log"));
+                boolean ok = r1 != null && r1.contains("capability.result") && r2 != null && r2.contains("capability.result")
+                        && klog.contains("Bid from processor-fast") && klog.contains("Bid from processor-thorough");
+                System.out.println("  " + (ok ? "OK  " : "FAIL") + "  LogStorm");
+                if (!ok) System.out.println(indent(klog));
+                return ok;
+            }
+        } finally {
+            stopTree(k);
+            Files.deleteIfExists(sock);
+        }
+    }
+
+    static boolean runConsoleSmoke(Path root, String proj) throws Exception {
+        System.out.println("[SMOKE] Running " + proj + " (/help + /quit)...");
+        Process p = new ProcessBuilder(JBANG, "Start.java")
+                .directory(root.resolve("projects").resolve(proj).toFile())
+                .redirectErrorStream(true).start();
+        StringBuilder out = new StringBuilder();
+        var ready = new java.util.concurrent.CountDownLatch(1);
+        Thread reader = Thread.ofVirtual().start(() -> {
+            try (var br = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+                char[] buf = new char[256];
+                for (int n; (n = br.read(buf)) != -1; ) {
+                    String chunk = new String(buf, 0, n);
+                    synchronized (out) { out.append(chunk); }
+                    if (out.toString().contains("> ")) ready.countDown();
+                }
+            } catch (Exception ignored) {}
+        });
+        boolean ok = false;
+        try {
+            if (ready.await(35, TimeUnit.SECONDS)) {
+                try (var w = new OutputStreamWriter(p.getOutputStream(), StandardCharsets.UTF_8)) {
+                    w.write("/help\n"); w.flush();
+                    Thread.sleep(300);
+                    w.write("/quit\n"); w.flush();
+                }
+                if (p.waitFor(15, TimeUnit.SECONDS)) {
+                    reader.join(2000);
+                    String text = out.toString();
+                    ok = p.exitValue() == 0 && text.contains("Commands: /help, /quit") && text.contains("Goodbye!");
+                }
+            }
+        } finally {
+            if (p.isAlive()) stopTree(p);
+        }
+        System.out.println("  " + (ok ? "OK  " : "FAIL") + "  " + proj);
+        if (!ok) System.out.println(indent(out.toString()));
         return ok;
+    }
+
+    static String invokeRaw(OutputStream out, InputStream in, String src, String cap, String inputJson) throws Exception {
+        String corr = UUID.randomUUID().toString();
+        writeFrame(out, frame("capability.invoke", "{\\\"name\\\":\\\"" + cap + "\\\",\\\"input\\\":" + inputJson + "}", src, corr));
+        long deadline = System.currentTimeMillis() + 30_000;
+        while (System.currentTimeMillis() < deadline) {
+            String f = readFrame(in);
+            if (f == null) return null;
+            if (f.contains(corr) && (f.contains("capability.result") || f.contains("capability.error"))) return f;
+        }
+        return null;
+    }
+
+    static String frame(String type, String escapedPayload, String source, String corrId) {
+        return "{\"id\":\"" + UUID.randomUUID() + "\",\"type\":\"" + type + "\",\"payload\":\"" + escapedPayload
+                + "\",\"source\":\"" + source + "\"" + (corrId != null ? ",\"correlationId\":\"" + corrId + "\"" : "") + "}";
+    }
+
+    static void writeFrame(OutputStream out, String json) throws IOException {
+        byte[] b = json.getBytes(StandardCharsets.UTF_8);
+        out.write(ByteBuffer.allocate(4).putInt(b.length).array());
+        out.write(b);
+        out.flush();
+    }
+
+    static String readFrame(InputStream in) throws IOException {
+        byte[] hdr = in.readNBytes(4);
+        if (hdr.length < 4) return null;
+        int len = ByteBuffer.wrap(hdr).getInt();
+        byte[] body = in.readNBytes(len);
+        return body.length < len ? null : new String(body, StandardCharsets.UTF_8);
+    }
+
+    static void stopTree(Process p) {
+        var all = Stream.concat(p.toHandle().descendants(), Stream.of(p.toHandle())).toList();
+        all.forEach(ProcessHandle::destroy);
+        all.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────
