@@ -118,6 +118,8 @@ class BootHelper {
 
     // ── Shared launcher primitives ────────────────────────────────────────────
 
+    static final long KERNEL_READY_MS = 30_000;
+
     /** Tees System.out and System.err to {@code logFile} (overwritten on each boot). */
     static void setupLogging(File logFile) throws IOException {
         var original  = System.out;
@@ -167,11 +169,15 @@ class BootHelper {
         return p.waitFor();
     }
 
-    /** Prints the contents of {@code logFile} to System.out. */
+    /** Prints the contents of {@code logFile} to System.out (lenient decode for OS codepages). */
     static void printLog(File logFile) {
         System.out.println("\n[BOOT] " + logFile.getName() + ":");
         System.out.println("──────────────────────────────────────────");
-        try { Files.readAllLines(logFile.toPath()).forEach(System.out::println); }
+        try {
+            String text = new String(Files.readAllBytes(logFile.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+            System.out.print(text);
+            if (!text.endsWith("\n")) System.out.println();
+        }
         catch (IOException e) { System.err.println("[BOOT] Could not read log: " + e.getMessage()); }
         System.out.println("──────────────────────────────────────────");
     }
