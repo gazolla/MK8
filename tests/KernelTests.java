@@ -47,6 +47,7 @@ public class KernelTests {
         test("idempotency: per-capability TTL respected",           KernelTests::perCapabilityTtl);
         test("capability: on-demand invoke times out with error",   KernelTests::onDemandTimesOut);
         test("capability: provider death fails queued invokes",     KernelTests::providerDeathFailsPending);
+        test("errors: log.error becomes system.error, once",        KernelTests::logErrorBecomesSystemError);
         test("capability: catalog refresh drops removed plugins",   KernelTests::catalogRefreshSwaps);
         test("capability: forwarded invoke keeps the caller as source", KernelTests::forwardKeepsCaller);
         test("kernel: reconnect keeps the new connection",          KernelTests::reconnectKeepsNewConnection);
@@ -189,6 +190,20 @@ public class KernelTests {
         check(bus.routed("system.plugin.spawn") == 1, "spawn requested");
         Thread.sleep(400);
         check(bus.routedError("c4").contains("timeout"), "caller gets a timeout error");
+        check(bus.routed("system.error") == 1, "an on-demand plugin that never comes up is reported (system.error)");
+    }
+
+    static void logErrorBecomesSystemError() throws Exception {
+        var bus = new FakeBus();
+        Path dir = Files.createTempDirectory("mk8log");
+        var ix = new LogInterceptor(bus, new KernelConfig(dir, dir));
+        String err = "{\"level\":\"ERROR\",\"source\":\"TELEGRAM\",\"message\":\"[TELEGRAM] ERROR: token refused " + System.nanoTime() + "\"}";   // as Log ships a line
+        ix.intercept(KernelEvent.of("log.error", err, "telegram"), null);
+        ix.intercept(KernelEvent.of("log.error", err, "telegram"), null);                    // the same again: deduped
+        ix.intercept(KernelEvent.of("log.warn", err.replace("ERROR", "WARN"), "telegram"), null);  // handled: not reported
+        check(bus.routed("system.error") == 1, "one system.error: " + bus.routed("system.error"));
+        var p = KernelEvent.MAPPER.readTree(bus.routed.stream().filter(e -> e.type().equals("system.error")).findFirst().orElseThrow().payload());
+        check(p.path("source").asText().equals("TELEGRAM") && p.path("message").asText().startsWith("token refused"), "the line's own prefix is dropped: " + p);
     }
 
     static void providerDeathFailsPending() throws Exception {

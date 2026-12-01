@@ -4,6 +4,7 @@
 //DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
 //DEPS com.github.pengrad:java-telegram-bot-api:8.3.0
 //SOURCES ../../../../kernel/KernelEvent.java
+//SOURCES ../../../../kernel/Log.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginConfig.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginBase.java
 //SOURCES ../../helpers/Channel.java
@@ -15,6 +16,7 @@ import com.pengrad.telegrambot.model.Update;
 import com.pengrad.telegrambot.model.request.ChatAction;
 import com.pengrad.telegrambot.model.request.ParseMode;
 import com.pengrad.telegrambot.request.*;
+import com.pengrad.telegrambot.response.GetMeResponse;
 import com.pengrad.telegrambot.response.GetUpdatesResponse;
 
 import java.io.OutputStream;
@@ -84,6 +86,7 @@ public class TelegramPlugin {
 
     public static void main(String[] args) throws Exception {
         pluginId = PluginConfig.load("plugin.json").id();
+        Log.configure(pluginId.toUpperCase(), null);               // stdout until connected (then also the bus)
 
         if (BOT_TOKEN == null || BOT_TOKEN.isBlank()) {
             // Stay connected but idle so the boot watch doesn't tear the system down when the
@@ -100,9 +103,41 @@ public class TelegramPlugin {
                 .writeTimeout(60, TimeUnit.SECONDS)
                 .build();
         bot = new TelegramBot.Builder(BOT_TOKEN).okHttpClient(okHttp).build();
+        if (!tokenAccepted()) {
+            // A refused token does not get better by retrying: say so once and stay idle (exiting would
+            // only make the kernel restart us in a loop). Boot shows ERROR lines in the terminal.
+            PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, (json, out) -> { /* idle */ }, TelegramPlugin::connected);
+            return;
+        }
         channel = new Channel(pluginId, "tg", System.getenv(Channel.allowListEnv(pluginId)), SURFACE, () -> globalOut);
 
-        PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, TelegramPlugin::handle);
+        PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, TelegramPlugin::handle, TelegramPlugin::connected);
+    }
+
+    /** getMe: false only when Telegram refuses the token (401/404); a network error is left to the poll loop. */
+    static boolean tokenAccepted() {
+        try {
+            GetMeResponse me = bot.execute(new GetMe());
+            if (me.isOk()) { log("Bot @" + me.user().username() + " accepted the token."); return true; }
+            if (fatal(me.errorCode())) { error(refusal(me.errorCode(), me.description())); return false; }
+            error("getMe: " + me.errorCode() + " " + me.description());
+        } catch (Exception e) {
+            error("could not reach Telegram (" + e.getMessage() + ") — will keep trying");
+        }
+        return true;
+    }
+
+    /** 401 Unauthorized / 404 Not Found: the token itself is wrong. */
+    static boolean fatal(int code) { return code == 401 || code == 404; }
+
+    static String refusal(int code, String description) {
+        return switch (code) {
+            case 401, 404 -> "Telegram refused TELEGRAM_BOT_TOKEN (" + code + " " + description + "): the token is wrong or was "
+                    + "revoked. Get the current one from @BotFather, set it in this terminal and start again.";
+            case 409 -> "Telegram says another program is reading this bot (409 " + description + "): another Kiwi, "
+                    + "or a webhook. Stop it (dev/Stop.java, or deleteWebhook) — messages will not arrive until then.";
+            default  -> "Telegram refused the request (" + code + " " + description + ")";
+        };
     }
 
     // ── Kernel → handler (PluginBase auto-handles capability.bid.request) ──────
@@ -127,22 +162,34 @@ public class TelegramPlugin {
     static void pollLoop(OutputStream out) {
         var executor = Executors.newVirtualThreadPerTaskExecutor();
         int[] offset = {0};
+        String lastProblem = null;                       // log a problem when it starts, not on every retry
         while (!Thread.currentThread().isInterrupted()) {
+            String problem = null;
             try {
                 GetUpdatesResponse resp = bot.execute(
                         new GetUpdates().limit(100).offset(offset[0]).timeout(30));
-                if (resp.isOk() && resp.updates() != null) {
-                    for (Update u : resp.updates()) {
-                        offset[0] = u.updateId() + 1;
-                        final Update upd = u;
-                        executor.submit(() -> handleUpdate(upd));
-                    }
+                if (resp.isOk()) {
+                    if (resp.updates() != null)
+                        for (Update u : resp.updates()) {
+                            offset[0] = u.updateId() + 1;
+                            final Update upd = u;
+                            executor.submit(() -> handleUpdate(upd));
+                        }
+                } else {
+                    problem = refusal(resp.errorCode(), resp.description());
+                    if (fatal(resp.errorCode())) { error(problem + " Polling stopped."); return; }
                 }
             } catch (Exception e) {
                 if (Thread.currentThread().isInterrupted()) break;
-                log("Poll error: " + e.getMessage());
+                problem = "poll failed: " + e.getMessage();
+            }
+            if (problem == null) {
+                if (lastProblem != null) log("Polling works again.");
+            } else {
+                if (!problem.equals(lastProblem)) error(problem);
                 try { Thread.sleep(3_000); } catch (InterruptedException ie) { break; }
             }
+            lastProblem = problem;
         }
     }
 
@@ -225,7 +272,8 @@ public class TelegramPlugin {
         if (text == null || text.isBlank()) return;
         for (String chunk : splitMessage(text, 4000)) {
             var resp = bot.execute(new SendMessage(chatId, chunk).parseMode(ParseMode.Markdown));
-            if (!resp.isOk()) bot.execute(new SendMessage(chatId, chunk)); // Markdown rejected → plain
+            if (!resp.isOk()) resp = bot.execute(new SendMessage(chatId, chunk)); // Markdown rejected → plain
+            if (!resp.isOk()) Log.warn("reply to chat " + chatId + " not delivered: " + resp.errorCode() + " " + resp.description());
         }
     }
 
@@ -246,5 +294,26 @@ public class TelegramPlugin {
 
     static void log(String msg) {
         System.out.println("[" + pluginId.toUpperCase() + "] " + msg);
+    }
+
+    static final List<String> beforeConnect = new CopyOnWriteArrayList<>();
+    static volatile boolean   onBus;
+
+    /**
+     * A problem not resolved here: Log.error, which the kernel reports as system.error — the other
+     * channels show it to the owner and the heartbeat hands it to the steward (Boot also shows it
+     * at start). Before the connection exists it is kept and reported once connected.
+     */
+    static void error(String msg) {
+        if (onBus) { Log.error(msg); return; }
+        System.out.println("[" + pluginId.toUpperCase() + "] ERROR: " + msg);
+        beforeConnect.add(msg);
+    }
+
+    static void connected(OutputStream out) {
+        Log.configure(pluginId.toUpperCase(), out);
+        onBus = true;
+        beforeConnect.forEach(m -> Log.error(m));
+        beforeConnect.clear();
     }
 }

@@ -59,7 +59,6 @@
     "message.assistant",
     "capability.bid.request",
     "capability.result",
-    "system.error",
     "system.catalog.ready"
   ],
 

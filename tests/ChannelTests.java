@@ -35,6 +35,7 @@ public class ChannelTests {
         test("files: delivered with the answer, kept for a background notice", ChannelTests::filesWithAnswer);
         test("secret: next message goes to the vault, redacted, nudge",  ChannelTests::secretCapture);
         test("owner.notify: allowed users' and seen conversations",     ChannelTests::ownerNotify);
+        test("system.error: shown to the owner, except its own",         ChannelTests::systemError);
         test("send: to one session or to every conversation",           ChannelTests::send);
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -158,6 +159,15 @@ public class ChannelTests {
         rec.shown.clear();
         ch.handle(KernelEvent.of("owner.notify", "{\"text\":\"x\"}", "budget"));
         check(rec.shown.size() == 3, "an allowed user's conversation is not counted twice: " + rec.shown);
+    }
+
+    static void systemError() throws Exception {
+        var ch = channel("1");
+        ch.handle(KernelEvent.of("system.error", "{\"source\":\"MCP\",\"message\":\"notes failed to start\"}", "kernel"));
+        check(rec.shown.equals(List.of("text:1:⚠️ MCP: notes failed to start")), "shown: " + rec.shown);
+        rec.shown.clear();
+        ch.handle(KernelEvent.of("system.error", "{\"source\":\"CHATX\",\"message\":\"token refused\"}", "kernel"));
+        check(rec.shown.isEmpty(), "a channel does not show its own problem (it may be what cannot deliver): " + rec.shown);
     }
 
     static void send() throws Exception {

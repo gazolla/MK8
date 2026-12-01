@@ -410,6 +410,8 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
                 int exitCode = p2.exitValue();
                 System.out.println("[PLUGIN-MGR] Plugin died unexpectedly: " + pluginId + " exitCode=" + exitCode);
                 publishDied(pluginId, pid, exitCode, "exited with code " + exitCode);
+                if (exitCode != 0)
+                    SystemError.report(bus, pluginId, "stopped unexpectedly (exit code " + exitCode + ") — see logs/" + pluginId + ".log");
             });
         } finally {
             spawning.remove(pluginId);
@@ -630,6 +632,7 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
     }
 
     private void publishCrashed(String pluginId, String reason) {
+        SystemError.report(bus, pluginId, "is down: " + reason + " — see logs/" + pluginId + ".log");
         try {
             bus.route(KernelEvent.of(EVT_CRASHED,
                     KernelEvent.MAPPER.writeValueAsString(Map.of(
@@ -642,6 +645,7 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
     private Process startProcess(String[] command, Path dir, String pluginId) throws Exception {
         logsDir.mkdirs();
         File logFile = new File(logsDir, pluginId + ".log");
+        Jbang.pace();                                    // concurrent jbang starts collide on its cache (Windows)
         return new ProcessBuilder(Jbang.cmd(command))
                 .directory(dir.toFile())
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(logFile))

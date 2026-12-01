@@ -35,7 +35,7 @@ public class AgentPluginsTests {
     static final Set<String> AGENT_KEYS = Set.of("skillsDir", "maxRounds", "maxDelegations", "maxToolCalls",
             "maxConcurrentMissions", "seeInternalTools", "toolTags", "catalogInPrompt");
     static final List<String> SUBSCRIBES = List.of("capability.bid.request", "capability.result",
-            "system.error", "system.catalog.ready");
+            "system.catalog.ready");
     static final List<String> PUBLISHES = List.of("capability.register", "capability.invoke", "capability.result",
             "capability.error", "capability.bid.response", "blackboard.read", "blackboard.write");
     /** A tool name as a prompt writes it: a known prefix, then underscore-joined words. */
@@ -73,6 +73,8 @@ public class AgentPluginsTests {
         pj.path("agent").fieldNames().forEachRemaining(k -> { if (!AGENT_KEYS.contains(k)) problems.add("agent." + k + " is read by nothing"); });
         pj.path("thinking").fieldNames().forEachRemaining(k -> { if (!k.equals("status")) problems.add("thinking." + k + " is read by nothing"); });
         if (pj.has("wildcardSubscribes")) problems.add("wildcardSubscribes: the agent runtime ignores those events");
+        if (texts(pj.path("subscribes")).contains("system.error"))
+            problems.add("subscribes system.error: the agent runtime ignores it (channels and the heartbeat handle it)");
         Set<String> subs = texts(pj.path("subscribes")), pubs = texts(pj.path("publishes"));
         if (!subs.contains("message." + id)) problems.add("does not subscribe message." + id);
         for (String s : SUBSCRIBES) if (!subs.contains(s)) problems.add("does not subscribe " + s);

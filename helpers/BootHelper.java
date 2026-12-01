@@ -119,14 +119,7 @@ class BootHelper {
     // ── Shared launcher primitives ────────────────────────────────────────────
 
     static final long KERNEL_READY_MS = 30_000;
-    static final long LAUNCH_GAP_MS   = 800;
-    private static long lastLaunchMs  = 0;
-
-    private static synchronized void paceLaunch() throws InterruptedException {
-        long wait = LAUNCH_GAP_MS - (System.currentTimeMillis() - lastLaunchMs);
-        if (wait > 0) Thread.sleep(wait);
-        lastLaunchMs = System.currentTimeMillis();
-    }
+    private static void paceLaunch() throws InterruptedException { Jbang.pace(); }
 
     /** Tees System.out and System.err to {@code logFile} (overwritten on each boot). */
     static void setupLogging(File logFile) throws IOException {

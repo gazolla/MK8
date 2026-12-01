@@ -30,7 +30,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  *
  * Contracts (mirrors plugin.json):
  *   Publishes:  chat.response, chat.typing, chat.thinking, capability.invoke
- *   Subscribes: chat.prompt, message.assistant, capability.result, system.error, system.catalog.ready
+ *   Subscribes: chat.prompt, message.assistant, capability.result, system.catalog.ready
  */
 public class Agent {
 
@@ -43,7 +43,6 @@ public class Agent {
     // ── Eventos que subscreve ─────────────────────────────────────────────────
     static final String EVT_CHAT_PROMPT      = "chat.prompt";
     static final String EVT_CAP_RESULT       = "capability.result";
-    static final String EVT_SYSTEM_ERROR     = "system.error";
     // message.<id> handled via startsWith — prefix is dynamic per agent id
 
     // ── Parâmetros ────────────────────────────────────────────────────────────
@@ -100,8 +99,6 @@ public class Agent {
             handlePrompt(event, out);
         } else if (event.type().equals(EVT_CAP_RESULT)) {
             handleCapabilityResult(event);
-        } else if (event.type().equals(EVT_SYSTEM_ERROR)) {
-            Log.rawError("[" + id() + "] System error: " + event.payload());
         }
     }
 

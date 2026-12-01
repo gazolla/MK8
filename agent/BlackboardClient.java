@@ -114,7 +114,7 @@ public class BlackboardClient {
                     "value", value, "ttl", ttlSeconds, "tags", List.of(TAG_RESEARCH)));
             PluginBase.publishSafe(KernelEvent.of(EVT_BLACKBOARD_WRITE, payload, config.id()), out);
         } catch (Exception e) {
-            core.logError("blackboard write failed: " + e.getMessage());
+            core.logWarn("blackboard write failed: " + e.getMessage());
         }
     }
 

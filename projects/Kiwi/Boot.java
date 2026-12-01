@@ -93,6 +93,7 @@ public class Boot {
             }
         }
 
+        Map<String, Long> logSizesAtStart = logSizes(logsDir);   // logs append across runs: this boot starts here
         System.out.printf("[BOOT] Starting Kiwi (%s) from %s%n", dev ? "headless" : "interactive", projectDir);
         System.out.println("[BOOT] Logs → " + logsDir.getAbsolutePath() + "/");
 
@@ -144,12 +145,13 @@ public class Boot {
             for (Plugin p : group) {
                 if (p.interactive) continue;
                 started.put(p, spawn(p.name, p.dir.toFile(), logsDir, false, p.command));
-                sleep(Math.max(p.delayAfterMs, LAUNCH_GAP_MS));   // never start two jbang runs at the same instant
+                sleep(p.delayAfterMs);                            // spacing between jbang runs: Jbang.pace() in spawn
             }
             relaunchEarlyFailures(started, logsDir);
         }
 
         warnMissingLlmKeys(projectDir);
+        showPluginErrors(logsDir, logSizesAtStart);
 
         // Interactive plugins (Console) last — only in interactive mode.
         if (!dev) {
@@ -181,7 +183,6 @@ public class Boot {
 
     static final int  LAUNCH_ATTEMPTS = 3;
     static final long EARLY_EXIT_MS   = 3_000;
-    static final long LAUNCH_GAP_MS   = 750;
 
     /**
      * Relaunches plugins that died right after start with an error. Several `jbang` processes
@@ -199,7 +200,7 @@ public class Boot {
                 System.out.println("[BOOT] " + pl.name + " exited early (code " + p.exitValue()
                         + ") — relaunching, attempt " + attempt + "/" + LAUNCH_ATTEMPTS);
                 e.setValue(spawn(pl.name, pl.dir.toFile(), logsDir, false, pl.command));
-                sleep(LAUNCH_GAP_MS * 2);   // one at a time — relaunching together would collide again
+                sleep(Jbang.LAUNCH_GAP_MS * 2);   // one at a time — relaunching together would collide again
                 any = true;
             }
             if (!any) return;
@@ -250,6 +251,44 @@ public class Boot {
                 + "\n         PowerShell: $env:" + key + " = \"...\"    bash: export " + key + "=..."));
     }
 
+    static Map<String, Long> logSizes(File logsDir) {
+        Map<String, Long> sizes = new HashMap<>();
+        File[] logs = logsDir.listFiles((d, n) -> n.endsWith(".log"));
+        if (logs != null) for (File f : logs) sizes.put(f.getName(), f.length());
+        return sizes;
+    }
+
+    /**
+     * The "ERROR:" lines the plugins wrote in their logs during this boot (a refused Telegram
+     * token, a missing key…), shown once in the terminal before the console takes it — otherwise
+     * a plugin that cannot work just stays silent. Each distinct line once, named by the plugin's
+     * own log (system.log only repeats those lines).
+     */
+    static void showPluginErrors(File logsDir, Map<String, Long> sizesAtStart) {
+        Set<String> seen = new LinkedHashSet<>();
+        File[] logs = logsDir.listFiles((d, n) -> n.endsWith(".log") && !n.equals("prebuild.log") && !n.equals("system.log"));
+        if (logs == null) return;
+        Arrays.sort(logs);
+        for (File f : logs) {
+            long from = sizesAtStart.getOrDefault(f.getName(), 0L);
+            if (f.length() <= from) continue;
+            try (var raf = new RandomAccessFile(f, "r")) {
+                raf.seek(from);
+                byte[] tail = new byte[(int) Math.min(raf.length() - from, 4_000_000)];
+                raf.readFully(tail);
+                for (String line : new String(tail, java.nio.charset.StandardCharsets.UTF_8).split("\\R")) {
+                    var m = ERROR_LINE.matcher(line);                  // the line's own level, not text inside it
+                    if (m.find() && seen.add(m.group(1).strip()))
+                        System.err.println("[BOOT] " + f.getName().replace(".log", "") + ": " + m.group(1).strip());
+                }
+            } catch (Exception ignored) {}
+        }
+    }
+
+    /** "[time] [SOURCE] ERROR: …" (the time is optional): group 1 is "[SOURCE] ERROR: …". */
+    static final java.util.regex.Pattern ERROR_LINE =
+            java.util.regex.Pattern.compile("^(?:\\[[0-9-]+ [0-9:.]+\\] )?(\\[[^\\]]+\\] ERROR: .*)");
+
     static List<Plugin> discover(Path projectDir) throws Exception {
         List<Plugin> result = new ArrayList<>();
         List<Path> pluginFiles;
@@ -293,6 +332,7 @@ public class Boot {
     // ── Process management ───────────────────────────────────────────────────
 
     static Process spawn(String name, File workDir, File logsDir, boolean interactive, String... cmd) throws Exception {
+        Jbang.pace();                                       // concurrent jbang starts collide on its cache (Windows)
         ProcessBuilder pb = new ProcessBuilder(Jbang.cmd(cmd)).directory(workDir);
         if (interactive) {
             pb.inheritIO();

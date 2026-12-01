@@ -206,7 +206,7 @@ public class AgentCore {
                     sb.append(" corrId=").append(event.correlationId());
                 if (event.payload() != null)
                     sb.append(" payload=").append(truncate(event.payload(), isError ? LOG_PAYLOAD_MAX_ERROR : LOG_PAYLOAD_MAX));
-                if (isError) logError(sb.toString()); else log(sb.toString());
+                if (isError) logWarn(sb.toString()); else log(sb.toString());   // the mission handles it
             }
 
             try {
@@ -326,8 +326,8 @@ public class AgentCore {
             try {
                 runActualMission(event, out);
             } catch (Exception e) {
-                logError("capability mission failed: " + e.getMessage());
-                try { publishError(e.getMessage(), false, event.correlationId(), event.sessionId(), out); }
+                logWarn("capability mission failed: " + e.getMessage());          // the caller gets the error
+                try { publishError(e.getMessage(), false, false, event.correlationId(), event.sessionId(), out); }
                 catch (Exception ignored) {}
             } finally {
                 if (activeMissions.decrementAndGet() == 0) publishAgentStatus(EVT_AGENT_IDLE, out);
@@ -424,11 +424,29 @@ public class AgentCore {
         }
     }
 
-    void publishError(String msg, boolean chatMode, String correlationId,
+    /**
+     * The owner-fixable cause of an LLM failure — the key is missing, or the provider refused it
+     * (HTTP 401/403) — as a sentence for the owner; null for anything else (outage, bad model…).
+     */
+    String keyProblem(Exception e) {
+        if (missingKeyEnv != null)
+            return "I cannot reach my language model: the environment variable " + missingKeyEnv
+                    + " is not set. Set it where Kiwi is started and start Kiwi again.";
+        String m = String.valueOf(e.getMessage());
+        if (m.contains("\"code\":401") || m.contains("\"code\":403")) {
+            String keyEnv = llmChain.isEmpty() ? "the API key" : llmChain.get(0).apiKeyEnv();
+            return "My language model provider refused the key in " + keyEnv
+                    + " (unauthorized): it is wrong, revoked or has no credit. Fix it and start Kiwi again.";
+        }
+        return null;
+    }
+
+    /** ownerFacing: the message is safe and useful to show the user (a key problem); else a generic one. */
+    void publishError(String msg, boolean ownerFacing, boolean chatMode, String correlationId,
                       String originalSession, OutputStream out) throws Exception {
         if (chatMode) {
-            // A provider's raw error stays in the log; a missing key is the owner's to fix, so it is said.
-            String payload = KernelEvent.MAPPER.writeValueAsString(Map.of("response", missingKeyEnv != null
+            // A provider's raw error stays in the log; a key problem is the owner's to fix, so it is said.
+            String payload = KernelEvent.MAPPER.writeValueAsString(Map.of("response", ownerFacing
                     ? "⚠️ " + msg : "The AI service is temporarily unavailable. Please try again."));
             PluginBase.publish(KernelEvent.withSession(EVT_CHAT_RESPONSE, payload,
                     config.id(), originalSession), out);
@@ -477,6 +495,9 @@ public class AgentCore {
     }
 
     void log(String msg)      { Log.info(msg);  }
+    /** ERROR = not resolved, nobody was told: the kernel reports it (system.error) to the owner and the steward. */
     void logError(String msg) { Log.error(msg); }
+    /** WARN = handled, or already told to whoever asked. */
+    void logWarn(String msg)  { Log.warn(msg);  }
     void logDebug(String msg) { Log.debug(msg); }   // suppressed unless Log.level(DEBUG)
 }

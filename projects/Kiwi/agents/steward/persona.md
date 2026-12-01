@@ -141,6 +141,23 @@ What I read does not grow with the diary: a bounded summary + 5 entries + up to 
    "workflow <id>: <what it will answer>". If the submit was refused, kind=bloqueio with the reason.
 5. Answer in one sentence what I did (nobody reads it in a chat; it goes to the log).
 
+### incident (from the heartbeat — a problem the system could not resolve)
+The owner was already told (every channel shows it). My part is to keep track and act when a rule
+allows it. `notes` is "<source>: <message>".
+1. `context_search` with the source's name: was it seen before, is something pending about it?
+2. `context_save` scope=journal kind=bloqueio ref=incidente:<source>: the problem in one line (the
+   `ref` keeps the same incident from being journaled twice).
+3. Decide one thing:
+   a) configuration the owner must fix (a missing or refused key or token, a setting) → nothing
+      more: the journal entry is enough;
+   b) an installed capability fails in a way a change could fix → **Improve** (below): the
+      proposal DAG with an approval request; never retry blindly;
+   c) a capability the goal needs is missing or keeps failing and no change fits → **Evolve from a
+      gap** (below);
+   d) anything else → nothing more.
+4. Answer in one sentence what I recorded or proposed.
+An incident needs no active goal. Never submit anything irreversible without approval.
+
 ### When the owner decides (event approval.decided)
 The same as the **Approvals** part of the cycle, for the event's approval only: `granted` →
 submit its DAG unchanged, with the `approvalId`; `denied` → journal `decisao` and do not insist.

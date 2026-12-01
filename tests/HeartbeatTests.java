@@ -25,6 +25,8 @@ public class HeartbeatTests {
         test("budget unavailable: no cycle (fail closed)",            HeartbeatTests::budgetUnavailable);
         test("active goal + budget: one cycle on the target",         HeartbeatTests::startsCycle);
         test("a running cycle is never overlapped",                   HeartbeatTests::noOverlap);
+        test("incident: handed to the target with notes",             HeartbeatTests::incidentHanded);
+        test("incident: the target's own problems are not sent back", HeartbeatTests::incidentOwn);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -70,6 +72,23 @@ public class HeartbeatTests {
         release.countDown();
         waitIdle();
         check(calls.stream().filter("agent.steward"::equals).count() == 1, "one cycle only: " + calls);
+    }
+
+    static void incidentHanded() throws Exception {
+        List<Object> inputs = new ArrayList<>();
+        stub(false, "{\"allowed\":true}", null);
+        HeartbeatPlugin.Invoker base = HeartbeatPlugin.invoker;
+        HeartbeatPlugin.invoker = (cap, in, t) -> { if (cap.equals("agent.steward")) inputs.add(in); return base.invoke(cap, in, t); };
+        check(HeartbeatPlugin.incident("MCP", "notes failed to start").equals("handed"), "outcome handed");
+        check(calls.equals(List.of("budget.authorize", "agent.steward")), "budget first, no goal needed: " + calls);
+        check(inputs.get(0).toString().equals("{\"action\":\"incident\",\"notes\":\"MCP: notes failed to start\"}"), "input: " + inputs);
+    }
+
+    static void incidentOwn() throws Exception {
+        stub(true, "{\"allowed\":true}", null);
+        for (String own : List.of("STEWARD", "heartbeat", "agent.steward"))
+            check(HeartbeatPlugin.incident(own, "x").equals("own"), own + " not sent back");
+        check(calls.isEmpty(), "nothing invoked: " + calls);
     }
 
     // ── Stubs ─────────────────────────────────────────────────────────────────

@@ -10,6 +10,7 @@
     "chat.thinking",
     "secret.elicit",
     "owner.notify",
+    "system.error",
     "workspace.file.updated",
     "plugin.ready"
   ],

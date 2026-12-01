@@ -41,7 +41,7 @@
     }
   ],
 
-  "subscribes": ["message.summarizer", "capability.bid.request", "capability.result", "system.error", "system.catalog.ready"],
+  "subscribes": ["message.summarizer", "capability.bid.request", "capability.result", "system.catalog.ready"],
   "publishes":  ["capability.register", "capability.invoke", "capability.result", "capability.error",
                  "capability.bid.response", "blackboard.read", "blackboard.write"],
 

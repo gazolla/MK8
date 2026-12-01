@@ -22,6 +22,8 @@
 //              erase it (Surface.redact); then the assistant is nudged to retry.
 //   Owner      owner.notify {text} (e.g. a pending approval): shown in every owner conversation —
 //              the allowed users' private conversations plus those seen since start.
+//              system.error {source, message} (a problem nobody resolved, reported by the kernel):
+//              shown the same way, as "⚠️ source: message" — except one this channel itself raised.
 //
 // Approvals need no channel code: the owner answers in any channel's conversation and the
 // assistant records the decision; every channel inherits the same gate.
@@ -169,6 +171,12 @@ public final class Channel {
             String text = p.path("text").asText("");
             if (text.isBlank()) return false;
             ownerConversations().forEach(c -> surface.text(c, "🔔 " + text));
+            return true;
+        }
+        if ("system.error".equals(ev.type())) {
+            String source = p.path("source").asText("?"), message = p.path("message").asText("");
+            if (message.isBlank() || source.equalsIgnoreCase(id)) return false;   // its own problem it cannot show
+            ownerConversations().forEach(c -> surface.text(c, "⚠️ " + source + ": " + message));
             return true;
         }
         if ("secret.elicit".equals(ev.type())) {

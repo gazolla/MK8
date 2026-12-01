@@ -146,12 +146,10 @@ public class MissionRunner {
                 }
             } catch (Exception e) {
                 e.printStackTrace();
-                String errMsg = core.missingKeyEnv != null
-                        ? "I cannot reach my language model: the environment variable " + core.missingKeyEnv
-                          + " is not set. Set it where Kiwi is started and start Kiwi again."
-                        : "LLM call failed: " + e.getMessage();
-                core.logError(errMsg);
-                if (respond) core.publishError(errMsg, chatMode, correlationId, originalSession, out);
+                String keyProblem = core.keyProblem(e);
+                String errMsg = keyProblem != null ? keyProblem : "LLM call failed: " + e.getMessage();
+                if (respond) core.logWarn(errMsg); else core.logError(errMsg);   // answered vs. nobody told
+                if (respond) core.publishError(errMsg, keyProblem != null, chatMode, correlationId, originalSession, out);
                 return "Error: " + errMsg;
             }
             memory.add(ai);

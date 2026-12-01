@@ -145,7 +145,7 @@ da tool de arquivos).
 | `PluginBase.run(config, socket, handler, onConnected)` | O mesmo, mais `onConnected(out)` uma vez por conexão, logo após o registro |
 | `PluginBase.publish(event, out)` / `publishSafe(…)` | Envia um evento (thread-safe); `publishSafe` engole erros |
 | `PluginConfig.load("plugin.json")` | Acesso tipado: `id()`, `llmModel()`, `llmBaseUrl()`, `llmApiKeyEnv()`, `llmMaxTokens()`, `llmTemperature()`, `capabilities()`, `raw()` |
-| `Log` (`kernel/Log.java`) | `Log.configure(source, out)` e depois `Log.info/warn/error`; vai para o stdout e, com o `LogInterceptor`, para `logs/system.log` |
+| `Log` (`kernel/Log.java`) | `Log.configure(source, out)` e depois `Log.info/warn/error`; vai para o stdout e, com o `LogInterceptor`, para `logs/system.log`. **`error` = um problema que o plugin não conseguiu resolver**: o kernel o reporta como `system.error`, os canais o mostram ao dono e o steward o recebe como incidente. **`warn` = tratado, ou já dito a quem pediu** (um erro de capability devolvido a quem chamou, uma resposta no chat). |
 
 O stdout/stderr do plugin também vão para o seu arquivo de log próprio (`logs/<launch.name>.log`).
 
@@ -665,7 +665,7 @@ sentimento (usando a tool `sentiment` da [seção 17](#17-tutorial-uma-tool-que-
     }
   ],
 
-  "subscribes": ["message.summarizer", "capability.bid.request", "capability.result", "system.error", "system.catalog.ready"],
+  "subscribes": ["message.summarizer", "capability.bid.request", "capability.result", "system.catalog.ready"],
   "publishes":  ["capability.register", "capability.invoke", "capability.result", "capability.error",
                  "capability.bid.response", "blackboard.read", "blackboard.write"],
 
@@ -1148,6 +1148,7 @@ revisar e chama o installer com um smoke test.
 | `workspace.file.updated` | produtor → canais | `{path, name}` |
 | `secret.elicit` | vault → canais | `{sessionId, key, prompt}` |
 | `owner.notify` | qualquer um → canais | `{text}` |
+| `system.error` | kernel → canais, heartbeat | `{source, message}`: um `Log.error`, um plugin que cai seguidamente ou nunca sobe; deduplicado por 10 min |
 | `workflow.dag.result` / `.partial` / `.error` / `.cancelled` | motor → todos | `{workflowId, originAgent, status, summary, outputs, …}` |
 | `blackboard.read` / `.write` / `.query` / `.purge`, `blackboard.updated.*` | plugin ↔ kernel | memória compartilhada |
 | `log.<nível>` | plugin → kernel | log consolidado (API `Log`) |
@@ -1182,7 +1183,7 @@ revisar e chama o installer com um smoke test.
 
 - [ ] sem arquivo Java; `persona.md` presente; `launch.command` = `["jbang", "../../../../agent/Agent.java", "."]`
 - [ ] capability `agent.*` sem `triggerEvent`; `message.<id>` em `subscribes`
-- [ ] `capability.result`, `capability.bid.request`, `system.error`, `system.catalog.ready` em `subscribes`
+- [ ] `capability.result`, `capability.bid.request`, `system.catalog.ready` em `subscribes`
 - [ ] `toolTags` restrito ao que ele precisa, e toda tool de que os prompts dependem tem uma dessas tags; limites do tamanho da tarefa
 - [ ] `outputSchema` é `{"result": …}`; nenhum par de arquivos de prompt diz a mesma coisa
 - [ ] a persona não cita nenhuma outra capability; trata a saída de tools como dado

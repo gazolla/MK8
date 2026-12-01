@@ -334,7 +334,12 @@ está definida é ignorado.
   jbang projects/Kiwi/dev/Dev.java --assert-capability tool.weather.get
   ```
 - **Logs**: `projects/Kiwi/logs/` tem um arquivo por componente (`Assistant.log`,
-  `Kernel.log`, …) e o `system.log`, com todos os componentes numa linha do tempo só.
+  `Kernel.log`, …) com tudo o que ele imprimiu, inclusive erros e stack traces; o `system.log` põe
+  numa linha do tempo só os componentes que usam a API `Log` (agentes e plugins de sistema).
+- **Os problemas chegam até você**: o que o Kiwi não conseguiu resolver (uma chave ou um token
+  recusado, um servidor MCP que não sobe, um plugin que cai seguidamente) aparece como
+  **⚠️ origem: mensagem** em todas as conversas (console e Telegram), no terminal na partida, e vai
+  para o steward, que o registra no diário (`bloqueio`) e propõe uma correção quando houver uma.
 
 ## 17. Onde o Kiwi guarda seus dados
 
@@ -369,7 +374,10 @@ Faça backup de `mind/`, `data/` e `~/.kiwi/` para preservar a memória do Kiwi.
 | "a kernel is already running on …" | Outro Kiwi usa este socket: `jbang projects/Kiwi/dev/Stop.java`, ou defina outro `MK8_SOCKET` |
 | A partida mostra `[BOOT] WARNING: OPENROUTER_API_KEY is not set` e o Kiwi responde "I cannot reach my language model" | A chave da LLM não está definida *neste* terminal: defina-a (seção 2) e inicie de novo |
 | As respostas dizem que o serviço de IA está indisponível | Id de modelo errado ou provedor fora do ar; acrescente `fallbacks` ([seção 15](#15-escolher-o-provedor-de-llm)); a causa fica em `logs/<Agente>.log` |
-| O Kiwi inicia e fica em silêncio | Ele nunca fala primeiro: mande uma mensagem. No Telegram, confira o `TELEGRAM_ALLOWED_USERS` |
+| O Kiwi responde "my language model provider refused the key" | A chave está errada, revogada ou sem crédito: corrija e inicie de novo |
+| A partida mostra `[BOOT] Telegram: … ERROR: Telegram refused TELEGRAM_BOT_TOKEN` | O token do bot está errado ou foi revogado: pegue o atual no @BotFather |
+| A partida mostra `… another program is reading this bot (409 …)` | Outro Kiwi (`dev/Stop.java`) ou um webhook usa o mesmo bot |
+| O Kiwi inicia e fica em silêncio | Ele nunca fala primeiro: mande uma mensagem. Os problemas que um plugin registra como `ERROR:` aparecem na partida; no Telegram, confira o `TELEGRAM_ALLOWED_USERS` |
 | A primeira resposta de um especialista é lenta | Ele é compilado e iniciado no primeiro uso; as chamadas seguintes são rápidas |
 | Um plugin falha ao iniciar no Windows logo após o boot | Colisão no cache do JBang; o Boot tenta de novo duas vezes. Se persistir, rode de novo com `--clean` |
 | Telegram: "Access denied" | Acrescente o id mostrado a `TELEGRAM_ALLOWED_USERS` e reinicie |

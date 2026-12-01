@@ -326,7 +326,12 @@ ignored.
   jbang projects/Kiwi/dev/Dev.java --assert-capability tool.weather.get
   ```
 - **Logs** — `projects/Kiwi/logs/`: one file per component (`Assistant.log`, `Kernel.log`, …)
-  plus `system.log`, all components in one timeline.
+  holds everything it printed, errors and stack traces included; `system.log` puts the components
+  that use the `Log` API (agents and system plugins) in one timeline.
+- **Problems reach you** — anything Kiwi could not resolve (a refused key or token, an MCP server
+  that does not start, a plugin that keeps crashing) is shown as **⚠️ source: message** in every
+  conversation (console and Telegram), at start in the terminal, and handed to the steward, which
+  records it in its journal (`bloqueio`) and proposes a fix when one is possible.
 
 ## 17. Where Kiwi keeps its data
 
@@ -361,7 +366,10 @@ Back up `mind/`, `data/` and `~/.kiwi/` to keep Kiwi's memory.
 | "a kernel is already running on …" | Another Kiwi uses this socket: `jbang projects/Kiwi/dev/Stop.java`, or set another `MK8_SOCKET` |
 | Start shows `[BOOT] WARNING: OPENROUTER_API_KEY is not set`, and Kiwi answers "I cannot reach my language model" | The LLM key is not set in *this* terminal: set it (section 2) and start again |
 | Answers say the AI service is unavailable | Wrong model id or provider down — add `fallbacks` ([section 15](#15-choosing-the-llm-provider)); the cause is in `logs/<Agent>.log` |
-| Kiwi starts and stays silent | It never speaks first: send it a message. On Telegram, check `TELEGRAM_ALLOWED_USERS` |
+| Kiwi answers "my language model provider refused the key" | The key is wrong, revoked or without credit: fix it and start again |
+| Start shows `[BOOT] Telegram: … ERROR: Telegram refused TELEGRAM_BOT_TOKEN` | The bot token is wrong or was revoked: take the current one from @BotFather |
+| Start shows `… another program is reading this bot (409 …)` | Another Kiwi (`dev/Stop.java`) or a webhook uses the same bot |
+| Kiwi starts and stays silent | It never speaks first: send it a message. Problems a plugin logs as `ERROR:` are shown at start; on Telegram, check `TELEGRAM_ALLOWED_USERS` |
 | First answer from a specialist is slow | It is compiled and started on first use; later calls are fast |
 | A plugin fails to start on Windows right after boot | JBang cache collision; Boot retries twice. If it persists, run again with `--clean` |
 | Telegram: "Access denied" | Add the id it shows to `TELEGRAM_ALLOWED_USERS` and restart |

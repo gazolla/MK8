@@ -372,6 +372,8 @@ class CapabilityInterceptor implements EventInterceptor {
         });
         if (removed[0]) {
             System.out.println("[CAP-IDX] On-demand timeout for: " + capName);
+            SystemError.report(bus, capName, "its plugin did not start within " + onDemandTimeoutMs / 1000
+                    + " s — see logs/ for the plugin's own log");
             publishError(event, "timeout: provider for " + capName
                     + " did not register within " + onDemandTimeoutMs + "ms");
         }

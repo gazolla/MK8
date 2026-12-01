@@ -72,7 +72,6 @@
     "message.creator",
     "capability.bid.request",
     "capability.result",
-    "system.error",
     "system.catalog.ready"
   ],
   "publishes": [

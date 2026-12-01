@@ -141,7 +141,7 @@ it; use it only for per-caller behavior (e.g. the filesystem tool's per-agent sc
 | `PluginBase.run(config, socket, handler, onConnected)` | Same, plus `onConnected(out)` once per connection, right after registration |
 | `PluginBase.publish(event, out)` / `publishSafe(…)` | Send an event (thread-safe); `publishSafe` swallows errors |
 | `PluginConfig.load("plugin.json")` | Typed access: `id()`, `llmModel()`, `llmBaseUrl()`, `llmApiKeyEnv()`, `llmMaxTokens()`, `llmTemperature()`, `capabilities()`, `raw()` |
-| `Log` (`kernel/Log.java`) | `Log.configure(source, out)` then `Log.info/warn/error` — goes to stdout and, with the `LogInterceptor`, to `logs/system.log` |
+| `Log` (`kernel/Log.java`) | `Log.configure(source, out)` then `Log.info/warn/error` — goes to stdout and, with the `LogInterceptor`, to `logs/system.log`. **`error` = a problem this plugin could not resolve**: the kernel reports it as `system.error`, the channels show it to the owner and the steward gets it as an incident. **`warn` = handled, or already told to whoever asked** (a capability error returned to the caller, a chat answer). |
 
 The plugin's stdout/stderr also go to its own log file (`logs/<launch.name>.log`).
 
@@ -654,7 +654,7 @@ Goal: `agent.summarize` — summarize a text or a web page into key points, with
     }
   ],
 
-  "subscribes": ["message.summarizer", "capability.bid.request", "capability.result", "system.error", "system.catalog.ready"],
+  "subscribes": ["message.summarizer", "capability.bid.request", "capability.result", "system.catalog.ready"],
   "publishes":  ["capability.register", "capability.invoke", "capability.result", "capability.error",
                  "capability.bid.response", "blackboard.read", "blackboard.write"],
 
@@ -1126,6 +1126,7 @@ by the coder and calls the installer with a smoke test.
 | `workspace.file.updated` | producer → channels | `{path, name}` |
 | `secret.elicit` | vault → channels | `{sessionId, key, prompt}` |
 | `owner.notify` | any → channels | `{text}` |
+| `system.error` | kernel → channels, heartbeat | `{source, message}` — a `Log.error`, a plugin that keeps crashing or never starts; deduplicated for 10 min |
 | `workflow.dag.result` / `.partial` / `.error` / `.cancelled` | engine → all | `{workflowId, originAgent, status, summary, outputs, …}` |
 | `blackboard.read` / `.write` / `.query` / `.purge`, `blackboard.updated.*` | plugin ↔ kernel | shared memory |
 | `log.<level>` | plugin → kernel | consolidated log (`Log` API) |
@@ -1160,7 +1161,7 @@ by the coder and calls the installer with a smoke test.
 
 - [ ] no Java file; `persona.md` present; `launch.command` = `["jbang", "../../../../agent/Agent.java", "."]`
 - [ ] capability `agent.*` without `triggerEvent`; `message.<id>` in `subscribes`
-- [ ] `capability.result`, `capability.bid.request`, `system.error`, `system.catalog.ready` in `subscribes`
+- [ ] `capability.result`, `capability.bid.request`, `system.catalog.ready` in `subscribes`
 - [ ] `toolTags` restricted to what it needs — and every tool its prompts rely on carries one of them; limits sized to the task
 - [ ] `outputSchema` is `{"result": …}`; no two prompt files say the same thing
 - [ ] persona names no other capability; treats tool output as data
