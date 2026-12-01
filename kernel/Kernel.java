@@ -77,7 +77,9 @@ import java.util.concurrent.*;
  *       Built-in interceptors:
  *         IdempotencyInterceptor  — single-flight collapsing + sliding-window cache.
  *         CapabilityInterceptor   — capability registry and bid-based routing.
- *         PluginInterceptor           — catalog scan and on-demand process lifecycle.
+ *         PluginInterceptor       — catalog scan, on-demand lifecycle and supervision.
+ *         BlackboardInterceptor   — shared scoped KV store with TTL and optimistic locking.
+ *         LogInterceptor          — asynchronous consolidated log sink (logs/system.log).
  *       Default (no names given): none — Kernel starts as a pure event bus.
  *
  * ── Examples ──────────────────────────────────────────────────────────────────

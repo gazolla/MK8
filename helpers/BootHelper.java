@@ -7,12 +7,13 @@ import java.io.*;
 import java.net.*;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.*;
 import java.util.zip.*;
 
 /**
- * BootHelper — Project root resolution with automatic GitHub fallback.
+ * BootHelper — Project root resolution (with GitHub fallback) and shared launcher primitives.
  *
- * Used by every Start.java runner. Resolution order:
+ * Used by every Start.java runner and Kiwi Boot.java. Resolution order:
  *   1. Walk up from user.dir looking for kernel/Kernel.java  (local clone)
  *   2. Check ~/.jbang/mk8/ for a previously downloaded copy  (local cache)
  *   3. Download the repo zip from GitHub, extract to cache    (first remote run)
@@ -113,5 +114,96 @@ class BootHelper {
                 return FileVisitResult.CONTINUE;
             }
         });
+    }
+
+    // ── Shared launcher primitives ────────────────────────────────────────────
+
+    /** Tees System.out and System.err to {@code logFile} (overwritten on each boot). */
+    static void setupLogging(File logFile) throws IOException {
+        var original  = System.out;
+        var logStream = new FileOutputStream(logFile, false);
+        System.setOut(new PrintStream(new TeeOutputStream(original,  logStream), true));
+        System.setErr(new PrintStream(new TeeOutputStream(System.err, logStream), true));
+    }
+
+    /** Waits until the Kernel accepts connections on {@code socket}, or throws on timeout. */
+    static void waitForKernel(Path socket, long timeoutMs) throws Exception {
+        System.out.print("[BOOT] Waiting for Kernel UDS socket...");
+        if (!KernelSocket.awaitAlive(socket, timeoutMs))
+            throw new RuntimeException("Kernel socket not ready — check logs/kernel.log");
+        System.out.println(" Connected!\n");
+    }
+
+    /** Starts a background JBang/process command redirecting stdout+stderr to {@code logFile}. */
+    static Process launchBackground(List<Process> bg, File dir, File logFile, String... cmd) throws IOException {
+        Process p = new ProcessBuilder(Jbang.cmd(cmd))
+                .directory(dir)
+                .redirectOutput(ProcessBuilder.Redirect.to(logFile))
+                .redirectErrorStream(true)
+                .start();
+        synchronized (bg) { bg.add(p); }
+        return p;
+    }
+
+    /** Runs a foreground command streaming its combined output line-by-line to System.out. */
+    static int streamForeground(File dir, String... cmd) throws Exception {
+        Process p = new ProcessBuilder(Jbang.cmd(cmd))
+                .directory(dir)
+                .redirectErrorStream(true)
+                .start();
+        try (var reader = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+            reader.lines().forEach(System.out::println);
+        }
+        return p.waitFor();
+    }
+
+    /** Runs an interactive foreground process with inherited stdio and registers it in {@code bg}. */
+    static int runInteractive(List<Process> bg, File dir, String... cmd) throws Exception {
+        Process p = new ProcessBuilder(Jbang.cmd(cmd))
+                .directory(dir)
+                .inheritIO()
+                .start();
+        synchronized (bg) { bg.add(p); }
+        return p.waitFor();
+    }
+
+    /** Prints the contents of {@code logFile} to System.out. */
+    static void printLog(File logFile) {
+        System.out.println("\n[BOOT] " + logFile.getName() + ":");
+        System.out.println("──────────────────────────────────────────");
+        try { Files.readAllLines(logFile.toPath()).forEach(System.out::println); }
+        catch (IOException e) { System.err.println("[BOOT] Could not read log: " + e.getMessage()); }
+        System.out.println("──────────────────────────────────────────");
+    }
+
+    /** Stops all tracked process trees (plugins before kernel) and removes {@code socket}. */
+    static void cleanup(List<Process> bg, Path socket) {
+        List<Process> snapshot;
+        synchronized (bg) {
+            if (bg.isEmpty()) return;
+            snapshot = new ArrayList<>(bg);
+            bg.clear();
+        }
+        System.out.println("\n[BOOT] Cleaning up...");
+        for (int i = snapshot.size() - 1; i >= 0; i--) {
+            Process p = snapshot.get(i);
+            if (p.isAlive()) {
+                try {
+                    long pid = p.pid();
+                    ProcessTree.stop(p, 3000);
+                    System.out.println("[BOOT] Terminated PID=" + pid);
+                } catch (Exception ignored) {}
+            }
+        }
+        try { Files.deleteIfExists(socket); } catch (Exception ignored) {}
+        System.out.println("[BOOT] Shutdown complete.");
+    }
+
+    private static final class TeeOutputStream extends OutputStream {
+        private final OutputStream a, b;
+        TeeOutputStream(OutputStream a, OutputStream b) { this.a = a; this.b = b; }
+        @Override public void write(int x) throws IOException { a.write(x); b.write(x); }
+        @Override public void write(byte[] buf, int off, int len) throws IOException { a.write(buf, off, len); b.write(buf, off, len); }
+        @Override public void flush() throws IOException { a.flush(); b.flush(); }
     }
 }
