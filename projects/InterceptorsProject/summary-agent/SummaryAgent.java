@@ -72,7 +72,8 @@ public class SummaryAgent {
 
     void handleAnalyzeRequest(KernelEvent event, OutputStream out) throws Exception {
         JsonNode payload = KernelEvent.MAPPER.readTree(event.payload());
-        String   text    = payload.path("text").asText("").trim();
+        JsonNode inNode  = payload.has("input") ? payload.path("input") : payload;
+        String   text    = inNode.path("text").asText("").trim();
 
         Log.rawInfo("[SUMMARY-AGENT] Analyze request: \""
                 + text.substring(0, Math.min(text.length(), 60)) + "...\"");
@@ -93,7 +94,7 @@ public class SummaryAgent {
 
         String invokePayload = KernelEvent.MAPPER.writeValueAsString(Map.of(
                 "name", CAPABILITY_WORDCOUNT,
-                "text", text));
+                "input", Map.of("text", text)));
 
         // CapabilityInterceptor intercepts this → routes to WordCountTool (spawning it on-demand if needed)
         // pendingRoutes[innerCorrId] = SOURCE_ID so the result comes back to us

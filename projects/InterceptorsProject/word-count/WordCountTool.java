@@ -60,7 +60,8 @@ public class WordCountTool {
         if (!EVT_TRIGGER.equals(event.type())) return;
 
         JsonNode payload = KernelEvent.MAPPER.readTree(event.payload());
-        String   text    = payload.path("text").asText("").trim();
+        JsonNode inNode  = payload.has("input") ? payload.path("input") : payload;
+        String   text    = inNode.path("text").asText("").trim();
 
         if (text.isBlank()) {
             publishError(event, "text field is missing or empty", out);

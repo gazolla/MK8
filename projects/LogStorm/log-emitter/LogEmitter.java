@@ -149,11 +149,13 @@ public class LogEmitter {
             lastCorrId = corrId;
 
             String payload = KernelEvent.MAPPER.writeValueAsString(Map.of(
-                    "name",    "log.process",
-                    "service", service,
-                    "level",   level,
-                    "message", message,
-                    "seq",     seq.incrementAndGet()
+                    "name", "log.process",
+                    "input", Map.of(
+                            "service", service,
+                            "level",   level,
+                            "message", message,
+                            "seq",     seq.incrementAndGet()
+                    )
             ));
 
             PluginBase.publish(

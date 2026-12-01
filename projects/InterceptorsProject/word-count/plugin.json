@@ -21,6 +21,13 @@
     }
   ],
   "subscribes": [
-    "capability.tool.text.wordcount"
+    "capability.tool.text.wordcount",
+    "capability.bid.request"
+  ],
+  "publishes": [
+    "capability.register",
+    "capability.result",
+    "capability.error",
+    "capability.bid.response"
   ]
 }

@@ -25,10 +25,13 @@
     }
   ],
   "subscribes": [
-    "capability.tool.log.process"
+    "capability.tool.log.process",
+    "capability.bid.request"
   ],
   "publishes": [
+    "capability.register",
     "capability.result",
+    "capability.bid.response",
     "storm.metric"
   ]
 }

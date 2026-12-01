@@ -354,13 +354,24 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
             System.err.println("[PLUGIN-MGR] No on-demand plugin found for: " + capName);
             return;
         }
-        for (CatalogEntry entry : entries) {
-            try {
-                spawnEntry(entry, capName);
-            } catch (Exception e) {
-                System.err.println("[PLUGIN-MGR] Spawn failed for " + entry.pluginId() + ": " + e.getMessage());
-                publishDied(entry.pluginId(), -1, -1, "spawn failed: " + e.getMessage());
-            }
+        spawnEntrySafe(entries.get(0), capName);
+        if (entries.size() > 1) {
+            // Stagger extra providers so concurrent jbang launches do not collide on JBang's cache (Windows).
+            Thread.ofVirtual().start(() -> {
+                for (int i = 1; i < entries.size(); i++) {
+                    try { Thread.sleep(750); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
+                    spawnEntrySafe(entries.get(i), capName);
+                }
+            });
+        }
+    }
+
+    private void spawnEntrySafe(CatalogEntry entry, String capName) {
+        try {
+            spawnEntry(entry, capName);
+        } catch (Exception e) {
+            System.err.println("[PLUGIN-MGR] Spawn failed for " + entry.pluginId() + ": " + e.getMessage());
+            publishDied(entry.pluginId(), -1, -1, "spawn failed: " + e.getMessage());
         }
     }
 

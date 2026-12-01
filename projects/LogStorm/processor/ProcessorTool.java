@@ -52,9 +52,10 @@ public class ProcessorTool {
         if (!"capability.tool.log.process".equals(event.type())) return;
 
         JsonNode p       = KernelEvent.MAPPER.readTree(event.payload());
-        String   service = p.path("service").asText("unknown");
-        String   level   = p.path("level").asText("INFO");
-        String   message = p.path("message").asText("");
+        JsonNode in      = p.has("input") ? p.path("input") : p;
+        String   service = in.path("service").asText("unknown");
+        String   level   = in.path("level").asText("INFO");
+        String   message = in.path("message").asText("");
 
         process(event, service, level, message, out);
     }

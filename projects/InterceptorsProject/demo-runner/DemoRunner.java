@@ -173,7 +173,7 @@ public class DemoRunner {
 
         String payload = KernelEvent.MAPPER.writeValueAsString(Map.of(
                 "name", CAPABILITY_ANALYZE,
-                "text", HAIKU_TEXT));
+                "input", Map.of("text", HAIKU_TEXT)));
 
         // 1. Send concurrent request #1
         PluginBase.publish(
@@ -225,7 +225,7 @@ public class DemoRunner {
 
                     String payload = KernelEvent.MAPPER.writeValueAsString(Map.of(
                             "name", CAPABILITY_ANALYZE,
-                            "text", HAIKU_TEXT));
+                            "input", Map.of("text", HAIKU_TEXT)));
 
                     long start = System.currentTimeMillis();
                     PluginBase.publish(

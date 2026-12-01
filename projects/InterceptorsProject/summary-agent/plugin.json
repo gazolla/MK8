@@ -19,7 +19,16 @@
     }
   ],
   "subscribes": [
+    "message.summary-agent",
+    "capability.bid.request",
     "capability.result",
     "capability.error"
+  ],
+  "publishes": [
+    "capability.register",
+    "capability.invoke",
+    "capability.result",
+    "capability.error",
+    "capability.bid.response"
   ]
 }
