@@ -119,6 +119,14 @@ class BootHelper {
     // ── Shared launcher primitives ────────────────────────────────────────────
 
     static final long KERNEL_READY_MS = 30_000;
+    static final long LAUNCH_GAP_MS   = 800;
+    private static long lastLaunchMs  = 0;
+
+    private static synchronized void paceLaunch() throws InterruptedException {
+        long wait = LAUNCH_GAP_MS - (System.currentTimeMillis() - lastLaunchMs);
+        if (wait > 0) Thread.sleep(wait);
+        lastLaunchMs = System.currentTimeMillis();
+    }
 
     /** Tees System.out and System.err to {@code logFile} (overwritten on each boot). */
     static void setupLogging(File logFile) throws IOException {
@@ -137,7 +145,8 @@ class BootHelper {
     }
 
     /** Starts a background JBang/process command redirecting stdout+stderr to {@code logFile}. */
-    static Process launchBackground(List<Process> bg, File dir, File logFile, String... cmd) throws IOException {
+    static Process launchBackground(List<Process> bg, File dir, File logFile, String... cmd) throws Exception {
+        paceLaunch();
         Process p = new ProcessBuilder(Jbang.cmd(cmd))
                 .directory(dir)
                 .redirectOutput(ProcessBuilder.Redirect.to(logFile))
@@ -149,6 +158,7 @@ class BootHelper {
 
     /** Runs a foreground command streaming its combined output line-by-line to System.out. */
     static int streamForeground(File dir, String... cmd) throws Exception {
+        paceLaunch();
         Process p = new ProcessBuilder(Jbang.cmd(cmd))
                 .directory(dir)
                 .redirectErrorStream(true)
@@ -161,6 +171,7 @@ class BootHelper {
 
     /** Runs an interactive foreground process with inherited stdio and registers it in {@code bg}. */
     static int runInteractive(List<Process> bg, File dir, String... cmd) throws Exception {
+        paceLaunch();
         Process p = new ProcessBuilder(Jbang.cmd(cmd))
                 .directory(dir)
                 .inheritIO()

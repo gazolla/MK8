@@ -53,6 +53,7 @@ public class Start {
             System.out.println("[BOOT] Starting LogEmitter...");
             BootHelper.launchBackground(bg, emitterDir, new File(logsDir, "log-emitter.log"),
                     "jbang", "LogEmitter.java");
+            Thread.sleep(1_000);
 
             System.out.println("[BOOT] Opening Dashboard...\n");
             exitCode = BootHelper.runInteractive(bg, dashboardDir, "jbang", "Dashboard.java");
