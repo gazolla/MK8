@@ -1,7 +1,11 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
+//DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
 //SOURCES ../../helpers/BootHelper.java
+//SOURCES ../../kernel/KernelEvent.java
+//SOURCES ../../kernel/interceptors/plugin/PluginConfig.java
+//SOURCES ../../agent/LlmEndpoints.java
 
 import com.fasterxml.jackson.databind.*;
 import java.io.*;
@@ -145,6 +149,8 @@ public class Boot {
             relaunchEarlyFailures(started, logsDir);
         }
 
+        warnMissingLlmKeys(projectDir);
+
         // Interactive plugins (Console) last — only in interactive mode.
         if (!dev) {
             plugins.stream().filter(Plugin::interactive)
@@ -219,6 +225,29 @@ public class Boot {
             if (n.startsWith(".") || n.startsWith("_") || SCAN_EXCLUDE.contains(n)) return true;
         }
         return false;
+    }
+
+    /**
+     * Says in the terminal which LLM keys are missing and which plugins they silence — the
+     * agents only log it in their own files, and without a key they cannot answer at all.
+     * Uses LlmEndpoints, the same rule the agents use to pick their key.
+     */
+    static void warnMissingLlmKeys(Path projectDir) {
+        Map<String, List<String>> missing = new TreeMap<>();
+        try (var walk = Files.walk(projectDir)) {
+            for (Path pf : walk.filter(p -> p.getFileName().toString().equals("plugin.json"))
+                               .filter(p -> !excluded(projectDir.relativize(p.getParent()))).sorted().toList()) {
+                JsonNode json = MAPPER.readTree(pf.toFile());
+                if (!json.has("llm")) continue;
+                String key = LlmEndpoints.missingPrimaryKey(json.path("llm"), new PluginConfig(json), System::getenv);
+                if (key != null) missing.computeIfAbsent(key, k -> new ArrayList<>()).add(json.path("id").asText("?"));
+            }
+        } catch (Exception e) {
+            System.err.println("[BOOT] could not check LLM keys: " + e.getMessage());
+        }
+        missing.forEach((key, ids) -> System.err.println("[BOOT] WARNING: " + key + " is not set — " + String.join(", ", ids)
+                + " cannot reach the LLM and will not answer. Set it in this terminal and start again:"
+                + "\n         PowerShell: $env:" + key + " = \"...\"    bash: export " + key + "=..."));
     }
 
     static List<Plugin> discover(Path projectDir) throws Exception {

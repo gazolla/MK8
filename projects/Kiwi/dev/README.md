@@ -25,8 +25,9 @@ jbang dev/Dev.java --invoke tool.weather.get '{"city":"São Paulo"}'    # one ca
 jbang dev/Dev.java --assert-capability tool.weather.get                # is it registered?
 ```
 
-`--timeout <s>` overrides the wait of `--prompt` / `--invoke`. `--invoke` prints the `result`:
-text as is, objects and arrays as JSON; an error exits with code 1.
+`--timeout <s>` overrides the wait of `--prompt` / `--invoke`. `--prompt` first waits (up to 60 s)
+for the assistant to register — a chat message sent before it is up reaches no one. `--invoke`
+prints the `result`: text as is, objects and arrays as JSON; an error exits with code 1.
 
 ## Typical workflows
 

@@ -13,6 +13,7 @@
 //SOURCES AgentConfig.java
 //SOURCES SkillLoader.java
 //SOURCES SessionStore.java
+//SOURCES LlmEndpoints.java
 //SOURCES LlmProviders.java
 //SOURCES AgentCore.java
 //SOURCES MissionRunner.java

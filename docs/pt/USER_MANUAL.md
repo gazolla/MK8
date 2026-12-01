@@ -367,7 +367,9 @@ Faça backup de `mind/`, `data/` e `~/.kiwi/` para preservar a memória do Kiwi.
 | Sintoma | Causa / solução |
 |---|---|
 | "a kernel is already running on …" | Outro Kiwi usa este socket: `jbang projects/Kiwi/dev/Stop.java`, ou defina outro `MK8_SOCKET` |
-| As respostas dizem que a chamada à LLM falhou | Chave não definida *neste* shell, id de modelo errado ou provedor fora do ar; acrescente `fallbacks` |
+| A partida mostra `[BOOT] WARNING: OPENROUTER_API_KEY is not set` e o Kiwi responde "I cannot reach my language model" | A chave da LLM não está definida *neste* terminal: defina-a (seção 2) e inicie de novo |
+| As respostas dizem que o serviço de IA está indisponível | Id de modelo errado ou provedor fora do ar; acrescente `fallbacks` ([seção 15](#15-escolher-o-provedor-de-llm)); a causa fica em `logs/<Agente>.log` |
+| O Kiwi inicia e fica em silêncio | Ele nunca fala primeiro: mande uma mensagem. No Telegram, confira o `TELEGRAM_ALLOWED_USERS` |
 | A primeira resposta de um especialista é lenta | Ele é compilado e iniciado no primeiro uso; as chamadas seguintes são rápidas |
 | Um plugin falha ao iniciar no Windows logo após o boot | Colisão no cache do JBang; o Boot tenta de novo duas vezes. Se persistir, rode de novo com `--clean` |
 | Telegram: "Access denied" | Acrescente o id mostrado a `TELEGRAM_ALLOWED_USERS` e reinicie |

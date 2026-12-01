@@ -146,7 +146,10 @@ public class MissionRunner {
                 }
             } catch (Exception e) {
                 e.printStackTrace();
-                String errMsg = "LLM call failed: " + e.getMessage();
+                String errMsg = core.missingKeyEnv != null
+                        ? "I cannot reach my language model: the environment variable " + core.missingKeyEnv
+                          + " is not set. Set it where Kiwi is started and start Kiwi again."
+                        : "LLM call failed: " + e.getMessage();
                 core.logError(errMsg);
                 if (respond) core.publishError(errMsg, chatMode, correlationId, originalSession, out);
                 return "Error: " + errMsg;

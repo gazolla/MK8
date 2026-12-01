@@ -105,6 +105,11 @@ public class Dev {
         System.out.println("[DEV] Prompt: " + message);
         System.out.println("[DEV] Session: " + sessionId + "  Timeout: " + timeoutSec + "s");
 
+        // A chat.prompt is a plain event: sent before the assistant is up, nobody hears it.
+        if (providerOf("chat.respond", DEFAULT_TIMEOUT_WAIT) == null) {
+            System.out.println("[DEV] No assistant (chat.respond) registered — prompt not sent.");
+            return;
+        }
         try (DevClient c = DevClient.connect(CLIENT_ID, List.of("chat.response"))) {
             KernelEvent req = KernelEvent.withSession("chat.prompt",
                     KernelEvent.MAPPER.writeValueAsString(Map.of("message", message)), CLIENT_ID, sessionId);
@@ -147,28 +152,39 @@ public class Dev {
     // ── Assert a capability is registered (bid-probe) ────────────────────────
 
     static void assertCapability(String capName, int timeoutSec) throws Exception {
-        String corrId    = UUID.randomUUID().toString();
-        String sessionId = "dev-" + UUID.randomUUID().toString().substring(0, 8);
-        String payload = KernelEvent.MAPPER.writeValueAsString(
-                Map.of("capabilityName", capName, "correlationId", corrId));
-
         System.out.println("[DEV] Asserting capability: " + capName);
-
-        try (DevClient c = DevClient.connect(CLIENT_ID, List.of("capability.bid.response"))) {
-            KernelEvent req = KernelEvent.withCorrelation("capability.bid.request", payload, CLIENT_ID, corrId, sessionId);
-            KernelEvent ev = c.request(req, timeoutSec * 1000L, e -> {
-                if (!"capability.bid.response".equals(e.type())) return false;
-                try { return corrId.equals(KernelEvent.MAPPER.readTree(e.payload()).path("correlationId").asText()); }
-                catch (Exception ex) { return false; }
-            });
-            if (ev != null) {
-                String agentId = KernelEvent.MAPPER.readTree(ev.payload()).path("agentId").asText();
-                System.out.println("[DEV] ✓ capability registered: " + capName + " → " + agentId);
-            } else {
-                System.out.println("[DEV] ✗ capability NOT found: " + capName);
-                System.exit(1);
-            }
+        String agentId = providerOf(capName, timeoutSec);
+        if (agentId != null) {
+            System.out.println("[DEV] ✓ capability registered: " + capName + " → " + agentId);
+        } else {
+            System.out.println("[DEV] ✗ capability NOT found: " + capName);
+            System.exit(1);
         }
+    }
+
+    /**
+     * The live provider of capName in the kernel catalog (system.capability.list — the kernel answers
+     * it at once), asked every 2 s until timeoutSec while plugins are still starting; null if none.
+     */
+    static String providerOf(String capName, int timeoutSec) throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutSec * 1000L;
+        String payload = KernelEvent.MAPPER.writeValueAsString(Map.of("name", "system.capability.list"));
+        do {
+            String corrId = UUID.randomUUID().toString();
+            try (DevClient c = DevClient.connect(CLIENT_ID, List.of("capability.result", "capability.error"))) {
+                KernelEvent ev = c.request(KernelEvent.withCorrelation("capability.invoke", payload, CLIENT_ID, corrId, null),
+                        5_000L, e -> corrId.equals(e.correlationId()));
+                if (ev != null && "capability.result".equals(ev.type())) {
+                    JsonNode r = KernelEvent.MAPPER.readTree(ev.payload());
+                    JsonNode list = r.has("result") ? KernelEvent.MAPPER.readTree(r.get("result").asText()) : r;
+                    for (JsonNode cap : list)
+                        if (capName.equals(cap.path("capability").asText()) && cap.path("live").asBoolean(false))
+                            return cap.path("provider").asText();
+                }
+            }
+            Thread.sleep(2_000);
+        } while (System.currentTimeMillis() < deadline);
+        return null;
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────

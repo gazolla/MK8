@@ -75,6 +75,8 @@ public class AgentCore {
     final String skillsDir;
     final ChatLanguageModel llm;
     final List<LlmProviders.Endpoint> llmChain;
+    /** The primary LLM key variable when it is not set (calls fail until it is); null otherwise. */
+    volatile String missingKeyEnv;
     final AtomicInteger activeMissions = new AtomicInteger(0);
     final Map<String, ChatMemory> sessionMemories = new ConcurrentHashMap<>();
     // One lock object per sessionId — serializes concurrent chat.prompt events on the same session.
@@ -102,9 +104,9 @@ public class AgentCore {
             // Primary plus optional fallbacks (LlmProviders). A missing primary key is tolerated at
             // boot: the agent still connects and registers, and only an actual call fails.
             llmChain = LlmProviders.endpoints(config.raw().path("llm"), config.plugin());
-            LlmProviders.Endpoint primary = llmChain.get(0);
-            if (!primary.apiKeyEnv().isEmpty() && LlmProviders.isBlank(System.getenv(primary.apiKeyEnv())))
-                logError("env var '" + primary.apiKeyEnv() + "' not set — LLM calls will fail until provided.");
+            missingKeyEnv = LlmProviders.missingPrimaryKey(config.raw().path("llm"), config.plugin(), System::getenv);
+            if (missingKeyEnv != null)
+                logError("env var '" + missingKeyEnv + "' not set — LLM calls will fail until provided.");
             int retries = llmChain.size() > 1 ? 1 : LLM_MAX_RETRIES;
             model = LlmProviders.build(llmChain, System::getenv,
                     e -> LlmProviders.openAi(e, e.apiKeyEnv().isEmpty() ? null
@@ -425,8 +427,9 @@ public class AgentCore {
     void publishError(String msg, boolean chatMode, String correlationId,
                       String originalSession, OutputStream out) throws Exception {
         if (chatMode) {
-            String payload = KernelEvent.MAPPER.writeValueAsString(Map.of(
-                    "response", "The AI service is temporarily unavailable. Please try again."));
+            // A provider's raw error stays in the log; a missing key is the owner's to fix, so it is said.
+            String payload = KernelEvent.MAPPER.writeValueAsString(Map.of("response", missingKeyEnv != null
+                    ? "⚠️ " + msg : "The AI service is temporarily unavailable. Please try again."));
             PluginBase.publish(KernelEvent.withSession(EVT_CHAT_RESPONSE, payload,
                     config.id(), originalSession), out);
         } else {
