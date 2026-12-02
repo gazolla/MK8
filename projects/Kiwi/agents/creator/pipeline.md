@@ -58,6 +58,11 @@ Call the capability whose description mentions **generating MK8 plugin code** �
 - `type`: `tool`, `agent`, or `system`
 - `name`: the derived plugin name
 
+If the result has no `-- plugin.json --` but a `-- review --` (the generator could not confirm
+the API details), treat it like a review with `approved: no` in Step 2: one retry, with a new
+research call on exactly those issues first, then generate again. A second answer without
+artifacts → report failure.
+
 Extract sections from the result:
 - `-- plugin.json --` → everything between this delimiter and the next `--`
 - `-- java --` → everything between this delimiter and the next `--` (may be empty for agents)
@@ -142,7 +147,7 @@ Extraction rules:
 | Step 0 — Research | 1 delegation (optional) |
 | Step 1 — Generate | 1 delegation |
 | Step 2 — Review | 1 delegation |
-| Step 2 retry — Re-generate + re-review | 2 delegations (optional) |
+| Step 2 retry — Re-generate + re-review (or re-research + re-generate after a refusal) | 2 delegations (optional, once) |
 | Step 3 correction cycle — Re-generate + re-review | 2 delegations (optional) |
 | Step 3 — Install or propose | 1 tool call (2 with the correction cycle) |
 

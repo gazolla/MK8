@@ -8,19 +8,34 @@
 **Estado:** Fases 8 a 12 e as rotas do assistant com a medição de roteamento (§6.1–6.2)
 implementadas (dez/2026). Próxima: Fase 13.
 
-Fase 12, verificado **em parte** com LLM real (Kiwi isolado, rodando de um worktree git para que
-a instalação não tocasse `projects/Kiwi/tools/`, e cofre isolado com o novo `MK8_VAULT_DIR`):
-com o diário dizendo que faltavam "câmbio (API sem chave)" e "preço de voos (precisa de chave)",
-o ciclo pediu **um kit**: um DAG com dois `agent.create` independentes, especificações genéricas
-(`tool.fx.rate {from,to,date}`, `tool.flights.search {origin,destination,date,currency}`), a
-segunda lendo `FLIGHTS_API_KEY` do cofre ("missing secret FLIGHTS_API_KEY" sem ela), `grants`
-com os dois nomes e o `summary` dizendo a chave; o dono aprovou uma vez; o steward rodou o kit
-com o `approvalId` e os dois nomes passaram a `learned`. A geração de código falhou no
-provedor (OpenRouter 402: crédito da conta esgotado — US$ 0,38 restantes), e o steward
-registrou isso no diário. **Não verificado ao vivo** (fica para quando houver crédito):
-instalação das duas, o aviso "preciso da chave", "configurar a chave X" → `secret_request`, e
-o ciclo seguinte usando as duas. Coberto por testes: kit com 3 criações e 3 `grants`
-(`BudgetTests`), referências das personas (`AgentPluginsTests`).
+Fase 12, verificada com LLM real (Kiwi isolado, rodando de um worktree git para que a
+instalação não tocasse `projects/Kiwi/tools/`, cofre isolado com `MK8_VAULT_DIR`): com o diário
+dizendo que faltavam "câmbio (API sem chave)" e "preço de voos (precisa de chave)", o ciclo pediu
+**um kit** (dois `agent.create` independentes, specs genéricas `tool.fx.rate {from,to,date}` e
+`tool.flights.search`, a segunda lendo `FLIGHTS_API_KEY` do cofre), com `grants` e o `summary`
+dizendo a chave; o dono aprovou uma vez e o steward rodou o kit com o `approvalId`. As duas
+criações falharam, e a verificação revelou cinco defeitos, corrigidos com testes:
+1. `agent/` — o cache de missões usava só os 80 primeiros caracteres do pedido: a revisão do
+   fx-rate (mesmo começo da geração) recebeu o código gerado como "veredito". A chave agora tem
+   um hash do pedido inteiro (`AgentTests`).
+2. `agent/` — a última rodada ainda oferecia ferramentas; a revisão gastou as 10 lendo fontes
+   e terminou sem veredito. A última rodada agora não tem ferramentas e pede a resposta final
+   (`AgentTests`); o guia de revisão do coder limita as leituras.
+3. budget — `created` listava o que foi aprovado, não o que existe: o steward montou workflows
+   com `tool.fx.rate` inexistente. `status` agora cruza com o catálogo: o resto vai em
+   `notCreated` (`BudgetTests`).
+4. workflow — um DAG com capacidade fora do catálogo é recusado no envio (`no provider for …`),
+   antes de gastar orçamento (`WorkflowTests`).
+5. personas — o creator trata uma recusa do gerador ("não consigo confirmar a API") como revisão
+   reprovada (pesquisa o que faltou e tenta uma vez); o steward pede **uma** segunda tentativa de
+   uma criação que falhou (dizendo por quê) e, se falhar de novo, registra `bloqueio`
+   ref=`falha:<capacidade>`, avisa o dono e não pede mais.
+Depois das correções, ao vivo: o steward pediu a 2ª tentativa explicando a 1ª falha; com a 2ª
+falha, registrou os dois bloqueios e mandou um aviso, sem novo pedido. `agent.create` do
+fx-rate instalou e passou no smoke gate (USD→EUR real); voos continua sem gerar (o coder recusa
+sem confirmar a API, como deve). "configurar a chave FLIGHTS_API_KEY" → `secret.elicit` com
+essa chave, sem a chave passar pelo chat. Não verificado ao vivo: o aviso "preciso da chave"
+de uma ferramenta instalada sem o segredo (mesmo caminho dos avisos da Fase 9).
 
 Fase 11, verificado com LLM real num Kiwi isolado (Soul v3 ratificado; objetivo dolar-natal com
 uma observação no diário e sem entregável): o 1º ciclo pediu **um** combinado mínimo

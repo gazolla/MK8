@@ -205,11 +205,19 @@ public class BudgetTests {
         check(authorizeDag("steward", CREATE_DAG, id).path("allowed").asBoolean(), "the creation runs with its approval");
         JsonNode after = authorizeDag("steward", USE_DAG, null);
         check(after.path("allowed").asBoolean(), "the created capability is now allowed on its own: " + after);
+        BudgetPlugin.catalogNames = () -> java.util.Set.of("tool.crypto.quote", "agent.research", "tool.crypto.report");  // installed
         JsonNode s = ok(call("status", "{\"subject\":\"steward\"}")).path("subjects").path("steward");
         check(s.path("created").toString().contains("tool.crypto.report") && s.path("capabilities").toString().contains("tool.crypto.report"),
                 "status shows it: " + s);
         check(!authorizeDag("steward", MAIL_DAG, null).path("allowed").asBoolean(), "nothing else was widened");
         check(authorizeDag("assistant", USE_DAG, null).path("allowed").asBoolean(), "other subjects unaffected");
+        // The creation ran but failed: the catalog does not list it, so status says it is not created.
+        BudgetPlugin.catalogNames = () -> java.util.Set.of("tool.crypto.quote");
+        s = ok(call("status", "{\"subject\":\"steward\"}")).path("subjects").path("steward");
+        check(!s.has("created") && s.path("notCreated").toString().contains("tool.crypto.report"), "a failed creation is not 'created': " + s);
+        BudgetPlugin.catalogNames = () -> java.util.Set.of("tool.crypto.quote", "tool.crypto.report");
+        s = ok(call("status", "{\"subject\":\"steward\"}")).path("subjects").path("steward");
+        check(s.path("created").toString().contains("tool.crypto.report") && !s.has("notCreated"), "installed: created: " + s);
     }
 
     static void creationGrantRules() throws Exception {

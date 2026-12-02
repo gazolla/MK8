@@ -485,12 +485,15 @@ public class AgentCore {
             && (t.contains("\"function\"") || t.contains("\"parameters\""));
     }
 
-    String normalizeQueryKey(String query) {
+    static String normalizeQueryKey(String query) {
         String norm = query.toLowerCase()
                 .replaceAll("[^a-z0-9]", "_")
                 .replaceAll("_+", "_")
                 .replaceAll("^_|_$", "");
-        return norm.length() > 80 ? norm.substring(0, 80) : norm;
+        if (norm.length() <= 80) return norm;
+        // Long inputs (code reviews, specs) often share their first 80 chars: the hash of the
+        // whole query keeps two different requests from reading each other's cached answer.
+        return norm.substring(0, 60) + "_" + Integer.toHexString(query.hashCode()) + Integer.toHexString(query.length());
     }
 
     String truncate(String s, int max) {

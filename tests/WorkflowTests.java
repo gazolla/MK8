@@ -49,6 +49,7 @@ public class WorkflowTests {
         test("lease: queued workflows survive a restart",                    WorkflowTests::leaseSurvivesRestart);
         test("lease: resources are inferred and normalized",                 WorkflowTests::resourceInference);
         test("patterns: a sequence done 3 times is reported, once",         WorkflowTests::repeatedPatterns);
+        test("submit: a capability with no provider refuses the DAG",       WorkflowTests::unprovidedCapability);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -386,6 +387,17 @@ public class WorkflowTests {
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     interface Body { void run() throws Exception; }
+
+    static void unprovidedCapability() throws Exception {
+        JsonNode dag = KernelEvent.MAPPER.readTree("""
+                {"tasks":[{"id":"a","capability":"agent.research","input":{}},
+                          {"id":"b","capability":"tool.fx.rate","input":{}},
+                          {"id":"c","capability":"tool.flights.search","input":{}}]}""");
+        String r = WorkflowEngine.unprovided(dag, java.util.Set.of("agent.research"));
+        check(r != null && r.startsWith("no provider for tool.flights.search, tool.fx.rate"), "names what is missing: " + r);
+        check(WorkflowEngine.unprovided(dag, java.util.Set.of("agent.research", "tool.fx.rate", "tool.flights.search")) == null,
+                "all in the catalog: admitted");
+    }
 
     static void test(String name, Body body) {
         try { body.run(); passed++; System.out.println("  PASS  " + name); }

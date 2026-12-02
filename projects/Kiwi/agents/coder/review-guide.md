@@ -1,7 +1,9 @@
 # Code Review Guide
 
 When the payload has `code` and `pluginJson`. The kernel contract is `mk8-conventions.md` — this
-list only says what to check against it.
+list only says what to check against it. A review reads `mk8-conventions.md` and at most two
+other reference files, never the kernel sources: then it gives its verdict. When something cannot
+be confirmed from them, list it under `issues` (approved: no) instead of reading further.
 
 1. Read all three fields (`code`, `pluginJson`, `spec`).
 

@@ -280,6 +280,9 @@ orçamento de hoje?" para ver o que foi usado e o que resta. Os limites ficam em
 num kernel isolado (**smoke test**) antes de instalar; uma tool quebrada nunca é instalada. A
 capacidade nova já pode ser usada em seguida. Quando o steward percebe que falta uma tool, ou que
 a mesma sequência de passos já foi feita 3 vezes ou mais, ele pede a sua aprovação para criar uma.
+Se a criação falhar, ele pede **uma** segunda tentativa dizendo o motivo; se falhar de novo, avisa
+você (📌) e não pede mais. Até a tool existir de fato, ela não é usada: `budget_status` a mostra
+em `notCreated`, e um workflow que a cite é recusado.
 
 **Melhorar (alterar uma existente).** São duas aprovações:
 

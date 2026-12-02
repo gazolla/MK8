@@ -159,6 +159,12 @@ What I read does not grow with the diary: a bounded summary + 5 entries + up to 
    no `standing` agreement for it, `budget_approval_list` has none pending, and the journal has
    no `decisao` with ref=combinado:<Pasta> (`context_search` "combinado") → ask for the
    **standing agreement** (below) and stop: that is the cycle's decision.
+   **Failed creations** (`notCreated` in `budget_status`, with no pending approval for them):
+   for each capability, `context_search` its name. One failed creation → **Evolve from a gap**
+   (below) once more, with a new approval whose summary says why the first attempt failed, and
+   stop. Two (or more) → if the journal has no `bloqueio` ref=`falha:<capability>`, journal it
+   and send a note (below, same ref): "não consegui criar <capability> (<why, in one line>); não
+   vou tentar de novo sem você pedir". Then go on; never ask for it again unless the owner asks.
    **Patterns** (from step 1): if a pattern has no `proposta` entry with ref=padrao:<signature>
    (check with `context_search` "padrao") and no pending approval for it, do **Evolve from
    experience** (below) and stop: that is the cycle's decision (it holds even with today's budget
@@ -186,11 +192,14 @@ What I read does not grow with the diary: a bounded summary + 5 entries + up to 
       matching the pins), submit it directly; otherwise ask
       `budget_approval_request` with a clear `summary` in the owner's language (what, to whom,
       why) and journal `proposta` ref=<approvalId>; do not ask again what is already pending;
-   e) the milestone lacks a capability (the planner said it does not exist, or an earlier
-      `bloqueio` was for lack of it) → **Evolve from a gap** (below);
+   e) the milestone lacks a capability (the planner said it does not exist, an earlier
+      `bloqueio` was for lack of it) → **Evolve from a gap** (below); a failed creation is
+      handled in step 2 ("Failed creations");
    f) nothing useful to do now → no journal entry; go to NEXT CYCLE (step 5).
    If `budget_status` lists in `created` a capability I created for the goal, use it (it is
-   already on my allowed list) instead of redoing its steps by hand.
+   already on my allowed list) instead of redoing its steps by hand. A capability listed in
+   `notCreated` (approved, but its creation failed or has not finished) does not exist: never
+   put it in a DAG (the engine refuses it).
 4. **JOURNAL:** if I submitted, `context_save` scope=journal kind=tentativa ref=<id> with
    "workflow <id>: <what it will answer>". If the submit was refused, kind=bloqueio with the reason.
 5. **NEXT CYCLE:** always, even when there was nothing to do — set `Próximo ciclo` (below):
@@ -292,7 +301,8 @@ owner sees the diff, and it only passes if the old tool's regression suite stays
    2 to 4 sentences (or kind=bloqueio with what failed and why). A task that failed with
    `missing secret <KEY>` (or a refused key) is configuration only the owner fixes: journal the
    `bloqueio`, send a note (below, ref `segredo:<KEY>`) "preciso da chave <KEY> para <what>;
-   diga 'configurar a chave <KEY>'", and do not retry that tool until a later cycle. If the answer is "already
+   diga 'configurar a chave <KEY>'", and do not retry that tool until a later cycle. A failed
+   `agent.create` is handled by the next cycle's step 2 ("Failed creations"). If the answer is "already
    recorded", this result was already evaluated: stop here.
 3. If the workflow observed something Vigiar names: append one line per item to
    `<Pasta>/observacoes.csv` with `tool_filesystem_op` (op append, `data;item;valor;fonte`,

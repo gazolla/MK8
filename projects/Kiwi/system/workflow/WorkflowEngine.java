@@ -132,10 +132,10 @@ public class WorkflowEngine {
     static final int                        STATUS_OUTPUT_MAX = 2000;  // per task, in system.workflow.status
     static final String                     BUDGET_CAP     = "budget.authorize";
     static final int                        PATTERN_MIN_COUNT = 3;     // system.workflow.patterns default
-    // Asks the budget whether the submitter may run this DAG (and spends it); null = allowed,
-    // otherwise the reason. Tests replace it; see authorizeByBudget.
+    // Admits a DAG: every capability has a provider, and the budget lets the submitter run it
+    // (and spends it); null = allowed, otherwise the reason. Tests replace it; see admit.
     interface Gate { String check(String subject, JsonNode dag, String approvalId); }
-    static volatile Gate authorize = WorkflowEngine::authorizeByBudget;
+    static volatile Gate authorize = WorkflowEngine::admit;
     // Single writer per resource: workflowId → the resources it writes, for every RUNNING workflow.
     static final Map<String, Set<String>> held = new ConcurrentHashMap<>();
     static final Set<String> RESOURCE_FIELDS = Set.of("path", "file", "filename", "target", "dest");
@@ -193,7 +193,7 @@ public class WorkflowEngine {
             String denied = authorize.check(event.source(), dag, approvalId);
             if (denied != null) {
                 log("dag refused from=" + event.source() + ": " + denied);
-                replyError(event, "budget: " + denied, out);
+                replyError(event, denied.startsWith("no provider") ? denied : "budget: " + denied, out);
                 return;
             }
 
@@ -434,6 +434,27 @@ public class WorkflowEngine {
         } catch (Exception e) {
             return "budget unavailable (" + e.getMessage() + ")";
         }
+    }
+
+    /** The submit gate: no provider for a capability refuses the DAG before the budget spends anything. */
+    static String admit(String subject, JsonNode dag, String approvalId) {
+        try {
+            Set<String> known = new HashSet<>();
+            catalog().forEach(c -> known.add(c.path("capability").asText()));
+            String missing = unprovided(dag, known);
+            if (missing != null) return missing;
+        } catch (Exception e) {
+            log("catalog unavailable (" + e.getMessage() + ") — capabilities not checked at submit");
+        }
+        return authorizeByBudget(subject, dag, approvalId);
+    }
+
+    /** "no provider for X, Y" when a task names a capability the catalog does not list; else null. */
+    static String unprovided(JsonNode dag, Set<String> known) {
+        Set<String> missing = new TreeSet<>();
+        dag.get("tasks").forEach(t -> { String c = t.path("capability").asText(); if (!known.contains(c)) missing.add(c); });
+        return missing.isEmpty() ? null : "no provider for " + String.join(", ", missing)
+                + " (not in the catalog: it does not exist or its creation has not finished)";
     }
 
     /** The kernel catalog (system.capability.list) — the contract, never other plugins' files. */

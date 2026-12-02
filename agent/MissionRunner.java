@@ -74,7 +74,8 @@ public class MissionRunner {
             // Fix 2: stop offering tools once tool budget is exhausted — forces text answer.
             // Delegation budget is enforced per-request (++delegations > maxDelegations),
             // not here — agents with maxDelegations=0 still need tool access.
-            boolean budgetExhausted = toolCalls >= maxToolCalls;
+            // The last round offers no tools either: a mission always ends with an answer.
+            boolean budgetExhausted = toolCalls >= maxToolCalls || round == maxRounds;
 
             List<ToolSpecification> tools = budgetExhausted ? null : allTools;
 

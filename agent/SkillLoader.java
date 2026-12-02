@@ -111,7 +111,11 @@ public class SkillLoader {
         if (config == null) return s.toString();
 
         int maxTC = config.agent() != null ? config.agent().maxToolCallsOrDefault() : DEFAULT_MAX_TOOL_CALLS;
-        if (round == 1 && toolCallsSoFar == 0) {
+        int maxR  = config.agent() != null ? config.agent().maxRoundsOrDefault() : Integer.MAX_VALUE;
+        if (round > 1 && round >= maxR) {
+            s.append("\n**→ Final round**: no tools are available now. Produce your final answer from what")
+             .append(" you already have, in the output format your instructions require.\n");
+        } else if (round == 1 && toolCallsSoFar == 0) {
             s.append("\n**⚠ MANDATORY**: your training data is older than today. For ANY query about current")
              .append(" events, people in roles, recent news, prices or versions — anything that may have changed —")
              .append(" you MUST invoke the appropriate tool/capability BEFORE answering. Do NOT answer from memory.\n");

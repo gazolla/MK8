@@ -270,7 +270,10 @@ is used and left. The limits live in `projects/Kiwi/system/budget/plugin.json`.
 **Creating.** Ask "crie uma tool que …": the creator generates the code, has it reviewed,
 builds it and tests it on an isolated kernel (**smoke test**) before installing — a broken tool
 is never installed. The new capability is usable right away. When the steward finds a missing
-tool, or the same sequence of steps done 3+ times, it asks your approval to create one.
+tool, or the same sequence of steps done 3+ times, it asks your approval to create one. If the
+creation fails, it asks for **one** second attempt, saying why; if that fails too, it tells you
+(📌) and stops asking. Until the tool really exists it is not used: `budget_status` shows it under
+`notCreated`, and a workflow naming it is refused.
 
 **Improving (changing an existing one).** Two approvals:
 

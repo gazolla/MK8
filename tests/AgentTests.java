@@ -44,6 +44,8 @@ public class AgentTests {
         test("tools: list parameters keep their item type; others survive", AgentTests::arrayParameters);
         test("catalog: catalogInPrompt lists the catalog, not itself",    AgentTests::catalogInPrompt);
         test("query: fields beside 'query' reach the model",              AgentTests::queryKeepsOtherFields);
+        test("cache: long requests sharing a prefix get different keys",   AgentTests::cacheKeyWholeQuery);
+        test("rounds: the last round asks for the final answer",           AgentTests::finalRound);
         test("results: a bare result is unwrapped, a richer payload kept", AgentTests::resultPayloadReachesModel);
         test("triggers: $self, filter field and event type",              AgentTests::triggerMatching);
         test("triggers: template fields, missing ones empty",             AgentTests::triggerRendering);
@@ -291,6 +293,20 @@ public class AgentTests {
         check(AgentCore.buildCapabilityQuery(only).equals("Lima"), "a lone query stays plain text");
         var deep = KernelEvent.MAPPER.readTree("{\"input\":{\"query\":\"Lima\",\"depth\":\"deep\"}}");
         check(AgentCore.buildCapabilityQuery(deep).contains("\"depth\":\"deep\""), "depth dropped");
+    }
+
+    static void finalRound() throws Exception {
+        AgentConfig c = config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{\"maxRounds\":4}}");
+        check(SkillLoader.getDynamicInstruction(c, 4, 6).contains("Final round"), "round 4 of 4 is final");
+        check(!SkillLoader.getDynamicInstruction(c, 3, 1).contains("Final round"), "round 3 of 4 is not");
+    }
+
+    static void cacheKeyWholeQuery() {
+        String spec = "{\"spec\":\"Create read-only capability tool.fx.rate with input fields from, to and date\"";
+        String generate = spec + "}", review = spec + ",\"code\":\"class FxRate {}\"}";
+        check(!AgentCore.normalizeQueryKey(generate).equals(AgentCore.normalizeQueryKey(review)), "a review must not reuse the generation's answer");
+        check(AgentCore.normalizeQueryKey(review).equals(AgentCore.normalizeQueryKey(review)), "same request, same key");
+        check(AgentCore.normalizeQueryKey("Qual a capital do Peru?").equals("qual_a_capital_do_peru"), "short keys stay readable");
     }
 
     static AgentConfig config(String json) throws Exception {

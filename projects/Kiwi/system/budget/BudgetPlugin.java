@@ -584,7 +584,17 @@ public class BudgetPlugin {
                     learned.forEach(c -> { if (!caps.contains(c)) caps.add(c); });
                     s.put("capabilities", caps);
                 }
-                if (!learned.isEmpty()) s.put("created", learned);
+                if (!learned.isEmpty()) {
+                    // Learned when the creation ran, not when it succeeded: only what the catalog
+                    // lists exists; the rest failed or has not finished (never put it in a DAG).
+                    Set<String> missing = new LinkedHashSet<>();
+                    try { Set<String> known = catalogNames.get(); learned.forEach(c -> { if (!known.contains(c)) missing.add(c); }); }
+                    catch (RuntimeException ex) { /* no catalog: report them all as created */ }
+                    Set<String> created = new LinkedHashSet<>(learned);
+                    created.removeAll(missing);
+                    if (!created.isEmpty()) s.put("created", created);
+                    if (!missing.isEmpty()) s.put("notCreated", missing);
+                }
                 List<Map<String, Object>> agreements = new ArrayList<>();
                 for (JsonNode a : standing(approvals, e.getKey()))
                     agreements.add(Map.of("approvalId", a.path("id").asText(), "until", a.path("until").asText(),
