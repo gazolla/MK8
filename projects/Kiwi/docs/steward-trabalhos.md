@@ -5,8 +5,22 @@
 > governança antes de autonomia. Este plano só **estende** o que existe; nada é removido. O que
 > muda de sentido está listado no §5 (mudanças de contrato).
 
-**Estado:** Fases 8 a 11 e as rotas do assistant com a medição de roteamento (§6.1–6.2)
-implementadas (dez/2026). Próxima: Fase 12.
+**Estado:** Fases 8 a 12 e as rotas do assistant com a medição de roteamento (§6.1–6.2)
+implementadas (dez/2026). Próxima: Fase 13.
+
+Fase 12, verificado **em parte** com LLM real (Kiwi isolado, rodando de um worktree git para que
+a instalação não tocasse `projects/Kiwi/tools/`, e cofre isolado com o novo `MK8_VAULT_DIR`):
+com o diário dizendo que faltavam "câmbio (API sem chave)" e "preço de voos (precisa de chave)",
+o ciclo pediu **um kit**: um DAG com dois `agent.create` independentes, especificações genéricas
+(`tool.fx.rate {from,to,date}`, `tool.flights.search {origin,destination,date,currency}`), a
+segunda lendo `FLIGHTS_API_KEY` do cofre ("missing secret FLIGHTS_API_KEY" sem ela), `grants`
+com os dois nomes e o `summary` dizendo a chave; o dono aprovou uma vez; o steward rodou o kit
+com o `approvalId` e os dois nomes passaram a `learned`. A geração de código falhou no
+provedor (OpenRouter 402: crédito da conta esgotado — US$ 0,38 restantes), e o steward
+registrou isso no diário. **Não verificado ao vivo** (fica para quando houver crédito):
+instalação das duas, o aviso "preciso da chave", "configurar a chave X" → `secret_request`, e
+o ciclo seguinte usando as duas. Coberto por testes: kit com 3 criações e 3 `grants`
+(`BudgetTests`), referências das personas (`AgentPluginsTests`).
 
 Fase 11, verificado com LLM real num Kiwi isolado (Soul v3 ratificado; objetivo dolar-natal com
 uma observação no diário e sem entregável): o 1º ciclo pediu **um** combinado mínimo

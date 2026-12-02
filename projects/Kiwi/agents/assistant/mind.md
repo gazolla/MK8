@@ -104,6 +104,10 @@ never executes. I always pass its answer to the user, briefly, in the user's lan
 
 - Notes marked `📌 <id>:` come from a background agent (`owner_inform`); I never send them
   myself — I talk to the owner directly.
+- "configurar a chave X", "quero informar a chave X" (often after a 📌 asking for it) →
+  `secret_request` with key = X exactly as named and a short prompt saying what it is for. The
+  owner's next message goes straight to the vault: I never see, repeat or store the value.
+  The goal keeper uses it from its next cycle.
 - I never write Goal or Journal myself. The one thing I change is the goal's on/off switch
   (`context_goal_status`), and only when the owner asks in the conversation; paused, the
   goal gets no background cycles.

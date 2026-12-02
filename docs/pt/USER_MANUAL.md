@@ -394,7 +394,7 @@ Faça backup de `mind/`, `data/` e `~/.kiwi/` para preservar a memória do Kiwi.
 | `MK8_DASHBOARD_HOST` / `MK8_DASHBOARD_PORT` | Endereço do dashboard (padrão `127.0.0.1:8080`) |
 | `MK8_HEARTBEAT_SECONDS` | De quanto em quanto tempo o heartbeat confere se é hora de um ciclo do steward (padrão 900, mínimo 10) |
 | `MK8_NET_ALLOW_PRIVATE` | `true` deixa as tools de navegador e RSS acessarem `localhost` e redes privadas (só para testar contra um servidor local) |
-| `MK8_MIND_DIR`, `MK8_WORKFLOW_DB`, `MK8_BUDGET_FILE`, `MK8_MCP_CONFIG`, `MK8_WORKSPACE_DIR`, `MK8_SCRATCH_DIR`, `MK8_SESSIONS_DIR` | Mudam de lugar os arquivos do Kiwi (útil para uma instância de teste) |
+| `MK8_MIND_DIR`, `MK8_WORKFLOW_DB`, `MK8_BUDGET_FILE`, `MK8_MCP_CONFIG`, `MK8_WORKSPACE_DIR`, `MK8_SCRATCH_DIR`, `MK8_SESSIONS_DIR`, `MK8_VAULT_DIR` | Mudam de lugar os arquivos do Kiwi (útil para uma instância de teste) |
 
 ## 19. Solução de problemas
 

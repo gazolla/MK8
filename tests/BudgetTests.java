@@ -40,6 +40,7 @@ public class BudgetTests {
         test("creation: additive only (overwrite refused)",             BudgetTests::creationAdditiveOnly);
         test("approval: only the asker runs its DAG (not the relayer)", BudgetTests::onlyAskerRuns);
         test("inform: a short note to the owner, a few per day",       BudgetTests::informDaily);
+        test("creation kit: up to 3 creations, one approval, all granted", BudgetTests::creationKit);
         test("standing: pinned tasks pass without an approval per DAG", BudgetTests::standingPins);
         test("standing: request rules (until, pins, never, no DAG run)", BudgetTests::standingRules);
         test("standing: expires after until; revoke ends it at once",  BudgetTests::standingEnds);
@@ -302,6 +303,35 @@ public class BudgetTests {
         int limit = BudgetPlugin.policies.get("steward").daily().get("notify");
         for (int i = 1; i <= limit; i++)
             check(ok(inform("steward", "ok", null)).path("sent").asBoolean(), "refusals spent nothing: note " + i + " still sent");
+    }
+
+    static void creationKit() throws Exception {
+        fresh();
+        BudgetPlugin.catalogNames = () -> java.util.Set.of("tool.crypto.quote", "agent.research");
+        String kit = """
+                {"tasks":[
+                  {"id":"create1","capability":"agent.create","input":{"type":"tool","name":"fx-rate-tool","spec":"tool.fx.rate"}},
+                  {"id":"create2","capability":"agent.create","input":{"type":"tool","name":"flight-price-tool","spec":"tool.flight.price, reads FLIGHTS_API_KEY"}},
+                  {"id":"create3","capability":"agent.create","input":{"type":"tool","name":"trip-budget-tool","spec":"tool.trip.budget"}}]}""";
+        var bus = new ByteArrayOutputStream();
+        JsonNode a = ok(callAs("approval.request", "steward", "{\"dag\":" + kit
+                + ",\"summary\":\"Criar 3 ferramentas; a de passagens usa a chave FLIGHTS_API_KEY\",\"grants\":\"tool.fx.rate, tool.flight.price, tool.trip.budget\"}", bus));
+        check(a.path("grants").size() == 3, "three grants on one request: " + a.path("grants"));
+        String notify = published(bus, "owner.notify");
+        check(notify.contains("FLIGHTS_API_KEY") && notify.contains("tool.trip.budget"), "the owner sees the key and every tool: " + notify);
+        String id = a.path("approvalId").asText();
+        ok(callAs("approval.decide", "assistant", "{\"approvalId\":\"" + id + "\",\"decision\":\"grant\"}", null));
+        JsonNode run = authorize("steward", "{\"workflow\":1,\"tasks\":3}", "[\"agent.create\"]");
+        check(!run.path("allowed").asBoolean(), "creation is outside the list without the approval");
+        JsonNode r = authorizeDag("steward", kit, id);
+        check(r.path("allowed").asBoolean(), "the approved kit runs once: " + r);
+        for (String cap : java.util.List.of("tool.fx.rate", "tool.flight.price", "tool.trip.budget")) {
+            String use = "{\"tasks\":[{\"id\":\"u\",\"capability\":\"" + cap + "\",\"input\":{}}]}";
+            check(authorizeDag("steward", use, null).path("allowed").asBoolean(), cap + " usable on its own afterwards");
+        }
+        String noCreator = "{\"tasks\":[{\"id\":\"x\",\"capability\":\"agent.research\",\"input\":{}}]}";
+        check(callAs("approval.request", "steward", "{\"dag\":" + noCreator + ",\"summary\":\"s\",\"grants\":\"tool.other.thing\"}", null)
+                .path("type").asText().equals("capability.error"), "grants still need a creation DAG");
     }
 
     static final String AGREEMENT = """

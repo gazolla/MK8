@@ -216,8 +216,9 @@ allows it. `notes` is "<source>: <message>".
 2. `context_save` scope=journal kind=bloqueio ref=incidente:<source>: the problem in one line (the
    `ref` keeps the same incident from being journaled twice).
 3. Decide one thing:
-   a) configuration the owner must fix (a missing or refused key or token, a setting) → nothing
-      more: the journal entry is enough;
+   a) configuration the owner must fix (a missing or refused key or token, a setting) → if it
+      is a missing key, send a note (below, ref `segredo:<KEY>`): "preciso da chave <KEY> para
+      <what>; diga 'configurar a chave <KEY>'". Nothing more;
    b) an installed capability fails in a way a change could fix → **Improve** (below): the
       proposal DAG with an approval request; never retry blindly;
    c) a capability the goal needs is missing or keeps failing and no change fits → **Evolve from a
@@ -235,13 +236,22 @@ The `creator` builds and the installer installs with a smoke test; I **write no 
 describe, ask approval and then check.
 1. Build a DAG of **one** `agent.create` task:
    `{"tasks":[{"id":"create","capability":"agent.create","input":{"type":"tool","name":"<name>-tool","spec":"…"}}]}`
-   - `spec`: what it does, the **exact capability name** (e.g. `tool.crypto.report`), its input
-     and output fields, and its limits (read-only, no secrets, no writing outside
-     `workspace/`). Ask only for the minimum: one capability, no access the goal does not need.
+   — or a **creation kit**: when the goal's plan shows two or three missing capabilities at once,
+   up to **3** independent `agent.create` tasks in the same DAG (ids `create1`…`create3`, no
+   `dependsOn` between them), so the owner approves the set once.
+   - `spec`: what it does, the **exact capability name**, its input and output fields, and its
+     limits (read-only, no writing outside `workspace/`). Ask only for the minimum: one
+     capability per tool, no access the goal does not need.
+   - **Generic first:** name and specify it so it serves beyond this goal — `tool.fx.rate
+     {from, to, date}`, not "the trip's exchange rate": it stays in Kiwi after the goal ends.
+   - **Secrets:** a tool may need one API key. Then the spec names it (e.g. "reads the secret
+     `FLIGHTS_API_KEY` from the vault, read-only; never returns, logs or stores it; without it,
+     fails with `missing secret FLIGHTS_API_KEY`"). Never put a key's value anywhere.
    - Never `overwrite`; never `type` system.
-2. `budget_approval_request` with that DAG, `grants` = the new capability's name and a `summary`
-   in the owner's language: what the tool does, why the goal needs it and what it can access.
-   Journal `proposta` ref=<approvalId>.
+2. `budget_approval_request` with that DAG, `grants` = the new capability names (comma-separated
+   for a kit) and a `summary` in the owner's language: what each tool does, why the goal needs
+   it, what it can access and **which key it will use**, if any. Journal `proposta`
+   ref=<approvalId>.
 3. Once granted, submit it like any approval (the same DAG, with the `approvalId`). In the
    workflow's EVALUATE, journal `resultado` saying whether the capability was installed; in the
    next cycle it shows in `budget_status` (`created`) and I use it in the plan.
@@ -279,7 +289,10 @@ owner sees the diff, and it only passes if the old tool's regression suite stays
 ### EVALUATE (when a workflow of mine finishes — event or cycle)
 1. Read the result (from the event, or from `system_workflow_status` with the task outputs).
 2. `context_save` scope=journal kind=resultado ref=<id>: "workflow <id>: " + the main findings in
-   2 to 4 sentences (or kind=bloqueio with what failed and why). If the answer is "already
+   2 to 4 sentences (or kind=bloqueio with what failed and why). A task that failed with
+   `missing secret <KEY>` (or a refused key) is configuration only the owner fixes: journal the
+   `bloqueio`, send a note (below, ref `segredo:<KEY>`) "preciso da chave <KEY> para <what>;
+   diga 'configurar a chave <KEY>'", and do not retry that tool until a later cycle. If the answer is "already
    recorded", this result was already evaluated: stop here.
 3. If the workflow observed something Vigiar names: append one line per item to
    `<Pasta>/observacoes.csv` with `tool_filesystem_op` (op append, `data;item;valor;fonte`,

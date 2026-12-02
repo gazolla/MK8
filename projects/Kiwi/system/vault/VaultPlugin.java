@@ -27,7 +27,7 @@ import java.util.*;
  *   secret.get  {key}         → returns the value           → {"result":"<value>"}  (or capability.error)
  *   secret.has  {key}         → existence check             → {"result":"true|false"}
  *
- * Storage: ~/.kiwi/secrets.enc — AES-256-GCM encrypted JSON map, file perms 0600. The AES key is
+ * Storage: ~/.kiwi/secrets.enc (MK8_VAULT_DIR moves it) — AES-256-GCM encrypted JSON map, file perms 0600. The AES key is
  * read from env KIWI_VAULT_KEY (base64-32B) if set, else auto-generated into ~/.kiwi/vault.key (0600).
  * Values are NEVER logged (only keys/ops). This is local at-rest protection; OS Keychain is a future
  * upgrade behind the same capabilities.
@@ -41,7 +41,8 @@ public class VaultPlugin {
     static final String EVT_REQUEST = "capability.system.secret.request";
     static final String EVT_ELICIT  = "secret.elicit"; // broadcast → gateways capture out-of-band
 
-    static final Path VAULT_DIR    = Path.of(System.getProperty("user.home"), ".kiwi");
+    // ~/.kiwi, or MK8_VAULT_DIR (e.g. a test instance that must not touch the owner's secrets).
+    static final Path VAULT_DIR    = vaultDir(System.getenv("MK8_VAULT_DIR"));
     static final Path SECRETS_FILE = VAULT_DIR.resolve("secrets.enc");
     static final Path KEY_FILE     = VAULT_DIR.resolve("vault.key");
 
@@ -189,6 +190,10 @@ public class VaultPlugin {
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
         c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key(), "AES"), new GCMParameterSpec(GCM_TAG_BITS, iv));
         return c.doFinal(ct);
+    }
+
+    static Path vaultDir(String override) {
+        return override != null && !override.isBlank() ? Path.of(override) : Path.of(System.getProperty("user.home"), ".kiwi");
     }
 
     /** 32-byte AES key from env KIWI_VAULT_KEY (base64) or an auto-generated ~/.kiwi/vault.key (0600). */
