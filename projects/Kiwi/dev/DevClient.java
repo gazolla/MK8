@@ -43,18 +43,24 @@ public class DevClient implements AutoCloseable {
 
     /** Open the kernel UDS and register as a transient client routed the given subscribes. */
     public static DevClient connect(String clientId, List<String> subscribes) throws Exception {
+        return connect(clientId, subscribes, false);
+    }
+
+    /** observe = true: the kernel also hands this client a copy of all routed traffic (as the dashboard). */
+    public static DevClient connect(String clientId, List<String> subscribes, boolean observe) throws Exception {
         var addr = UnixDomainSocketAddress.of(Path.of(KernelEvent.DEFAULT_SOCKET));
         SocketChannel ch = SocketChannel.open(addr);
         DevClient c = new DevClient(ch, clientId);
-        c.register(subscribes);
+        c.register(subscribes, observe);
         return c;
     }
 
-    private void register(List<String> subscribes) throws Exception {
+    private void register(List<String> subscribes, boolean observe) throws Exception {
         ObjectNode cfg = KernelEvent.MAPPER.createObjectNode();
         cfg.put("id", clientId);
         cfg.put("type", "system");
         cfg.put("version", "1.0.0");
+        if (observe) cfg.put("observe", true);
         ArrayNode subs = cfg.putArray("subscribes");
         if (subscribes != null) subscribes.forEach(subs::add);
         cfg.put("pid", ProcessHandle.current().pid());

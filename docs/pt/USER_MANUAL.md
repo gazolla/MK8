@@ -176,6 +176,7 @@ Peça com as suas palavras. O assistant decide quem envolver:
 | Uma tarefa com várias etapas | o **planner** a transforma num workflow (um DAG de etapas, algumas em paralelo) |
 | "Crie uma tool que …" | o **creator** gera, revisa, testa e instala um plugin novo ([seção 13](#13-capacidades-novas-e-melhoradas)) |
 | "Leia minhas notas em …" | um servidor MCP externo, quando configurado ([seção 14](#14-ferramentas-externas-servidores-mcp)) |
+| Um trabalho de semanas ou meses: "acompanhe X até …", "me avise quando …" | o **steward**, como objetivo ([seção 10](#10-objetivos-de-longo-prazo-e-o-steward)); se não estiver claro que você quer acompanhamento contínuo, o assistant pergunta antes |
 
 Tarefas longas continuam em segundo plano: você recebe uma mensagem de "ainda trabalhando", e a
 resposta chega na mesma conversa quando ficar pronta, então dá para fazer perguntas sobre ela
@@ -214,16 +215,19 @@ aprendido.
 
 | Diga | Efeito |
 |---|---|
-| "Novo objetivo: …" / "Quero alcançar …" | Registra o objetivo (e como medir o sucesso, se você disser) |
-| "Como vai o objetivo?" | Progresso e o próximo passo proposto |
+| "Novo objetivo: …" / "Quero alcançar …" / "Acompanhe X até …" | Registra o objetivo como um contrato de trabalho: o quê, até quando (**Prazo**), com que frequência (**Ritmo**), o que você recebe no fim (**Entregáveis**), o que vigiar (**Vigiar**) e marcos com data. O que você não disse ele propõe, marcado "(proposto)" |
+| "Como vai o objetivo?" | Progresso pelos marcos datados, as últimas observações e o próximo passo proposto |
+| "Traga o entregável" | Traz o entregável atual do rascunho do steward para o seu workspace |
 | "O que já tentamos sobre X?" | Busca no diário |
 | "Qual o próximo passo?" / "Monte um plano" | Um plano concreto, passo a passo |
 | "Pause meu objetivo" / "Retome o objetivo" | Para / retoma o trabalho em segundo plano |
 
 Enquanto o objetivo está ativo, o **heartbeat** acorda o steward uma vez por intervalo (padrão: a
 cada hora). Em cada ciclo ele pode dar **um passo pequeno e reversível** (pesquisa, consultas,
-rascunhos na pasta dele) dentro do orçamento do dia. Ele nunca fala com você diretamente: o
-assistant repassa o que importa.
+rascunhos na pasta dele) dentro do orçamento do dia. Ele trabalha primeiro no marco mais
+urgente, guarda o que observa em `<pasta>/observacoes.csv` e o entregável como está em
+`<pasta>/entregavel.md`, os dois no rascunho dele (`projects/Kiwi/scratch/steward/`). Ele nunca
+fala com você diretamente: o assistant repassa o que importa.
 
 ## 11. Aprovações: você no controle
 

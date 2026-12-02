@@ -7,6 +7,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -42,12 +43,25 @@ public class ContextTests {
         test("save: a whole file is only replaced with the version it was read at", ContextTests::versionGuard);
         test("goal: only the owner side flips the Status switch",       ContextTests::statusGuard);
         test("journal: an entry with a ref is recorded once per kind",   ContextTests::journalRef);
+        test("goal: the template is a work contract; its header lines keep the switch", ContextTests::goalContract);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
 
     // ── Tests ─────────────────────────────────────────────────────────────────
+
+    static void goalContract() throws Exception {
+        fresh();
+        JsonNode r = ok(call("load", "steward", "{\"scope\":\"goal\"}"));
+        String t = r.path("content").asText();
+        for (String part : List.of("Status:", "Pasta:", "Prazo:", "Ritmo:", "## Entregáveis", "## Vigiar", "## Marcos", "## Estado atual"))
+            check(t.contains(part), "template has " + part);
+        ok(call("save", "steward", "{\"scope\":\"goal\",\"statusChange\":true,\"content\":"
+                + "\"# Goal\\nStatus: ativo\\nPasta: viagem-2027\\nPrazo: 2027-06-30\\nRitmo: diário\\n## Marcos\\n- [ ] 2027-03-01 comprar\"}"));
+        JsonNode s = ok(call("status", "steward", "{}"));
+        check(s.path("goal").path("active").asBoolean(), "header lines do not hide the Status switch: " + s);
+    }
 
     static void emptyStatus() throws Exception {
         fresh();

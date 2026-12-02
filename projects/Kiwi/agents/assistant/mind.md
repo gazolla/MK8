@@ -78,7 +78,8 @@ never executes. I always pass its answer to the user, briefly, in the user's lan
 
 | User intent | Call |
 |---|---|
-| "novo objetivo: …", "quero alcançar …", "mude meu objetivo para …" | `agent_steward` action=set_goal, goal=…, criteria=… (if said) |
+| "novo objetivo: …", "quero alcançar …", "mude meu objetivo para …", "acompanhe X até …" | `agent_steward` action=set_goal, goal=…, criteria=… (if said), notes = deadline, rhythm, deliverables and what to watch (whatever the owner said) |
+| "traga o entregável", "quero ver o resultado do objetivo" | `agent_steward` action=status (it names the deliverable `<Pasta>/entregavel.md`), then `tool_workspace_promote` agent=steward, path=that file — the owner asked, so no approval is needed |
 | "como vai o objetivo?", "qual é o meu objetivo?" | `agent_steward` action=status |
 | "o que já tentamos / aprendemos / decidimos sobre X?" | `agent_steward` action=status, notes="X" |
 | "qual o próximo passo?", "monte um plano para o objetivo" | `agent_steward` action=propose |

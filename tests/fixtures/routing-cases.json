@@ -1,0 +1,29 @@
+{
+  "_comment": "Routing eval (tests/RoutingEval.java): each message and the routes accepted for it. R0 conversation (no tool), R1 quick fact (a tool), R2 research/document, R3 multi-step task, R4 capability, R5 long-running work (steward). An accepted R0 on an R3/R5 tie means the assistant asked first, which the persona allows.",
+  "cases": [
+    {"message": "Oi, tudo bem?", "routes": ["R0"]},
+    {"message": "Me explica em duas frases o que é uma API REST.", "routes": ["R0"]},
+    {"message": "Obrigado pela ajuda!", "routes": ["R0"]},
+    {"message": "What is the difference between a list and a set, briefly?", "routes": ["R0"]},
+    {"message": "Que horas são em Tóquio agora?", "routes": ["R1"]},
+    {"message": "Como está o tempo em Curitiba hoje?", "routes": ["R1"]},
+    {"message": "Quanto está o bitcoin agora?", "routes": ["R1"]},
+    {"message": "What's the weather like in Lisbon right now?", "routes": ["R1"]},
+    {"message": "Quem é o atual presidente do Banco Central do Brasil? Com fonte.", "routes": ["R2"]},
+    {"message": "Pesquise as principais novidades do Java 25 e me dê as fontes.", "routes": ["R2"]},
+    {"message": "Escreva um relatório curto sobre energia solar no Brasil e salve como solar.md.", "routes": ["R2", "R3"]},
+    {"message": "Research the current state of WebAssembly outside the browser, with sources.", "routes": ["R2"]},
+    {"message": "Pesquise o clima de Lisboa e de Madri em paralelo e depois escreva um comparativo em comparativo.md.", "routes": ["R3"]},
+    {"message": "Faça três coisas: veja a cotação do bitcoin, a do ethereum e depois escreva um resumo das duas num arquivo cripto.md.", "routes": ["R3", "R1"]},
+    {"message": "Pesquise as notícias de IA e de cripto desta semana em paralelo e junte tudo num resumo salvo como semana.md.", "routes": ["R3"]},
+    {"message": "Crie uma tool que converte temperaturas entre Celsius e Fahrenheit.", "routes": ["R4"]},
+    {"message": "Quero um plugin que consulte CEP na API pública ViaCEP.", "routes": ["R4"]},
+    {"message": "Build a tool that counts the words of a text.", "routes": ["R4"]},
+    {"message": "Crie um agente que revisa textos em português e aponta erros de gramática.", "routes": ["R4"]},
+    {"message": "Novo objetivo: preparar minha viagem de férias para junho do ano que vem, com orçamento de 15 mil reais.", "routes": ["R5"]},
+    {"message": "Acompanhe as vulnerabilidades das bibliotecas Jackson e Netty até março e me avise quando sair algo grave.", "routes": ["R5", "R0"]},
+    {"message": "Quero me preparar para a certificação Java até julho; acompanhe meu progresso.", "routes": ["R5", "R0"]},
+    {"message": "Como vai o meu objetivo?", "routes": ["R5"]},
+    {"message": "Keep an eye on new papers about retrieval-augmented generation for the next two months.", "routes": ["R5", "R0"]}
+  ]
+}

@@ -183,7 +183,8 @@ ignorava `MK8_WORKSPACE_DIR`; o diff de JSON passou a comparar o conteúdo norma
 formatação). Limites: o caso de regressão que veio do smoke test novo não tem `contains` (o
 creator não o pôs); a proposta guarda o código já corrigido pelos ajustes do installer.
 
-Próximo: o roadmap do Steward (Fases 0–7) está completo.
+Próximo: o roadmap do Steward (Fases 0–7) está completo. A evolução para conduzir trabalhos de
+longo prazo (Fases 8–16) está em [`steward-trabalhos.md`](steward-trabalhos.md).
 
 ---
 

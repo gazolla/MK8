@@ -171,6 +171,7 @@ Just ask in your own words. The assistant decides whom to involve:
 | A task with several steps | the **planner** turns it into a workflow (a DAG of steps, some in parallel) |
 | "Create a tool that …" | the **creator** generates, reviews, tests and installs a new plugin ([section 13](#13-new-and-improved-capabilities)) |
 | "Read my notes in …" | an external MCP server, when configured ([section 14](#14-external-tools-mcp-servers)) |
+| Work that lasts weeks or months: "keep an eye on X until …", "let me know when …" | the **steward**, as a goal ([section 10](#10-long-term-goals-and-the-steward)); if it is unclear whether you want ongoing follow-up, the assistant asks first |
 
 Long tasks continue in the background: you get a "still working" message, and the answer arrives
 in the same conversation when ready, so you can ask follow-up questions about it.
@@ -207,16 +208,19 @@ learned.
 
 | Say | Effect |
 |---|---|
-| "Novo objetivo: …" / "Quero alcançar …" | Records the goal (and how success is measured, if you say) |
-| "Como vai o objetivo?" | Progress and the next proposed step |
+| "Novo objetivo: …" / "Quero alcançar …" / "Acompanhe X até …" | Records the goal as a work contract: what, by when (**Prazo**), how often (**Ritmo**), what you get in the end (**Entregáveis**), what to watch (**Vigiar**) and dated milestones. What you did not say it proposes, marked "(proposto)" |
+| "Como vai o objetivo?" | Progress against the dated milestones, the latest observations and the next proposed step |
+| "Traga o entregável" | Brings the current deliverable from the steward's draft into your workspace |
 | "O que já tentamos sobre X?" | Searches the journal |
 | "Qual o próximo passo?" / "Monte um plano" | A concrete step-by-step plan |
 | "Pause meu objetivo" / "Retome o objetivo" | Stops / resumes the background work |
 
 While the goal is active, the **heartbeat** wakes the steward once per interval (default: every
 hour). In each cycle it may do **one small step that is reversible** — research, lookups,
-drafts in its scratch folder — within its daily budget. It never talks to you directly: the
-assistant relays what matters.
+drafts in its scratch folder — within its daily budget. It works on the most urgent milestone
+first, keeps what it observes in `<folder>/observacoes.csv` and the deliverable as it stands in
+`<folder>/entregavel.md`, both in its draft (`projects/Kiwi/scratch/steward/`). It never talks
+to you directly: the assistant relays what matters.
 
 ## 11. Approvals: you stay in control
 

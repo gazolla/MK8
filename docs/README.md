@@ -12,6 +12,7 @@ mesmos nomes de arquivo: para trocar de idioma, troque a pasta.
 | Understand the core ideas · Entender as ideias centrais | [Concepts](en/CONCEPTS.md) | [Conceitos](pt/CONCEPTS.md) |
 | Know every component and the event flow · Conhecer cada componente e o fluxo de eventos | [Architecture](en/ARCHITECTURE.md) | [Arquitetura](pt/ARCHITECTURE.md) |
 | Extend the kernel itself · Estender o próprio kernel | [Creating an Interceptor](en/CREATE_INTERCEPTOR.md) | [Criar um Interceptor](pt/CREATE_INTERCEPTOR.md) |
+| See what Kiwi is good for today · Ver para que o Kiwi serve hoje | — | [Casos de Uso](pt/USE_CASES.md) |
 | Explore future interceptor ideas · Ver ideias futuras de interceptors | [Interceptor Ideas](en/INTERCEPTOR_IDEAS.md) | [Ideias de Interceptors](pt/INTERCEPTOR_IDEAS.md) |
 
 **Examples · Exemplos** — [`examples/`](examples/): the plugins the Plugin Manual builds, ready

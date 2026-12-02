@@ -1,6 +1,9 @@
 # Goal
 
 Status: sem objetivo ativo
+Pasta:
+Prazo:
+Ritmo:
 
 ## Objetivo
 
@@ -8,6 +11,12 @@ Status: sem objetivo ativo
 
 ## Restrições e escopo
 
+## Entregáveis
+
+## Vigiar
+<!-- o que observar, de onde, e quando avisar. Ex.: "preço de X na fonte Y; avisar se cair 10%" -->
+
 ## Marcos
+<!-- - [ ] AAAA-MM-DD descrição -->
 
 ## Estado atual

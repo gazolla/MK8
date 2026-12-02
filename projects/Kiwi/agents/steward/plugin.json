@@ -47,7 +47,7 @@
           },
           "notes": {
             "type": "string",
-            "description": "status: a topic or question to recall from the journal (e.g. what was tried about X); incident: the problem as source: message; otherwise anything else the owner said that matters"
+            "description": "set_goal: what else the owner said about the work: deadline, rhythm, deliverables, what to watch; status: a topic or question to recall from the journal (e.g. what was tried about X); incident: the problem as source: message; otherwise anything else the owner said that matters"
           }
         }
       },
