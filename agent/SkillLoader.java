@@ -169,17 +169,49 @@ public class SkillLoader {
                 String toolName = capName.replace(".", "_");
                 if (localMap.putIfAbsent(toolName, capName) != null) continue;
 
-                list.add(ToolSpecification.builder()
-                        .name(toolName)
-                        .description(cap.path("description").asText("").strip())
-                        .parameters(parseInputSchema(cap.path("inputSchema")))
-                        .build());
+                try {
+                    list.add(ToolSpecification.builder()
+                            .name(toolName)
+                            .description(cap.path("description").asText("").strip())
+                            .parameters(parseInputSchema(cap.path("inputSchema")))
+                            .build());
+                } catch (Exception e) {          // one bad schema costs that tool only, never the list
+                    localMap.remove(toolName);
+                    System.err.println("[SKILLLOADER] Skipping " + capName + ": " + e.getMessage());
+                }
             }
         } catch (Exception e) {
             System.err.println("[SKILLLOADER] Error discovering tools: " + e.getMessage());
         }
 
         return new DiscoveredTools(list, localMap);
+    }
+
+    /**
+     * One parameter's schema. An array always says what its items are (providers reject an array
+     * without items): its declared "items", or text when none is declared. Anything else that is
+     * not a number, boolean or enum — objects included — is text (JSON the capability parses).
+     */
+    private static JsonSchemaElement element(JsonNode prop) {
+        String type = prop.path("type").asText("string");
+        String desc = prop.path("description").asText("").strip();
+        if ("integer".equals(type) || "int".equals(type))
+            return JsonIntegerSchema.builder().description(desc).build();
+        if ("number".equals(type) || "double".equals(type) || "float".equals(type))
+            return JsonNumberSchema.builder().description(desc).build();
+        if ("boolean".equals(type))
+            return JsonBooleanSchema.builder().description(desc).build();
+        if (prop.has("enum")) {
+            List<String> enumValues = new ArrayList<>();
+            prop.get("enum").forEach(ev -> enumValues.add(ev.asText()));
+            return JsonEnumSchema.builder().description(desc).enumValues(enumValues).build();
+        }
+        if ("array".equals(type)) {
+            JsonNode items = prop.path("items");
+            return JsonArraySchema.builder().description(desc)
+                    .items(items.isObject() ? element(items) : JsonStringSchema.builder().build()).build();
+        }
+        return JsonStringSchema.builder().description(desc).build();
     }
 
     private static JsonObjectSchema parseInputSchema(JsonNode inputSchema) {
@@ -195,34 +227,7 @@ public class SkillLoader {
                 Map.Entry<String, JsonNode> field = fields.next();
                 String name = field.getKey();
                 JsonNode prop = field.getValue();
-                String type = prop.path("type").asText("string");
-                String desc = prop.path("description").asText("").strip();
-
-                JsonSchemaElement elem;
-                if ("integer".equals(type) || "int".equals(type)) {
-                    elem = JsonIntegerSchema.builder().description(desc).build();
-                } else if ("number".equals(type) || "double".equals(type) || "float".equals(type)) {
-                    elem = JsonNumberSchema.builder().description(desc).build();
-                } else if ("boolean".equals(type)) {
-                    elem = JsonBooleanSchema.builder().description(desc).build();
-                } else if (prop.has("enum")) {
-                    List<String> enumValues = new ArrayList<>();
-                    JsonNode enums = prop.get("enum");
-                    if (enums.isArray()) {
-                        for (JsonNode ev : enums) enumValues.add(ev.asText());
-                    }
-                    elem = JsonEnumSchema.builder()
-                            .description(desc)
-                            .enumValues(enumValues)
-                            .build();
-                } else if ("array".equals(type)) {
-                    elem = JsonArraySchema.builder()
-                            .description(desc)
-                            .build();
-                } else {
-                    elem = JsonStringSchema.builder().description(desc).build();
-                }
-                builder.addProperty(name, elem);
+                builder.addProperty(name, element(prop));
             }
         }
 

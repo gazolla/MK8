@@ -3,6 +3,7 @@
 //SOURCES ../agent/Agent.java
 
 import dev.langchain4j.agent.tool.ToolSpecification;
+import dev.langchain4j.model.chat.request.json.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -40,6 +41,7 @@ public class AgentTests {
         test("tools: own capability and internal ones are hidden",        AgentTests::hidesSelfAndInternal);
         test("tools: toolTags filter and inputSchema mapping",            AgentTests::filtersByTagAndMapsSchema);
         test("tools: empty or invalid catalog yields no tools",           AgentTests::toleratesBadCatalog);
+        test("tools: list parameters keep their item type; others survive", AgentTests::arrayParameters);
         test("catalog: catalogInPrompt lists the catalog, not itself",    AgentTests::catalogInPrompt);
         test("query: fields beside 'query' reach the model",              AgentTests::queryKeepsOtherFields);
         test("results: a bare result is unwrapped, a richer payload kept", AgentTests::resultPayloadReachesModel);
@@ -82,6 +84,24 @@ public class AgentTests {
         check(wiki.description().equals("Wikipedia lookup"), "description mapped");
         check(wiki.parameters().properties().containsKey("query"), "inputSchema property mapped");
         check(wiki.parameters().required().contains("query"), "required field mapped");
+    }
+
+    static void arrayParameters() {
+        String catalog = """
+                [
+                  {"capability":"tool.tags.add","provider":"t","type":"tool","description":"add tags",
+                   "inputSchema":{"properties":{"tags":{"type":"array","items":{"type":"string"}},
+                                                "sizes":{"type":"array","items":{"type":"integer"}},
+                                                "any":{"type":"array"}}}},
+                  {"capability":"tool.wiki.lookup","provider":"wiki","type":"tool","description":"Wikipedia lookup",
+                   "inputSchema":{"properties":{"query":{"type":"string"}}}}
+                ]""";
+        var tools = SkillLoader.discoverTools(null, catalog);
+        check(names(tools).equals(List.of("tool_tags_add", "tool_wiki_lookup")), "a tool with list parameters does not hide the others: " + names(tools));
+        var props = tools.specs().get(0).parameters().properties();
+        check(props.get("tags") instanceof JsonArraySchema a1 && a1.items() instanceof JsonStringSchema, "items string: " + props.get("tags"));
+        check(props.get("sizes") instanceof JsonArraySchema a2 && a2.items() instanceof JsonIntegerSchema, "items integer: " + props.get("sizes"));
+        check(props.get("any") instanceof JsonArraySchema a3 && a3.items() != null, "no items declared: still typed: " + props.get("any"));
     }
 
     static void toleratesBadCatalog() {

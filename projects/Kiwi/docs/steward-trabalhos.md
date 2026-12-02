@@ -21,8 +21,10 @@ o combinado é um campo próprio, `standing` (com `until`), em vez de generaliza
 `grants` de criação e o `learned` ficam como estão; o combinado vigente é a própria aprovação
 concedida (expira pelo `expiresAt` = fim do `until`), sem migrar `learned`. `context.status`
 passa a dizer `soul.version` (o template que o dono ratificou): avisos exigem 2, combinado 3.
-Parâmetros JSON chegam ao LLM como texto (o runtime de `agent/` monta `array` sem tipo de item e
-isso derrubava a lista de ferramentas): `standing` é texto JSON, como `dag`.
+`standing` é texto JSON, como `dag`. Achado no caminho e corrigido em seguida em `agent/`
+(`SkillLoader`): um parâmetro `array` saía sem tipo de item e o erro esvaziava a lista de
+ferramentas inteira do agente; agora os itens têm tipo (`items`, ou texto) e um esquema ruim
+custa só aquela ferramenta.
 
 Fase 10, verificado com LLM real num Kiwi isolado (heartbeat de 60 s; objetivo antigo sem a
 linha, Ritmo "diário às 08:00"): o 1º tick rodou um ciclo (sem a linha, como antes), que
