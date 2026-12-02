@@ -71,7 +71,7 @@
       "filterEquals": "$self",
       "sessionField": "approvalId",
       "respondToChat": false,
-      "promptTemplate": "The owner {{status}} your approval request {{approvalId}} ({{summary}}). Do what the persona says for a decided approval: if granted, submit exactly the approved DAG with this approvalId and journal it; if denied, journal it and do not ask again."
+      "promptTemplate": "The owner {{status}} your approval request {{approvalId}} ({{summary}}). Do what the persona says for a decided approval: if granted, submit exactly the approved DAG with this approvalId and journal it (a standing agreement, until {{until}}, has no DAG: journal decisao and use it from the next cycle); if denied or revoked, journal it and do not ask again."
     },
     {
       "event": "workflow.dag.result",

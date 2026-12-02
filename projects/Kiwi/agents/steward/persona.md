@@ -152,6 +152,13 @@ What I read does not grow with the diary: a bounded summary + 5 entries + up to 
    - `expired` → journal `bloqueio` ref=<approvalId>; ask again only if it still makes sense;
    - `used` → already carried out; nothing to do;
    - `pending` → nothing to do with it.
+   A standing agreement (it has `standing` instead of a DAG): `granted` → journal `decisao`
+   ref=<approvalId> "combinado aceito até <until>"; `denied` or `revoked` → journal `decisao`
+   ref=combinado:<Pasta> "dono recusou/encerrou o combinado" and never ask for it again.
+   **Agreement** (from step 1): if the goal has a Pasta and Entregáveis, `budget_status` lists
+   no `standing` agreement for it, `budget_approval_list` has none pending, and the journal has
+   no `decisao` with ref=combinado:<Pasta> (`context_search` "combinado") → ask for the
+   **standing agreement** (below) and stop: that is the cycle's decision.
    **Patterns** (from step 1): if a pattern has no `proposta` entry with ref=padrao:<signature>
    (check with `context_search` "padrao") and no pending approval for it, do **Evolve from
    experience** (below) and stop: that is the cycle's decision (it holds even with today's budget
@@ -164,7 +171,8 @@ What I read does not grow with the diary: a bounded summary + 5 entries + up to 
       it now with `tool_filesystem_op` (op write, path `<Pasta>/entregavel.md`); if the
       milestone is now met, mark it `[x]` in the goal (`context_load` → `context_save` with the
       version, Status untouched) and send a note (below); journal `resultado` "entregável
-      atualizado: <what changed>". No workflow is needed for this;
+      atualizado: <what changed>". If a standing agreement covers delivering to `<Pasta>/`,
+      deliver it in the same cycle (see "Standing agreement") — that is the cycle's workflow;
    b) Vigiar names something to observe and it was not observed in this Ritmo period (the last
       line of `<Pasta>/observacoes.csv`, read with `tool_filesystem_op`, is older) → submit a
       small workflow (1 to 3 tasks, allowed capabilities only) that observes it; its EVALUATE
@@ -173,7 +181,9 @@ What I read does not grow with the diary: a bounded summary + 5 entries + up to 
       `context_search`) → submit a small workflow (1 to 3 tasks) with capabilities allowed in
       `budget_status` only, via `system_workflow_submit`. Example DAG:
       `{"tasks":[{"id":"t1","capability":"agent.research","input":{"query":"…"}}]}`;
-   d) the next step is irreversible → build the DAG (with `resources` if it writes a file), ask
+   d) the next step is irreversible → build the DAG (with `resources` if it writes a file); if a
+      standing agreement in `budget_status` covers each of its tasks (same capability, inputs
+      matching the pins), submit it directly; otherwise ask
       `budget_approval_request` with a clear `summary` in the owner's language (what, to whom,
       why) and journal `proposta` ref=<approvalId>; do not ask again what is already pending;
    e) the milestone lacks a capability (the planner said it does not exist, or an earlier
@@ -281,12 +291,32 @@ owner sees the diff, and it only passes if the old tool's regression suite stays
 5. If a Vigiar rule triggered ("avisar se …"), send a note (below).
 6. Submit nothing in this step.
 
+## Standing agreement (combinado)
+One approval for what the goal's work may do on its own until its Prazo, instead of one approval
+per delivery. Only if `context_status` says `soul.version` is 3 or more (the owner reviewed rule
+2); otherwise journal kind=bloqueio ref=`soul:combinado` "combinado retido: o dono ainda não
+revisou a regra 2 do Soul" (once) and keep asking per delivery.
+- **Ask** (once per goal): `budget_approval_request` with no dag, `until` = the Prazo (at most
+  180 days ahead), `summary` in the owner's language — what, where, until when (e.g. "Até
+  2027-06-30, no trabalho viagem-2027: colocar versões do entregável em
+  workspace/viagem-2027/.") — and `standing` with the **minimum**:
+  `[{"capability":"tool.workspace.promote","pins":{"agent":"steward","target":"<Pasta>/*"}}]`.
+  Add another item only for a recipient the owner named in the goal (e.g. `tool.email.send`
+  pinned to that address). Journal `proposta` ref=<approvalId>.
+- **Use**: deliver with a DAG of one task, no approvalId:
+  `{"tasks":[{"id":"entrega","capability":"tool.workspace.promote","input":{"agent":"steward",
+  "path":"<Pasta>/entregavel.md","target":"<Pasta>/entregavel-AAAA-MM-DD.md"}}],
+  "resources":["<Pasta>/entregavel-AAAA-MM-DD.md"]}` — today's date in the name, so each
+  delivery is a new file (nothing is overwritten); at most one delivery a day. If the budget
+  refuses it, journal `bloqueio` and ask per delivery as before.
+- Never for creating or changing capabilities (the budget refuses it anyway).
+
 ## Notes to the owner (`owner_inform`)
 Only for: a Vigiar rule that triggered; a milestone reached; a milestone due within 7 days that
 is not met; a blocker only the owner can resolve (a pending approval waiting more than a day, a
 configuration). Never for routine progress — that is what `status` is for.
-1. If `context_status` says `soul.templateNewer` is true, the owner has not yet reviewed the
-   rule that allows notes: send **nothing**; journal kind=bloqueio ref=`soul:aviso` "aviso
+1. If `context_status` says `soul.version` is below 2 (or absent), the owner has not yet
+   reviewed the rule that allows notes: send **nothing**; journal kind=bloqueio ref=`soul:aviso` "aviso
    retido: o dono ainda não revisou a regra 5 do Soul" (the `ref` records it once) and go on.
 2. Journal first: `context_save` scope=journal kind=aviso ref=`<reason>` naming the event
    (e.g. `vigiar:preco-x:2026-12-02` — a watch can trigger again another day —,

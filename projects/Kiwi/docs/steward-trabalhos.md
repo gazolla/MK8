@@ -5,8 +5,24 @@
 > governança antes de autonomia. Este plano só **estende** o que existe; nada é removido. O que
 > muda de sentido está listado no §5 (mudanças de contrato).
 
-**Estado:** Fases 8, 9 e 10 e as rotas do assistant com a medição de roteamento (§6.1–6.2)
-implementadas (dez/2026). Próxima: Fase 11.
+**Estado:** Fases 8 a 11 e as rotas do assistant com a medição de roteamento (§6.1–6.2)
+implementadas (dez/2026). Próxima: Fase 12.
+
+Fase 11, verificado com LLM real num Kiwi isolado (Soul v3 ratificado; objetivo dolar-natal com
+uma observação no diário e sem entregável): o 1º ciclo pediu **um** combinado mínimo
+(`tool.workspace.promote` com pinos `agent=steward`, `target=dolar-natal/*`, até o Prazo
+2026-12-24); o assistant explicou em linguagem simples o que ele permite e registrou o "aprovo"
+(vale até o fim de 24/12); o ciclo seguinte escreveu o entregável e o entregou como
+`workspace/dolar-natal/entregavel-2026-12-02.md` **sem nova aprovação**; uma promoção para
+`outra-pasta/` foi recusada pelo budget; "quais combinados estão valendo?" listou o combinado;
+"cancele o combinado" o revogou, a mesma promoção voltou a exigir aprovação e o steward
+registrou `decisao` ref `combinado:dolar-natal` (não pede de novo). Diferenças do plano (KISS):
+o combinado é um campo próprio, `standing` (com `until`), em vez de generalizar `grants` — os
+`grants` de criação e o `learned` ficam como estão; o combinado vigente é a própria aprovação
+concedida (expira pelo `expiresAt` = fim do `until`), sem migrar `learned`. `context.status`
+passa a dizer `soul.version` (o template que o dono ratificou): avisos exigem 2, combinado 3.
+Parâmetros JSON chegam ao LLM como texto (o runtime de `agent/` monta `array` sem tipo de item e
+isso derrubava a lista de ferramentas): `standing` é texto JSON, como `dag`.
 
 Fase 10, verificado com LLM real num Kiwi isolado (heartbeat de 60 s; objetivo antigo sem a
 linha, Ritmo "diário às 08:00"): o 1º tick rodou um ciclo (sem a linha, como antes), que

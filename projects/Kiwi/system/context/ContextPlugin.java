@@ -148,6 +148,7 @@ public class ContextPlugin {
                 e.put("ratified", ratified);
                 // The template gained rules the owner has not reviewed: offered, never applied alone.
                 e.put("templateNewer", ratified && soulTemplateVersion(template("soul")) > soulTemplateVersion(read(f)));
+                if (ratified) e.put("version", soulTemplateVersion(read(f)));   // which template the owner reviewed
             }
             if (scope.equals("goal")) {
                 e.put("active", Files.exists(f) && ACTIVE_GOAL.matcher(read(f)).find());

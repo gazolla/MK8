@@ -40,6 +40,9 @@ public class BudgetTests {
         test("creation: additive only (overwrite refused)",             BudgetTests::creationAdditiveOnly);
         test("approval: only the asker runs its DAG (not the relayer)", BudgetTests::onlyAskerRuns);
         test("inform: a short note to the owner, a few per day",       BudgetTests::informDaily);
+        test("standing: pinned tasks pass without an approval per DAG", BudgetTests::standingPins);
+        test("standing: request rules (until, pins, never, no DAG run)", BudgetTests::standingRules);
+        test("standing: expires after until; revoke ends it at once",  BudgetTests::standingEnds);
         test("inform: empty or long text refused, nothing spent",      BudgetTests::informRefused);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
@@ -299,6 +302,97 @@ public class BudgetTests {
         int limit = BudgetPlugin.policies.get("steward").daily().get("notify");
         for (int i = 1; i <= limit; i++)
             check(ok(inform("steward", "ok", null)).path("sent").asBoolean(), "refusals spent nothing: note " + i + " still sent");
+    }
+
+    static final String AGREEMENT = """
+            {"summary":"Até 2026-12-24: entregar em workspace/dolar-natal/","until":"2026-12-24",
+             "standing":[{"capability":"tool.workspace.promote","pins":{"agent":"steward","target":"dolar-natal/*"}}]}""";
+
+    static String promoteDag(String target) {
+        return "{\"tasks\":[{\"id\":\"p\",\"capability\":\"tool.workspace.promote\",\"input\":{\"agent\":\"steward\","
+                + "\"path\":\"dolar-natal/entregavel.md\",\"target\":\"" + target + "\"}}]}";
+    }
+
+    /** Requests the agreement as the steward and grants it as the assistant; returns its id. */
+    static String grantAgreement(String body) throws Exception {
+        BudgetPlugin.today = () -> java.time.LocalDate.of(2026, 12, 3);
+        var bus = new ByteArrayOutputStream();
+        JsonNode a = ok(callAs("approval.request", "steward", body, bus));
+        check(a.path("status").asText().equals("pending") && a.has("standing") && !a.has("dag"), "pending agreement: " + a);
+        check(published(bus, "owner.notify").contains("combinado"), "the owner is told: " + published(bus, "owner.notify"));
+        String id = a.path("approvalId").asText();
+        check(!authorizeDag("steward", promoteDag("dolar-natal/e.md"), null).path("allowed").asBoolean(), "pending gives nothing");
+        JsonNode d = ok(callAs("approval.decide", "assistant", "{\"approvalId\":\"" + id + "\",\"decision\":\"grant\"}", null));
+        check(d.path("status").asText().equals("granted") && d.path("expiresAt").asText().startsWith("2026-12-2"), "granted until the date: " + d);
+        return id;
+    }
+
+    static void standingPins() throws Exception {
+        fresh();
+        grantAgreement(AGREEMENT);
+        check(authorizeDag("steward", promoteDag("dolar-natal/entregavel-2026-12-03.md"), null).path("allowed").asBoolean(), "pinned prefix passes");
+        check(authorizeDag("steward", promoteDag("dolar-natal/sub/x.md"), null).path("allowed").asBoolean(), "deeper under the prefix passes");
+        JsonNode r = authorizeDag("steward", promoteDag("outra-pasta/x.md"), null);
+        check(!r.path("allowed").asBoolean() && r.path("reason").asText().contains("approval"), "another folder refused: " + r);
+        check(!authorizeDag("steward", promoteDag("dolar-natal/../segredo.md"), null).path("allowed").asBoolean(), "'..' never matches a prefix");
+        String noTarget = "{\"tasks\":[{\"id\":\"p\",\"capability\":\"tool.workspace.promote\",\"input\":{\"agent\":\"steward\",\"path\":\"dolar-natal/e.md\"}}]}";
+        check(!authorizeDag("steward", noTarget, null).path("allowed").asBoolean(), "a pinned field left out does not match");
+        String otherAgent = promoteDag("dolar-natal/x.md").replace("\"agent\":\"steward\"", "\"agent\":\"writer\"");
+        check(!authorizeDag("steward", otherAgent, null).path("allowed").asBoolean(), "exact pin: another agent refused");
+        String overwrite = promoteDag("dolar-natal/x.md").replace("\"agent\"", "\"overwrite\":true,\"agent\"");
+        check(!authorizeDag("steward", overwrite, null).path("allowed").asBoolean(), "overwrite never covered");
+        check(!authorizeDag("steward", MAIL_DAG, null).path("allowed").asBoolean(), "a capability not in the agreement still needs approval");
+        JsonNode st = ok(call("status", "{\"subject\":\"steward\"}"));
+        check(st.toString().contains("\"standing\"") && st.toString().contains("dolar-natal/*"), "status shows the agreement: " + st);
+        // An agreement sent as JSON text (how an LLM tool call delivers objects) is the same.
+        fresh();
+        grantAgreement(AGREEMENT.replace("\"standing\":[{\"capability\":\"tool.workspace.promote\",\"pins\":{\"agent\":\"steward\",\"target\":\"dolar-natal/*\"}}]",
+                "\"standing\":\"[{\\\"capability\\\":\\\"tool.workspace.promote\\\",\\\"pins\\\":{\\\"agent\\\":\\\"steward\\\",\\\"target\\\":\\\"dolar-natal/*\\\"}}]\""));
+        check(authorizeDag("steward", promoteDag("dolar-natal/x.md"), null).path("allowed").asBoolean(), "text form works");
+    }
+
+    static void standingRules() throws Exception {
+        fresh();
+        BudgetPlugin.today = () -> java.time.LocalDate.of(2026, 12, 3);
+        java.util.function.Function<String, String> err = body -> {
+            try { JsonNode r = callAs("approval.request", "steward", body, null);
+                  return r.path("type").asText().equals("capability.error") ? r.path("payload").asText() : null; }
+            catch (Exception e) { throw new RuntimeException(e); }
+        };
+        check(err.apply(AGREEMENT.replace("\"until\":\"2026-12-24\",", "")) != null, "until required");
+        check(err.apply(AGREEMENT.replace("2026-12-24\",\n", "2026-11-01\",\n")) != null, "until in the past refused");
+        check(err.apply(AGREEMENT.replace("\"until\":\"2026-12-24\"", "\"until\":\"2028-01-01\"")) != null, "beyond maxStandingDays refused");
+        check(err.apply(AGREEMENT.replace(",\"pins\":{\"agent\":\"steward\",\"target\":\"dolar-natal/*\"}", "")) != null, "pins required");
+        check(err.apply(AGREEMENT.replace("tool.workspace.promote", "agent.create")) != null, "creation never by agreement");
+        check(err.apply(AGREEMENT.replace("tool.workspace.promote", "tool.plugin.apply")) != null, "applying a change never by agreement");
+        String id1 = ok(callAs("approval.request", "steward", AGREEMENT, null)).path("approvalId").asText();
+        String id2 = ok(callAs("approval.request", "steward", AGREEMENT, null)).path("approvalId").asText();
+        check(id1.equals(id2), "the same agreement asked twice is one request");
+        JsonNode r = authorizeDag("steward", promoteDag("dolar-natal/x.md"), id1);
+        check(!r.path("allowed").asBoolean(), "an agreement id is not a DAG approval: " + r);
+    }
+
+    static void standingEnds() throws Exception {
+        fresh();
+        var t0 = java.time.Instant.parse("2026-12-03T10:00:00Z");
+        BudgetPlugin.now = () -> t0;
+        String id = grantAgreement(AGREEMENT);
+        BudgetPlugin.now = () -> java.time.Instant.parse("2026-12-24T12:00:00Z");
+        check(authorizeDag("steward", promoteDag("dolar-natal/x.md"), null).path("allowed").asBoolean(), "valid on its last day");
+        BudgetPlugin.now = () -> java.time.Instant.parse("2026-12-26T12:00:00Z");
+        check(!authorizeDag("steward", promoteDag("dolar-natal/y.md"), null).path("allowed").asBoolean(), "expired after until");
+        BudgetPlugin.now = () -> t0;
+        fresh();
+        BudgetPlugin.now = () -> t0;
+        id = grantAgreement(AGREEMENT);
+        check(callAs("approval.revoke", "steward", "{\"approvalId\":\"" + id + "\"}", null).path("type").asText()
+                .equals("capability.error"), "the agent cannot revoke (only grantors)");
+        var bus = new ByteArrayOutputStream();
+        JsonNode v = ok(callAs("approval.revoke", "assistant", "{\"approvalId\":\"" + id + "\"}", bus));
+        check(v.path("status").asText().equals("revoked") && published(bus, "approval.decided").contains("revoked"), "revoked and told: " + v);
+        check(!authorizeDag("steward", promoteDag("dolar-natal/x.md"), null).path("allowed").asBoolean(), "revoked: refused at once");
+        BudgetPlugin.now = java.time.Instant::now;
+        BudgetPlugin.today = java.time.LocalDate::now;
     }
 
     static JsonNode inform(String caller, String text, ByteArrayOutputStream bus) throws Exception {

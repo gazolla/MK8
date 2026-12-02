@@ -246,6 +246,18 @@ Answer in any channel: **"aprovo"** / "pode enviar" to grant, **"nego"** / "não
 deny. If several are pending, say which. Ask "o que está pendente?" to list them. An approval is
 valid for that exact plan, once; pending requests expire after 48 h.
 
+**The goal's standing agreement.** So you do not approve every delivery, the steward proposes a
+**combinado** once: what it may do on its own, where and until when — by default only putting
+versions of the deliverable in `workspace/<goal folder>/`, until the Prazo:
+
+> 🔔 steward propõe um combinado (3f2a91c0), válido até 2026-12-24: …
+
+Once approved, each delivery is a new dated file (`entregavel-AAAA-MM-DD.md`) with no further
+question; anything outside it (another folder, another recipient) asks again. Creating or
+changing capabilities is never part of one. Ask "quais combinados estão valendo?"; say
+**"cancele o combinado"** to end it at once. It applies after you approve the Soul's new rule 2
+(the assistant offers the review).
+
 ## 12. Budget
 
 The steward has daily limits (cycles, workflows, tasks) and a list of capabilities it may use on

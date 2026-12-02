@@ -27,7 +27,9 @@
       "creators": ["agent.create"],
       "pendingHours": 48,
       "grantedHours": 24,
-      "keepDays": 7
+      "keepDays": 7,
+      "neverStanding": ["agent.create", "tool.plugin.propose", "tool.plugin.apply"],
+      "maxStandingDays": 180
     }
   },
 
@@ -74,16 +76,18 @@
     },
     {
       "name": "budget.approval.request",
-      "description": "Ask the owner to approve one DAG you may not run on your own (it uses capabilities outside your allow-list, e.g. irreversible ones: send, put a file in the owner's workspace (tool.workspace.promote), install, spend, create a capability, propose or apply a change to an installed one). summary: what will be done and why, in the owner's language. For a DAG that creates a new capability (agent.create), grants names the capability it will add: once the approved DAG runs, you may use it on your own. The owner is notified; check later with budget.approval.list. Once granted, submit exactly the same DAG with its approvalId.",
+      "description": "Ask the owner to approve one DAG you may not run on your own (it uses capabilities outside your allow-list, e.g. irreversible ones: send, put a file in the owner's workspace (tool.workspace.promote), install, spend, create a capability, propose or apply a change to an installed one). summary: what will be done and why, in the owner's language. For a DAG that creates a new capability (agent.create), grants names the capability it will add: once the approved DAG runs, you may use it on your own. The owner is notified; check later with budget.approval.list. Once granted, submit exactly the same DAG with its approvalId. A standing agreement (combinado) asks once for what you may do on your own until a date: no dag; standing = the capabilities, each pinned to input values (prefix with *); until = its last day. Granted, DAGs whose tasks match the pins pass without an approvalId (budget.status lists it under standing). Never for creating or changing capabilities.",
       "version": "1.0.0",
       "triggerEvent": "capability.budget.approval.request",
       "replyEvent": "capability.result",
       "inputSchema": {
-        "required": ["dag", "summary"],
-        "optional": ["grants"],
+        "required": ["summary"],
+        "optional": ["dag", "grants", "standing", "until"],
         "properties": {
-          "dag":     { "type": "object", "description": "The DAG to approve ({tasks:[...]})" },
+          "dag":     { "type": "object", "description": "The DAG to approve ({tasks:[...]}); omit for a standing agreement" },
           "summary": { "type": "string", "description": "What will be done and why" },
+          "standing": { "type": "string", "description": "Standing agreement only (no dag), as a JSON list: [{capability, pins:{input field: value or prefix*}}], e.g. [{\"capability\":\"tool.workspace.promote\",\"pins\":{\"target\":\"viagem-2027/*\"}}]" },
+          "until":   { "type": "string", "description": "Standing agreement only: its last day, AAAA-MM-DD (at most the goal's Prazo)" },
           "grants":  { "type": "string", "description": "Creation DAGs only: the new capability name(s), comma-separated (tool.* or agent.*, not yet in the catalog), that you may use afterwards" }
         }
       },
@@ -102,7 +106,7 @@
         "optional": ["subject", "status"],
         "properties": {
           "subject": { "type": "string" },
-          "status":  { "type": "string", "enum": ["pending", "granted", "denied", "expired", "used"] }
+          "status":  { "type": "string", "enum": ["pending", "granted", "denied", "expired", "used", "revoked"] }
         }
       },
       "outputSchema": { "properties": { "result": { "type": "array" } } },
@@ -123,6 +127,23 @@
           "approvalId": { "type": "string" },
           "decision":   { "type": "string", "enum": ["grant", "deny"] },
           "note":       { "type": "string", "description": "What the owner said, if anything" }
+        }
+      },
+      "outputSchema": { "properties": { "result": { "type": "object" } } },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": ["approval-owner"]
+    },
+    {
+      "name": "budget.approval.revoke",
+      "description": "End a standing agreement (or an approval not used yet) at once — only when the owner asked for it in the conversation (e.g. \"cancele o combinado\").",
+      "version": "1.0.0",
+      "triggerEvent": "capability.budget.approval.revoke",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "required": ["approvalId"],
+        "properties": {
+          "approvalId": { "type": "string" }
         }
       },
       "outputSchema": { "properties": { "result": { "type": "object" } } },
@@ -155,6 +176,7 @@
     "capability.budget.approval.request",
     "capability.budget.approval.list",
     "capability.budget.approval.decide",
+    "capability.budget.approval.revoke",
     "capability.owner.inform",
     "capability.bid.request"
   ],

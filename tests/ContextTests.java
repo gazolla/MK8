@@ -89,6 +89,7 @@ public class ContextTests {
         Files.writeString(ContextPlugin.mindDir.resolve("Soul.md"), ContextPlugin.RATIFIED_MARK + "2026-01-01 -->\n# Soul\n");
         JsonNode soul = ok(call("status", "assistant", "{}")).path("soul");
         check(soul.path("templateNewer").asBoolean(), "older ratified Soul flagged: " + soul);
+        check(soul.path("version").asInt() == 1, "an unmarked Soul is version 1: " + soul);
         JsonNode t = ok(call("load", "assistant", "{\"scope\":\"soul\",\"template\":true}"));
         check(t.path("template").asBoolean() && t.path("content").asText().contains("avisos curtos"), "template returned for review");
         ok(call("save", "assistant", "{\"scope\":\"soul\",\"ratified\":true,\"version\":\""
@@ -97,7 +98,9 @@ public class ContextTests {
         String saved = Files.readString(ContextPlugin.mindDir.resolve("Soul.md"));
         check(saved.contains("<!-- soul-template: " + current + " -->") && !saved.contains("soul-template: 1"),
                 "re-ratified Soul stamped with the current version: " + saved);
-        check(!ok(call("status", "assistant", "{}")).path("soul").path("templateNewer").asBoolean(), "no longer flagged");
+        JsonNode after = ok(call("status", "assistant", "{}")).path("soul");
+        check(!after.path("templateNewer").asBoolean(), "no longer flagged");
+        check(after.path("version").asInt() == current, "status says which version was ratified: " + after);
     }
 
     static void emptyStatus() throws Exception {

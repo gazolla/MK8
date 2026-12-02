@@ -36,6 +36,13 @@ import java.util.*;
  *       with a granted, unexpired, unused approval of that exact DAG (canonical hash), once
  * Pending requests expire after pendingHours, unused grants after grantedHours.
  *
+ * Standing agreements ("combinado"): budget.approval.request {summary, standing:[{capability,
+ * pins}], until} with no DAG. Once granted, until that date the subject may run DAGs whose tasks
+ * with those capabilities match the pins (each pinned input field equal, or starting with the
+ * prefix when the pin ends in "*"), with no approval per DAG. It runs nothing by itself. Never
+ * for approvals.neverStanding (creating or changing capabilities) nor tasks with overwrite.
+ * budget.approval.revoke {approvalId} (grantors only) ends one at once.
+ *
  * Callers that gate an action (the workflow engine before a DAG, the heartbeat before a cycle)
  * call authorize themselves, so the limit holds whatever an LLM decides. Usage is kept per local
  * day in data/budget.json (MK8_BUDGET_FILE) and survives restarts.
@@ -65,6 +72,9 @@ public class BudgetPlugin {
     static volatile int pendingHours = 48, grantedHours = 24, keepDays = 7;
     // Capabilities whose task creates a plugin: only a DAG with one may carry grants.
     static volatile Set<String> creators = Set.of("agent.create");
+    // Capabilities a standing agreement may never cover: each use is approved on its own.
+    static volatile Set<String> neverStanding = Set.of("agent.create", "tool.plugin.propose", "tool.plugin.apply");
+    static volatile int maxStandingDays = 180;
     // Names the kernel catalog lists now (a grant must name a capability that does not exist yet).
     static volatile java.util.function.Supplier<Set<String>> catalogNames = BudgetPlugin::catalogFromKernel;
 
@@ -106,6 +116,12 @@ public class BudgetPlugin {
             a.path("creators").forEach(v -> c.add(v.asText()));
             creators = Set.copyOf(c);
         }
+        if (a.has("neverStanding")) {
+            Set<String> n = new HashSet<>();
+            a.path("neverStanding").forEach(v -> n.add(v.asText()));
+            neverStanding = Set.copyOf(n);
+        }
+        maxStandingDays = a.path("maxStandingDays").asInt(180);
     }
 
     static void handle(String json, OutputStream out) throws Exception {
@@ -118,6 +134,7 @@ public class BudgetPlugin {
                 case "capability.budget.approval.request" -> requestApproval(event.source(), input(event), out);
                 case "capability.budget.approval.list"    -> listApprovals(input(event));
                 case "capability.budget.approval.decide"  -> decideApproval(event.source(), input(event), out);
+                case "capability.budget.approval.revoke"  -> revokeApproval(event.source(), input(event), out);
                 case "capability.owner.inform"            -> inform(event.source(), input(event), out);
                 default -> null;
             };
@@ -141,10 +158,13 @@ public class BudgetPlugin {
         if (overwrite != null) return deny(subject, overwrite);
 
         synchronized (LOCK) {
-            Set<String> learned = learned(loadApprovals(), subject);
+            ObjectNode current = loadApprovals();
+            Set<String> learned = learned(current, subject);
+            List<JsonNode> agreements = standing(current, subject);
             String outside = null;
             for (JsonNode c : in.path("capabilities"))
-                if (!policy.allows(c.asText()) && !learned.contains(c.asText())) { outside = c.asText(); break; }
+                if (!policy.allows(c.asText()) && !learned.contains(c.asText())
+                        && !coveredByStanding(c.asText(), in.path("dag"), agreements)) { outside = c.asText(); break; }
 
             // A capability outside the allow-list passes only with the owner's approval of this
             // exact DAG: granted, unexpired, unused, same subject and same canonical hash.
@@ -208,6 +228,7 @@ public class BudgetPlugin {
      * pending DAG asked twice returns the existing request.
      */
     static Map<String, Object> requestApproval(String caller, JsonNode in, OutputStream out) throws Exception {
+        if (in.hasNonNull("standing") && !in.hasNonNull("dag")) return requestStanding(caller, in, out);
         JsonNode dag = in.path("dag");
         if (dag.isTextual()) dag = KernelEvent.MAPPER.readTree(dag.asText());
         if (!dag.path("tasks").isArray() || dag.path("tasks").isEmpty()) throw new IllegalArgumentException("dag with tasks is required");
@@ -244,6 +265,132 @@ public class BudgetPlugin {
         }
     }
 
+    /**
+     * A standing agreement: what the subject may do on its own until a date, pinned to inputs.
+     * Stored as an approval without a DAG (its hash is over the agreement, so the same request is
+     * deduplicated); granted, it expires at the end of "until" instead of after grantedHours.
+     */
+    static Map<String, Object> requestStanding(String caller, JsonNode in, OutputStream out) throws Exception {
+        String summary = in.path("summary").asText("").strip();
+        if (summary.isEmpty()) throw new IllegalArgumentException("summary is required: what, for whom, until when, in the owner's language");
+        JsonNode standing = in.get("standing");
+        if (standing.isTextual()) standing = KernelEvent.MAPPER.readTree(standing.asText());
+        if (!standing.isArray() || standing.isEmpty()) throw new IllegalArgumentException("standing: a list of {capability, pins}");
+        var items = KernelEvent.MAPPER.createArrayNode();
+        for (JsonNode g : standing) {
+            String cap = g.path("capability").asText("").strip();
+            if (cap.isEmpty()) throw new IllegalArgumentException("each standing item needs a capability");
+            if (neverStanding.contains(cap) || creators.contains(cap))
+                throw new IllegalArgumentException(cap + " is never covered by a standing agreement: ask for each use");
+            JsonNode pins = g.path("pins");
+            if (pins.isTextual()) pins = KernelEvent.MAPPER.readTree(pins.asText());
+            if (!pins.isObject() || pins.isEmpty())
+                throw new IllegalArgumentException(cap + " needs pins: the input fields it is limited to (e.g. {\"target\": \"viagem-2027/*\"})");
+            ObjectNode item = items.addObject();
+            item.put("capability", cap);
+            ObjectNode p = item.putObject("pins");
+            pins.fields().forEachRemaining(f -> p.put(f.getKey(), f.getValue().asText()));
+        }
+        LocalDate until;
+        try { until = LocalDate.parse(in.path("until").asText("").strip()); }
+        catch (Exception e) { throw new IllegalArgumentException("until is required: the last day, AAAA-MM-DD"); }
+        if (until.isBefore(today.get())) throw new IllegalArgumentException("until " + until + " is already past");
+        if (until.isAfter(today.get().plusDays(maxStandingDays)))
+            throw new IllegalArgumentException("until " + until + " is more than " + maxStandingDays + " days away");
+        ObjectNode agreement = KernelEvent.MAPPER.createObjectNode();
+        agreement.set("standing", items);
+        agreement.put("until", until.toString());
+        String hash = dagHash(agreement);
+        synchronized (LOCK) {
+            ObjectNode approvals = loadApprovals();
+            for (JsonNode a : approvals.path("approvals"))
+                if (caller.equals(a.path("subject").asText()) && hash.equals(a.path("dagHash").asText())
+                        && Set.of("pending", "granted").contains(a.path("status").asText()))
+                    return view(a);
+            ObjectNode a = ((com.fasterxml.jackson.databind.node.ArrayNode) approvals.get("approvals")).addObject();
+            a.put("id", UUID.randomUUID().toString().substring(0, 8));
+            a.put("subject", caller);
+            a.put("summary", summary);
+            a.put("dagHash", hash);
+            a.set("standing", items);
+            a.put("until", until.toString());
+            a.put("status", "pending");
+            a.put("createdAt", now.get().toString());
+            a.put("expiresAt", now.get().plusSeconds(pendingHours * 3600L).toString());
+            saveApprovals(approvals);
+            Log.rawInfo("[BUDGET] standing agreement " + a.path("id").asText() + " requested by " + caller + ": " + summary);
+            publish("owner.notify", Map.of("text", caller + " propõe um combinado (" + a.path("id").asText() + "), válido até "
+                    + until + ": " + summary + " — responda aprovando ou negando; depois, \"cancele o combinado\" o encerra."), out);
+            publish("approval.requested", view(a), out);
+            return view(a);
+        }
+    }
+
+    /** The subject's granted, unexpired standing agreements. */
+    static List<JsonNode> standing(ObjectNode approvals, String subject) {
+        List<JsonNode> list = new ArrayList<>();
+        for (JsonNode a : approvals.path("approvals"))
+            if (a.has("standing") && subject.equals(a.path("subject").asText()) && "granted".equals(a.path("status").asText()))
+                list.add(a);
+        return list;
+    }
+
+    /**
+     * Whether every task of the DAG that uses capability matches the pins of one agreement item
+     * (and none replaces anything: overwrite). No DAG, or no such task, is not covered.
+     */
+    static boolean coveredByStanding(String capability, JsonNode dag, List<JsonNode> agreements) throws Exception {
+        if (agreements.isEmpty() || dag == null || dag.isMissingNode() || dag.isNull()) return false;
+        if (dag.isTextual()) dag = KernelEvent.MAPPER.readTree(dag.asText());
+        boolean any = false;
+        for (JsonNode t : dag.path("tasks")) {
+            if (!capability.equals(t.path("capability").asText())) continue;
+            any = true;
+            if (t.path("input").path("overwrite").asText("false").equalsIgnoreCase("true")) return false;
+            boolean ok = false;
+            for (JsonNode a : agreements)
+                for (JsonNode item : a.path("standing"))
+                    ok |= capability.equals(item.path("capability").asText()) && pinsMatch(item.path("pins"), t.path("input"));
+            if (!ok) return false;
+        }
+        return any;
+    }
+
+    /** Each pinned field equal to the task's input, or a prefix when the pin ends in "*" (no ".."). */
+    static boolean pinsMatch(JsonNode pins, JsonNode input) {
+        var it = pins.fields();
+        while (it.hasNext()) {
+            var p = it.next();
+            String want = p.getValue().asText(), got = input.path(p.getKey()).asText("").replace('\\', '/');
+            boolean match = want.endsWith("*")
+                    ? got.startsWith(want.substring(0, want.length() - 1)) && !got.contains("..")
+                    : got.equals(want);
+            if (!match) return false;
+        }
+        return true;
+    }
+
+    /** budget.approval.revoke {approvalId} — ends a standing agreement (or a grant not used yet). Grantors only. */
+    static Map<String, Object> revokeApproval(String caller, JsonNode in, OutputStream out) throws Exception {
+        if (!grantors.contains(caller))
+            throw new IllegalArgumentException("only " + grantors + " can revoke approvals, not " + caller);
+        String id = in.path("approvalId").asText("").strip();
+        synchronized (LOCK) {
+            ObjectNode approvals = loadApprovals();
+            ObjectNode a = find(approvals, id);
+            if (a == null) throw new IllegalArgumentException("unknown approval " + id);
+            if (!Set.of("pending", "granted").contains(a.path("status").asText()))
+                throw new IllegalArgumentException("approval " + id + " is already " + a.path("status").asText());
+            a.put("status", "revoked");
+            a.put("decidedAt", now.get().toString());
+            saveApprovals(approvals);
+            Log.rawInfo("[BUDGET] approval " + id + " revoked by " + caller);
+            Map<String, Object> v = view(a);
+            publish("approval.decided", v, out);
+            return v;
+        }
+    }
+
     /** budget.approval.list {subject?, status?} — requests, newest first (expired ones marked). */
     static List<Map<String, Object>> listApprovals(JsonNode in) throws Exception {
         String subject = in.path("subject").asText(""), status = in.path("status").asText("");
@@ -277,7 +424,9 @@ public class BudgetPlugin {
             a.put("status", decision.equals("grant") ? "granted" : "denied");
             a.put("decidedAt", now.get().toString());
             if (in.hasNonNull("note")) a.put("note", in.get("note").asText());
-            if (decision.equals("grant")) a.put("expiresAt", now.get().plusSeconds(grantedHours * 3600L).toString());
+            if (decision.equals("grant")) a.put("expiresAt", a.has("until")
+                    ? LocalDate.parse(a.get("until").asText()).plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toString()
+                    : now.get().plusSeconds(grantedHours * 3600L).toString());
             saveApprovals(approvals);
             Log.rawInfo("[BUDGET] approval " + id + " " + a.path("status").asText() + " by " + caller);
             Map<String, Object> v = view(a);
@@ -288,11 +437,12 @@ public class BudgetPlugin {
 
     static Map<String, Object> view(JsonNode a) {
         Map<String, Object> v = new LinkedHashMap<>();
-        for (String f : List.of("id", "subject", "status", "summary", "createdAt", "expiresAt", "decidedAt", "note"))
+        for (String f : List.of("id", "subject", "status", "summary", "createdAt", "expiresAt", "decidedAt", "note", "until"))
             if (a.hasNonNull(f)) v.put(f, a.get(f).asText());
         v.put("approvalId", a.path("id").asText());
         if (a.has("grants")) v.put("grants", a.get("grants"));
-        v.put("dag", a.path("dag"));
+        if (a.has("standing")) v.put("standing", a.get("standing"));
+        else v.put("dag", a.path("dag"));
         return v;
     }
 
@@ -435,6 +585,11 @@ public class BudgetPlugin {
                     s.put("capabilities", caps);
                 }
                 if (!learned.isEmpty()) s.put("created", learned);
+                List<Map<String, Object>> agreements = new ArrayList<>();
+                for (JsonNode a : standing(approvals, e.getKey()))
+                    agreements.add(Map.of("approvalId", a.path("id").asText(), "until", a.path("until").asText(),
+                            "summary", a.path("summary").asText(), "standing", a.path("standing")));
+                if (!agreements.isEmpty()) s.put("standing", agreements);
                 subjects.put(e.getKey(), s);
             }
             return Map.of("date", state.path("date").asText(), "subjects", subjects,

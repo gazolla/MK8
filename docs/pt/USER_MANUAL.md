@@ -253,6 +253,18 @@ Responda em qualquer canal: **"aprovo"** / "pode enviar" para aprovar, **"nego"*
 isso" para negar. Se houver vários pendentes, diga qual. Pergunte "o que está pendente?" para
 listá-los. Uma aprovação vale para aquele plano exato, uma vez; pedidos pendentes expiram em 48 h.
 
+**Combinado do objetivo.** Para não aprovar cada entrega, o steward propõe uma vez um
+**combinado**: o que ele pode fazer sozinho, onde e até quando — por padrão, só colocar versões
+do entregável em `workspace/<pasta do objetivo>/`, até o Prazo:
+
+> 🔔 steward propõe um combinado (3f2a91c0), válido até 2026-12-24: …
+
+Aprovado, cada entrega vira um arquivo novo com a data (`entregavel-AAAA-MM-DD.md`) sem nova
+pergunta; qualquer coisa fora dele (outra pasta, outro destinatário) volta a pedir aprovação.
+Criar ou alterar capacidades nunca entra num combinado. Pergunte "quais combinados estão
+valendo?"; diga **"cancele o combinado"** para encerrá-lo na hora. Ele vale depois que você
+aprovar a regra 2 nova do Soul (o assistant oferece a revisão).
+
 ## 12. Orçamento
 
 O steward tem limites diários (ciclos, workflows, tarefas) e uma lista das capacidades que pode

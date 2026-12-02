@@ -22,7 +22,7 @@
   "capabilities": [
     {
       "name": "context.status",
-      "description": "Which identity files exist: soul (whether the user ratified it, and templateNewer: the template has rules the ratified Soul has not reviewed), user, goal (whether it is active: a \"Status: ativo\" line; nextCycle: its \"Próximo ciclo:\" time, when set), journal (entries, and unsummarized = entries newer than the last summary), summary, bootstrapped (user exists and soul ratified), and userProfile: the owner's profile and preferences (User.md), when it exists. Call it once at the start of every conversation.",
+      "description": "Which identity files exist: soul (whether the user ratified it, and templateNewer: the template has rules the ratified Soul has not reviewed; version: the template version the owner ratified), user, goal (whether it is active: a \"Status: ativo\" line; nextCycle: its \"Próximo ciclo:\" time, when set), journal (entries, and unsummarized = entries newer than the last summary), summary, bootstrapped (user exists and soul ratified), and userProfile: the owner's profile and preferences (User.md), when it exists. Call it once at the start of every conversation.",
       "version": "1.0.0",
       "triggerEvent": "capability.context.status",
       "replyEvent": "capability.result",
