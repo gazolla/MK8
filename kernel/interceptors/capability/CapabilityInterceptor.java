@@ -473,7 +473,10 @@ class CapabilityInterceptor implements EventInterceptor {
                 .flatMap(e -> e.getValue().stream()
                         .map(r -> capEntryMap(e.getKey(), r.pluginId(), r.bidWeight(), true, r.contract())));
 
-        var liveNames = registrations.keySet();
+        // A stopped plugin leaves an empty list behind: its capabilities are offline again, not gone.
+        var liveNames = registrations.entrySet().stream()
+                .filter(e -> !e.getValue().isEmpty()).map(Map.Entry::getKey)
+                .collect(java.util.stream.Collectors.toSet());
         var offline = localCatalog.values().stream()
                 .filter(e -> !liveNames.contains(e.capabilityName()))
                 .map(e -> {

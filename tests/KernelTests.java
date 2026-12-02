@@ -49,6 +49,7 @@ public class KernelTests {
         test("capability: provider death fails queued invokes",     KernelTests::providerDeathFailsPending);
         test("errors: log.error becomes system.error, once",        KernelTests::logErrorBecomesSystemError);
         test("capability: catalog refresh drops removed plugins",   KernelTests::catalogRefreshSwaps);
+        test("catalog: a stopped plugin's capability is listed offline", KernelTests::stoppedPluginStaysListed);
         test("capability: forwarded invoke keeps the caller as source", KernelTests::forwardKeepsCaller);
         test("kernel: reconnect keeps the new connection",          KernelTests::reconnectKeepsNewConnection);
         test("kernel: an observer sees all but log.*, once each",   KernelTests::observerSeesTraffic);
@@ -228,6 +229,24 @@ public class KernelTests {
         String list = bus.routedPayload("capability.result", "c6");
         check(list.contains("tool.new"),  "new capability listed");
         check(!list.contains("tool.old"), "removed capability no longer listed");
+    }
+
+    static void stoppedPluginStaysListed() throws Exception {
+        var bus = new FakeBus();
+        var ix  = new CapabilityInterceptor(bus, 60_000);
+        catalog(ix, entry("tool-search", "tool.search.query", true));
+        ix.intercept(KernelEvent.of("capability.register",
+                "{\"name\":\"tool.search.query\",\"pluginId\":\"tool-search\"}", "tool-search"), null);
+        ix.intercept(KernelEvent.of("system.plugin.died",
+                "{\"pluginId\":\"tool-search\",\"reason\":\"idle-timeout\"}", "plugin-lifecycle"), null);   // idle stop
+
+        ix.intercept(invokeCap("c13", "caller", "system.capability.list"), null);
+        JsonNode list = KernelEvent.MAPPER.readTree(
+                KernelEvent.MAPPER.readTree(bus.routedPayload("capability.result", "c13")).path("result").asText());
+        JsonNode item = null;
+        for (JsonNode i : list) if (i.path("capability").asText().equals("tool.search.query")) item = i;
+        check(item != null, "an idle-stopped capability is still listed: " + list);
+        check(!item.path("live").asBoolean(true) && item.path("onDemand").asBoolean(false), "listed as offline, on-demand: " + item);
     }
 
     static void capabilityListCarriesContract() throws Exception {

@@ -25,7 +25,7 @@ public class MissionRunner {
     static final String SCOPE_SESSION          = "session";
     static final int    DEDUP_THRESHOLD        = 3;           // identical call count that triggers a stop
     static final int    DEDUP_ARGS_MAX         = 200;         // args prefix length used as dedup key
-    static final int    TOOL_RESULT_MAX        = 4_000;       // truncate plain tool outputs
+    static final int    TOOL_RESULT_MAX        = 12_000;      // truncate plain tool outputs (a full payload, e.g. 20 feed items)
     static final int    DELEGATION_RESULT_MAX  = 64_000;      // truncate sub-agent outputs
     static final long   RESEARCH_CACHE_TTL_SECONDS = 1_800;   // cache a successful researched answer
     static final String EMPTY_RESPONSE         = "[Empty response]";

@@ -56,8 +56,8 @@ O que um plugin oferece aos outros é uma **capability**, uma função com nome,
 `tool.weather.get`. Quem chama a invoca pelo nome; o kernel descobre quem a oferece (iniciando o
 provedor se for preciso, fazendo um leilão quando vários a oferecem) e devolve a resposta. As
 capabilities ficam listadas no **catálogo** do kernel (`system.capability.list`), montado a partir
-de todo `plugin.json` que o kernel encontra ao varrer o projeto. É a única forma de os plugins
-conhecerem uns aos outros.
+de todo `plugin.json` que o kernel encontra ao varrer o projeto; um plugin on-demand continua
+listado enquanto está parado, ocioso ou não. É a única forma de os plugins conhecerem uns aos outros.
 
 ## 2. Que tipo de plugin construir
 
@@ -125,6 +125,9 @@ invocação vem de uma tarefa de workflow) e `onBehalfOf` (o plugin que submeteu
 |---|---|---|
 | Sucesso | `capability.result` | `{"result": <string ou JSON>}` |
 | Falha | `capability.error` | `{"reason": "<mensagem para uma pessoa ou uma LLM>"}` |
+
+O modelo de um agente lê um `{"result": …}` puro só como o resultado; um payload com mais campos
+(ex.: `result` como resumo de uma linha ao lado dos itens que ele conta) chega inteiro ao modelo.
 
 O kernel entrega a resposta a quem chamou usando o `correlationId`. Responda **exatamente uma
 vez** por invocação, com sucesso ou erro, nunca com silêncio (quem chamou esperaria até o seu

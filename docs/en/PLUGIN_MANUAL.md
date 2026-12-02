@@ -54,7 +54,8 @@ What a plugin offers to others is a **capability** — a named function such as
 `tool.weather.get`. A caller invokes it by name; the kernel finds who provides it (spawning the
 provider if needed, auctioning when several provide it) and routes the answer back. Capabilities
 are listed in the kernel **catalog** (`system.capability.list`), built from every `plugin.json`
-the kernel finds when it scans the project. That is the only way plugins learn about each other.
+the kernel finds when it scans the project — an on-demand plugin stays listed while it is stopped,
+idle or not. That is the only way plugins learn about each other.
 
 ## 2. Which kind of plugin to build
 
@@ -122,6 +123,9 @@ from a workflow task) and `onBehalfOf` (the plugin that submitted that workflow)
 |---|---|---|
 | Success | `capability.result` | `{"result": <string or JSON>}` |
 | Failure | `capability.error` | `{"reason": "<message for a human or an LLM>"}` |
+
+An agent's model reads a bare `{"result": …}` as just the result; a payload with more fields
+(e.g. `result` as a one-line summary next to the items it counts) reaches the model whole.
 
 The kernel delivers the answer to the caller using the `correlationId`. Answer **exactly once**
 per invoke — success or error, never silence (the caller would wait until its timeout: 90 s for

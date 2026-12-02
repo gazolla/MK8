@@ -42,6 +42,7 @@ public class AgentTests {
         test("tools: empty or invalid catalog yields no tools",           AgentTests::toleratesBadCatalog);
         test("catalog: catalogInPrompt lists the catalog, not itself",    AgentTests::catalogInPrompt);
         test("query: fields beside 'query' reach the model",              AgentTests::queryKeepsOtherFields);
+        test("results: a bare result is unwrapped, a richer payload kept", AgentTests::resultPayloadReachesModel);
         test("triggers: $self, filter field and event type",              AgentTests::triggerMatching);
         test("triggers: template fields, missing ones empty",             AgentTests::triggerRendering);
         test("triggers: payload is delimited data in the prompt",         AgentTests::triggerPromptDelimitsData);
@@ -240,6 +241,21 @@ public class AgentTests {
         check(section.contains("`tool.secret`"), "internal capabilities belong in a plan");
         check(!section.contains("`agent.me`"), "its own capability listed");
         check(!config("{\"id\":\"x\",\"type\":\"agent\",\"agent\":{}}").agent().catalogInPromptOrDefault(), "default must be off");
+    }
+
+    static void resultPayloadReachesModel() throws Exception {
+        var router = new CapabilityRouter(null, null);
+        var bare = new java.util.concurrent.CompletableFuture<String>();
+        var rich = new java.util.concurrent.CompletableFuture<String>();
+        router.pendingInvocations.put("c1", bare);
+        router.pendingInvocations.put("c2", rich);
+        router.resolveInvocation(KernelEvent.withCorrelation("capability.result",
+                "{\"result\":\"11:22\"}", "tool-datetime", "c1", null));
+        router.resolveInvocation(KernelEvent.withCorrelation("capability.result",
+                "{\"result\":\"2 news items\",\"news\":[{\"title\":\"Headline A\"}]}", "rss", "c2", null));
+        check(bare.get().equals("11:22"), "bare result unwrapped: " + bare.get());
+        check(rich.get().contains("Headline A") && rich.get().contains("2 news items"),
+                "fields beside result reach the model: " + rich.get());
     }
 
     static void queryKeepsOtherFields() throws Exception {

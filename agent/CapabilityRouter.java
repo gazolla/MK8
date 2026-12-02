@@ -43,7 +43,9 @@ public class CapabilityRouter {
         if (f == null) return;
         try {
             JsonNode p = KernelEvent.MAPPER.readTree(event.payload());
-            if (p.has("result")) {
+            // A bare {"result": …} is unwrapped; a payload with more fields (e.g. the items of an
+            // RSS feed next to a one-line summary) reaches the model whole, so no data is dropped.
+            if (p.has("result") && p.size() == 1) {
                 JsonNode resNode = p.get("result");
                 f.complete(resNode.isTextual() ? resNode.asText() : resNode.toString());
             } else {

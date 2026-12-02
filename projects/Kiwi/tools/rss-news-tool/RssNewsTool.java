@@ -52,6 +52,7 @@ public class RssNewsTool {
 
     static final String SOURCE = "rss-news-tool";
     static final int MAX_ITEMS = 20;
+    static final int DESC_MAX  = 200;   // 20 items stay within what an agent reads of one tool result
     static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
     /** The whole discovery must fit well inside the caller's tool timeout (90 s). */
     static final Duration DEADLINE = Duration.ofSeconds(60);
@@ -308,7 +309,7 @@ public class RssNewsTool {
                 .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
                 .replace("&quot;", "\"").replace("&#39;", "'").replace("&nbsp;", " ")
                 .replaceAll("\\s+", " ").trim();
-        return cleaned.length() > 500 ? cleaned.substring(0, 497) + "..." : cleaned;
+        return cleaned.length() > DESC_MAX ? cleaned.substring(0, DESC_MAX - 3) + "..." : cleaned;
     }
 
     static String resolveUrl(String baseUrl, String href) {
