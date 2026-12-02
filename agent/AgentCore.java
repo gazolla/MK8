@@ -321,6 +321,9 @@ public class AgentCore {
         // Single-flight dedup is now handled by the kernel's IdempotencyInterceptor.
         // The agent simply runs the mission; busy/idle status feeds load-aware bidding.
         Thread.ofVirtual().start(() -> {
+            // A new thread: carry the caller's trace, so the mission's calls stay in its trace.
+            if (event.traceId() != null) KernelEvent.CURRENT_TRACE_ID.set(event.traceId());
+            if (event.spanId()  != null) KernelEvent.CURRENT_SPAN_ID.set(event.spanId());
             activeMissions.incrementAndGet();
             publishAgentStatus(EVT_AGENT_BUSY, out);
             try {

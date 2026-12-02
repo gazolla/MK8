@@ -51,6 +51,7 @@ public class KernelTests {
         test("capability: catalog refresh drops removed plugins",   KernelTests::catalogRefreshSwaps);
         test("capability: forwarded invoke keeps the caller as source", KernelTests::forwardKeepsCaller);
         test("kernel: reconnect keeps the new connection",          KernelTests::reconnectKeepsNewConnection);
+        test("kernel: an observer sees all but log.*, once each",   KernelTests::observerSeesTraffic);
         test("kernel: on-demand spawn failure answers the caller",  KernelTests::spawnFailureAnswersCaller);
         test("catalog: capability.list carries the public contract", KernelTests::capabilityListCarriesContract);
         test("catalog: a runtime registration describes itself",    KernelTests::runtimeRegistrationContract);
@@ -367,6 +368,29 @@ public class KernelTests {
         }
     }
 
+    static void observerSeesTraffic() throws Exception {
+        try (var k = TestKernel.start(List.of("LogInterceptor"))) {
+            var dash   = k.connect("dash", true, "chat.prompt");          // also subscribes one type
+            var worker = k.connect("worker", "chat.prompt");
+            var sender = k.connect("sender");
+            sender.send(KernelEvent.of("chat.prompt", "{}", "sender"));
+            sender.send(KernelEvent.of("tool.unsubscribed", "{}", "sender"));
+            sender.send(KernelEvent.of("message.worker", "{}", "sender"));
+            sender.send(KernelEvent.of("log.info", "{\"level\":\"INFO\",\"message\":\"x\"}", "sender"));
+            dash.send(KernelEvent.of("own.event", "{}", "dash"));
+            check(worker.await("chat.prompt", 2_000) != null, "subscribers still get the event");
+            check(worker.await("message.worker", 2_000) != null, "the target still gets its direct message");
+            Thread.sleep(500);
+            List<String> seen = new ArrayList<>();
+            dash.inbox.forEach(e -> seen.add(e.type()));
+            check(Collections.frequency(seen, "chat.prompt") == 1, "a subscribed event arrives once: " + seen);
+            check(seen.contains("tool.unsubscribed"), "what nobody subscribes arrives: " + seen);
+            check(seen.contains("message.worker"), "direct messages arrive: " + seen);
+            check(!seen.contains("log.info"), "log.* does not arrive: " + seen);
+            check(!seen.contains("own.event"), "its own events do not come back: " + seen);
+        }
+    }
+
     static void spawnFailureAnswersCaller() throws Exception {
         Path scan = Files.createTempDirectory("mk8scan");
         Path dir  = Files.createDirectories(scan.resolve("broken-tool"));
@@ -595,7 +619,11 @@ public class KernelTests {
         }
 
         Client connect(String id, String... subscribes) throws Exception {
-            var c = new Client(kernel.socketPath, id, subscribes);
+            return connect(id, false, subscribes);
+        }
+
+        Client connect(String id, boolean observe, String... subscribes) throws Exception {
+            var c = new Client(kernel.socketPath, id, observe, subscribes);
             clients.add(c);
             Thread.sleep(100); // let the kernel process the registration frame
             return c;
@@ -612,12 +640,12 @@ public class KernelTests {
         final OutputStream  out;
         final BlockingQueue<KernelEvent> inbox = new LinkedBlockingQueue<>();
 
-        Client(Path socket, String id, String... subscribes) throws Exception {
+        Client(Path socket, String id, boolean observe, String... subscribes) throws Exception {
             ch  = SocketChannel.open(StandardProtocolFamily.UNIX);
             ch.connect(UnixDomainSocketAddress.of(socket));
             out = Channels.newOutputStream(ch);
             InputStream in = Channels.newInputStream(ch);
-            String reg = KernelEvent.MAPPER.writeValueAsString(Map.of("id", id, "subscribes", List.of(subscribes)));
+            String reg = KernelEvent.MAPPER.writeValueAsString(Map.of("id", id, "subscribes", List.of(subscribes), "observe", observe));
             send(KernelEvent.of("plugin.register", reg, id));
             Thread.ofVirtual().start(() -> {
                 try {

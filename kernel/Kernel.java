@@ -126,6 +126,8 @@ public class Kernel {
     // ── Instance-owned routing tables ────────────────────────────────────────
     final ConcurrentHashMap<String, CopyOnWriteArrayList<Connection>> exactRoutes  = new ConcurrentHashMap<>();
     final CopyOnWriteArrayList<PrefixRoute>                           prefixRoutes  = new CopyOnWriteArrayList<>();
+    /** Plugins registered with "observe": true — a copy of every routed event except log.* (dashboards). */
+    final CopyOnWriteArrayList<Connection>                            observers     = new CopyOnWriteArrayList<>();
     final ConcurrentHashMap<String, Connection>                       byPluginId    = new ConcurrentHashMap<>();
     final ConcurrentHashMap<String, String>                           pendingRoutes = new ConcurrentHashMap<>();
 
@@ -279,6 +281,8 @@ public class Kernel {
             }
         }
 
+        if (cfg.path("observe").asBoolean(false)) observers.add(conn);
+
         log(LogLevel.INFO, "[KERNEL] Registered:   " + pluginId
                 + " subscribes=" + (subs.isArray() ? subs.size() : 0)
                 + " wildcards="  + (wildcards.isArray() ? wildcards.size() : 0));
@@ -291,6 +295,7 @@ public class Kernel {
         boolean current = byPluginId.remove(conn.pluginId, conn);
         exactRoutes.values().forEach(list -> list.remove(conn));
         prefixRoutes.removeIf(pr -> pr.conn() == conn);
+        observers.remove(conn);
         conn.shutdown(); // signal writer thread to exit gracefully
         if (!current) {
             log(LogLevel.INFO, "[KERNEL] Dropped stale connection: " + conn.pluginId);
@@ -317,6 +322,10 @@ public class Kernel {
     // ── Routing ───────────────────────────────────────────────────────────────
 
     void route(KernelEvent event, String json, Connection source) {
+        // Observers see the traffic before any interceptor consumes it (invocations, results, writes)
+        // and are left out of the delivery below, so nothing reaches them twice.
+        if (!observers.isEmpty() && !event.type().startsWith("log."))
+            for (Connection o : observers) if (o != source) enqueue(o, json);
         if (event.type().startsWith(Events.MESSAGE_PREFIX)) {
             routeDirectMessage(event, json);
             return;
@@ -330,7 +339,7 @@ public class Kernel {
         Connection target = findConnection(targetId);
         if (target != null) {
             log(LogLevel.DEBUG, "[KERNEL] direct " + event.type() + " → " + targetId);
-            enqueue(target, json);
+            if (!observers.contains(target)) enqueue(target, json);         // an observer already has it
         } else {
             System.err.println("[KERNEL] No plugin for direct message: " + targetId);
         }
@@ -339,11 +348,15 @@ public class Kernel {
     private void broadcast(KernelEvent event, String json, Connection source) {
         String type  = event.type();
         var    exact = exactRoutes.get(type);
-        if (exact != null) exact.forEach(c -> enqueue(c, json));
+        boolean tapped = !type.startsWith("log.");                       // observers got their copy in route()
+        if (exact != null) exact.forEach(c -> { if (!(tapped && observers.contains(c))) enqueue(c, json); });
 
         int prefixCount = 0;
         for (PrefixRoute pr : prefixRoutes) {
-            if (type.startsWith(pr.prefix())) { enqueue(pr.conn(), json); prefixCount++; }
+            if (type.startsWith(pr.prefix())) {
+                if (!(tapped && observers.contains(pr.conn()))) enqueue(pr.conn(), json);
+                prefixCount++;
+            }
         }
 
         int total = (exact != null ? exact.size() : 0) + prefixCount;

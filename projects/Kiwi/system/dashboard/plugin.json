@@ -17,6 +17,7 @@
     "kernel.error", "health.response"
   ],
   "wildcardSubscribes": ["blackboard.updated.*"],
+  "observe": true,
   "publishes": ["blackboard.query", "capability.invoke"],
 
   "launch": {

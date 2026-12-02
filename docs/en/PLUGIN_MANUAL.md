@@ -1075,6 +1075,7 @@ by the coder and calls the installer with a smoke test.
 | `capabilities` | no | see below |
 | `subscribes` / `publishes` | yes | event types; `subscribes` decides what you receive |
 | `wildcardSubscribes` | no | prefixes ending in `*`, e.g. `blackboard.updated.session.*` |
+| `observe` | no | `true`: a copy of every routed event except `log.*`, before any interceptor consumes it (invocations, results, blackboard writes), never twice and never its own; for monitors such as the dashboard |
 | `llm`, `agent`, `thinking`, `eventTriggers` | agents (`llm` also AI tools) | see Part III |
 | any other block | no | your own config, read with `PluginConfig.raw()` (e.g. `mcp`, `budget`, `workspace`) |
 

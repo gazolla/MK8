@@ -1097,6 +1097,7 @@ revisar e chama o installer com um smoke test.
 | `capabilities` | não | veja abaixo |
 | `subscribes` / `publishes` | sim | tipos de evento; `subscribes` decide o que você recebe |
 | `wildcardSubscribes` | não | prefixos terminados em `*`, por exemplo `blackboard.updated.session.*` |
+| `observe` | não | `true`: uma cópia de todo evento roteado, exceto `log.*`, antes que um interceptor o consuma (invocações, resultados, gravações no blackboard), nunca duas vezes e nunca os seus; para monitores como o dashboard |
 | `llm`, `agent`, `thinking`, `eventTriggers` | agentes (`llm` também tools com IA) | veja a Parte III |
 | qualquer outro bloco | não | configuração sua, lida com `PluginConfig.raw()` (por exemplo `mcp`, `budget`, `workspace`) |
 

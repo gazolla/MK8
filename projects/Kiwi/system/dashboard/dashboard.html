@@ -1375,7 +1375,11 @@ function refreshTrace() {
         const tc = document.getElementById('tc-traces');
         if (tc) tc.textContent = Object.keys(state.traces).length;
         renderTraceList();
-        if (!state.selectedTraceId && arr.length) selectTrace(arr[0].traceId);
+        // Follow the newest trace until one is picked; redraw the shown one when it grows.
+        const newest = arr.reduce((a, t) => (!a || (t.firstTs || 0) > (a.firstTs || 0) ? t : a), null);
+        const shown = state.traces[state.selectedTraceId];
+        if (newest && !state.tracePinned && newest.traceId !== state.selectedTraceId) selectTrace(newest.traceId, true);
+        else if (shown && shown.spanCount !== state.shownSpanCount) selectTrace(shown.traceId, true);
       }
     }).catch(() => {});
 }
@@ -1409,14 +1413,14 @@ function renderTraceList() {
   }).join('');
 }
 
-function selectTrace(traceId) {
+function selectTrace(traceId, quiet) {
   state.selectedTraceId = traceId;
   renderTraceList();
   const titleEl = document.getElementById('waterfall-title');
   const metaEl = document.getElementById('waterfall-meta');
   const bodyEl = document.getElementById('waterfall-body');
   if (titleEl) titleEl.textContent = 'Waterfall · ' + traceId.slice(0, 20);
-  if (bodyEl) bodyEl.innerHTML = `<div class="empty-state">Carregando spans...</div>`;
+  if (bodyEl && !quiet) bodyEl.innerHTML = `<div class="empty-state">Carregando spans...</div>`;
 
   fetch('/api/trace/' + encodeURIComponent(traceId))
     .then(r => r.json())
@@ -1425,6 +1429,7 @@ function selectTrace(traceId) {
         if (bodyEl) bodyEl.innerHTML = `<div class="empty-state">Trace sem spans registrados.</div>`;
         return;
       }
+      state.shownSpanCount = spans.length;
       const firstTs = spans[0].ts || 0;
       const lastTs = spans[spans.length - 1].ts || firstTs;
       const total = Math.max(1, lastTs - firstTs);
@@ -1458,7 +1463,7 @@ function selectTrace(traceId) {
 
 document.getElementById('trace-list').addEventListener('click', e => {
   const btn = e.target.closest('.trace-item');
-  if (btn && btn.dataset.tid) selectTrace(btn.dataset.tid);
+  if (btn && btn.dataset.tid) { state.tracePinned = true; selectTrace(btn.dataset.tid); }
 });
 
 document.getElementById('waterfall-body').addEventListener('click', e => {

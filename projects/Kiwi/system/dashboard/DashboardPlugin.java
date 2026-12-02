@@ -179,7 +179,9 @@ public class DashboardPlugin {
             case "agent.busy"           -> onAgentBusy(ev);
             case "agent.idle"           -> onAgentIdle(ev);
             case "chat.prompt"          -> onChatPrompt(ev);
-            case "chat.response"        -> onChatResponse(ev);
+            case "chat.response"        -> { onChatResponse(ev); if (isBusy(ev.source())) onAgentIdle(ev); }
+            // A chat turn is a mission too, though only capability missions publish agent.busy.
+            case "chat.thinking"        -> { if (agentCards.containsKey(ev.source()) && !isBusy(ev.source())) onAgentBusy(ev); }
             case "workflow.dag"         -> onWorkflowDag(ev);
             case "workflow.dag.result"  -> onWorkflowDone(ev, "DONE");
             case "workflow.dag.error"   -> { onWorkflowDone(ev, "ERROR"); errorCount.incrementAndGet(); }
@@ -367,6 +369,11 @@ public class DashboardPlugin {
             broadcastMsg("missionUpdate", ms);
             lastActivity.set("Mission started: " + agentId);
         } catch (Exception ignored) {}
+    }
+
+    private boolean isBusy(String agentId) {
+        ObjectNode card = agentId != null ? agentCards.get(agentId) : null;
+        return card != null && "BUSY".equals(card.path("status").asText());
     }
 
     private void onAgentIdle(KernelEvent ev) {
