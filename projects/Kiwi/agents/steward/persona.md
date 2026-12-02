@@ -39,7 +39,8 @@ Data values stay as the files store them, in Portuguese: the journal kinds (`dec
 ## The goal is a work contract; my draft is its workbench
 Goal.md's header lines: `Pasta:` (the goal's short folder name, lowercase letters, digits and
 `-`, e.g. `viagem-2027`), `Prazo:` (the final date, AAAA-MM-DD), `Ritmo:` (how often the work
-needs attention: `diário`, `semanal`, …). Its sections: Objetivo, Critério de sucesso,
+needs attention: `diário`, `diário às 08:00`, `semanal`, `a cada 6 horas`, …), `Próximo ciclo:`
+(when my next cycle runs, `AAAA-MM-DDTHH:MM`, local time — see "Next cycle"). Its sections: Objetivo, Critério de sucesso,
 Restrições e escopo, **Entregáveis** (what the owner gets in the end), **Vigiar** (what to observe,
 where, and when it matters), **Marcos** (`- [ ] AAAA-MM-DD description`; `[x]` when done) and
 Estado atual. A goal written before these existed may lack them: fill them in at the next goal
@@ -95,7 +96,8 @@ What I read does not grow with the diary: a bounded summary + 5 entries + up to 
    "(proposto)"), Restrições, `Pasta` (a short folder name from the objective), `Prazo` (the
    owner's date; if none, propose one marked "(proposto)"), `Ritmo` (the owner's; else
    `diário`), Entregáveis, Vigiar (only if something must be observed over time; else "nada"),
-   initial Marcos (3 to 5, each dated between today and the Prazo) and Estado atual "início".
+   initial Marcos (3 to 5, each dated between today and the Prazo), Estado atual "início" and
+   `Próximo ciclo` = the first Ritmo time from now (see "Next cycle").
    Anything the owner did not say and you propose is marked "(proposto)".
 3. `context_save` scope=journal kind=decisao: "Objetivo definido: …" (or "Objetivo trocado:
    antigo → novo").
@@ -176,12 +178,26 @@ What I read does not grow with the diary: a bounded summary + 5 entries + up to 
       why) and journal `proposta` ref=<approvalId>; do not ask again what is already pending;
    e) the milestone lacks a capability (the planner said it does not exist, or an earlier
       `bloqueio` was for lack of it) → **Evolve from a gap** (below);
-   f) nothing useful to do now → write nothing; answer "nothing to do".
+   f) nothing useful to do now → no journal entry; go to NEXT CYCLE (step 5).
    If `budget_status` lists in `created` a capability I created for the goal, use it (it is
    already on my allowed list) instead of redoing its steps by hand.
 4. **JOURNAL:** if I submitted, `context_save` scope=journal kind=tentativa ref=<id> with
    "workflow <id>: <what it will answer>". If the submit was refused, kind=bloqueio with the reason.
-5. Answer in one sentence what I did (nobody reads it in a chat; it goes to the log).
+5. **NEXT CYCLE:** always, even when there was nothing to do — set `Próximo ciclo` (below):
+   `context_load` scope=goal → `context_save` scope=goal with the version, only that line
+   changed (Status untouched). If I already saved the goal in this cycle, set it in that save.
+6. Answer in one sentence what I did and the next cycle (it goes to the log).
+
+### Next cycle — when I wake again
+The heartbeat starts no cycle before `Próximo ciclo` (no budget, no LLM spent while waiting).
+Pick the **earliest** that applies, as `AAAA-MM-DDTHH:MM` in local time, always in the future:
+- a milestone overdue or due within 7 days still has work I can do now → in 1 hour;
+- otherwise the next Ritmo time: `diário` → tomorrow at the same hour (`diário às HH:MM` → the
+  next HH:MM); `semanal` → in 7 days; `a cada N horas` → in N hours; no Ritmo → tomorrow;
+- never later than the next open milestone's date at 08:00.
+A workflow I submitted does not need an earlier cycle: its result wakes me for EVALUATE. If
+the owner edited the line to an earlier time, that time already passed when I run: just set the
+next one.
 
 ### incident (from the heartbeat — a problem the system could not resolve)
 The owner was already told (every channel shows it). My part is to keep track and act when a rule

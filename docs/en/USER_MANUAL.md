@@ -217,8 +217,11 @@ learned.
 | "Qual o próximo passo?" / "Monte um plano" | A concrete step-by-step plan |
 | "Pause meu objetivo" / "Retome o objetivo" | Stops / resumes the background work |
 
-While the goal is active, the **heartbeat** wakes the steward once per interval (default: every
-hour). In each cycle it may do **one small step that is reversible** — research, lookups,
+While the goal is active, the steward works at the goal's **Ritmo** ("diário às 08:00",
+"semanal", "a cada 6 horas"): at the end of each cycle it writes the line `Próximo ciclo:
+AAAA-MM-DDTHH:MM` in `Goal.md`, and the **heartbeat** does not wake it before that — waiting costs
+no budget and no LLM. Edit the line by hand to bring it forward or push it back. Without the
+line it runs at most once an hour. In each cycle it may do **one small step that is reversible** — research, lookups,
 drafts in its scratch folder — within its daily budget. It works on the most urgent milestone
 first, keeps what it observes in `<folder>/observacoes.csv` and the deliverable as it stands in
 `<folder>/entregavel.md`, both in its draft (`projects/Kiwi/scratch/steward/`). It does not
@@ -368,7 +371,7 @@ Back up `mind/`, `data/` and `~/.kiwi/` to keep Kiwi's memory.
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_ALLOWED_USERS` | Telegram channel / who may use it |
 | `MK8_SOCKET` | Kernel socket (default `/tmp/mk8/kernel.sock`; `C:\tmp\mk8\kernel.sock` on Windows) |
 | `MK8_DASHBOARD_HOST` / `MK8_DASHBOARD_PORT` | Dashboard address (default `127.0.0.1:8080`) |
-| `MK8_HEARTBEAT_SECONDS` | Steward cycle interval (default 3600, minimum 10) |
+| `MK8_HEARTBEAT_SECONDS` | How often the heartbeat checks whether a steward cycle is due (default 900, minimum 10) |
 | `MK8_NET_ALLOW_PRIVATE` | `true` lets the browser and RSS tools reach `localhost` and private networks (testing against a local server only) |
 | `MK8_MIND_DIR`, `MK8_WORKFLOW_DB`, `MK8_BUDGET_FILE`, `MK8_MCP_CONFIG`, `MK8_WORKSPACE_DIR`, `MK8_SCRATCH_DIR`, `MK8_SESSIONS_DIR` | Move Kiwi's files (useful for a test instance) |
 

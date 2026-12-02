@@ -65,6 +65,9 @@ public class ContextPlugin {
     // Goal.md's "Status:" line says whether there is a goal to pursue ("Status: ativo"/"active").
     static final java.util.regex.Pattern ACTIVE_GOAL = java.util.regex.Pattern.compile(
             "(?im)^\\s*status:\\s*(ativo|active)\\b");
+    // Goal.md's "Próximo ciclo:" line: when the work wants to wake next (local time, AAAA-MM-DDTHH:MM).
+    static final java.util.regex.Pattern NEXT_CYCLE = java.util.regex.Pattern.compile(
+            "(?im)^[ \\t]*(?:pr[oó]ximo ciclo|next cycle):[ \\t]*(.*)$");
     static final java.util.regex.Pattern ENTRY =
             java.util.regex.Pattern.compile("^- \\[([^\\]]+)\\] (\\S+) — (.*)$", java.util.regex.Pattern.DOTALL);
     static final DateTimeFormatter TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -146,7 +149,11 @@ public class ContextPlugin {
                 // The template gained rules the owner has not reviewed: offered, never applied alone.
                 e.put("templateNewer", ratified && soulTemplateVersion(template("soul")) > soulTemplateVersion(read(f)));
             }
-            if (scope.equals("goal"))    e.put("active", Files.exists(f) && ACTIVE_GOAL.matcher(read(f)).find());
+            if (scope.equals("goal")) {
+                e.put("active", Files.exists(f) && ACTIVE_GOAL.matcher(read(f)).find());
+                var next = Files.exists(f) ? nextCycle(read(f)) : null;
+                if (next != null) e.put("nextCycle", next.toString());   // absent or invalid: no field
+            }
             if (scope.equals("journal")) {
                 int n = Files.exists(f) ? entries(read(f)).size() : 0;
                 e.put("entries", n);
@@ -333,6 +340,14 @@ public class ContextPlugin {
         String scope = in.path("scope").asText("").strip().toLowerCase(Locale.ROOT);
         if (!SCOPES.contains(scope)) throw new IllegalArgumentException("scope must be one of " + SCOPES);
         return scope;
+    }
+
+    /** The goal's "Próximo ciclo:" time; null when the line is absent, empty or not a date-time. */
+    static java.time.LocalDateTime nextCycle(String goal) {
+        var m = NEXT_CYCLE.matcher(goal);
+        if (!m.find()) return null;
+        String v = m.group(1).strip().replaceFirst(" ", "T");
+        try { return java.time.LocalDateTime.parse(v); } catch (Exception e) { return null; }
     }
 
     /** The soul-template version a text carries; a text without the mark is version 1. */

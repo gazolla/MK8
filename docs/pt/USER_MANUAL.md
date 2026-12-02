@@ -224,8 +224,11 @@ aprendido.
 | "Qual o próximo passo?" / "Monte um plano" | Um plano concreto, passo a passo |
 | "Pause meu objetivo" / "Retome o objetivo" | Para / retoma o trabalho em segundo plano |
 
-Enquanto o objetivo está ativo, o **heartbeat** acorda o steward uma vez por intervalo (padrão: a
-cada hora). Em cada ciclo ele pode dar **um passo pequeno e reversível** (pesquisa, consultas,
+Enquanto o objetivo está ativo, o steward trabalha no **Ritmo** do objetivo ("diário às 08:00",
+"semanal", "a cada 6 horas"): no fim de cada ciclo ele anota em `Goal.md` a linha `Próximo ciclo:
+AAAA-MM-DDTHH:MM`, e o **heartbeat** não o acorda antes disso — esperar não gasta orçamento nem
+LLM. Você pode editar a linha à mão para adiantar ou adiar. Sem a linha, ele roda no máximo uma
+vez por hora. Em cada ciclo ele pode dar **um passo pequeno e reversível** (pesquisa, consultas,
 rascunhos na pasta dele) dentro do orçamento do dia. Ele trabalha primeiro no marco mais
 urgente, guarda o que observa em `<pasta>/observacoes.csv` e o entregável como está em
 `<pasta>/entregavel.md`, os dois no rascunho dele (`projects/Kiwi/scratch/steward/`). Ele não
@@ -377,7 +380,7 @@ Faça backup de `mind/`, `data/` e `~/.kiwi/` para preservar a memória do Kiwi.
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_ALLOWED_USERS` | Canal do Telegram / quem pode usá-lo |
 | `MK8_SOCKET` | Socket do kernel (padrão `/tmp/mk8/kernel.sock`; `C:\tmp\mk8\kernel.sock` no Windows) |
 | `MK8_DASHBOARD_HOST` / `MK8_DASHBOARD_PORT` | Endereço do dashboard (padrão `127.0.0.1:8080`) |
-| `MK8_HEARTBEAT_SECONDS` | Intervalo dos ciclos do steward (padrão 3600, mínimo 10) |
+| `MK8_HEARTBEAT_SECONDS` | De quanto em quanto tempo o heartbeat confere se é hora de um ciclo do steward (padrão 900, mínimo 10) |
 | `MK8_NET_ALLOW_PRIVATE` | `true` deixa as tools de navegador e RSS acessarem `localhost` e redes privadas (só para testar contra um servidor local) |
 | `MK8_MIND_DIR`, `MK8_WORKFLOW_DB`, `MK8_BUDGET_FILE`, `MK8_MCP_CONFIG`, `MK8_WORKSPACE_DIR`, `MK8_SCRATCH_DIR`, `MK8_SESSIONS_DIR` | Mudam de lugar os arquivos do Kiwi (útil para uma instância de teste) |
 

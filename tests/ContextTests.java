@@ -45,6 +45,7 @@ public class ContextTests {
         test("journal: an entry with a ref is recorded once per kind",   ContextTests::journalRef);
         test("goal: the template is a work contract; its header lines keep the switch", ContextTests::goalContract);
         test("soul: a newer template is flagged until the owner re-ratifies", ContextTests::soulTemplateNewer);
+        test("goal: status reports the next cycle; empty or invalid = none", ContextTests::nextCycle);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -62,6 +63,21 @@ public class ContextTests {
                 + "\"# Goal\\nStatus: ativo\\nPasta: viagem-2027\\nPrazo: 2027-06-30\\nRitmo: diário\\n## Marcos\\n- [ ] 2027-03-01 comprar\"}"));
         JsonNode s = ok(call("status", "steward", "{}"));
         check(s.path("goal").path("active").asBoolean(), "header lines do not hide the Status switch: " + s);
+    }
+
+    static void nextCycle() throws Exception {
+        check(ContextPlugin.nextCycle("Status: ativo\nPróximo ciclo: 2026-12-03T08:00\n").toString().equals("2026-12-03T08:00"), "ISO");
+        check(ContextPlugin.nextCycle("proximo ciclo: 2026-12-03 08:00").toString().equals("2026-12-03T08:00"), "space, no accent");
+        check(ContextPlugin.nextCycle("Next cycle: 2026-12-03T08:00").toString().equals("2026-12-03T08:00"), "English");
+        check(ContextPlugin.nextCycle("Próximo ciclo:\n") == null, "empty");
+        check(ContextPlugin.nextCycle("Próximo ciclo: amanhã") == null, "invalid");
+        check(ContextPlugin.nextCycle("Status: ativo") == null, "absent");
+        fresh();
+        check(ok(call("load", "steward", "{\"scope\":\"goal\"}")).path("content").asText().contains("Próximo ciclo:"), "template has the line");
+        ok(call("save", "steward", "{\"scope\":\"goal\",\"statusChange\":true,\"content\":"
+                + "\"# Goal\\nStatus: ativo\\nRitmo: diário\\nPróximo ciclo: 2026-12-04T08:00\"}"));
+        JsonNode g = ok(call("status", "steward", "{}")).path("goal");
+        check(g.path("active").asBoolean() && g.path("nextCycle").asText().equals("2026-12-04T08:00"), "status: " + g);
     }
 
     static void soulTemplateNewer() throws Exception {

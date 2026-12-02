@@ -27,6 +27,9 @@ public class HeartbeatTests {
         test("a running cycle is never overlapped",                   HeartbeatTests::noOverlap);
         test("incident: handed to the target with notes",             HeartbeatTests::incidentHanded);
         test("incident: the target's own problems are not sent back", HeartbeatTests::incidentOwn);
+        test("next cycle in the future: wait, no budget spent",      HeartbeatTests::nextCycleWaits);
+        test("next cycle reached: one cycle, then wait for a new one", HeartbeatTests::nextCycleDue);
+        test("no next cycle: cycles stay fallbackSeconds apart",      HeartbeatTests::noNextCycleSpacing);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -91,15 +94,62 @@ public class HeartbeatTests {
         check(calls.isEmpty(), "nothing invoked: " + calls);
     }
 
+    static final java.time.LocalDateTime T0 = java.time.LocalDateTime.of(2026, 12, 3, 8, 0);
+
+    static void nextCycleWaits() throws Exception {
+        stub(true, "{\"allowed\":true}", null, "2026-12-03T09:00");
+        HeartbeatPlugin.clock = () -> T0;
+        check(HeartbeatPlugin.tick().equals("waiting"), "before the time: waiting");
+        check(calls.equals(List.of("context.status")), "only the status was asked: " + calls);
+    }
+
+    static void nextCycleDue() throws Exception {
+        stub(true, "{\"allowed\":true}", null, "2026-12-03T08:00");
+        HeartbeatPlugin.clock = () -> T0;
+        check(HeartbeatPlugin.tick().equals("started"), "at the time: started");
+        waitIdle();
+        HeartbeatPlugin.clock = () -> T0.plusMinutes(15);
+        check(HeartbeatPlugin.tick().equals("waiting"), "same time left unchanged: wait (fallback spacing)");
+        stub(true, "{\"allowed\":true}", null, "2026-12-03T08:30");
+        HeartbeatPlugin.lastStarted = T0;
+        HeartbeatPlugin.clock = () -> T0.plusMinutes(30);
+        check(HeartbeatPlugin.tick().equals("started"), "a newer time set by the agent: started when reached");
+        waitIdle();
+    }
+
+    static void noNextCycleSpacing() throws Exception {
+        stub(true, "{\"allowed\":true}", null);
+        HeartbeatPlugin.clock = () -> T0;
+        check(HeartbeatPlugin.tick().equals("started"), "first cycle runs (as before)");
+        waitIdle();
+        HeartbeatPlugin.clock = () -> T0.plusMinutes(15);
+        check(HeartbeatPlugin.tick().equals("waiting"), "15 min later: waiting");
+        HeartbeatPlugin.clock = () -> T0.plusSeconds(HeartbeatPlugin.fallbackSeconds);
+        check(HeartbeatPlugin.tick().equals("started"), "after fallbackSeconds: started");
+        waitIdle();
+        stub(true, "{\"allowed\":true}", null, "não é data");
+        HeartbeatPlugin.clock = () -> T0;
+        check(HeartbeatPlugin.tick().equals("started"), "an invalid time counts as none");
+        waitIdle();
+    }
+
     // ── Stubs ─────────────────────────────────────────────────────────────────
 
     /** context.status says goal.active; budget.authorize answers authResult (null = no answer). */
     static void stub(boolean goalActive, String authResult, CountDownLatch targetCalled) {
+        stub(goalActive, authResult, targetCalled, null);
+    }
+
+    /** nextCycle: goal.nextCycle in the status (null = absent). Resets the clock and the last cycle. */
+    static void stub(boolean goalActive, String authResult, CountDownLatch targetCalled, String nextCycle) {
         calls.clear();
+        HeartbeatPlugin.lastStarted = null;
+        HeartbeatPlugin.clock = java.time.LocalDateTime::now;
+        String goal = "{\"active\":" + goalActive + (nextCycle == null ? "" : ",\"nextCycle\":\"" + nextCycle + "\"") + "}";
         HeartbeatPlugin.invoker = (cap, in, t) -> {
             calls.add(cap);
             return switch (cap) {
-                case "context.status"   -> reply("{\"result\":{\"goal\":{\"active\":" + goalActive + "}}}");
+                case "context.status"   -> reply("{\"result\":{\"goal\":" + goal + "}}");
                 case "budget.authorize" -> authResult == null ? null : reply("{\"result\":" + authResult + "}");
                 default -> { if (targetCalled != null) targetCalled.countDown(); yield reply("{\"result\":\"cycle done\"}"); }
             };

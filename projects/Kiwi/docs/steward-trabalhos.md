@@ -5,8 +5,18 @@
 > governança antes de autonomia. Este plano só **estende** o que existe; nada é removido. O que
 > muda de sentido está listado no §5 (mudanças de contrato).
 
-**Estado:** Fases 8 e 9 e as rotas do assistant com a medição de roteamento (§6.1–6.2)
-implementadas (dez/2026). Próxima: Fase 10.
+**Estado:** Fases 8, 9 e 10 e as rotas do assistant com a medição de roteamento (§6.1–6.2)
+implementadas (dez/2026). Próxima: Fase 11.
+
+Fase 10, verificado com LLM real num Kiwi isolado (heartbeat de 60 s; objetivo antigo sem a
+linha, Ritmo "diário às 08:00"): o 1º tick rodou um ciclo (sem a linha, como antes), que
+consultou o dólar e escreveu `Próximo ciclo: 2026-12-03T08:00`; os ticks seguintes só
+registraram "next cycle at 2026-12-03T08:00 — skipped" (nenhum orçamento, nenhum LLM); o dono
+editou a linha para "agora" → o tick seguinte rodou um ciclo, que voltou a linha para 03/12 às
+08:00. Salvaguarda além do plano: se o objetivo não traz um horário mais novo que o último
+ciclo (linha ausente, inválida ou não atualizada pelo steward), os ciclos ficam
+`fallbackSeconds` (3600 s) de distância — o intervalo de 900 s não multiplica o custo de quem não usa a
+linha.
 
 Fase 9, verificado com LLM real num Kiwi isolado (Soul ratificado antigo, sem marcador; objetivo
 "notebook até 2026-12-20" com marco em 2026-12-05): `context.status` → `soul.templateNewer:

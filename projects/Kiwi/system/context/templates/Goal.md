@@ -4,6 +4,7 @@ Status: sem objetivo ativo
 Pasta:
 Prazo:
 Ritmo:
+Próximo ciclo:
 
 ## Objetivo
 
