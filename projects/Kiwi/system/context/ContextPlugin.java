@@ -57,6 +57,11 @@ public class ContextPlugin {
     static final String RATIFIED_MARK = "<!-- ratified: ";
     static final String ENTRY_PREFIX  = "- [";
     static final String COVERS_MARK   = "<!-- covers: ";
+    // The Soul template's version ("<!-- soul-template: 2 -->"). A ratified Soul is stamped with the
+    // version it was ratified against, so status can say the template has rules not yet reviewed.
+    static final String TEMPLATE_MARK = "<!-- soul-template: ";
+    static final java.util.regex.Pattern TEMPLATE_VERSION =
+            java.util.regex.Pattern.compile("<!-- soul-template: (\\d+) -->");
     // Goal.md's "Status:" line says whether there is a goal to pursue ("Status: ativo"/"active").
     static final java.util.regex.Pattern ACTIVE_GOAL = java.util.regex.Pattern.compile(
             "(?im)^\\s*status:\\s*(ativo|active)\\b");
@@ -135,7 +140,12 @@ public class ContextPlugin {
             Map<String, Object> e = new LinkedHashMap<>();
             e.put("exists", Files.exists(f));
             if (Files.exists(f)) e.put("updatedAt", Files.getLastModifiedTime(f).toString());
-            if (scope.equals("soul"))    e.put("ratified", Files.exists(f) && read(f).startsWith(RATIFIED_MARK));
+            if (scope.equals("soul")) {
+                boolean ratified = Files.exists(f) && read(f).startsWith(RATIFIED_MARK);
+                e.put("ratified", ratified);
+                // The template gained rules the owner has not reviewed: offered, never applied alone.
+                e.put("templateNewer", ratified && soulTemplateVersion(template("soul")) > soulTemplateVersion(read(f)));
+            }
             if (scope.equals("goal"))    e.put("active", Files.exists(f) && ACTIVE_GOAL.matcher(read(f)).find());
             if (scope.equals("journal")) {
                 int n = Files.exists(f) ? entries(read(f)).size() : 0;
@@ -158,6 +168,11 @@ public class ContextPlugin {
         Path f = file(scope);
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("scope", scope);
+        if (in.path("template").asBoolean(false)) {           // the template itself, e.g. to review new rules
+            r.put("template", true);
+            r.put("content", template(scope));
+            return r;
+        }
         if (!Files.exists(f)) {
             r.put("exists", false);
             r.put("template", true);
@@ -234,7 +249,8 @@ public class ContextPlugin {
                 case "soul" -> {
                     if (!in.path("ratified").asBoolean(false))
                         throw new IllegalStateException("Soul.md is only saved after the user explicitly ratifies the text (ratified:true)");
-                    write(f, RATIFIED_MARK + now + " -->\n" + withoutMarks(content) + "\n");
+                    write(f, RATIFIED_MARK + now + " -->\n" + TEMPLATE_MARK + soulTemplateVersion(template("soul"))
+                            + " -->\n" + withoutMarks(content) + "\n");
                 }
                 default -> write(f, content + "\n");
             }
@@ -319,6 +335,12 @@ public class ContextPlugin {
         return scope;
     }
 
+    /** The soul-template version a text carries; a text without the mark is version 1. */
+    static int soulTemplateVersion(String text) {
+        var m = TEMPLATE_VERSION.matcher(text);
+        return m.find() ? Integer.parseInt(m.group(1)) : 1;
+    }
+
     static Path file(String scope) {
         return mindDir.resolve(Character.toUpperCase(scope.charAt(0)) + scope.substring(1) + ".md");
     }
@@ -346,7 +368,7 @@ public class ContextPlugin {
 
     static String withoutMarks(String soul) {
         return soul.lines().filter(l -> !l.startsWith(RATIFIED_MARK) && !l.startsWith(COVERS_MARK)
-                                        && !l.startsWith("<!-- draft"))
+                                        && !l.startsWith("<!-- draft") && !l.startsWith(TEMPLATE_MARK))
                    .reduce((a, b) -> a + "\n" + b).orElse("").strip();
     }
 

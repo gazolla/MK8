@@ -154,6 +154,8 @@ it later with "/config" or "quero mudar minhas preferências"):
    what to avoid. From then on every answer follows these preferences.
 2. **Kiwi's identity** (`Soul.md`): mission, values and hard rules. The assistant shows you a
    draft; it is saved only when **you** explicitly approve it ("aprovo", "ratifico").
+   When a new Kiwi version brings new Soul rules, yours stays in force; the assistant offers to
+   show only what changed, and the new rules apply after your "aprovo".
 3. **A long-term goal** (optional) — handed to the steward ([section 10](#10-long-term-goals-and-the-steward)).
 
 Later, tell it durable facts ("prefiro respostas curtas", "moro em Curitiba") and it records
@@ -219,8 +221,15 @@ While the goal is active, the **heartbeat** wakes the steward once per interval 
 hour). In each cycle it may do **one small step that is reversible** — research, lookups,
 drafts in its scratch folder — within its daily budget. It works on the most urgent milestone
 first, keeps what it observes in `<folder>/observacoes.csv` and the deliverable as it stands in
-`<folder>/entregavel.md`, both in its draft (`projects/Kiwi/scratch/steward/`). It never talks
-to you directly: the assistant relays what matters.
+`<folder>/entregavel.md`, both in its draft (`projects/Kiwi/scratch/steward/`). It does not
+converse with you: the assistant relays what matters. The exception is **short notes** — at
+most 3 a day — only when something needs your attention: a Vigiar rule triggered, a milestone
+was reached or is due within 7 days, or a blocker only you can resolve. They show in every
+conversation:
+
+> 📌 steward: o preço do modelo X caiu para R$ 6.390 (loja Y). Peça o entregável se quiser decidir.
+
+Answer right there ("e aí, compro?"): the assistant asks the steward and replies.
 
 ## 11. Approvals: you stay in control
 
@@ -238,7 +247,7 @@ valid for that exact plan, once; pending requests expire after 48 h.
 
 The steward has daily limits (cycles, workflows, tasks) and a list of capabilities it may use on
 its own. Both are enforced outside the agent — by the workflow engine and the heartbeat — so the
-steward cannot exceed them, whatever the LLM decides. Ask "qual o orçamento de hoje?" to see what
+steward cannot exceed them, whatever the LLM decides. The 📌 notes count too (3 a day). Ask "qual o orçamento de hoje?" to see what
 is used and left. The limits live in `projects/Kiwi/system/budget/plugin.json`.
 
 ## 13. New and improved capabilities

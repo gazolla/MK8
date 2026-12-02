@@ -5,8 +5,25 @@
 > governança antes de autonomia. Este plano só **estende** o que existe; nada é removido. O que
 > muda de sentido está listado no §5 (mudanças de contrato).
 
-**Estado:** Fase 8 e as rotas do assistant com a medição de roteamento (§6.1–6.2) implementadas
-(dez/2026). Próxima: Fase 9.
+**Estado:** Fases 8 e 9 e as rotas do assistant com a medição de roteamento (§6.1–6.2)
+implementadas (dez/2026). Próxima: Fase 10.
+
+Fase 9, verificado com LLM real num Kiwi isolado (Soul ratificado antigo, sem marcador; objetivo
+"notebook até 2026-12-20" com marco em 2026-12-05): `context.status` → `soul.templateNewer:
+true`; o 1º ciclo **reteve** o aviso (journal `bloqueio` ref `soul:aviso`) e seguiu pesquisando;
+na conversa o assistant ofereceu a revisão, mostrou **só a regra 5** (antes/depois) e salvou no
+"aprovo" (Soul carimbado `soul-template: 2`, `templateNewer: false`); o ciclo seguinte reescreveu
+o entregável e enviou **um** aviso "📌 steward: o marco de escolher três modelos vence em 05/12…"
+(journal `aviso` ref `prazo:escolher-3-modelos`, `notify` 1/3); o ciclo depois não repetiu; "vi
+seu aviso, o que falta?" → o assistant respondeu pelo status do objetivo. Diferenças do plano
+(KISS): o texto do aviso não ganha sufixo fixo (a persona manda dizer o que o dono pode fazer, no
+idioma dele) e `owner.inform` não entra na lista de capacidades do steward — essa lista vale para
+DAGs; o aviso é chamado direto e limitado pelo `notify` diário.
+
+Achado na verificação: os gatilhos de evento do steward (`workflow.dag.*`, `approval.decided`)
+usavam `sessionField: sessionId`, ausente nesses eventos, e caíam todos na sessão `default` do
+agente — avaliações de um objetivo novo herdavam conversas de objetivos antigos. Agora cada
+gatilho roda na sessão do próprio workflow (`workflowId`) ou da aprovação (`approvalId`).
 
 Fase 8, verificado com LLM real num Kiwi isolado (heartbeat de 60 s): "novo objetivo: acompanhar
 o bitcoin até 2026-12-20, ritmo diário, vigie o preço" → Goal.md com Pasta, Prazo, Ritmo,

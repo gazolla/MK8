@@ -8,6 +8,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.Map;
 
 /**
  * BudgetTests — daily limits and capability allow-lists (system/budget).
@@ -38,6 +39,8 @@ public class BudgetTests {
         test("creation: grants only for new names in a creation DAG",   BudgetTests::creationGrantRules);
         test("creation: additive only (overwrite refused)",             BudgetTests::creationAdditiveOnly);
         test("approval: only the asker runs its DAG (not the relayer)", BudgetTests::onlyAskerRuns);
+        test("inform: a short note to the owner, a few per day",       BudgetTests::informDaily);
+        test("inform: empty or long text refused, nothing spent",      BudgetTests::informRefused);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -268,6 +271,47 @@ public class BudgetTests {
             if (e.path("type").asText().equals(type)) return e.path("payload").asText();
         }
         return "";
+    }
+
+    static void informDaily() throws Exception {
+        fresh();
+        int limit = BudgetPlugin.policies.get("steward").daily().get("notify");
+        for (int i = 1; i <= limit; i++) {
+            var bus = new ByteArrayOutputStream();
+            JsonNode r = ok(inform("steward", "O preço caiu 12%.", bus));
+            check(r.path("sent").asBoolean(), "note " + i + " sent: " + r);
+            String notify = published(bus, "owner.notify");
+            check(notify.contains("📌 steward: O preço caiu 12%."), "prefixed with the sender: " + notify);
+        }
+        var bus = new ByteArrayOutputStream();
+        JsonNode r = ok(inform("steward", "mais um", bus));
+        check(!r.path("sent").asBoolean() && r.path("reason").asText().contains("notify"), "over the limit: " + r);
+        check(published(bus, "owner.notify").isEmpty(), "nothing shown past the limit");
+        JsonNode st = ok(call("status", "{\"subject\":\"steward\"}"));
+        check(st.toString().contains("notify"), "status shows the notes spent: " + st);
+        check(ok(inform("someone-else", "oi", null)).path("sent").asBoolean(), "no policy → unlimited");
+    }
+
+    static void informRefused() throws Exception {
+        fresh();
+        check(inform("steward", "  ", null).path("type").asText().equals("capability.error"), "empty refused");
+        check(inform("steward", "x".repeat(501), null).path("type").asText().equals("capability.error"), "over 500 chars refused");
+        int limit = BudgetPlugin.policies.get("steward").daily().get("notify");
+        for (int i = 1; i <= limit; i++)
+            check(ok(inform("steward", "ok", null)).path("sent").asBoolean(), "refusals spent nothing: note " + i + " still sent");
+    }
+
+    static JsonNode inform(String caller, String text, ByteArrayOutputStream bus) throws Exception {
+        if (bus == null) bus = new ByteArrayOutputStream();
+        BudgetPlugin.handle(KernelEvent.MAPPER.writeValueAsString(KernelEvent.withCorrelation("capability.owner.inform",
+                KernelEvent.MAPPER.writeValueAsString(Map.of("name", "owner.inform", "input", Map.of("text", text))),
+                caller, "c1", "s1")), bus);
+        var in = new ByteArrayInputStream(bus.toByteArray());
+        for (String f; (f = KernelEvent.readFrame(in)) != null; ) {
+            JsonNode e = KernelEvent.MAPPER.readTree(f);
+            if (e.path("type").asText().startsWith("capability.")) return e;
+        }
+        throw new AssertionError("no reply published");
     }
 
     // ── Driving the plugin ────────────────────────────────────────────────────

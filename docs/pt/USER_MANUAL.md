@@ -159,6 +159,8 @@ recusar; peça depois com "/config" ou "quero mudar minhas preferências"):
    estilo), o que evitar. Daí em diante toda resposta segue essas preferências.
 2. **A identidade do Kiwi** (`Soul.md`): missão, valores e regras rígidas. O assistant mostra um
    rascunho; ele só é salvo quando **você** aprova explicitamente ("aprovo", "ratifico").
+   Quando uma versão nova do Kiwi traz regras novas para o Soul, o seu continua valendo; o
+   assistant oferece mostrar só o que mudou, e as regras novas valem depois do seu "aprovo".
 3. **Um objetivo de longo prazo** (opcional), entregue ao steward ([seção 10](#10-objetivos-de-longo-prazo-e-o-steward)).
 
 Depois, conte fatos duradouros ("prefiro respostas curtas", "moro em Curitiba") e ele os
@@ -226,8 +228,15 @@ Enquanto o objetivo está ativo, o **heartbeat** acorda o steward uma vez por in
 cada hora). Em cada ciclo ele pode dar **um passo pequeno e reversível** (pesquisa, consultas,
 rascunhos na pasta dele) dentro do orçamento do dia. Ele trabalha primeiro no marco mais
 urgente, guarda o que observa em `<pasta>/observacoes.csv` e o entregável como está em
-`<pasta>/entregavel.md`, os dois no rascunho dele (`projects/Kiwi/scratch/steward/`). Ele nunca
-fala com você diretamente: o assistant repassa o que importa.
+`<pasta>/entregavel.md`, os dois no rascunho dele (`projects/Kiwi/scratch/steward/`). Ele não
+conversa com você: o assistant repassa o que importa. A exceção são **avisos curtos** — no
+máximo 3 por dia —, só quando algo pede sua atenção: uma regra de Vigiar disparou, um marco foi
+atingido ou vence em até 7 dias, ou há um bloqueio que só você resolve. Eles aparecem em todas
+as conversas:
+
+> 📌 steward: o preço do modelo X caiu para R$ 6.390 (loja Y). Peça o entregável se quiser decidir.
+
+Responda ali mesmo ("e aí, compro?"): o assistant consulta o steward e responde.
 
 ## 11. Aprovações: você no controle
 
@@ -245,7 +254,8 @@ listá-los. Uma aprovação vale para aquele plano exato, uma vez; pedidos pende
 
 O steward tem limites diários (ciclos, workflows, tarefas) e uma lista das capacidades que pode
 usar sozinho. Os dois são aplicados fora do agente, pelo motor de workflows e pelo heartbeat;
-então o steward não consegue ultrapassá-los, decida a LLM o que decidir. Pergunte "qual o
+então o steward não consegue ultrapassá-los, decida a LLM o que decidir. Os avisos 📌 também
+contam (3 por dia). Pergunte "qual o
 orçamento de hoje?" para ver o que foi usado e o que resta. Os limites ficam em
 `projects/Kiwi/system/budget/plugin.json`.
 

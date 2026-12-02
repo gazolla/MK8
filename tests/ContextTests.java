@@ -44,6 +44,7 @@ public class ContextTests {
         test("goal: only the owner side flips the Status switch",       ContextTests::statusGuard);
         test("journal: an entry with a ref is recorded once per kind",   ContextTests::journalRef);
         test("goal: the template is a work contract; its header lines keep the switch", ContextTests::goalContract);
+        test("soul: a newer template is flagged until the owner re-ratifies", ContextTests::soulTemplateNewer);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -61,6 +62,26 @@ public class ContextTests {
                 + "\"# Goal\\nStatus: ativo\\nPasta: viagem-2027\\nPrazo: 2027-06-30\\nRitmo: diário\\n## Marcos\\n- [ ] 2027-03-01 comprar\"}"));
         JsonNode s = ok(call("status", "steward", "{}"));
         check(s.path("goal").path("active").asBoolean(), "header lines do not hide the Status switch: " + s);
+    }
+
+    static void soulTemplateNewer() throws Exception {
+        fresh();
+        int current = ContextPlugin.soulTemplateVersion(ContextPlugin.template("soul"));
+        check(current >= 2, "the template carries its version: " + current);
+        // A Soul ratified before versions existed (no mark) is version 1.
+        Files.createDirectories(ContextPlugin.mindDir);
+        Files.writeString(ContextPlugin.mindDir.resolve("Soul.md"), ContextPlugin.RATIFIED_MARK + "2026-01-01 -->\n# Soul\n");
+        JsonNode soul = ok(call("status", "assistant", "{}")).path("soul");
+        check(soul.path("templateNewer").asBoolean(), "older ratified Soul flagged: " + soul);
+        JsonNode t = ok(call("load", "assistant", "{\"scope\":\"soul\",\"template\":true}"));
+        check(t.path("template").asBoolean() && t.path("content").asText().contains("avisos curtos"), "template returned for review");
+        ok(call("save", "assistant", "{\"scope\":\"soul\",\"ratified\":true,\"version\":\""
+                + ok(call("load", "assistant", "{\"scope\":\"soul\"}")).path("version").asText()
+                + "\",\"content\":\"<!-- soul-template: 1 -->\\n# Soul\\nnova regra\"}"));
+        String saved = Files.readString(ContextPlugin.mindDir.resolve("Soul.md"));
+        check(saved.contains("<!-- soul-template: " + current + " -->") && !saved.contains("soul-template: 1"),
+                "re-ratified Soul stamped with the current version: " + saved);
+        check(!ok(call("status", "assistant", "{}")).path("soul").path("templateNewer").asBoolean(), "no longer flagged");
     }
 
     static void emptyStatus() throws Exception {

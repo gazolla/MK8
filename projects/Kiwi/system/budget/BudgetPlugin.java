@@ -118,6 +118,7 @@ public class BudgetPlugin {
                 case "capability.budget.approval.request" -> requestApproval(event.source(), input(event), out);
                 case "capability.budget.approval.list"    -> listApprovals(input(event));
                 case "capability.budget.approval.decide"  -> decideApproval(event.source(), input(event), out);
+                case "capability.owner.inform"            -> inform(event.source(), input(event), out);
                 default -> null;
             };
             if (result != null) reply("capability.result", event, Map.of("result", result), out);
@@ -439,6 +440,26 @@ public class BudgetPlugin {
             return Map.of("date", state.path("date").asText(), "subjects", subjects,
                     "note", "subjects not listed are unlimited");
         }
+    }
+
+    static final int INFORM_MAX_CHARS = 500;
+
+    /**
+     * A short note from an agent to the owner (owner.notify, shown in every owner conversation).
+     * Each note spends one "notify" from the caller's daily budget (DRY: the same counting as
+     * authorize), so an agent with a policy can only say a few things a day.
+     */
+    static Map<String, Object> inform(String caller, JsonNode in, OutputStream out) throws Exception {
+        String text = in.path("text").asText("").strip();
+        if (text.isEmpty()) throw new IllegalArgumentException("text is required");
+        if (text.length() > INFORM_MAX_CHARS)
+            throw new IllegalArgumentException("text too long (" + text.length() + " chars, max " + INFORM_MAX_CHARS
+                    + "): say only what the owner must know");
+        Map<String, Object> ok = authorize(KernelEvent.MAPPER.valueToTree(Map.of("subject", caller, "spend", Map.of("notify", 1))));
+        if (!Boolean.TRUE.equals(ok.get("allowed"))) return Map.of("sent", false, "reason", ok.get("reason"));
+        publish("owner.notify", Map.of("text", "📌 " + caller + ": " + text), out);
+        Log.rawInfo("[BUDGET] " + caller + " informed the owner (" + text.length() + " chars)");
+        return Map.of("sent", true);
     }
 
     static Map<String, Object> deny(String subject, String reason) {

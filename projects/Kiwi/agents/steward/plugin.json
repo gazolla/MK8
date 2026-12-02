@@ -69,7 +69,7 @@
       "event": "approval.decided",
       "filterField": "subject",
       "filterEquals": "$self",
-      "sessionField": "sessionId",
+      "sessionField": "approvalId",
       "respondToChat": false,
       "promptTemplate": "The owner {{status}} your approval request {{approvalId}} ({{summary}}). Do what the persona says for a decided approval: if granted, submit exactly the approved DAG with this approvalId and journal it; if denied, journal it and do not ask again."
     },
@@ -77,7 +77,7 @@
       "event": "workflow.dag.result",
       "filterField": "originAgent",
       "filterEquals": "$self",
-      "sessionField": "sessionId",
+      "sessionField": "workflowId",
       "respondToChat": false,
       "promptTemplate": "Workflow {{workflowId}} that you submitted finished with status {{status}}. Do EVALUATE now (see persona): journal the outcome as kind=resultado with the workflow id and the key findings, and update the goal's Estado atual if it moved. Do not submit anything in this turn."
     },
@@ -85,7 +85,7 @@
       "event": "workflow.dag.partial",
       "filterField": "originAgent",
       "filterEquals": "$self",
-      "sessionField": "sessionId",
+      "sessionField": "workflowId",
       "respondToChat": false,
       "promptTemplate": "Workflow {{workflowId}} that you submitted finished with status {{status}}; some tasks were skipped. Do EVALUATE now (see persona): journal kind=resultado with the workflow id, the findings and what was skipped. Do not submit anything in this turn."
     },
@@ -93,7 +93,7 @@
       "event": "workflow.dag.error",
       "filterField": "originAgent",
       "filterEquals": "$self",
-      "sessionField": "sessionId",
+      "sessionField": "workflowId",
       "respondToChat": false,
       "promptTemplate": "Workflow {{workflowId}} that you submitted failed. Do EVALUATE now (see persona): journal kind=bloqueio with the workflow id, which tasks failed and why. Do not retry in this turn."
     }

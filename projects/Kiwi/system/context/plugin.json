@@ -22,7 +22,7 @@
   "capabilities": [
     {
       "name": "context.status",
-      "description": "Which identity files exist: soul (and whether the user ratified it), user, goal (and whether it is active: a \"Status: ativo\" line), journal (entries, and unsummarized = entries newer than the last summary), summary, bootstrapped (user exists and soul ratified), and userProfile: the owner's profile and preferences (User.md), when it exists. Call it once at the start of every conversation.",
+      "description": "Which identity files exist: soul (whether the user ratified it, and templateNewer: the template has rules the ratified Soul has not reviewed), user, goal (and whether it is active: a \"Status: ativo\" line), journal (entries, and unsummarized = entries newer than the last summary), summary, bootstrapped (user exists and soul ratified), and userProfile: the owner's profile and preferences (User.md), when it exists. Call it once at the start of every conversation.",
       "version": "1.0.0",
       "triggerEvent": "capability.context.status",
       "replyEvent": "capability.result",
@@ -34,16 +34,17 @@
     },
     {
       "name": "context.load",
-      "description": "Read one identity file. scope: soul (who Kiwi is, values, hard rules), user (the owner's profile and preferences), goal (current objective), journal (the last entries only; limit = how many), summary (the steward's condensed reflection over the whole journal). A missing file returns its template with template:true.",
+      "description": "Read one identity file. scope: soul (who Kiwi is, values, hard rules), user (the owner's profile and preferences), goal (current objective), journal (the last entries only; limit = how many), summary (the steward's condensed reflection over the whole journal). A missing file returns its template with template:true; template:true returns the template even when the file exists (to review rules a newer template adds).",
       "version": "1.0.0",
       "triggerEvent": "capability.context.load",
       "replyEvent": "capability.result",
       "inputSchema": {
         "required": ["scope"],
-        "optional": ["limit"],
+        "optional": ["limit", "template"],
         "properties": {
           "scope": { "type": "string", "enum": ["soul", "user", "goal", "journal", "summary"], "description": "Which file" },
-          "limit": { "type": "integer", "description": "journal only: how many recent entries (default 20)" }
+          "limit": { "type": "integer", "description": "journal only: how many recent entries (default 20)" },
+          "template": { "type": "boolean", "description": "true: the file's template instead of the file" }
         }
       },
       "outputSchema": { "properties": { "result": { "type": "object" } } },
@@ -53,7 +54,7 @@
     },
     {
       "name": "context.save",
-      "description": "Write one identity file. soul/user/goal/summary: replaces the whole file with content; pass the version that context_load returned (a file changed since then is refused: load again and merge). journal: one dated entry; pass ref (e.g. the workflow id) so the same kind+ref is recorded only once. The goal's Status line (ativo/pausado) never changes through a save once set: use context.goal.status. Journal kinds: decisao, tentativa, resultado, reflexao, bloqueio, proposta. Soul needs ratified:true, which is allowed only after the user explicitly approved the exact text. summary is capped at 4000 characters. Each file has its own writers: soul and user by the assistant, goal, journal and summary by the steward.",
+      "description": "Write one identity file. soul/user/goal/summary: replaces the whole file with content; pass the version that context_load returned (a file changed since then is refused: load again and merge). journal: one dated entry; pass ref (e.g. the workflow id) so the same kind+ref is recorded only once. The goal's Status line (ativo/pausado) never changes through a save once set: use context.goal.status. Journal kinds: decisao, tentativa, resultado, reflexao, bloqueio, proposta, aviso (a note sent to the owner). Soul needs ratified:true, which is allowed only after the user explicitly approved the exact text. summary is capped at 4000 characters. Each file has its own writers: soul and user by the assistant, goal, journal and summary by the steward.",
       "version": "1.0.0",
       "triggerEvent": "capability.context.save",
       "replyEvent": "capability.result",
