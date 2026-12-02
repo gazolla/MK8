@@ -8,7 +8,8 @@
     "idleTimeoutSeconds": 1800
   },
   "llm": {
-    "model": "google/gemini-3.5-flash",
+    "model": "openai/gpt-6-luna",
+    "fallbacks": [ { "model": "anthropic/claude-haiku-5.5" } ],
     "provider": "openrouter",
     "maxTokens": 4096,
     "temperature": 0.2

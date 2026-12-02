@@ -7,7 +7,8 @@
     "mode": "persistent"
   },
   "llm": {
-    "model": "google/gemini-3.5-flash",
+    "model": "openai/gpt-6-luna",
+    "fallbacks": [ { "model": "anthropic/claude-haiku-5.5" } ],
     "provider": "openrouter",
     "maxTokens": 8192,
     "temperature": 0.3
