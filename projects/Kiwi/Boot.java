@@ -46,6 +46,7 @@ public class Boot {
 
     static volatile Process kernelProcess;       // its death ends the boot (exit 1)
     static volatile Process interactiveProcess;  // the Console; its exit ends the boot (exit 0)
+    static volatile Map<String, String> dotEnv = Map.of();
 
     /** The Kiwi interceptor stack, passed to the Kernel as launch args. */
     static final String[] INTERCEPTORS = {
@@ -71,6 +72,7 @@ public class Boot {
 
         Path root       = BootHelper.findOrDownloadRoot(args);
         Path projectDir = root.resolve("projects/Kiwi");
+        dotEnv          = BootHelper.loadDotEnv(root, projectDir);
         File kernelDir  = root.resolve("kernel").toFile();
         File logsDir    = projectDir.resolve("logs").toFile();
         logsDir.mkdirs();
@@ -150,7 +152,7 @@ public class Boot {
             relaunchEarlyFailures(started, logsDir);
         }
 
-        warnMissingLlmKeys(projectDir);
+        warnMissingLlmKeys(projectDir, dotEnv);
         showPluginErrors(logsDir, logSizesAtStart);
 
         // Interactive plugins (Console) last — only in interactive mode.
@@ -233,21 +235,22 @@ public class Boot {
      * agents only log it in their own files, and without a key they cannot answer at all.
      * Uses LlmEndpoints, the same rule the agents use to pick their key.
      */
-    static void warnMissingLlmKeys(Path projectDir) {
+    static void warnMissingLlmKeys(Path projectDir, Map<String, String> extraEnv) {
         Map<String, List<String>> missing = new TreeMap<>();
         try (var walk = Files.walk(projectDir)) {
             for (Path pf : walk.filter(p -> p.getFileName().toString().equals("plugin.json"))
                                .filter(p -> !excluded(projectDir.relativize(p.getParent()))).sorted().toList()) {
                 JsonNode json = MAPPER.readTree(pf.toFile());
                 if (!json.has("llm")) continue;
-                String key = LlmEndpoints.missingPrimaryKey(json.path("llm"), new PluginConfig(json), System::getenv);
+                String key = LlmEndpoints.missingPrimaryKey(json.path("llm"), new PluginConfig(json),
+                        k -> System.getenv(k) != null ? System.getenv(k) : extraEnv.get(k));
                 if (key != null) missing.computeIfAbsent(key, k -> new ArrayList<>()).add(json.path("id").asText("?"));
             }
         } catch (Exception e) {
             System.err.println("[BOOT] could not check LLM keys: " + e.getMessage());
         }
         missing.forEach((key, ids) -> System.err.println("[BOOT] WARNING: " + key + " is not set — " + String.join(", ", ids)
-                + " cannot reach the LLM and will not answer. Set it in this terminal and start again:"
+                + " cannot reach the LLM and will not answer. Set it in .env or in this terminal and start again:"
                 + "\n         PowerShell: $env:" + key + " = \"...\"    bash: export " + key + "=..."));
     }
 
@@ -334,6 +337,7 @@ public class Boot {
     static Process spawn(String name, File workDir, File logsDir, boolean interactive, String... cmd) throws Exception {
         Jbang.pace();                                       // concurrent jbang starts collide on its cache (Windows)
         ProcessBuilder pb = new ProcessBuilder(Jbang.cmd(cmd)).directory(workDir);
+        if (!dotEnv.isEmpty()) pb.environment().putAll(dotEnv);
         if (interactive) {
             pb.inheritIO();
         } else {

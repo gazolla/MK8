@@ -30,6 +30,45 @@ class BootHelper {
             Path.of(System.getProperty("user.home"), ".jbang", "mk8");
 
     /**
+     * Loads key=value pairs from {@code .env} files in the given directories (in order, so later
+     * directories override earlier ones). Existing OS environment variables always take precedence;
+     * when one differs from the file, Boot says so (key name only).
+     */
+    static Map<String, String> loadDotEnv(Path... dirs) {
+        Map<String, String> vars = new LinkedHashMap<>();
+        for (Path dir : dirs) {
+            if (dir == null) continue;
+            Path envFile = dir.resolve(".env");
+            if (!Files.isRegularFile(envFile)) continue;
+            try {
+                for (String raw : Files.readAllLines(envFile, java.nio.charset.StandardCharsets.UTF_8)) {
+                    String line = raw.strip();
+                    if (line.isEmpty() || line.startsWith("#")) continue;
+                    if (line.startsWith("export ")) line = line.substring(7).strip();
+                    int eq = line.indexOf('=');
+                    if (eq <= 0) continue;
+                    String key = line.substring(0, eq).strip();
+                    String val = line.substring(eq + 1).strip();
+                    if (val.length() >= 2 && ((val.startsWith("\"") && val.endsWith("\""))
+                            || (val.startsWith("'") && val.endsWith("'")))) {
+                        val = val.substring(1, val.length() - 1);
+                    }
+                    if (key.isEmpty()) continue;
+                    String os = System.getenv(key);
+                    if (os == null) vars.put(key, val);
+                    else if (!os.equals(val))       // silent shadowing hides a wrong key or token — say so, never the values
+                        System.out.println("[BOOT] WARNING: " + key + " is set in the environment and overrides "
+                                + envFile + ". Remove it there (System Properties > Environment Variables, or"
+                                + " Remove-Item Env:" + key + ") to use the file.");
+                }
+            } catch (IOException e) {
+                System.err.println("[BOOT] WARNING: could not read " + envFile + ": " + e.getMessage());
+            }
+        }
+        return Collections.unmodifiableMap(vars);
+    }
+
+    /**
      * Returns the resolved project root path.
      * Pass main()'s args so --update is honoured.
      */

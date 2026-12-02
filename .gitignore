@@ -1,3 +1,8 @@
+# Environment files with local secrets
+.env
+.env.*
+!.env.example
+
 # Logs and temporary execution redirects
 logs/
 
