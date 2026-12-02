@@ -22,9 +22,9 @@ import java.util.concurrent.atomic.*;
 import java.util.stream.*;
 
 /**
- * DashboardPlugin — MK7 real-time monitoring dashboard.
+ * DashboardPlugin — MK8 / Kiwi real-time monitoring dashboard.
  * Refactored to an instance-based model with asset caching and export endpoint.
- * Open http://localhost:8080 — 5 tabs: Dashboard, Logs, Blackboard, Trace, Analytics.
+ * Open http://localhost:8080 — 5 tabs: Overview, Traces, Logs, Blackboard, Diagnostics.
  */
 public class DashboardPlugin {
 
@@ -183,7 +183,7 @@ public class DashboardPlugin {
             case "blackboard.write"         -> onBbWrite(ev);
             case "blackboard.query.result"  -> onBbQueryResult(ev);
             case "system.catalog.ready"     -> requestCatalog();
-            case "kernel.error"             -> { errorCount.incrementAndGet(); lastActivity.set("Kernel error"); broadcastEvent(ev); }
+            case "kernel.error"             -> { errorCount.incrementAndGet(); lastActivity.set("Kernel error"); }
             default -> {
                 if (t.startsWith("blackboard.updated.")) onBbUpdated(ev);
                 else if (t.startsWith("log."))           onLogEvent(ev);
@@ -461,17 +461,31 @@ public class DashboardPlugin {
         } catch (Exception ignored) {}
     }
 
+    private static final int MAX_FINISHED_DAGS = 10;
+
     private void onWorkflowDone(KernelEvent ev, String finalStatus) {
         try {
             String wfId = ev.workflowId() != null ? ev.workflowId() : "";
             ObjectNode dag = dagStates.get(wfId);
             if (dag != null) {
-                dag.put("status", finalStatus).put("endTs", System.currentTimeMillis());
+                long now = System.currentTimeMillis();
+                dag.put("status", finalStatus).put("endTs", now).put("lastTs", now);
                 broadcastMsg("dagUpdate", dag);
-                dagStates.remove(wfId);
+                pruneFinishedDags();
             }
             lastActivity.set("Workflow " + finalStatus.toLowerCase() + ": " + wfId);
         } catch (Exception ignored) {}
+    }
+
+    private void pruneFinishedDags() {
+        List<Map.Entry<String, ObjectNode>> finished = dagStates.entrySet().stream()
+                .filter(e -> !"RUNNING".equals(e.getValue().path("status").asText()))
+                .sorted(Comparator.comparingLong(e -> e.getValue().path("endTs").asLong(0)))
+                .toList();
+        int excess = finished.size() - MAX_FINISHED_DAGS;
+        for (int i = 0; i < excess; i++) {
+            dagStates.remove(finished.get(i).getKey());
+        }
     }
 
     // ── Blackboard ────────────────────────────────────────────────────────────
@@ -547,6 +561,7 @@ public class DashboardPlugin {
             span.put("spanId", ev.spanId() != null ? ev.spanId() : "")
                 .put("traceId", tid).put("type", ev.type())
                 .put("source", ev.source() != null ? ev.source() : "?")
+                .put("payload", trunc(ev.payload() != null ? ev.payload() : "", 1024))
                 .put("ts", System.currentTimeMillis());
             spans.addLast(span);
             if (spans.size() > 100) spans.pollFirst();
@@ -579,7 +594,7 @@ public class DashboardPlugin {
         ObjectNode entry = KernelEvent.MAPPER.createObjectNode();
         entry.put("type", ev.type())
              .put("source", ev.source() != null ? ev.source() : "")
-             .put("payload", trunc(ev.payload() != null ? ev.payload() : "", 120))
+             .put("payload", trunc(ev.payload() != null ? ev.payload() : "", 2048))
              .put("session", ev.sessionId() != null ? ev.sessionId().substring(0, Math.min(8, ev.sessionId().length())) : "")
              .put("ts", System.currentTimeMillis());
         synchronized (liveEventLog) {
@@ -897,17 +912,6 @@ public class DashboardPlugin {
                .put("color", color != null ? color : "#94a3b8")
                .put("label", trunc(label != null ? label : "", 25));
             broadcast(KernelEvent.MAPPER.writeValueAsString(msg));
-        } catch (Exception ignored) {}
-    }
-
-    private void broadcastEvent(KernelEvent ev) {
-        try {
-            ObjectNode entry = KernelEvent.MAPPER.createObjectNode();
-            entry.put("type",    ev.type())
-                 .put("source",  ev.source()  != null ? ev.source()  : "")
-                 .put("payload", trunc(ev.payload() != null ? ev.payload() : "", 120))
-                 .put("ts",      System.currentTimeMillis());
-            broadcastMsg("eventLog", entry);
         } catch (Exception ignored) {}
     }
 

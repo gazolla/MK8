@@ -1,1666 +1,1775 @@
 <!DOCTYPE html>
-<html lang='en'>
+<html lang="pt-BR">
 <head>
-<meta charset='UTF-8'>
-<meta name='viewport' content='width=device-width, initial-scale=1, maximum-scale=1'>
-<title>Kiwi Dashboard</title>
-<script src='https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js'></script>
-<link rel="stylesheet" href="/dashboard.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Kiwi · MK8 Telemetry</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('kiwi-theme') || 'auto';
+        if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+        if (localStorage.getItem('kiwi-motion') === 'paused') document.documentElement.setAttribute('data-motion', 'paused');
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/dashboard.css">
 </head>
 <body>
-<div class='app'>
-<!-- Header -->
-<header>
-  <div class='logo'>⬡ Kiwi <span>Dashboard</span></div>
-  <nav class='tab-bar'>
-    <button class='tab active' id='tab-main'  onclick="switchTab('main')">⚡ Dashboard</button>
-    <button class='tab'        id='tab-logs'  onclick="switchTab('logs')">📋 Logs</button>
-    <button class='tab'        id='tab-bb'    onclick="switchTab('bb')">🗃️ Blackboard</button>
-    <button class='tab'        id='tab-trace' onclick="switchTab('trace')">🔍 Trace</button>
-    <button class='tab'        id='tab-analytics' onclick="switchTab('analytics')">📊 Analytics</button>
-  </nav>
-  <div class='header-right'>
-    <div class='status-pill offline' id='status-pill'>● Connecting...</div>
-    <div id='uptime'>0m 0s</div>
-  </div>
-</header>
-
-<!-- Stat bar -->
-<div class='stat-bar'>
-  <div class='stat-card c-indigo'><div class='sv' id='s-plugins'>0</div><div class='sl'>Plugins</div></div>
-  <div class='stat-card c-purple'><div class='sv' id='s-agents'>0</div><div class='sl'>Agents</div></div>
-  <div class='stat-card c-cyan'><div class='sv' id='s-missions'>0</div><div class='sl'>Missions</div></div>
-  <div class='stat-card c-green'><div class='sv' id='s-events'>0</div><div class='sl'>Events</div></div>
-  <div class='stat-card c-yellow'><div class='sv' id='s-latency'>—</div><div class='sl'>Latency</div></div>
-  <div class='stat-card c-red'><div class='sv' id='s-errors'>0</div><div class='sl'>Errors</div></div>
-</div>
-
-<!-- ── Panel: Dashboard ── -->
-<div class='panel' id='panel-main'>
-<div class='panel-inner'>
-
-  <!-- Canvas Event Flow -->
-  <div class='canvas-wrap'>
-    <canvas id='event-canvas'></canvas>
-    <!-- Modern Glassmorphic Controls Overlay -->
-    <div class='canvas-controls'>
-      <button class='ctrl-btn' id='btn-play-pause' onclick='toggleAnimation()' title='Pause / Resume Visualization'>⏸</button>
-      <div class='ctrl-divider'></div>
-      <button class='ctrl-btn active' id='btn-speed-1' onclick='setAnimSpeed(1)' title='Normal Speed'>1x</button>
-      <button class='ctrl-btn' id='btn-speed-2' onclick='setAnimSpeed(2)' title='Turbo Speed'>2x</button>
-      <button class='ctrl-btn' id='btn-speed-05' onclick='setAnimSpeed(0.5)' title='Slow Motion'>0.5x</button>
-      <div class='ctrl-divider'></div>
-      <button class='ctrl-btn text-btn' onclick='clearCanvasNodes()' title='Clear all inactive nodes'>🧹 Clear</button>
+<div class="app">
+  <!-- ── Top Header & Accessible Tablist ── -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">K8</span>
+      <span>Kiwi</span>
+      <span class="brand-sub">Console</span>
     </div>
-    <div class='canvas-ticker' id='canvas-ticker'>Waiting for events...</div>
-  </div>
 
-  <!-- Charts row -->
-  <div style='display:grid;grid-template-columns:2fr 1fr;gap:12px'>
-    <div class='section'>
-      <div class='section-title'>Events / second (60s)</div>
-      <canvas id='chart-eps' style='max-height:120px'></canvas>
-    </div>
-    <div class='section'>
-      <div class='section-title'>Response Latency (ms)</div>
-      <canvas id='chart-lat' style='max-height:120px;display:none'></canvas>
-      <div class='empty-msg' id='no-lat'>No responses yet</div>
-    </div>
-  </div>
+    <nav class="tab-bar" role="tablist" aria-label="Seções do console" focusgroup="tablist nomemory">
+      <button type="button" class="tab" role="tab" id="tab-main" aria-selected="true" aria-controls="panel-main" tabindex="0">Overview</button>
+      <button type="button" class="tab" role="tab" id="tab-trace" aria-selected="false" aria-controls="panel-trace" tabindex="-1">Traces <span class="tab-count" id="tc-traces">0</span></button>
+      <button type="button" class="tab" role="tab" id="tab-logs" aria-selected="false" aria-controls="panel-logs" tabindex="-1">Logs <span class="tab-count" id="tc-logs">0</span></button>
+      <button type="button" class="tab" role="tab" id="tab-bb" aria-selected="false" aria-controls="panel-bb" tabindex="-1">Blackboard</button>
+      <button type="button" class="tab" role="tab" id="tab-analytics" aria-selected="false" aria-controls="panel-analytics" tabindex="-1">Diagnostics</button>
+    </nav>
 
-  <!-- Agent swimlanes -->
-  <div class='section'>
-    <div class='section-title'>Agents &amp; Missions</div>
-    
-    <!-- Live Call Chain Visualizer -->
-    <div class='call-chain-wrap'>
-      <div class='call-chain-title'>⛓️ Real-Time Call Chain (Call Sequence)</div>
-      <div class='call-chain-nodes' id='call-chain-nodes'>
-        <span class='empty-msg'>No active calls registered. Send a prompt to see the flow!</span>
+    <div class="topbar-controls">
+      <button type="button" class="ctrl-chip" id="btn-motion-toggle" aria-pressed="false" title="Pausar ou retomar animações (WCAG 2.2.2)">Pausar animações</button>
+      <button type="button" class="ctrl-chip" id="btn-theme-toggle" title="Alternar tema de cores">Tema: Auto</button>
+      <div class="status-pill offline" id="status-pill" aria-live="polite">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="status-text">Conectando...</span>
       </div>
+      <span class="uptime-pill" id="uptime" title="Uptime do dashboard">0m 0s</span>
     </div>
-    
-    <div class='swimlane-wrap' id='swimlane-wrap'><div class='empty-msg'>Loading system plugins...</div></div>
-  </div>
+  </header>
 
-  <!-- Workflow DAGs -->
-  <div class='section' id='workflow-section' style='display:none'>
-    <div class='section-title'>Active Workflows</div>
-    <div id='dag-container'><div class='empty-msg'>No active workflows</div></div>
-  </div>
+  <!-- ── KPI Strip ── -->
+  <section class="kpi-bar" aria-label="Indicadores do sistema">
+    <div class="kpi-item tone-accent"><span class="kpi-label">Plugins</span><span class="kpi-value" id="s-plugins">0</span></div>
+    <div class="kpi-item tone-agent"><span class="kpi-label">Agentes Ativos</span><span class="kpi-value" id="s-agents">0</span></div>
+    <div class="kpi-item tone-tool"><span class="kpi-label">Missões</span><span class="kpi-value" id="s-missions">0</span></div>
+    <div class="kpi-item tone-ok"><span class="kpi-label">Eventos</span><span class="kpi-value" id="s-events">0</span></div>
+    <div class="kpi-item tone-warn"><span class="kpi-label">Latência</span><span class="kpi-value" id="s-latency">—</span></div>
+    <div class="kpi-item tone-err"><span class="kpi-label">Erros</span><span class="kpi-value" id="s-errors">0</span></div>
+  </section>
 
-  <!-- Capabilities -->
-  <div class='section'>
-    <div class='section-title'>Registered Capabilities</div>
-    <div class='table-wrap'>
-      <table>
-        <thead><tr><th>●</th><th>Capability</th><th>Provider</th><th>Invocations</th><th>Session</th><th>Last Active</th></tr></thead>
-        <tbody id='cap-tbody'><tr><td colspan='6' class='empty-msg'>Waiting for capabilities...</td></tr></tbody>
-      </table>
-    </div>
-  </div>
+  <!-- ── Tab Panels ── -->
+  <main class="main-area">
+    <!-- Panel 1: Overview -->
+    <section class="panel" id="panel-main" role="tabpanel" aria-labelledby="tab-main" tabindex="-1">
+      <div class="panel-inner">
+        <h1 class="panel-heading">Visão geral do sistema Kiwi</h1>
 
-  <!-- Event log -->
-  <div class='section'>
-    <div class='section-title'>Event Log</div>
-    <div class='table-wrap'>
-      <table>
-        <thead><tr><th>Time</th><th>Type</th><th>Source</th><th>Session</th><th>Payload</th></tr></thead>
-        <tbody id='event-tbody'></tbody>
-      </table>
-    </div>
-  </div>
+        <div class="overview-top-grid">
+          <!-- Layered Topology -->
+          <article class="card topology-wrap">
+            <div class="card-head">
+              <div class="card-title">Topologia de Fluxo (UDS Bus)</div>
+              <div id="filter-status-wrap" style="display:flex;align-items:center;gap:6px">
+                <span class="badge b-sys" id="topo-filter-badge" hidden></span>
+                <button type="button" class="btn-subtle" id="btn-clear-filter" hidden>Limpar filtro</button>
+              </div>
+            </div>
+            <div class="topology-stage" id="topology-stage">
+              <svg id="topology-svg" role="img" aria-label="Mapa de topologia entre canais, agentes, kernel bus e ferramentas"></svg>
+              <div id="topo-pulse-layer" style="position:absolute;inset:0;pointer-events:none;overflow:hidden" aria-hidden="true"></div>
+            </div>
+            <div class="topology-footer">
+              <span class="ticker-text" id="canvas-ticker">Aguardando eventos do kernel...</span>
+              <span class="mono" style="color:var(--text-subtle);font-size:11px">Clique em um nó para filtrar</span>
+            </div>
+          </article>
 
-  <!-- Plugin registry -->
-  <div class='section'>
-    <div class='section-title'>Registered Plugins</div>
-    <div class='table-wrap'>
-      <table>
-        <thead><tr><th>●</th><th>ID</th><th>Type</th><th>Status</th><th>Last Event</th><th>Events</th><th>Age</th></tr></thead>
-        <tbody id='plugin-tbody'><tr><td colspan='7' class='empty-msg'>Waiting for plugins...</td></tr></tbody>
-      </table>
-    </div>
-  </div>
+          <!-- Clickable Event Stream -->
+          <article class="card stream-card">
+            <div class="card-head">
+              <div class="card-title">Event Stream</div>
+              <input type="search" class="input" id="stream-search" placeholder="Filtrar eventos..." style="min-width:130px;height:24px" aria-label="Filtrar stream de eventos">
+            </div>
+            <div class="stream-list scroll-fade" id="stream-list">
+              <div class="empty-state">Aguardando eventos...</div>
+            </div>
+          </article>
+        </div>
 
-</div>
-</div>
+        <!-- Telemetry Charts (Inline SVG) -->
+        <div class="charts-pair">
+          <article class="card">
+            <div class="card-head">
+              <div class="card-title">Throughput · Eventos/s (60s)</div>
+              <span class="mono" id="eps-now" style="color:var(--accent);font-weight:700">0/s</span>
+            </div>
+            <div class="card-body">
+              <svg class="svg-chart-box" id="svg-eps" viewBox="0 0 480 112" preserveAspectRatio="none" role="img" aria-labelledby="eps-summary"></svg>
+              <div class="chart-summary" id="eps-summary">Atual: 0 ev/s · Pico: 0 ev/s · Média: 0.0 ev/s</div>
+            </div>
+          </article>
 
-<!-- ── Panel: Logs ── -->
-<div class='panel hidden' id='panel-logs'>
-  <div class='logs-layout'>
-    <div class='logs-sidebar'>
-      <div class='sidebar-title'>Plugins</div>
-      <button class='log-plugin-btn active' data-src='' onclick="selectLogSrc(this,'')">All</button>
-      <div id='log-plugin-list'></div>
-    </div>
-    <div class='logs-main'>
-      <div class='logs-toolbar'>
-        <select id='log-level' onchange='applyLogFilters()'>
-          <option value=''>All</option>
-          <option value='ERROR'>ERROR</option>
-          <option value='WARN'>WARN</option>
-          <option value='INFO'>INFO</option>
-          <option value='DEBUG'>DEBUG</option>
+          <article class="card">
+            <div class="card-head">
+              <div class="card-title">Latência de Resposta (ms)</div>
+              <span class="mono" id="lat-avg-badge" style="color:var(--warn);font-weight:700">—</span>
+            </div>
+            <div class="card-body">
+              <svg class="svg-chart-box" id="svg-lat" viewBox="0 0 480 112" preserveAspectRatio="none" role="img" aria-labelledby="lat-summary"></svg>
+              <div class="chart-summary" id="lat-summary">Sem amostras de resposta ainda.</div>
+            </div>
+          </article>
+        </div>
+
+        <!-- Bento Grid: Agents & Tools -->
+        <article class="card">
+          <div class="card-head">
+            <div class="card-title">Agentes, Sequência de Chamadas &amp; Plugins</div>
+            <span class="mono" id="agents-count-meta" style="color:var(--text-muted);font-size:11px">0 agentes · 0 plugins</span>
+          </div>
+          <div class="card-body">
+            <div class="call-chain-wrap" id="call-chain-nodes" aria-label="Sequência recente de chamadas">
+              <span class="mono" style="color:var(--text-subtle);font-size:11px">Nenhuma chamada ativa no momento.</span>
+            </div>
+            <div class="bento-agents" id="bento-agents">
+              <div class="empty-state">Aguardando catálogo de agentes...</div>
+            </div>
+            <div class="tools-strip" id="tools-strip" aria-label="Tools e plugins de sistema"></div>
+          </div>
+        </article>
+
+        <!-- Connected Workflow DAGs -->
+        <article class="card" id="workflow-section" hidden>
+          <div class="card-head">
+            <div class="card-title">Workflows DAG (Ativos &amp; Recentes)</div>
+          </div>
+          <div class="card-body">
+            <div class="dag-list" id="dag-container"></div>
+          </div>
+        </article>
+
+        <!-- Registered Capabilities & Plugins Tables -->
+        <div class="overview-mid-grid">
+          <article class="card">
+            <div class="card-head">
+              <div class="card-title" id="cap-table-title">Capabilities Registradas</div>
+            </div>
+            <div class="table-region scroll-fade" role="region" tabindex="0" aria-labelledby="cap-table-title">
+              <table>
+                <thead>
+                  <tr><th>Capability</th><th>Provider</th><th>Chamadas</th><th>Sessão</th><th>Ativa</th></tr>
+                </thead>
+                <tbody id="cap-tbody">
+                  <tr><td colspan="5" class="empty-state">Aguardando capabilities...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div class="card-title" id="plug-table-title">Registro de Plugins</div>
+            </div>
+            <div class="table-region scroll-fade" role="region" tabindex="0" aria-labelledby="plug-table-title">
+              <table>
+                <thead>
+                  <tr><th>ID</th><th>Tipo</th><th>Status</th><th>Eventos</th><th>Idade</th></tr>
+                </thead>
+                <tbody id="plugin-tbody">
+                  <tr><td colspan="5" class="empty-state">Aguardando plugins...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel 2: Traces Waterfall -->
+    <section class="panel" id="panel-trace" role="tabpanel" aria-labelledby="tab-trace" tabindex="-1" hidden>
+      <div class="toolbar">
+        <input type="search" class="input" id="trace-filter" placeholder="Filtrar por traceId ou fonte..." aria-label="Filtrar traces">
+        <button type="button" class="btn-subtle" id="btn-trace-refresh">Atualizar</button>
+        <button type="button" class="btn-subtle" id="btn-trace-clear">Limpar filtro</button>
+      </div>
+      <div class="panel-inner" style="flex:1;min-height:0">
+        <h2 class="panel-heading">Traces e Waterfall de Spans</h2>
+        <div class="trace-split">
+          <div class="trace-master scroll-fade" id="trace-list" aria-label="Lista de traces">
+            <div class="empty-state">Nenhum trace capturado ainda.</div>
+          </div>
+          <article class="card" style="display:flex;flex-direction:column;min-height:240px">
+            <div class="card-head">
+              <div class="card-title" id="waterfall-title">Waterfall de Spans</div>
+              <span class="mono" id="waterfall-meta" style="color:var(--text-muted);font-size:11px">Selecione um trace</span>
+            </div>
+            <div class="card-body waterfall-wrap scroll-fade" id="waterfall-body">
+              <div class="empty-state">Selecione um trace à esquerda para visualizar a linha do tempo dos spans.</div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel 3: Logs -->
+    <section class="panel" id="panel-logs" role="tabpanel" aria-labelledby="tab-logs" tabindex="-1" hidden>
+      <h2 class="panel-heading">Logs em tempo real</h2>
+      <div class="logs-split">
+        <aside class="logs-sidebar" aria-label="Fontes de log">
+          <button type="button" class="log-src-btn is-active" data-src=""><span>Todas as fontes</span><span class="tab-count" id="log-count-all">0</span></button>
+          <div id="log-plugin-list" style="display:flex;flex-direction:column;gap:4px"></div>
+        </aside>
+        <div class="log-stream-wrap">
+          <div class="toolbar">
+            <select class="select" id="log-level" aria-label="Filtrar nível de log">
+              <option value="">Todos níveis</option>
+              <option value="ERROR">ERROR</option>
+              <option value="WARN">WARN</option>
+              <option value="INFO">INFO</option>
+              <option value="DEBUG">DEBUG</option>
+            </select>
+            <input type="search" class="input" id="log-search" placeholder="Buscar mensagem ou plugin..." aria-label="Buscar nos logs">
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted)">
+              <input type="checkbox" id="log-autoscroll" checked> Auto-scroll
+            </label>
+            <button type="button" class="btn-subtle" id="btn-logs-clear">Limpar tela</button>
+          </div>
+          <div class="log-stream scroll-fade" id="log-stream"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel 4: Blackboard -->
+    <section class="panel" id="panel-bb" role="tabpanel" aria-labelledby="tab-bb" tabindex="-1" hidden>
+      <div class="toolbar">
+        <select class="select" id="bb-scope" aria-label="Escopo do Blackboard">
+          <option value="">Todos os escopos</option>
+          <option value="global">Global</option>
+          <option value="session">Session</option>
+          <option value="workflow">Workflow</option>
         </select>
-        <input id='log-search' placeholder='Search...' oninput='applyLogFilters()'>
-        <label><input type='checkbox' id='log-autoscroll' checked> Auto-scroll</label>
-        <button onclick='clearLogs()'>🗑 Clear</button>
+        <input type="search" class="input" id="bb-search" placeholder="Buscar chave ou valor..." aria-label="Buscar no Blackboard">
+        <button type="button" class="btn-subtle" id="btn-bb-refresh">Atualizar</button>
       </div>
-      <div class='log-stream' id='log-stream'></div>
-    </div>
-  </div>
-</div>
+      <div class="panel-inner">
+        <h2 class="panel-heading">Estado do Blackboard</h2>
+        <article class="card">
+          <div class="card-head">
+            <div class="card-title" id="bb-table-title">Chaves no Blackboard</div>
+            <span class="mono" id="bb-count-meta" style="color:var(--text-muted);font-size:11px">0 entradas</span>
+          </div>
+          <div class="table-region scroll-fade" style="max-height:calc(100vh - 230px)" role="region" tabindex="0" aria-labelledby="bb-table-title">
+            <table>
+              <thead>
+                <tr><th>Chave</th><th>Escopo</th><th>Valor</th><th>Tags</th><th>TTL</th><th>Atualizado</th></tr>
+              </thead>
+              <tbody id="bb-tbody">
+                <tr><td colspan="6" class="empty-state">Carregando blackboard...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+    </section>
 
-<!-- ── Panel: Blackboard ── -->
-<div class='panel hidden' id='panel-bb'>
-  <div class='bb-toolbar'>
-    <select id='bb-scope' onchange='applyBbFilters()'>
-      <option value=''>All Scopes</option>
-      <option value='global'>Global</option>
-      <option value='session'>Session</option>
-      <option value='workflow'>Workflow</option>
-    </select>
-    <input id='bb-search' placeholder='Search key...' oninput='applyBbFilters()'>
-    <button onclick='refreshBlackboard()'>⟳ Refresh</button>
-  </div>
-  <div class='bb-table-wrap'>
-    <table>
-      <thead><tr><th>Key</th><th>Scope</th><th>Value</th><th>Tags</th><th>TTL</th><th>Updated</th></tr></thead>
-      <tbody id='bb-tbody'><tr><td colspan='6' class='empty-msg'>Loading blackboard...</td></tr></tbody>
-    </table>
-  </div>
-  <div class='modal-overlay hidden' id='bb-modal'>
-    <div class='modal'>
-      <div class='modal-header'><span id='modal-key'></span><button onclick='closeModal()'>✕</button></div>
-      <pre class='modal-value' id='modal-value'></pre>
-    </div>
-  </div>
-</div>
+    <!-- Panel 5: Diagnostics & Analytics -->
+    <section class="panel" id="panel-analytics" role="tabpanel" aria-labelledby="tab-analytics" tabindex="-1" hidden>
+      <div class="panel-inner">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+          <h2 style="font-size:1.05rem;font-weight:700;letter-spacing:-0.01em">Diagnóstico &amp; Análise Operacional</h2>
+          <button type="button" class="btn-primary" id="btn-export">Exportar JSON de Diagnóstico</button>
+        </div>
 
-<!-- ── Panel: Trace ── -->
-<div class='panel hidden' id='panel-trace'>
-  <div class='trace-toolbar'>
-    <input id='trace-filter' placeholder='Filter by traceId...'>
-    <button onclick='applyTraceFilter()'>🔍 Filter</button>
-    <button onclick='clearTraceFilter()'>✕ Clear</button>
-  </div>
-  <div class='trace-list' id='trace-list'><div class='empty-msg' style='padding:24px'>No trace captured yet</div></div>
-</div>
+        <div class="analytics-grid">
+          <article class="card">
+            <div class="card-head"><div class="card-title">Resumo de Execução</div></div>
+            <div class="card-body">
+              <div class="metric-kv"><span style="color:var(--text-muted)">Uptime do Kernel Dashboard</span><span class="mono" id="a-uptime">0m 0s</span></div>
+              <div class="metric-kv"><span style="color:var(--text-muted)">Total de Eventos Capturados</span><span class="mono" id="a-total-events">0</span></div>
+              <div class="metric-kv"><span style="color:var(--text-muted)">Latência Média de Resposta</span><span class="mono" id="a-latency" style="color:var(--warn)">—</span></div>
+              <div class="metric-kv"><span style="color:var(--text-muted)">Erros Globais</span><span class="mono" id="a-errors" style="color:var(--err)">0</span></div>
+              <div class="metric-kv"><span style="color:var(--text-muted)">Média de Tool Calls / Agente</span><span class="mono" id="a-avg-tools" style="color:var(--tool)">0.0</span></div>
+            </div>
+          </article>
 
-<!-- ── Panel: Analytics ── -->
-<div class='panel hidden' id='panel-analytics'>
-  <div class='panel-inner'>
-    <div style='display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; border-bottom:1px solid var(--border); padding-bottom:12px'>
-      <h2 style='font-size:1.2rem; font-weight:800'>📊 Diagnostics &amp; Data Analysis</h2>
-      <button class='btn-export' onclick='exportSystemData()'>📥 Export Data for Analysis</button>
-    </div>
-    
-    <div class='analytics-grid'>
-      <!-- Col 1: Performance Metrics -->
-      <div class='analytics-card'>
-        <div class='analytics-title'>Execution Metrics <span class='badge b-cap'>Aggregate</span></div>
-        <div style='display:flex; flex-direction:column; gap:12px; margin-top:8px'>
-          <div style='display:flex; justify-content:space-between; border-bottom:1px solid var(--border); padding-bottom:6px'>
-            <span style='color:var(--muted)'>System Uptime</span>
-            <span id='a-uptime' style='font-family:monospace; font-weight:bold'>0s</span>
-          </div>
-          <div style='display:flex; justify-content:space-between; border-bottom:1px solid var(--border); padding-bottom:6px'>
-            <span style='color:var(--muted)'>Total Transferred Events</span>
-            <span id='a-total-events' style='font-family:monospace; font-weight:bold'>0</span>
-          </div>
-          <div style='display:flex; justify-content:space-between; border-bottom:1px solid var(--border); padding-bottom:6px'>
-            <span style='color:var(--muted)'>Average Conversation Latency</span>
-            <span id='a-latency' style='font-family:monospace; font-weight:bold; color:var(--yellow)'>—</span>
-          </div>
-          <div style='display:flex; justify-content:space-between; border-bottom:1px solid var(--border); padding-bottom:6px'>
-            <span style='color:var(--muted)'>Global Error Count</span>
-            <span id='a-errors' style='font-family:monospace; font-weight:bold; color:var(--red)'>0</span>
-          </div>
-          <div style='display:flex; justify-content:space-between; padding-bottom:6px'>
-            <span style='color:var(--muted)'>Avg Tool Calls per Mission</span>
-            <span id='a-avg-tools' style='font-family:monospace; font-weight:bold; color:var(--cyan)'>0.0</span>
-          </div>
+          <article class="card">
+            <div class="card-head"><div class="card-title">Mix Recente de Eventos</div></div>
+            <div class="card-body" id="a-event-mix">
+              <div class="empty-state">Aguardando eventos para calcular distribuição.</div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-head"><div class="card-title" id="a-cap-title">Top Capabilities</div></div>
+            <div class="table-region" style="max-height:220px" role="region" tabindex="0" aria-labelledby="a-cap-title">
+              <table>
+                <thead><tr><th>Capability</th><th>Invocações</th></tr></thead>
+                <tbody id="a-cap-tbody"><tr><td colspan="2" class="empty-state">Sem dados registrados</td></tr></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-head"><div class="card-title" id="a-err-title">Erros Agrupados</div></div>
+            <div class="table-region" style="max-height:220px" role="region" tabindex="0" aria-labelledby="a-err-title">
+              <table>
+                <thead><tr><th>Plugin</th><th>Última Mensagem</th></tr></thead>
+                <tbody id="a-err-tbody"><tr><td colspan="2" class="empty-state">Nenhum erro registrado nos logs.</td></tr></tbody>
+              </table>
+            </div>
+          </article>
         </div>
       </div>
+    </section>
+  </main>
 
-      <!-- Col 2: Capability Activity -->
-      <div class='analytics-card'>
-        <div class='analytics-title'>Top Capabilities <span class='badge b-ok'>Ranking</span></div>
-        <div class='table-wrap' style='max-height:160px'>
-          <table>
-            <thead><tr><th>Capability</th><th>Invocations</th></tr></thead>
-            <tbody id='a-cap-tbody'>
-              <tr><td colspan='2' class='empty-msg'>No data registered</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+  <!-- ── Mobile Bottom Nav ── -->
+  <nav class="bottom-nav" aria-label="Navegação móvel">
+    <button type="button" class="bn-btn" id="bn-main" aria-selected="true" data-tab="main">Overview</button>
+    <button type="button" class="bn-btn" id="bn-trace" aria-selected="false" data-tab="trace">Traces</button>
+    <button type="button" class="bn-btn" id="bn-logs" aria-selected="false" data-tab="logs">Logs</button>
+    <button type="button" class="bn-btn" id="bn-bb" aria-selected="false" data-tab="bb">Blackboard</button>
+    <button type="button" class="bn-btn" id="bn-analytics" aria-selected="false" data-tab="analytics">Diagnóstico</button>
+  </nav>
+</div>
 
-      <!-- Col 3: Agent Load -->
-      <div class='analytics-card'>
-        <div class='analytics-title'>Agent Usage <span class='badge b-agent'>Metrics</span></div>
-        <div class='table-wrap' style='max-height:160px'>
-          <table>
-            <thead><tr><th>Agent</th><th>Tool Calls</th><th>Status</th></tr></thead>
-            <tbody id='a-agent-tbody'>
-              <tr><td colspan='3' class='empty-msg'>No active agents</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- Col 4: Diagnostics of Recent Errors -->
-      <div class='analytics-card'>
-        <div class='analytics-title'>Grouped Errors <span class='badge b-err'>Status</span></div>
-        <div class='table-wrap' style='max-height:160px'>
-          <table>
-            <thead><tr><th>Plugin</th><th>Error / Message</th></tr></thead>
-            <tbody id='a-err-tbody'>
-              <tr><td colspan='2' class='empty-msg'>No errors registered</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+<!-- ── Native Inspector <dialog> ── -->
+<dialog id="inspector-dialog" class="inspector" aria-labelledby="inspector-title">
+  <div class="inspector-head">
+    <span class="inspector-title" id="inspector-title">Inspector</span>
+    <div style="display:flex;gap:8px">
+      <button type="button" class="btn-subtle" id="inspector-copy">Copiar JSON</button>
+      <button type="button" class="btn-subtle" id="inspector-close">Fechar</button>
     </div>
   </div>
-</div>
-
-<!-- Mobile bottom nav -->
-<nav class='bottom-nav'>
-  <button class='bn-btn active' id='bn-main'  onclick="switchTab('main')">⚡<span>Dashboard</span></button>
-  <button class='bn-btn'        id='bn-logs'  onclick="switchTab('logs')">📋<span>Logs</span></button>
-  <button class='bn-btn'        id='bn-bb'    onclick="switchTab('bb')">🗃️<span>BB</span></button>
-  <button class='bn-btn'        id='bn-trace' onclick="switchTab('trace')">🔍<span>Trace</span></button>
-  <button class='bn-btn'        id='bn-analytics' onclick="switchTab('analytics')">📊<span>Analytics</span></button>
-</nav>
-</div>
+  <div class="inspector-meta" id="inspector-meta"></div>
+  <pre class="inspector-body" id="inspector-body"></pre>
+</dialog>
 
 <script>
-// ── Tab switching ──────────────────────────────────────────────────────────
-const TABS = ['main','logs','bb','trace','analytics'];
-function switchTab(id) {
+// ═══════════════════════════════════════════════════════════════════════════
+// Kiwi Telemetry Console — Shell, Preferences, View Transitions & State
+// ═══════════════════════════════════════════════════════════════════════════
+const TABS = ['main', 'trace', 'logs', 'bb', 'analytics'];
+const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+const state = {
+  activeTab: 'main',
+  snapshot: {},
+  plugins: {},
+  agents: {},
+  missions: {},
+  dags: {},
+  capabilities: {},
+  events: [],
+  logs: [],
+  logSources: {},
+  bb: {},
+  traces: {},
+  selectedTraceId: null,
+  activeNodeFilter: null,
+  callChain: [],
+  recentCaps: {},
+  logSrcFilter: '',
+  logSseStarted: false,
+  motionPaused: document.documentElement.getAttribute('data-motion') === 'paused',
+  themeMode: localStorage.getItem('kiwi-theme') || 'auto'
+};
+
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function fmtNum(n) {
+  return n > 9999 ? (n / 1000).toFixed(1) + 'k' : String(n);
+}
+
+function fmtAge(ms) {
+  if (ms == null || ms < 0) return '—';
+  if (ms < 5000) return 'agora';
+  if (ms < 60000) return Math.floor(ms / 1000) + 's';
+  return Math.floor(ms / 60000) + 'm';
+}
+
+function isMotionDisabled() {
+  return state.motionPaused || prefersReducedMotion.matches;
+}
+
+function badgeClass(type) {
+  if (!type) return 'b-sys';
+  if (type.startsWith('chat.')) return 'b-chat';
+  if (type.startsWith('capability.') || type.startsWith('tool.')) return 'b-cap';
+  if (type.startsWith('agent.')) return 'b-agent';
+  if (type.startsWith('workflow.')) return 'b-wf';
+  if (type.startsWith('blackboard.')) return 'b-bb';
+  if (type.toLowerCase().includes('error') || type.toLowerCase().includes('fail')) return 'b-err';
+  if (type.includes('result') || type.includes('done') || type.includes('ready')) return 'b-ok';
+  return 'b-sys';
+}
+
+// ── Theme & Motion Controls ──
+const btnTheme = document.getElementById('btn-theme-toggle');
+const btnMotion = document.getElementById('btn-motion-toggle');
+
+function applyThemeUI() {
+  const labels = { auto: 'Tema: Auto', light: 'Tema: Claro', dark: 'Tema: Escuro' };
+  btnTheme.textContent = labels[state.themeMode] || 'Tema: Auto';
+  if (state.themeMode === 'auto') {
+    document.documentElement.removeAttribute('data-theme');
+  } else {
+    document.documentElement.setAttribute('data-theme', state.themeMode);
+  }
+  try { localStorage.setItem('kiwi-theme', state.themeMode); } catch (e) {}
+}
+
+function applyMotionUI() {
+  btnMotion.setAttribute('aria-pressed', state.motionPaused ? 'true' : 'false');
+  btnMotion.textContent = state.motionPaused ? 'Retomar animações' : 'Pausar animações';
+  if (state.motionPaused) {
+    document.documentElement.setAttribute('data-motion', 'paused');
+    document.getElementById('topo-pulse-layer').innerHTML = '';
+  } else {
+    document.documentElement.removeAttribute('data-motion');
+  }
+  try { localStorage.setItem('kiwi-motion', state.motionPaused ? 'paused' : 'active'); } catch (e) {}
+}
+
+btnTheme.addEventListener('click', () => {
+  const order = ['auto', 'light', 'dark'];
+  state.themeMode = order[(order.indexOf(state.themeMode) + 1) % order.length];
+  applyThemeUI();
+});
+
+btnMotion.addEventListener('click', () => {
+  state.motionPaused = !state.motionPaused;
+  applyMotionUI();
+});
+
+applyThemeUI();
+applyMotionUI();
+
+// ── Accessible Tab Switching with View Transitions & Focus Management ──
+function updateTabDom(id) {
+  state.activeTab = id;
   TABS.forEach(t => {
-    document.getElementById('panel-' + t).classList.toggle('hidden', t !== id);
-    document.getElementById('tab-' + t).classList.toggle('active', t === id);
-    document.getElementById('bn-' + t).classList.toggle('active', t === id);
+    const selected = t === id;
+    const panel = document.getElementById('panel-' + t);
+    const tab = document.getElementById('tab-' + t);
+    const bn = document.getElementById('bn-' + t);
+    panel.hidden = !selected;
+    tab.setAttribute('aria-selected', selected ? 'true' : 'false');
+    tab.tabIndex = selected ? 0 : -1;
+    if (bn) bn.setAttribute('aria-selected', selected ? 'true' : 'false');
   });
-  if (id === 'bb') refreshBlackboard();
-  if (id === 'trace') refreshTrace();
-  if (id === 'analytics') refreshAnalytics();
-  if (id === 'logs' && !logSseStarted) startLogSSE();
 }
 
-// ── SSE connection ─────────────────────────────────────────────────────────
-const pill = document.getElementById('status-pill');
-function connect() {
-  const es = new EventSource('/events');
-  es.onopen = () => { pill.className = 'status-pill online'; pill.textContent = '● Connected'; };
-  es.onmessage = e => handleMsg(JSON.parse(e.data));
-  es.onerror = () => {
-    pill.className = 'status-pill offline'; pill.textContent = '● Reconnecting...';
-    es.close(); setTimeout(connect, 3000);
+function switchTab(id, moveFocusToPanel = true) {
+  if (!TABS.includes(id)) return;
+  const finish = () => {
+    if (moveFocusToPanel) {
+      const activePanel = document.getElementById('panel-' + id);
+      if (activePanel) activePanel.focus({ preventScroll: true });
+    }
+    if (id === 'bb') refreshBlackboard();
+    if (id === 'trace') refreshTrace();
+    if (id === 'analytics') refreshAnalytics();
+    if (id === 'logs' && !state.logSseStarted) startLogSSE();
+    if (id === 'main') scheduleTopologyRender();
   };
-}
-connect();
 
-function handleMsg(m) {
-  switch (m.kind) {
-    case 'snapshot':    applySnapshot(m);    break;
-    case 'stats':       applyStats(m);       break;
-    case 'agentUpdate':   updatePluginLane(m.data);   break;
-    case 'missionUpdate': updateMission(m.data);   break;
-    case 'pluginUpdate':  updatePluginLane(m.data); updatePlugin(m.data); break;
-    case 'dagUpdate':   updateDag(m.data);   break;
-    case 'capUpdate':   updateCap(m.data);   break;
-    case 'eventLog':    prependEvent(m.data);break;
-    case 'bbUpdate':    onBbUpdate(m.data);  break;
-    case 'agentLogEntry': /* handled via eventLog */ break;
-    case 'particle':    spawnParticle(m.src, m.dst, m.color, m.label); break;
+  if (state.activeTab === id) {
+    finish();
+    return;
+  }
+
+  if (!document.startViewTransition || isMotionDisabled()) {
+    updateTabDom(id);
+    finish();
+  } else {
+    const vt = document.startViewTransition(() => updateTabDom(id));
+    vt.finished.then(finish, finish);
   }
 }
 
-// ── Stats ──────────────────────────────────────────────────────────────────
-const epsChart = new Chart(document.getElementById('chart-eps'), {
-  type: 'line',
-  data: {
-    labels: Array.from({length:60}, (_,i) => i===0?'60s':i===59?'now':''),
-    datasets: [{data: new Array(60).fill(0), borderColor:'#6366f1',
-      backgroundColor:'rgba(99,102,241,.08)', fill:true, tension:.4, pointRadius:0, borderWidth:2}]
-  },
-  options: {animation:false, plugins:{legend:{display:false}},
-    scales:{x:{ticks:{color:'#6b7280',maxTicksLimit:4},grid:{color:'#1f293740'}},
-            y:{ticks:{color:'#6b7280'},grid:{color:'#1f293740'},beginAtZero:true}}}
+document.querySelectorAll('.tab').forEach(btn => {
+  const id = btn.id.replace('tab-', '');
+  btn.addEventListener('click', () => switchTab(id, true));
+  btn.addEventListener('keydown', e => {
+    const idx = TABS.indexOf(id);
+    let nextIdx = -1;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % TABS.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + TABS.length) % TABS.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = TABS.length - 1;
+    if (nextIdx >= 0) {
+      e.preventDefault();
+      const targetTab = document.getElementById('tab-' + TABS[nextIdx]);
+      targetTab.focus();
+      switchTab(TABS[nextIdx], false);
+    }
+  });
 });
 
-const latChart = new Chart(document.getElementById('chart-lat'), {
-  type: 'bar',
-  data: {labels:[], datasets:[{data:[], backgroundColor:'rgba(245,158,11,.5)',
-    borderColor:'#f59e0b', borderWidth:1, borderRadius:3}]},
-  options: {animation:false, plugins:{legend:{display:false}},
-    scales:{x:{ticks:{color:'#6b7280'},grid:{color:'#1f293740'}},
-            y:{ticks:{color:'#6b7280'},grid:{color:'#1f293740'},beginAtZero:true}}}
+document.querySelectorAll('.bn-btn').forEach(btn => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab, true));
 });
 
-// Cache global arrays for analytics
-let rawSnapshot = {};
+// ── Native <dialog> Inspector ──
+const inspectorDialog = document.getElementById('inspector-dialog');
+const inspectorTitle = document.getElementById('inspector-title');
+const inspectorMeta = document.getElementById('inspector-meta');
+const inspectorBody = document.getElementById('inspector-body');
+const btnCopyJson = document.getElementById('inspector-copy');
+let lastTriggerEl = null;
+
+function openInspector({ title, badges = [], payload }) {
+  lastTriggerEl = document.activeElement;
+  inspectorTitle.textContent = title || 'Detalhe';
+  inspectorMeta.innerHTML = badges.map(b =>
+    `<span class="badge ${esc(b.cls || 'b-sys')}">${esc(b.text)}</span>`
+  ).join('');
+
+  let formatted = '';
+  if (typeof payload === 'string') {
+    try { formatted = JSON.stringify(JSON.parse(payload), null, 2); }
+    catch (e) { formatted = payload; }
+  } else {
+    try { formatted = JSON.stringify(payload, null, 2); }
+    catch (e) { formatted = String(payload || ''); }
+  }
+  inspectorBody.textContent = formatted || '(vazio)';
+  if (!inspectorDialog.open) inspectorDialog.showModal();
+}
+
+function closeInspector() {
+  if (inspectorDialog.open) inspectorDialog.close();
+}
+
+inspectorDialog.addEventListener('close', () => {
+  if (lastTriggerEl && typeof lastTriggerEl.focus === 'function') {
+    lastTriggerEl.focus({ preventScroll: true });
+  }
+});
+
+inspectorDialog.addEventListener('click', e => {
+  if (e.target === inspectorDialog) closeInspector();
+});
+
+document.getElementById('inspector-close').addEventListener('click', closeInspector);
+btnCopyJson.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(inspectorBody.textContent);
+    btnCopyJson.textContent = 'Copiado!';
+    setTimeout(() => { btnCopyJson.textContent = 'Copiar JSON'; }, 1400);
+  } catch (e) {}
+});
+
+// ── Scroll-Driven Edge Hints Fallback (IntersectionObserver / scroll listener) ──
+if (!CSS.supports('animation-timeline: scroll()')) {
+  document.querySelectorAll('.scroll-fade').forEach(el => {
+    const sync = () => {
+      el.classList.toggle('fade-top-hint', el.scrollTop > 4);
+      el.classList.toggle('fade-bottom-hint', el.scrollTop + el.clientHeight < el.scrollHeight - 4);
+    };
+    el.addEventListener('scroll', sync, { passive: true });
+    sync();
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Wave 3 — SVG Charts, Layered Topology + Motion Path, Bento Grid & Stream
+// ═══════════════════════════════════════════════════════════════════════════
+
+const BUSY_STATES = new Set(['BUSY', 'running', 'PLANNING', 'TASKING', 'DISPATCHING', 'DELEGATING', 'EVALUATING', 'SPAWNING']);
+const TOPO_IGNORE = new Set(['', '?', 'health-check', 'dev-client']);
+
+function safeCssId(id) {
+  return String(id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+function isAgentPlugin(p) {
+  if (!p) return false;
+  const t = (p.type || '').toLowerCase();
+  return t === 'agent' || p.id === 'assistant' || (p.id || '').includes('agent') || !!state.agents[p.id];
+}
+
+// ── Inline SVG Charts (Zero CDN) ──
+function renderEpsChart(series) {
+  const svg = document.getElementById('svg-eps');
+  const sum = document.getElementById('eps-summary');
+  const nowBadge = document.getElementById('eps-now');
+  if (!svg || !Array.isArray(series) || !series.length) return;
+
+  const W = 480, H = 112, padL = 28, padR = 8, padT = 10, padB = 20;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  const peak = Math.max(...series);
+  const maxVal = Math.max(1, peak);
+  const nowVal = series[series.length - 1] || 0;
+  const avgVal = (series.reduce((a, b) => a + b, 0) / series.length).toFixed(1);
+
+  if (nowBadge) nowBadge.textContent = nowVal + '/s';
+  if (sum) sum.textContent = `Atual: ${nowVal} ev/s · Pico (60s): ${peak} ev/s · Média: ${avgVal} ev/s`;
+
+  const pts = series.map((v, i) => {
+    const x = padL + (i / Math.max(1, series.length - 1)) * pw;
+    const y = padT + ph - (v / maxVal) * ph;
+    return [x, y];
+  });
+  const lineD = pts.map((p, i) => (i === 0 ? 'M' : 'L') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+  const areaD = `${lineD} L${pts[pts.length - 1][0].toFixed(1)},${padT + ph} L${pts[0][0].toFixed(1)},${padT + ph} Z`;
+
+  const ticks = [0, Math.ceil(maxVal / 2), maxVal];
+  const gridHtml = ticks.map(v => {
+    const y = padT + ph - (v / maxVal) * ph;
+    return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-width="1" stroke-dasharray="2 3"/>
+            <text x="${padL - 5}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="var(--text-subtle)" font-family="var(--font-mono)">${v}</text>`;
+  }).join('');
+
+  svg.innerHTML = `${gridHtml}
+    <path d="${areaD}" fill="var(--accent)" fill-opacity="0.14"/>
+    <path d="${lineD}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="${padL}" y="${H - 4}" font-size="9" fill="var(--text-subtle)" font-family="var(--font-mono)">-60s</text>
+    <text x="${W - padR}" y="${H - 4}" text-anchor="end" font-size="9" fill="var(--text-subtle)" font-family="var(--font-mono)">agora</text>`;
+}
+
+function renderLatencyChart(samples) {
+  const svg = document.getElementById('svg-lat');
+  const sum = document.getElementById('lat-summary');
+  const avgBadge = document.getElementById('lat-avg-badge');
+  if (!svg) return;
+
+  const list = Array.isArray(samples) ? samples.slice(-24) : [];
+  if (!list.length) {
+    svg.innerHTML = `<text x="240" y="58" text-anchor="middle" font-size="11" fill="var(--text-subtle)">Sem amostras de resposta ainda</text>`;
+    if (sum) sum.textContent = 'Sem amostras de resposta ainda.';
+    if (avgBadge) avgBadge.textContent = '—';
+    return;
+  }
+
+  const W = 480, H = 112, padL = 36, padR = 8, padT = 10, padB = 18;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  const maxVal = Math.max(100, ...list);
+  const minVal = Math.min(...list);
+  const avg = Math.round(list.reduce((a, b) => a + b, 0) / list.length);
+
+  if (avgBadge) avgBadge.textContent = avg + 'ms';
+  if (sum) sum.textContent = `Amostras: ${list.length} · Média: ${avg}ms · Mín: ${minVal}ms · Máx: ${Math.max(...list)}ms`;
+
+  const step = pw / list.length;
+  const bw = Math.max(4, step - 4);
+
+  const bars = list.map((v, i) => {
+    const h = Math.max(3, (v / maxVal) * ph);
+    const x = padL + i * step + (step - bw) / 2;
+    const y = padT + ph - h;
+    const fill = v > 4000 ? 'var(--err)' : v > 1500 ? 'var(--warn)' : 'var(--ok)';
+    return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${fill}" fill-opacity="0.82"><title>#${i + 1}: ${v}ms</title></rect>`;
+  }).join('');
+
+  svg.innerHTML = `
+    <line x1="${padL}" y1="${padT + ph}" x2="${W - padR}" y2="${padT + ph}" stroke="var(--border)" stroke-width="1"/>
+    <text x="${padL - 5}" y="${padT + 8}" text-anchor="end" font-size="9" fill="var(--text-subtle)" font-family="var(--font-mono)">${maxVal}</text>
+    <text x="${padL - 5}" y="${padT + ph}" text-anchor="end" font-size="9" fill="var(--text-subtle)" font-family="var(--font-mono)">0</text>
+    ${bars}
+    <text x="${padL}" y="${H - 4}" font-size="9" fill="var(--text-subtle)" font-family="var(--font-mono)">mais antigo</text>
+    <text x="${W - padR}" y="${H - 4}" text-anchor="end" font-size="9" fill="var(--text-subtle)" font-family="var(--font-mono)">último (${list[list.length - 1]}ms)</text>`;
+}
+
+// ── Layered 4-Column SVG Topology & WAAPI Motion Path ──
+const topoEdgePaths = {};
+let topoRenderPending = false;
+let topoLastStructureKey = '';
+
+function classifyNodeLayer(id) {
+  if (id === 'kernel') return 2;
+  const p = state.plugins[id];
+  if (isAgentPlugin(p || { id })) return 1;
+  const t = (p?.type || '').toLowerCase();
+  if (t === 'tool' || t === 'system' || id.includes('tool') || id === 'logger' || id === 'blackboard' || id === 'dashboard' || id === 'supervisor' || id.includes('Mgr') || id.includes('Gateway')) {
+    return 3;
+  }
+  return 0;
+}
+
+function scheduleTopologyRender() {
+  if (topoRenderPending) return;
+  topoRenderPending = true;
+  requestAnimationFrame(() => {
+    topoRenderPending = false;
+    renderTopology();
+  });
+}
+
+function renderTopology() {
+  const stage = document.getElementById('topology-stage');
+  const svg = document.getElementById('topology-svg');
+  if (!stage || !svg) return;
+
+  const W = Math.max(540, stage.clientWidth || 740);
+  const cols = [[], [], ['kernel'], []];
+  const ids = new Set(Object.keys(state.plugins));
+  Object.keys(state.agents).forEach(id => ids.add(id));
+  if (ids.size > 0 && !ids.has('user')) ids.add('user');
+
+  Array.from(ids).sort().forEach(id => {
+    if (TOPO_IGNORE.has(id) || id === 'kernel') return;
+    const layer = classifyNodeLayer(id);
+    cols[layer].push(id);
+  });
+
+  const maxPerCol = Math.max(cols[0].length, cols[1].length, cols[3].length, 3);
+  const rowStep = 44;
+  const H = Math.max(255, 56 + maxPerCol * rowStep);
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.style.height = H + 'px';
+
+  const colX = [Math.round(W * 0.11), Math.round(W * 0.34), Math.round(W * 0.56), Math.round(W * 0.83)];
+  const nodeW = Math.min(132, Math.max(92, Math.round(W * 0.16)));
+  const nodeH = 30;
+  const kernelW = 104, kernelH = 44;
+  const kx = colX[2], ky = Math.round(H / 2) + 8;
+
+  const colLabels = ['Canais', 'Agentes', 'Kernel Bus', 'Tools & System'];
+  const headerSvg = colLabels.map((lbl, idx) =>
+    `<text class="topo-lane-title" x="${colX[idx]}" y="18" text-anchor="middle">${lbl}</text>`
+  ).join('');
+
+  Object.keys(topoEdgePaths).forEach(k => delete topoEdgePaths[k]);
+  const nodePositions = { kernel: { x: kx, y: ky, w: kernelW, h: kernelH } };
+
+  [0, 1, 3].forEach(cIdx => {
+    const list = cols[cIdx];
+    const totalH = list.length * rowStep;
+    const startY = Math.max(46, Math.round((H + 22 - totalH) / 2) + rowStep / 2);
+    list.forEach((id, i) => {
+      nodePositions[id] = { x: colX[cIdx], y: startY + i * rowStep, w: nodeW, h: nodeH, layer: cIdx };
+    });
+  });
+
+  const now = Date.now();
+  const sel = state.activeNodeFilter;
+
+  const edgesSvg = [];
+  const nodesSvg = [];
+
+  Object.entries(nodePositions).forEach(([id, pos]) => {
+    if (id === 'kernel') return;
+    const onLeft = pos.x < kx;
+    const sx = onLeft ? pos.x + pos.w / 2 : pos.x - pos.w / 2;
+    const tx = onLeft ? kx - kernelW / 2 : kx + kernelW / 2;
+    const dx = Math.abs(tx - sx) * 0.48;
+    const c1x = onLeft ? sx + dx : sx - dx;
+    const c2x = onLeft ? tx - dx : tx + dx;
+
+    const toKernelD = `M ${sx} ${pos.y} C ${c1x} ${pos.y}, ${c2x} ${ky}, ${tx} ${ky}`;
+    const fromKernelD = `M ${tx} ${ky} C ${c2x} ${ky}, ${c1x} ${pos.y}, ${sx} ${pos.y}`;
+    topoEdgePaths[id] = { toKernel: toKernelD, fromKernel: fromKernelD };
+
+    const hl = sel === id ? ' is-highlighted' : sel ? ' is-dimmed' : '';
+    edgesSvg.push(`<path class="topo-edge${hl}" d="${toKernelD}" data-edge="${esc(id)}"/>`);
+
+    const plug = state.plugins[id] || state.agents[id] || {};
+    const st = plug.status || (id === 'user' ? 'canal' : 'ready');
+    const isBusy = BUSY_STATES.has(st) || (plug.lastTs && now - plug.lastTs < 4000);
+    const shortName = id.length > 14 ? id.slice(0, 12) + '…' : id;
+    const nCls = `topo-node${sel === id ? ' is-selected' : sel ? ' is-dimmed' : ''}${isBusy ? ' is-active' : ''}`;
+
+    nodesSvg.push(`<g class="${nCls}" data-node="${esc(id)}" tabindex="0" role="button" aria-label="Filtrar por ${esc(id)}">
+      <rect class="topo-node-box" x="${pos.x - pos.w / 2}" y="${pos.y - pos.h / 2}" width="${pos.w}" height="${pos.h}" rx="7"/>
+      <text class="topo-node-label" x="${pos.x - pos.w / 2 + 10}" y="${pos.y - 1}">${esc(shortName)}</text>
+      <text class="topo-node-meta" x="${pos.x - pos.w / 2 + 10}" y="${pos.y + 10}">${esc(String(st).toLowerCase())}</text>
+    </g>`);
+  });
+
+  // Central Kernel Hub
+  nodesSvg.push(`<g class="topo-node${sel ? '' : ' is-selected'}" data-node="kernel" tabindex="0" role="button" aria-label="Limpar filtro no Kernel Bus">
+    <rect class="topo-node-box" x="${kx - kernelW / 2}" y="${ky - kernelH / 2}" width="${kernelW}" height="${kernelH}" rx="9"/>
+    <text class="topo-node-label" x="${kx}" y="${ky - 2}" text-anchor="middle">Kernel Bus</text>
+    <text class="topo-node-meta" x="${kx}" y="${ky + 11}" text-anchor="middle">UDS Router</text>
+  </g>`);
+
+  svg.innerHTML = headerSvg + edgesSvg.join('') + nodesSvg.join('');
+}
+
+// Event delegation for SVG topology clicks & keyboard activation
+const topoSvgEl = document.getElementById('topology-svg');
+topoSvgEl.addEventListener('click', e => {
+  const node = e.target.closest('.topo-node');
+  if (!node) return;
+  const id = node.dataset.node;
+  if (id === 'kernel' || state.activeNodeFilter === id) clearActiveFilter();
+  else setActiveFilter(id);
+});
+topoSvgEl.addEventListener('keydown', e => {
+  if (e.key === 'Enter' || e.key === ' ') {
+    const node = e.target.closest('.topo-node');
+    if (!node) return;
+    e.preventDefault();
+    const id = node.dataset.node;
+    if (id === 'kernel' || state.activeNodeFilter === id) clearActiveFilter();
+    else setActiveFilter(id);
+  }
+});
+
+if (typeof ResizeObserver !== 'undefined') {
+  const ro = new ResizeObserver(() => {
+    if (state.activeTab === 'main') scheduleTopologyRender();
+  });
+  ro.observe(document.getElementById('topology-stage'));
+}
+
+// Motion Path Pulse (WAAPI, zero rAF loop)
+function animatePulsePath(pathD, color) {
+  const layer = document.getElementById('topo-pulse-layer');
+  if (!layer || !pathD || isMotionDisabled() || state.activeTab !== 'main') return;
+  if (layer.childElementCount >= 18) layer.firstElementChild.remove();
+
+  const dot = document.createElement('span');
+  dot.className = 'topo-pulse';
+  dot.style.cssText = `position:absolute;top:0;left:0;width:8px;height:8px;border-radius:50%;background:${color};box-shadow:0 0 0 2px color-mix(in oklab, ${color} 28%, transparent);offset-path:path("${pathD}");offset-distance:0%;`;
+  layer.appendChild(dot);
+
+  if (typeof dot.animate === 'function' && CSS.supports('offset-path', 'path("M 0 0 L 1 1")')) {
+    const anim = dot.animate([
+      { offsetDistance: '0%', opacity: 0.25, transform: 'scale(0.75)' },
+      { opacity: 1, offset: 0.18 },
+      { opacity: 1, offset: 0.82 },
+      { offsetDistance: '100%', opacity: 0.15, transform: 'scale(0.95)' }
+    ], { duration: 560, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    anim.onfinish = () => dot.remove();
+    anim.oncancel = () => dot.remove();
+  } else {
+    dot.remove();
+  }
+}
+
+function spawnParticle(srcId, dstId, color, label) {
+  if (srcId && !TOPO_IGNORE.has(srcId) && srcId !== 'kernel' && !state.plugins[srcId]) {
+    state.plugins[srcId] = { id: srcId, type: classifyNodeLayer(srcId) === 0 ? 'channel' : 'system', status: 'active', lastTs: Date.now(), eventCount: 0 };
+    scheduleTopologyRender();
+  }
+  addToCallChain(srcId, label);
+  addToCallChain(dstId, label);
+  if (!state.activeNodeFilter && label) {
+    document.getElementById('canvas-ticker').textContent = `${srcId || '?'} -> ${dstId || 'kernel'}: ${label}`;
+  }
+
+  if (isMotionDisabled() || state.activeTab !== 'main') return;
+  const c = color || 'var(--accent)';
+  const edgeSrc = topoEdgePaths[srcId];
+  const edgeDst = topoEdgePaths[dstId];
+
+  if (dstId === 'kernel' && edgeSrc) {
+    animatePulsePath(edgeSrc.toKernel, c);
+  } else if (srcId === 'kernel' && edgeDst) {
+    animatePulsePath(edgeDst.fromKernel, c);
+  } else if (edgeSrc && edgeDst) {
+    animatePulsePath(edgeSrc.toKernel, c);
+    setTimeout(() => animatePulsePath(edgeDst.fromKernel, c), 260);
+  }
+}
+
+// ── Call Sequence Strip ──
+function cleanCallLabel(l) {
+  if (!l) return '';
+  const m = l.match(/\(([^)]+)\)/);
+  return m ? m[1] : l;
+}
+
+function addToCallChain(id, label) {
+  if (!id || TOPO_IGNORE.has(id) || id === 'kernel') return;
+  const lbl = cleanCallLabel(label);
+  const last = state.callChain[state.callChain.length - 1];
+  if (last && last.id === id) {
+    last.ts = Date.now();
+    if (lbl) last.label = lbl;
+  } else {
+    state.callChain.push({ id, label: lbl, ts: Date.now() });
+    if (state.callChain.length > 8) state.callChain.shift();
+  }
+  renderCallChain();
+}
+
+function renderCallChain() {
+  const el = document.getElementById('call-chain-nodes');
+  if (!el) return;
+  if (!state.callChain.length) {
+    el.innerHTML = `<span class="mono" style="color:var(--text-subtle);font-size:11px">Nenhuma chamada ativa no momento.</span>`;
+    return;
+  }
+  el.innerHTML = state.callChain.map((n, i) => {
+    const latest = i === state.callChain.length - 1 ? ' is-latest' : '';
+    const shortLbl = n.label && n.label.length > 22 ? n.label.slice(0, 20) + '…' : n.label;
+    return `<button type="button" class="chain-step${latest}" onclick="setActiveFilter('${esc(n.id)}')">
+      <span>${esc(n.id)}</span>
+      ${shortLbl ? `<span class="mono" style="color:var(--text-muted);font-weight:400">${esc(shortLbl)}</span>` : ''}
+    </button>${i < state.callChain.length - 1 ? '<span class="chain-sep" aria-hidden="true">-&gt;</span>' : ''}`;
+  }).join('');
+}
+
+// ── Persistent Bento Grid (Agents & Tools) ──
+let bentoTimer = null;
+let lastAgentOrderKey = '';
+
+function scheduleBentoRender() {
+  if (bentoTimer) return;
+  bentoTimer = setTimeout(() => {
+    bentoTimer = null;
+    renderAgentsAndTools();
+  }, 120);
+}
+
+function renderAgentsAndTools() {
+  const agentsWrap = document.getElementById('bento-agents');
+  const toolsStrip = document.getElementById('tools-strip');
+  const meta = document.getElementById('agents-count-meta');
+  if (!agentsWrap || !toolsStrip) return;
+
+  const all = new Map();
+  Object.values(state.plugins).forEach(p => { if (p && p.id) all.set(p.id, { ...p }); });
+  Object.values(state.agents).forEach(a => {
+    if (a && a.id) all.set(a.id, { ...all.get(a.id), ...a, type: 'agent' });
+  });
+
+  const agents = [];
+  const others = [];
+  all.forEach(item => {
+    if (isAgentPlugin(item)) agents.push(item);
+    else if (!TOPO_IGNORE.has(item.id) && (item.type || '') !== 'channel') others.push(item);
+  });
+
+  agents.sort((a, b) => {
+    const aBusy = BUSY_STATES.has(a.status) ? 1 : 0;
+    const bBusy = BUSY_STATES.has(b.status) ? 1 : 0;
+    if (aBusy !== bBusy) return bBusy - aBusy;
+    return (b.lastTs || 0) - (a.lastTs || 0) || a.id.localeCompare(b.id);
+  });
+
+  const now = Date.now();
+  others.sort((a, b) => {
+    const aHot = a.lastTs && now - a.lastTs < 15000 ? 1 : 0;
+    const bHot = b.lastTs && now - b.lastTs < 15000 ? 1 : 0;
+    if (aHot !== bHot) return bHot - aHot;
+    return a.id.localeCompare(b.id);
+  });
+
+  if (meta) meta.textContent = `${agents.length} agentes · ${others.length} tools/system`;
+
+  const applyDom = () => {
+    if (!agents.length) {
+      agentsWrap.innerHTML = `<div class="empty-state">Aguardando catálogo de agentes...</div>`;
+    } else {
+      agentsWrap.innerHTML = agents.map(a => {
+        const st = a.status || 'IDLE';
+        const isBusy = BUSY_STATES.has(st);
+        const beaconCls = isBusy ? 'busy' : st === 'ready' || st === 'IDLE' ? 'ok' : '';
+        const caps = (state.recentCaps[a.id] || []).slice(0, 2);
+        const calls = a.toolCalls ?? a.eventCount ?? 0;
+        const vtStyle = `view-transition-name:agent-${safeCssId(a.id)}`;
+        return `<div class="agent-card${isBusy ? ' is-busy' : ''}" style="${vtStyle}">
+          <div class="agent-card-top">
+            <div class="agent-name-wrap">
+              <span class="status-beacon ${beaconCls}" aria-hidden="true"></span>
+              <button type="button" class="link-btn agent-name" style="color:var(--text);text-decoration:none" onclick="setActiveFilter('${esc(a.id)}')">${esc(a.id)}</button>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px">
+              <span class="badge ${isBusy ? 'b-agent' : 'b-sys'}">${esc(st)}</span>
+              <button type="button" class="btn-subtle" style="height:22px;padding:0 7px;font-size:10.5px" onclick="goTrace('${esc(a.id)}')">Trace</button>
+            </div>
+          </div>
+          <div class="agent-meta">
+            ${a.model ? `<span class="mono">${esc(a.model)}</span>` : ''}
+            <span class="mono">${calls} calls</span>
+            ${a.currentSession ? `<span class="mono">sessão ${esc(a.currentSession.slice(0, 8))}</span>` : ''}
+            <span class="mono">${fmtAge(a.lastTs ? now - a.lastTs : null)}</span>
+          </div>
+          ${caps.length ? `<div style="display:flex;flex-wrap:wrap;gap:4px">${caps.map(c => `<span class="badge b-cap">${esc(c)}</span>`).join('')}</div>` : ''}
+        </div>`;
+      }).join('');
+    }
+
+    toolsStrip.innerHTML = others.map(p => {
+      const hot = p.lastTs && now - p.lastTs < 15000;
+      const evs = p.eventCount || 0;
+      return `<button type="button" class="plugin-chip${hot ? ' is-hot' : ''}" onclick="setActiveFilter('${esc(p.id)}')" title="${esc(p.lastEvent || p.status || '')}">
+        <span class="status-beacon ${hot ? 'ok' : ''}" aria-hidden="true"></span>
+        <span>${esc(p.id)}</span>
+        <span class="mono" style="color:var(--text-subtle)">${evs}</span>
+      </button>`;
+    }).join('');
+  };
+
+  const newKey = agents.map(a => `${a.id}:${BUSY_STATES.has(a.status) ? 1 : 0}`).join('|');
+  if (lastAgentOrderKey && newKey !== lastAgentOrderKey && document.startViewTransition && !isMotionDisabled() && state.activeTab === 'main') {
+    lastAgentOrderKey = newKey;
+    document.startViewTransition(applyDom);
+  } else {
+    lastAgentOrderKey = newKey;
+    applyDom();
+  }
+}
+
+function goTrace(pluginId) {
+  document.getElementById('trace-filter').value = pluginId || '';
+  switchTab('trace', true);
+}
+
+// ── Node Filtering Across Stream & Logs ──
+function setActiveFilter(nodeId) {
+  if (!nodeId || nodeId === 'kernel') { clearActiveFilter(); return; }
+  state.activeNodeFilter = nodeId;
+  const badge = document.getElementById('topo-filter-badge');
+  const btn = document.getElementById('btn-clear-filter');
+  badge.textContent = 'Filtro: ' + nodeId;
+  badge.hidden = false;
+  btn.hidden = false;
+  document.getElementById('canvas-ticker').textContent = `Filtrado por "${nodeId}"`;
+  renderTopology();
+  renderEventStream();
+  const logSearch = document.getElementById('log-search');
+  if (logSearch) { logSearch.value = nodeId; if (window.applyLogFilters) window.applyLogFilters(); }
+}
+
+function clearActiveFilter() {
+  state.activeNodeFilter = null;
+  document.getElementById('topo-filter-badge').hidden = true;
+  document.getElementById('btn-clear-filter').hidden = true;
+  document.getElementById('canvas-ticker').textContent = state.snapshot.lastActivity || 'Aguardando eventos do kernel...';
+  renderTopology();
+  renderEventStream();
+  const logSearch = document.getElementById('log-search');
+  if (logSearch) { logSearch.value = ''; if (window.applyLogFilters) window.applyLogFilters(); }
+}
+
+document.getElementById('btn-clear-filter').addEventListener('click', clearActiveFilter);
+document.getElementById('stream-search').addEventListener('input', () => renderEventStream());
+
+// ── Event Stream & Capabilities / Plugins Tables ──
+function onEventLog(e) {
+  if (!e) return;
+  state.events.unshift(e);
+  if (state.events.length > 150) state.events.pop();
+  renderEventStream();
+}
+
+function renderEventStream() {
+  const list = document.getElementById('stream-list');
+  if (!list) return;
+  const search = (document.getElementById('stream-search')?.value || '').toLowerCase();
+  const nodeF = state.activeNodeFilter;
+
+  const filtered = state.events.filter(e => {
+    if (nodeF && e.source !== nodeF && !(e.payload || '').includes(nodeF)) return false;
+    if (search && !(e.type || '').toLowerCase().includes(search) && !(e.source || '').toLowerCase().includes(search) && !(e.payload || '').toLowerCase().includes(search)) return false;
+    return true;
+  }).slice(0, 60);
+
+  if (!filtered.length) {
+    list.innerHTML = `<div class="empty-state">${state.events.length ? 'Nenhum evento corresponde ao filtro.' : 'Aguardando eventos...'}</div>`;
+    return;
+  }
+
+  list.innerHTML = filtered.map((e, idx) => {
+    const t = new Date(e.ts || Date.now()).toTimeString().slice(0, 8);
+    const preview = (e.payload || '').replace(/\s+/g, ' ').slice(0, 80);
+    return `<button type="button" class="stream-item" data-ev-idx="${idx}">
+      <span class="mono" style="color:var(--text-subtle)">${t}</span>
+      <span class="stream-src-row">
+        <span class="badge ${badgeClass(e.type)}">${esc(e.type)}</span>
+        <span class="stream-pay">${esc(e.source || '?')}${preview ? ' · ' + esc(preview) : ''}</span>
+      </span>
+      <span class="mono" style="color:var(--text-subtle);font-size:10.5px">${e.session ? esc(e.session) : ''}</span>
+    </button>`;
+  }).join('');
+
+  list._renderedEvents = filtered;
+}
+
+document.getElementById('stream-list').addEventListener('click', ev => {
+  const btn = ev.target.closest('.stream-item');
+  if (!btn) return;
+  const list = document.getElementById('stream-list');
+  const item = list._renderedEvents?.[Number(btn.dataset.evIdx)];
+  if (!item) return;
+  openInspector({
+    title: item.type || 'Event',
+    badges: [
+      { text: 'source: ' + (item.source || '?'), cls: 'b-sys' },
+      { text: new Date(item.ts || Date.now()).toLocaleTimeString(), cls: 'b-sys' },
+      ...(item.session ? [{ text: 'session: ' + item.session, cls: 'b-chat' }] : [])
+    ],
+    payload: item.payload || ''
+  });
+});
+
+function renderCapsTable() {
+  const tbody = document.getElementById('cap-tbody');
+  if (!tbody) return;
+  const caps = Object.values(state.capabilities).sort((a, b) => (b.invocations || 0) - (a.invocations || 0));
+  if (!caps.length) {
+    tbody.innerHTML = `<tr><td colspan="5" class="empty-state">Aguardando capabilities...</td></tr>`;
+    return;
+  }
+  const now = Date.now();
+  tbody.innerHTML = caps.map(c => {
+    const ago = c.lastInvokedTs ? fmtAge(now - c.lastInvokedTs) : '—';
+    return `<tr>
+      <td data-label="Capability" class="mono" style="font-weight:600">${esc(c.name)}</td>
+      <td data-label="Provider"><span class="badge b-cap">${esc(c.provider || '?')}</span></td>
+      <td data-label="Chamadas" class="mono">${c.invocations || 0}</td>
+      <td data-label="Sessão" class="mono">${esc(c.lastSession || '—')}</td>
+      <td data-label="Ativa" class="mono">${ago}</td>
+    </tr>`;
+  }).join('');
+}
+
+function renderPluginsTable() {
+  const tbody = document.getElementById('plugin-tbody');
+  if (!tbody) return;
+  const list = Object.values(state.plugins).sort((a, b) => (b.eventCount || 0) - (a.eventCount || 0));
+  if (!list.length) {
+    tbody.innerHTML = `<tr><td colspan="5" class="empty-state">Aguardando plugins...</td></tr>`;
+    return;
+  }
+  const now = Date.now();
+  tbody.innerHTML = list.map(p => `<tr>
+    <td data-label="ID" style="font-weight:600">${esc(p.id)}</td>
+    <td data-label="Tipo"><span class="badge ${p.type === 'agent' ? 'b-agent' : p.type === 'tool' ? 'b-cap' : 'b-sys'}">${esc((p.type || 'system').toUpperCase())}</span></td>
+    <td data-label="Status" class="mono">${esc(p.status || 'registered')}</td>
+    <td data-label="Eventos" class="mono">${p.eventCount || 0}</td>
+    <td data-label="Idade" class="mono">${fmtAge(p.lastTs ? now - p.lastTs : null)}</td>
+  </tr>`).join('');
+}
+
+// ── Core State Updaters (Shared with SSE & Snapshot) ──
+window.onPluginUpdate = function (d) {
+  if (!d || !d.id) return;
+  state.plugins[d.id] = { ...state.plugins[d.id], ...d };
+  scheduleTopologyRender();
+  scheduleBentoRender();
+  renderPluginsTable();
+};
+
+window.onAgentUpdate = function (d) {
+  if (!d || !d.id) return;
+  state.agents[d.id] = { ...state.agents[d.id], ...d };
+  state.plugins[d.id] = { ...state.plugins[d.id], id: d.id, type: 'agent', status: d.status, lastTs: d.lastTs };
+  if (d.lastTool) {
+    const arr = state.recentCaps[d.id] || [];
+    state.recentCaps[d.id] = [d.lastTool, ...arr.filter(x => x !== d.lastTool)].slice(0, 3);
+  }
+  scheduleTopologyRender();
+  scheduleBentoRender();
+};
+
+window.onMissionUpdate = function (d) {
+  if (!d || !d.agentId) return;
+  state.missions[d.id] = d;
+  if (d.endTs) {
+    state.callChain.length = 0;
+    state.recentCaps[d.agentId] = [];
+    renderCallChain();
+    scheduleBentoRender();
+  }
+};
+
+window.onCapUpdate = function (d) {
+  if (!d || !d.name) return;
+  state.capabilities[d.name] = d;
+  if (d.invokedBy) {
+    const arr = state.recentCaps[d.invokedBy] || [];
+    state.recentCaps[d.invokedBy] = [d.name, ...arr.filter(x => x !== d.name)].slice(0, 3);
+    scheduleBentoRender();
+  }
+  renderCapsTable();
+};
+
+window.onEventLog = onEventLog;
 
 function applyStats(s) {
   if (s.uptime != null) {
     const sec = Math.floor(s.uptime / 1000);
-    const uptimeStr = Math.floor(sec/60)+'m '+sec%60+'s';
-    document.getElementById('uptime').textContent = uptimeStr;
-    const aUptime = document.getElementById('a-uptime');
-    if (aUptime) aUptime.textContent = uptimeStr;
+    const txt = Math.floor(sec / 60) + 'm ' + (sec % 60) + 's';
+    document.getElementById('uptime').textContent = txt;
+    const aUp = document.getElementById('a-uptime');
+    if (aUp) aUp.textContent = txt;
   }
   if (s.totalEvents != null) {
-    const evText = fmt(s.totalEvents);
-    document.getElementById('s-events').textContent = evText;
-    const aTotalEv = document.getElementById('a-total-events');
-    if (aTotalEv) aTotalEv.textContent = s.totalEvents;
+    document.getElementById('s-events').textContent = fmtNum(s.totalEvents);
+    const aTot = document.getElementById('a-total-events');
+    if (aTot) aTot.textContent = s.totalEvents;
   }
   if (s.loadedPlugins != null) document.getElementById('s-plugins').textContent = s.loadedPlugins;
   if (s.activeAgents != null) document.getElementById('s-agents').textContent = s.activeAgents;
   if (s.activeMissions != null) document.getElementById('s-missions').textContent = s.activeMissions;
   if (s.errorCount != null) {
     document.getElementById('s-errors').textContent = s.errorCount;
-    const aErrors = document.getElementById('a-errors');
-    if (aErrors) aErrors.textContent = s.errorCount;
+    const aErr = document.getElementById('a-errors');
+    if (aErr) aErr.textContent = s.errorCount;
   }
   if (s.avgLatency != null && s.avgLatency > 0) {
-    const latText = s.avgLatency+'ms';
-    document.getElementById('s-latency').textContent = latText;
-    const aLatency = document.getElementById('a-latency');
-    if (aLatency) aLatency.textContent = latText;
+    document.getElementById('s-latency').textContent = s.avgLatency + 'ms';
+    const aLat = document.getElementById('a-latency');
+    if (aLat) aLat.textContent = s.avgLatency + 'ms';
   } else {
     document.getElementById('s-latency').textContent = '—';
-    const aLatency = document.getElementById('a-latency');
-    if (aLatency) aLatency.textContent = '—';
   }
-  
-  // Render latency bar chart dynamically
-  if (s.latencySamples && s.latencySamples.length > 0) {
-    document.getElementById('chart-lat').style.display = '';
-    const noLat = document.getElementById('no-lat');
-    if (noLat) noLat.style.display = 'none';
-    
-    latChart.data.labels = s.latencySamples.map((_, i) => '#' + (i + 1));
-    latChart.data.datasets[0].data = s.latencySamples;
-    latChart.update('none');
-  } else {
-    document.getElementById('chart-lat').style.display = 'none';
-    const noLat = document.getElementById('no-lat');
-    if (noLat) noLat.style.display = '';
-  }
-
-  if (s.eventsPerSec) { epsChart.data.datasets[0].data = s.eventsPerSec; epsChart.update('none'); }
-  if (s.lastActivity) document.getElementById('canvas-ticker').textContent = s.lastActivity;
-
-  // Save stats into rawSnapshot
-  rawSnapshot.uptime = s.uptime;
-  rawSnapshot.totalEvents = s.totalEvents;
-  rawSnapshot.errorCount = s.errorCount;
-  rawSnapshot.avgLatency = s.avgLatency;
+  if (s.eventsPerSec) renderEpsChart(s.eventsPerSec);
+  if (s.latencySamples) renderLatencyChart(s.latencySamples);
+  if (s.lastActivity && !state.activeNodeFilter) document.getElementById('canvas-ticker').textContent = s.lastActivity;
+  Object.assign(state.snapshot, { uptime: s.uptime, totalEvents: s.totalEvents, errorCount: s.errorCount, avgLatency: s.avgLatency });
 }
 
 function applySnapshot(s) {
-  rawSnapshot = s; // Save complete snapshot
+  state.snapshot = s;
   applyStats(s);
-  
-  // Pre-populate visualizer nodes from snapshot plugins
-  if (s.plugins) {
-    s.plugins.forEach(p => {
-      let color = '#94a3b8'; // Default slate
-      const type = (p.type || 'system').toLowerCase();
-      if (type === 'agent' || p.id.includes('agent') || p.id === 'assistant') {
-        color = '#a78bfa'; // Purple agent glow
-      } else if (type === 'tool' || p.id.includes('tool')) {
-        color = '#22d3ee'; // Cyan tool glow
-      } else if (type === 'system' || p.id.includes('system') || p.id === 'logger' || p.id === 'blackboard' || p.id === 'supervisor' || p.id === 'PluginMgr' || p.id === 'WfGateway') {
-        color = '#6366f1'; // Indigo system core
-      }
-      ensureNode(p.id, color);
+  if (Array.isArray(s.plugins)) s.plugins.forEach(p => { state.plugins[p.id] = p; });
+  if (Array.isArray(s.agents)) s.agents.forEach(a => {
+    state.agents[a.id] = a;
+    state.plugins[a.id] = { ...state.plugins[a.id], id: a.id, type: 'agent', status: a.status, lastTs: a.lastTs };
+  });
+  if (Array.isArray(s.missions)) s.missions.forEach(m => { state.missions[m.id] = m; });
+  if (Array.isArray(s.capabilities)) s.capabilities.forEach(c => { state.capabilities[c.name] = c; });
+  if (Array.isArray(s.dags) && window.onDagUpdate) s.dags.forEach(window.onDagUpdate);
+  if (Array.isArray(s.eventLog)) state.events = [...s.eventLog].reverse().slice(0, 150);
+
+  renderTopology();
+  renderAgentsAndTools();
+  renderCapsTable();
+  renderPluginsTable();
+  renderEventStream();
+}
+
+setInterval(() => {
+  if (state.activeTab === 'main') {
+    renderAgentsAndTools();
+    renderPluginsTable();
+    renderCapsTable();
+  }
+}, 5000);
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Wave 4 — Connected DAGs, Waterfall Traces, Logs, Blackboard & Diagnostics
+// ═══════════════════════════════════════════════════════════════════════════
+
+// ── Connected Workflow DAGs ──
+function renderDagGraphSvg(tasks) {
+  if (!Array.isArray(tasks) || !tasks.length) {
+    return `<div class="mono" style="color:var(--text-subtle);font-size:11px">Sem tasks declaradas</div>`;
+  }
+  const byId = new Map();
+  tasks.forEach(t => byId.set(t.id || '?', t));
+
+  const layerMemo = new Map();
+  function getLayer(id, visiting = new Set()) {
+    if (layerMemo.has(id)) return layerMemo.get(id);
+    if (visiting.has(id)) return 0;
+    visiting.add(id);
+    const t = byId.get(id);
+    const deps = Array.isArray(t?.dependsOn) ? t.dependsOn : [];
+    const l = deps.length ? Math.max(...deps.map(d => getLayer(d, visiting) + 1)) : 0;
+    visiting.delete(id);
+    layerMemo.set(id, l);
+    return l;
+  }
+
+  const cols = [];
+  tasks.forEach(t => {
+    const l = getLayer(t.id || '?');
+    if (!cols[l]) cols[l] = [];
+    cols[l].push(t);
+  });
+
+  const colW = 190, boxW = 152, boxH = 48, rowGap = 62, padX = 14, padY = 12;
+  const maxRows = Math.max(...cols.map(c => (c ? c.length : 0)), 1);
+  const svgW = Math.max(320, cols.length * colW + padX * 2 - (colW - boxW));
+  const svgH = Math.max(boxH + padY * 2, maxRows * rowGap + padY);
+  const pos = new Map();
+
+  cols.forEach((col, cIdx) => {
+    if (!col) return;
+    const colH = col.length * rowGap;
+    const startY = Math.round((svgH - colH + (rowGap - boxH)) / 2);
+    col.forEach((t, rIdx) => {
+      pos.set(t.id || '?', {
+        x: padX + cIdx * colW,
+        y: startY + rIdx * rowGap,
+        t
+      });
     });
-  }
+  });
 
-  if (s.plugins) {
-    s.plugins.forEach(p => {
-      const agentCard = s.agents ? s.agents.find(a => a.id === p.id) : null;
-      const merged = { ...p, ...agentCard };
-      updatePluginLane(merged);
-      updatePlugin(p);
+  const edges = [];
+  pos.forEach((dst, id) => {
+    const deps = Array.isArray(dst.t.dependsOn) ? dst.t.dependsOn : [];
+    deps.forEach(depId => {
+      const src = pos.get(depId);
+      if (!src) return;
+      const sx = src.x + boxW, sy = src.y + boxH / 2;
+      const tx = dst.x, ty = dst.y + boxH / 2;
+      const dx = Math.max(20, (tx - sx) * 0.5);
+      edges.push(`<path d="M ${sx} ${sy} C ${sx + dx} ${sy}, ${tx - dx} ${ty}, ${tx} ${ty}" fill="none" stroke="var(--border-strong)" stroke-width="1.5"/>`);
     });
-  }
-  if (s.missions) s.missions.forEach(updateMission);
-  if (s.dags && s.dags.length > 0) {
-    document.getElementById('workflow-section').style.display = '';
-    s.dags.forEach(updateDag);
-  }
-  if (s.capabilities) s.capabilities.forEach(updateCap);
-  if (s.eventLog) {
-    const tbody = document.getElementById('event-tbody');
-    tbody.innerHTML = '';
-    [...s.eventLog].reverse().forEach(prependEvent);
-  }
-  
-  // Sweep immediately after snapshot application to hide inactive plugins and prevent layout flash
-  sweepInactivePlugins();
+  });
+
+  const nodes = Array.from(pos.values()).map(({ x, y, t }) => {
+    const st = (t.state || 'PENDING').toUpperCase();
+    const tone = st === 'DONE' ? 'var(--ok)' : st === 'RUNNING' ? 'var(--accent)' : st === 'FAILED' || st === 'ERROR' ? 'var(--err)' : 'var(--border-strong)';
+    const cap = t.capability || t.id || '?';
+    const shortCap = cap.length > 20 ? cap.slice(0, 18) + '…' : cap;
+    const shortId = String(t.id || '?').slice(0, 14);
+    return `<g>
+      <rect x="${x}" y="${y}" width="${boxW}" height="${boxH}" rx="7" fill="var(--surf)" stroke="${tone}" stroke-width="1.5"/>
+      <text x="${x + 10}" y="${y + 17}" font-size="11" font-weight="700" fill="var(--text)" font-family="var(--font-mono)">${esc(shortId)}</text>
+      <text x="${x + boxW - 10}" y="${y + 17}" text-anchor="end" font-size="9.5" font-weight="700" fill="${tone}" font-family="var(--font-mono)">${esc(st)}</text>
+      <text x="${x + 10}" y="${y + 34}" font-size="10.5" fill="var(--text-muted)" font-family="var(--font-sans)">${esc(shortCap)}</text>
+    </g>`;
+  });
+
+  return `<div class="dag-graph-scroll"><svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="Grafo de tarefas do workflow">${edges.join('')}${nodes.join('')}</svg></div>`;
 }
 
-function fmt(n) { return n > 9999 ? (n/1000).toFixed(1)+'k' : n; }
+window.onDagUpdate = function (d) {
+  if (!d || !d.workflowId) return;
+  state.dags[d.workflowId] = d;
+  renderDags();
+};
 
-// ── Agent swimlanes ────────────────────────────────────────────────────────
-// ── Call Chain and Plugin lanes ────────────────────────────────────────────
-const activeCallChain = []; // [{ id, type, label, ts }]
-const pluginLanes = {};
-const pluginRecentCaps = {}; // pluginId -> [{name, ts}]
-const pluginCache = {};
-
-function cleanLabel(l) {
-  if (!l) return '';
-  const match = l.match(/\(([^)]+)\)/);
-  if (match) return match[1];
-  return l;
-}
-
-function addToCallChain(id, label) {
-  if (!id || id === 'kernel' || id === 'dev-client' || id === 'health-check') return;
-  const cl = cleanLabel(label);
-  
-  const cached = pluginCache[id];
-  const type = cached ? cached.type : (id.includes('agent') || id === 'assistant') ? 'agent' : id.includes('tool') ? 'tool' : 'system';
-  
-  const last = activeCallChain[activeCallChain.length - 1];
-  if (last && last.id === id) {
-    last.ts = Date.now();
-    if (cl) last.label = cl;
-  } else {
-    activeCallChain.push({ id, type, label: cl || '', ts: Date.now() });
-    if (activeCallChain.length > 8) activeCallChain.shift();
-  }
-  renderCallChain();
-}
-
-function renderCallChain() {
-  const container = document.getElementById('call-chain-nodes');
-  if (!container) return;
-  if (activeCallChain.length === 0) {
-    container.innerHTML = `<span class='empty-msg'>Waiting for call sequence... Send a prompt!</span>`;
+function renderDags() {
+  const section = document.getElementById('workflow-section');
+  const container = document.getElementById('dag-container');
+  const list = Object.values(state.dags).sort((a, b) => (b.startTs || 0) - (a.startTs || 0));
+  if (!list.length) {
+    section.hidden = true;
+    container.innerHTML = '';
     return;
   }
-  
-  container.innerHTML = activeCallChain.map((node, idx) => {
-    const isLast = idx === activeCallChain.length - 1;
-    const typeLabel = (node.type || 'system').toLowerCase();
-    
-    const nodeHtml = `<div class='chain-node node-${typeLabel} ${isLast ? 'chain-node-active' : ''}' onclick="setActiveFilter('${esc(node.id)}')" title="Click to filter logs for this node">
-      <span class='cn-id'>${esc(node.id)}</span>
-      ${node.label ? `<span class='cn-label'>${esc(node.label.length > 20 ? node.label.substring(0,18)+'…' : node.label)}</span>` : ''}
+  section.hidden = false;
+  container.innerHTML = list.map(d => {
+    const st = d.status || 'RUNNING';
+    const badgeCls = st === 'DONE' ? 'b-ok' : st === 'ERROR' ? 'b-err' : st === 'CANCELLED' ? 'b-sys' : 'b-wf';
+    const dur = d.startTs ? (((d.endTs || Date.now()) - d.startTs) + 'ms') : '—';
+    return `<div class="dag-card">
+      <div class="dag-head">
+        <span class="mono" style="font-weight:700">${esc(d.workflowId)}</span>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="mono" style="color:var(--text-muted);font-size:11px">${dur}</span>
+          <span class="badge ${badgeCls}">${esc(st)}</span>
+        </div>
+      </div>
+      ${renderDagGraphSvg(d.tasks || [])}
     </div>`;
-    
-    if (idx < activeCallChain.length - 1) {
-      return nodeHtml + `<div class='chain-arrow'>➔</div>`;
-    }
-    return nodeHtml;
   }).join('');
 }
 
-function updatePluginLane(d) {
-  if (!d || !d.id) return;
-  
-  pluginCache[d.id] = { ...pluginCache[d.id], ...d };
-  const merged = pluginCache[d.id];
-  const type = (merged.type || 'system').toLowerCase();
-  
-  const wrap = document.getElementById('swimlane-wrap');
-  let lane = pluginLanes[merged.id];
-  if (!lane) {
-    const em = wrap.querySelector('.empty-msg');
-    if (em) em.remove();
-    
-    lane = document.createElement('div');
-    lane.className = 'swimlane';
-    lane.dataset.id = merged.id;
-    lane.innerHTML =
-      `<div class='sw-top-row'>` +
-        `<span class='sw-dot sw-idle'></span>` +
-        `<span class='pc-type pc-${esc(type)}'>${esc(type.toUpperCase())}</span>` +
-        `<button class='sw-trace-btn' onclick="goTrace('${esc(merged.id)}')">🔍</button>` +
-      `</div>` +
-      `<div class='sw-name'>${esc(merged.id)}</div>` +
-      `<div class='sw-model'></div>` +
-      `<div class='sw-chips'></div>` +
-      `<div class='sw-footer'>` +
-        `<span class='sw-tc'></span>` +
-      `</div>`;
-    wrap.appendChild(lane);
-    pluginLanes[merged.id] = lane;
-    pluginRecentCaps[merged.id] = [];
-  }
-  
-  const st = merged.status || 'registered';
-  const isRunning = st === 'BUSY' || st === 'running' || st === 'PLANNING' || st === 'TASKING' || st === 'DISPATCHING' || st === 'DELEGATING' || st === 'EVALUATING';
-  const isSpawning = st === 'SPAWNING';
-  
-  lane.className = 'swimlane' + (isSpawning ? ' sw-spawning' : isRunning ? ' sw-running' : '');
-  const dot = lane.querySelector('.sw-dot');
-  
-  dot.className = 'sw-dot ' + (isSpawning ? 'sw-spawning' : isRunning ? 'sw-running' : 'sw-idle');
-  if (isRunning) {
-    dot.style.background = type === 'agent' ? 'var(--purple)' : type === 'tool' ? 'var(--cyan)' : 'var(--accent)';
-  } else {
-    dot.style.background = '';
-  }
-  
-  if (merged.model) {
-    lane.querySelector('.sw-model').textContent = merged.model;
-  } else {
-    lane.querySelector('.sw-model').textContent = '';
-  }
-  
-  const tc = merged.toolCalls || merged.eventCount || 0;
-  lane.querySelector('.sw-tc').textContent = tc > 0 ? tc + (type === 'agent' ? ' calls' : ' evs') : '0 calls';
-  
-  if (merged.lastTool) {
-    pushPluginCap(merged.id, merged.lastTool);
-  }
-  
-  lane.dataset.lastTs = merged.lastTs || Date.now();
-  sortSwimlanes();
+// ── Traces Waterfall ──
+function refreshTrace() {
+  fetch('/api/trace')
+    .then(r => r.json())
+    .then(arr => {
+      if (Array.isArray(arr)) {
+        arr.forEach(t => { state.traces[t.traceId] = t; });
+        const tc = document.getElementById('tc-traces');
+        if (tc) tc.textContent = Object.keys(state.traces).length;
+        renderTraceList();
+        if (!state.selectedTraceId && arr.length) selectTrace(arr[0].traceId);
+      }
+    }).catch(() => {});
 }
 
-function pushPluginCap(id, capName) {
-  if (!pluginRecentCaps[id]) pluginRecentCaps[id] = [];
-  const arr = pluginRecentCaps[id];
-  const idx = arr.findIndex(c => c.name === capName);
-  if (idx >= 0) arr.splice(idx, 1);
-  arr.unshift({name: capName, ts: Date.now()});
-  if (arr.length > 2) arr.pop(); // keep maximum of 2 compact chips
-  refreshPluginChips(id);
-}
+function renderTraceList() {
+  const filter = (document.getElementById('trace-filter')?.value || '').toLowerCase();
+  const listEl = document.getElementById('trace-list');
+  if (!listEl) return;
 
-function refreshPluginChips(id) {
-  const lane = pluginLanes[id];
-  if (!lane) return;
-  const chipsEl = lane.querySelector('.sw-chips');
-  const arr = pluginRecentCaps[id] || [];
-  chipsEl.innerHTML = arr.map((c, i) =>
-    `<span class='sw-chip ${i===0?'sw-chip-new':'sw-chip-old'}' title='${esc(c.name)}'>${esc(c.name.length>10?c.name.substring(0,10)+'…':c.name)}</span>`
-  ).join('');
-}
+  const entries = Object.values(state.traces)
+    .filter(t => !filter || (t.traceId || '').toLowerCase().includes(filter))
+    .sort((a, b) => (b.lastTs || 0) - (a.lastTs || 0))
+    .slice(0, 40);
 
-function sortSwimlanes() {
-  const wrap = document.getElementById('swimlane-wrap');
-  const lanes = Array.from(wrap.querySelectorAll('.swimlane'));
-  lanes.sort((a, b) => {
-    const aTs = parseInt(a.dataset.lastTs || 0);
-    const bTs = parseInt(b.dataset.lastTs || 0);
-    return aTs - bTs; // ASCENDING: oldest (first active) first!
-  });
-  lanes.forEach(lane => wrap.appendChild(lane));
-}
-
-function goTrace(pluginId) {
-  switchTab('trace');
-  document.getElementById('trace-filter').value = pluginId;
-  applyTraceFilter();
-}
-
-// ── Missions (absorbed into swimlane) ──────────────────────────────────────
-const missionMap = {};
-function updateMission(d) {
-  if (!d.agentId) return;
-  missionMap[d.id] = d;
-  if (d.endTs) {
-    // Clear call chain when mission ends!
-    activeCallChain.length = 0;
-    renderCallChain();
-    
-    // Clear chips when mission ends
-    if (pluginRecentCaps[d.agentId]) pluginRecentCaps[d.agentId] = [];
-    refreshPluginChips(d.agentId);
-    
-    const lane = pluginLanes[d.agentId];
-    if (lane) lane.querySelector('.sw-tc').textContent = '0 calls';
-  }
-}
-
-// ── Workflow DAGs ──────────────────────────────────────────────────────────
-const dagMap = {};
-function updateDag(d) {
-  const container = document.getElementById('dag-container');
-  const section = document.getElementById('workflow-section');
-  const em = container.querySelector('.empty-msg');
-  
-  if (d.status === 'DONE' || d.status === 'ERROR') {
-    const card = dagMap[d.workflowId];
-    if (card) {
-      setTimeout(() => {
-        card.remove();
-        delete dagMap[d.workflowId];
-        if (!container.children.length || container.querySelectorAll('.dag-card').length === 0) {
-          container.innerHTML = "<div class='empty-msg'>No active workflows</div>";
-          section.style.display = 'none'; // Hide section when no active workflows
-        }
-      }, 3000);
-    }
+  if (!entries.length) {
+    listEl.innerHTML = `<div class="empty-state">Nenhum trace encontrado.</div>`;
     return;
   }
-  
-  // Show section when active workflow triggers
-  section.style.display = '';
-  if (em) em.remove();
-  let card = dagMap[d.workflowId];
-  if (!card) {
-    card = document.createElement('div');
-    card.className = 'dag-card';
-    container.appendChild(card);
-    dagMap[d.workflowId] = card;
-  }
-  const stColor = d.status==='ERROR'?'var(--red)':d.status==='DONE'?'var(--green)':'var(--cyan)';
-  let tasksHtml = '';
-  if (d.tasks && d.tasks.length) {
-    d.tasks.forEach(t => {
-      const cap = t.capability || t.id || '?';
-      const st  = t.state || 'PENDING';
-      tasksHtml += `<div class='dag-task dt-${esc(st)}'>
-        <div class='dt-id'>${esc(t.id||'?')}</div>
-        <div class='dt-cap' title='${esc(cap)}'>${esc(cap.length>18?cap.substring(0,18)+'…':cap)}</div>
-        <div class='dt-st'>${esc(st)}</div></div>`;
-    });
-  }
-  card.innerHTML = `<div class='dag-header'>
-    <span class='dag-wfid'>${esc((d.workflowId||'').substring(0,12))}</span>
-    <span class='dag-status' style='color:${stColor};border:1px solid ${stColor}40;background:${stColor}10'>${esc(d.status||'RUNNING')}</span>
-  </div><div class='dag-tasks'>${tasksHtml}</div>`;
+
+  listEl.innerHTML = entries.map(t => {
+    const dur = t.firstTs != null && t.lastTs != null ? (t.lastTs - t.firstTs) + 'ms' : '—';
+    const time = t.firstTs ? new Date(t.firstTs).toTimeString().slice(0, 8) : '';
+    const sel = state.selectedTraceId === t.traceId ? ' is-selected' : '';
+    return `<button type="button" class="trace-item${sel}" data-tid="${esc(t.traceId)}">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
+        <span class="mono" style="font-weight:700">${esc((t.traceId || '').slice(0, 18))}</span>
+        <span class="badge b-sys">${t.spanCount || 0} spans</span>
+      </div>
+      <div class="mono" style="font-size:11px;color:var(--text-muted)">Duração: ${dur} · ${time}</div>
+    </button>`;
+  }).join('');
 }
 
-// ── Capabilities table ─────────────────────────────────────────────────────
-const capMap = {};
-const capabilitiesRegistry = {};
+function selectTrace(traceId) {
+  state.selectedTraceId = traceId;
+  renderTraceList();
+  const titleEl = document.getElementById('waterfall-title');
+  const metaEl = document.getElementById('waterfall-meta');
+  const bodyEl = document.getElementById('waterfall-body');
+  if (titleEl) titleEl.textContent = 'Waterfall · ' + traceId.slice(0, 20);
+  if (bodyEl) bodyEl.innerHTML = `<div class="empty-state">Carregando spans...</div>`;
 
-function updateCap(d) {
-  capabilitiesRegistry[d.name] = d;
-  // Push capability chip to agent swimlane if invoked by an agent
-  if (d.invokedBy && d.name) pushPluginCap(d.invokedBy, d.name);
+  fetch('/api/trace/' + encodeURIComponent(traceId))
+    .then(r => r.json())
+    .then(spans => {
+      if (!Array.isArray(spans) || !spans.length) {
+        if (bodyEl) bodyEl.innerHTML = `<div class="empty-state">Trace sem spans registrados.</div>`;
+        return;
+      }
+      const firstTs = spans[0].ts || 0;
+      const lastTs = spans[spans.length - 1].ts || firstTs;
+      const total = Math.max(1, lastTs - firstTs);
+      if (metaEl) metaEl.textContent = `${spans.length} spans · ${lastTs - firstTs}ms totais`;
 
-  const tbody = document.getElementById('cap-tbody');
-  const em = tbody.querySelector('.empty-msg');
-  let row = capMap[d.name];
-  if (!row) {
-    if (em) em.closest('tr').remove();
-    row = tbody.insertRow();
-    capMap[d.name] = row;
-  }
-  const inv   = d.invocations || 0;
-  const hot   = d.lastInvokedTs && (Date.now() - d.lastInvokedTs) < 5000;
-  const ago   = d.lastInvokedTs ? fmtAge(Date.now() - d.lastInvokedTs) : '—';
-  const sess  = d.lastSession || '—';
-  const dotCls = hot ? 'cap-dot hot' : 'cap-dot';
-  row.innerHTML =
-    `<td><span class='${dotCls}'></span></td>` +
-    `<td class='cap-name-cell'>${esc(d.name)}</td>` +
-    `<td class='cap-provider-cell'>${esc(d.provider||'?')}</td>` +
-    `<td class='cap-count-cell'>${inv}</td>` +
-    `<td class='cap-session-cell'>${esc(sess)}</td>` +
-    `<td class='mono'>${ago}</td>`;
-  if (hot) row.style.background = 'rgba(34,211,238,.04)';
-  else row.style.background = '';
+      bodyEl.innerHTML = spans.map((s, i) => {
+        const offset = Math.max(0, (s.ts || firstTs) - firstTs);
+        const nextTs = i < spans.length - 1 ? (spans[i + 1].ts || s.ts) : lastTs;
+        const spanDur = Math.max(1, nextTs - (s.ts || firstTs));
+        const leftPct = Math.min(96, (offset / total) * 100);
+        const widthPct = Math.max(2.5, Math.min(100 - leftPct, (spanDur / total) * 100));
+        const colorVar = s.type?.includes('error') ? 'var(--err)'
+          : s.type?.startsWith('capability') ? 'var(--tool)'
+          : s.type?.startsWith('agent') ? 'var(--agent)'
+          : s.type?.startsWith('workflow') ? 'var(--warn)' : 'var(--accent)';
+
+        return `<button type="button" class="wf-row" data-span-idx="${i}">
+          <span><span class="badge ${badgeClass(s.type)}">${esc(s.type)}</span></span>
+          <span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-muted)">${esc(s.source || '?')}</span>
+          <span class="wf-track" aria-hidden="true">
+            <span class="wf-bar" style="left:${leftPct.toFixed(1)}%;width:${widthPct.toFixed(1)}%;background:${colorVar}"></span>
+          </span>
+          <span class="mono" style="text-align:right;color:var(--text-muted)">+${offset}ms</span>
+        </button>`;
+      }).join('');
+
+      bodyEl._spans = spans;
+      bodyEl._firstTs = firstTs;
+    }).catch(() => {});
 }
 
-// ── Plugin table ───────────────────────────────────────────────────────────
-const pluginMap  = {};
-const pluginData = {};
-function updatePlugin(d) {
-  pluginData[d.id] = d;
-  const tbody = document.getElementById('plugin-tbody');
-  const em = tbody.querySelector('.empty-msg');
-  let row = pluginMap[d.id];
-  if (!row) {
-    if (em) em.closest('tr').remove();
-    row = tbody.insertRow();
-    pluginMap[d.id] = row;
-  }
-  renderPluginRow(row, d);
-}
-function renderPluginRow(row, d) {
-  const age   = d.lastTs ? Date.now() - d.lastTs : null;
-  const isAct = age != null && age < 8000;
-  const dotCls = isAct ? 'pc-status-dot pc-active-dot'
-               : d.status === 'ready' ? 'pc-status-dot pc-ready-dot'
-               : 'pc-status-dot pc-idle-dot';
-  const typeLabel = (d.type || 'system').toLowerCase();
-  const evCount = d.eventCount || 0;
-  const ago = age == null ? '—' : fmtAge(age);
-  row.innerHTML =
-    `<td><span class='${dotCls}'></span></td>` +
-    `<td style='font-weight:600'>${esc(d.id)}</td>` +
-    `<td><span class='pc-type pc-${esc(typeLabel)}'>${typeLabel.toUpperCase()}</span></td>` +
-    `<td class='mono'>${esc(d.status||'registered')}</td>` +
-    `<td><span class='badge ${badgeClass(d.lastEvent||'')}'>${esc(d.lastEvent||'—')}</span></td>` +
-    `<td class='mono' style='text-align:right'>${evCount}</td>` +
-    `<td class='mono'>${ago}</td>`;
-}
-
-// Refresh plugin ages every 5s
-setInterval(() => {
-  Object.entries(pluginData).forEach(([id, d]) => {
-    const row = pluginMap[id];
-    if (row) renderPluginRow(row, d);
-  });
-}, 5000);
-
-function fmtAge(ms) {
-  if (ms < 5000)  return 'just now';
-  if (ms < 60000) return Math.floor(ms/1000)+'s ago';
-  return Math.floor(ms/60000)+'m ago';
-}
-
-// ── Event log ──────────────────────────────────────────────────────────────
-const bufferedEventsForAnalytics = [];
-
-function badgeClass(type) {
-  if (!type) return 'b-sys';
-  if (type.startsWith('chat.')) return 'b-chat';
-  if (type.startsWith('capability.')||type.startsWith('tool.')) return 'b-cap';
-  if (type.startsWith('agent.')) return 'b-agent';
-  if (type.startsWith('workflow.')) return 'b-wf';
-  if (type.startsWith('blackboard.')) return 'b-bb';
-  if (type.includes('error')||type.includes('Error')) return 'b-err';
-  if (type.includes('result')) return 'b-ok';
-  return 'b-sys';
-}
-function prependEvent(e) {
-  bufferedEventsForAnalytics.push(e);
-  if (bufferedEventsForAnalytics.length > 200) bufferedEventsForAnalytics.shift();
-
-  const tbody = document.getElementById('event-tbody');
-  const t = new Date(e.ts||Date.now()).toTimeString().substring(0,8);
-  const tr = document.createElement('tr');
-  tr.innerHTML = `<td class='mono'>${t}</td>
-    <td><span class='badge ${badgeClass(e.type)}'>${esc(e.type)}</span></td>
-    <td class='mono'>${esc(e.source||'')}</td>
-    <td class='mono'>${esc(e.session||'')}</td>
-    <td class='pay'>${esc(e.payload||'')}</td>`;
-  tbody.insertBefore(tr, tbody.firstChild);
-  while (tbody.children.length > 80) tbody.removeChild(tbody.lastChild);
-}
-
-// ── Canvas event flow ──────────────────────────────────────────────────────
-const canvas = document.getElementById('event-canvas');
-const ctx = canvas.getContext('2d');
-const particles = [];
-const nodes = {};
-const explosions = [];
-let kernelX = 0, kernelY = 0;
-
-// Dynamic state variables
-let animSpeed = 1.0;
-let isAnimPaused = false;
-let hoveredNodeId = null;
-let activeNodeFilter = null; // clicked node filters log & logs
-
-// Hover detection setup
-canvas.addEventListener('mousemove', e => {
-  const rect = canvas.getBoundingClientRect();
-  const mx = e.clientX - rect.left;
-  const my = e.clientY - rect.top;
-  
-  // Find node under cursor
-  let found = null;
-  Object.entries(nodes).forEach(([id, n]) => {
-    const dist = Math.hypot(n.x - mx, n.y - my);
-    if (dist <= 16) found = id; // hover radius
-  });
-  
-  // Check kernel
-  if (!found) {
-    const dist = Math.hypot(kernelX - mx, kernelY - my);
-    if (dist <= 24) found = 'kernel';
-  }
-  
-  hoveredNodeId = found;
-  canvas.style.cursor = found ? 'pointer' : 'default';
+document.getElementById('trace-list').addEventListener('click', e => {
+  const btn = e.target.closest('.trace-item');
+  if (btn && btn.dataset.tid) selectTrace(btn.dataset.tid);
 });
 
-// Click detection setup to filter logs dynamically
-canvas.addEventListener('click', e => {
-  const rect = canvas.getBoundingClientRect();
-  const mx = e.clientX - rect.left;
-  const my = e.clientY - rect.top;
-  
-  let clickedId = null;
-  Object.entries(nodes).forEach(([id, n]) => {
-    const dist = Math.hypot(n.x - mx, n.y - my);
-    if (dist <= 16) clickedId = id;
+document.getElementById('waterfall-body').addEventListener('click', e => {
+  const row = e.target.closest('.wf-row');
+  const bodyEl = document.getElementById('waterfall-body');
+  if (!row || !bodyEl?._spans) return;
+  const s = bodyEl._spans[Number(row.dataset.spanIdx)];
+  if (!s) return;
+  const offset = (s.ts || 0) - (bodyEl._firstTs || 0);
+  openInspector({
+    title: s.type || 'Span',
+    badges: [
+      { text: 'source: ' + (s.source || '?'), cls: 'b-sys' },
+      { text: '+' + offset + 'ms', cls: 'b-wf' },
+      { text: 'spanId: ' + (s.spanId || '—'), cls: 'b-sys' }
+    ],
+    payload: s.payload || s
   });
-  
-  if (!clickedId) {
-    const dist = Math.hypot(kernelX - mx, kernelY - my);
-    if (dist <= 24) clickedId = 'kernel';
-  }
-  
-  if (clickedId) {
-    if (clickedId === 'kernel') {
-      clearActiveFilter();
-    } else {
-      setActiveFilter(clickedId);
-    }
-  }
 });
 
-function setActiveFilter(nodeId) {
-  activeNodeFilter = nodeId;
-  document.getElementById('canvas-ticker').innerHTML = `Filtered by: <span class='badge b-agent' style='margin-left:5px'>${esc(nodeId)}</span> <button onclick='clearActiveFilter()' style='background:transparent;border:none;color:var(--red);font-weight:bold;margin-left:8px;cursor:pointer;font-size:0.75rem'>✕ Clear Filter</button>`;
-  
-  // Apply filter to event logs table
-  const tbody = document.getElementById('event-tbody');
-  Array.from(tbody.children).forEach(row => {
-    const sourceCol = row.children[2]?.textContent || '';
-    const payloadCol = row.children[4]?.textContent || '';
-    if (sourceCol === nodeId || payloadCol.includes(nodeId)) {
-      row.style.display = '';
-    } else {
-      row.style.display = 'none';
-    }
-  });
-  
-  // Apply filter to logs in logs tab
-  const logSearch = document.getElementById('log-search');
-  if (logSearch) {
-    logSearch.value = nodeId;
-    applyLogFilters();
-  }
-  
-  // Flash active node
-  if (nodes[nodeId]) {
-    nodes[nodeId].flashAmount = 1.0;
-  }
-}
+document.getElementById('trace-filter').addEventListener('input', () => renderTraceList());
+document.getElementById('btn-trace-refresh').addEventListener('click', refreshTrace);
+document.getElementById('btn-trace-clear').addEventListener('click', () => {
+  document.getElementById('trace-filter').value = '';
+  renderTraceList();
+});
 
-function clearActiveFilter() {
-  activeNodeFilter = null;
-  document.getElementById('canvas-ticker').textContent = 'Waiting for events...';
-  
-  // Show all rows
-  const tbody = document.getElementById('event-tbody');
-  Array.from(tbody.children).forEach(row => {
-    row.style.display = '';
-  });
-  
-  const logSearch = document.getElementById('log-search');
-  if (logSearch) {
-    logSearch.value = '';
-    applyLogFilters();
-  }
-}
-
-function toggleAnimation() {
-  isAnimPaused = !isAnimPaused;
-  const btn = document.getElementById('btn-play-pause');
-  btn.textContent = isAnimPaused ? '▶' : '⏸';
-  btn.classList.toggle('paused', isAnimPaused);
-}
-
-function setAnimSpeed(s) {
-  animSpeed = s;
-  ['05', '1', '2'].forEach(sp => {
-    const btn = document.getElementById('btn-speed-' + sp);
-    if (btn) btn.classList.toggle('active', parseFloat(btn.textContent) === s || (s === 0.5 && sp === '05'));
-  });
-}
-
-function clearCanvasNodes() {
-  Object.keys(nodes).forEach(id => {
-    delete nodes[id];
-  });
-  layoutNodes();
-  clearActiveFilter();
-}
-
-function resizeCanvas() {
-  canvas.width = canvas.offsetWidth;
-  canvas.height = canvas.offsetHeight;
-  kernelX = canvas.width / 2;
-  kernelY = canvas.height / 2;
-  layoutNodes();
-}
-
-function layoutNodes() {
-  const ids = Object.keys(nodes);
-  if (!ids.length) return;
-  const r = Math.min(kernelX, kernelY) * 0.70;
-  ids.forEach((id, i) => {
-    const angle = (i / ids.length) * Math.PI * 2 - Math.PI / 2;
-    nodes[id].x = kernelX + Math.cos(angle) * r;
-    nodes[id].y = kernelY + Math.sin(angle) * r;
-  });
-}
-
-function ensureNode(id, color) {
-  if (!nodes[id]) {
-    nodes[id] = { 
-      x: kernelX, 
-      y: kernelY, 
-      color: color || '#374151', 
-      label: id.length > 12 ? id.substring(0,10) + '…' : id,
-      fullName: id,
-      flashAmount: 0.0
-    };
-    layoutNodes();
-  } else if (color) {
-    nodes[id].color = color;
-  }
-}
-
-function spawnExplosion(x, y, color) {
-  const count = 12 + Math.floor(Math.random() * 8);
-  for (let i = 0; i < count; i++) {
-    const angle = Math.random() * Math.PI * 2;
-    const speed = 0.5 + Math.random() * 2.0;
-    explosions.push({
-      x: x,
-      y: y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      color: color,
-      life: 1.0,
-      decay: 0.025 + Math.random() * 0.035,
-      size: 1.0 + Math.random() * 2.5
-    });
-  }
-}
-
-function spawnParticle(srcId, dstId, color, label) {
-  if (canvas.width < 100) return; // skip if canvas not visible
-  
-  let c = color || '#38bdf8';
-  
-  ensureNode(srcId, c);
-  ensureNode(dstId, '#94a3b8');
-  
-  const src = srcId === 'kernel' ? {x:kernelX,y:kernelY} : nodes[srcId];
-  const dst = dstId === 'kernel' ? {x:kernelX,y:kernelY} : nodes[dstId];
-  if (!src || !dst) return;
-  
-  if (nodes[srcId]) nodes[srcId].flashAmount = 1.0;
-  if (nodes[dstId]) nodes[dstId].flashAmount = 1.0;
-  
-  particles.push({ 
-    sx: src.x, sy: src.y, 
-    kx: kernelX, ky: kernelY, 
-    dx: dst.x, dy: dst.y,
-    srcId, dstId,
-    color: c, 
-    label: label || '', 
-    phase: 1, 
-    progress: 0, 
-    speed: 0.022 + Math.random() * 0.012,
-    history: [],
-    x: src.x, y: src.y
-  });
-  
-  if (particles.length > 50) particles.splice(0, particles.length - 50);
-  
-  // Add active plugins to call chain visualizer
-  addToCallChain(srcId, label);
-  addToCallChain(dstId, label);
-  
-  if (!activeNodeFilter) {
-    document.getElementById('canvas-ticker').textContent = label || '';
-  }
-}
-
-// Cubic easing for snappy, organic physics motion
-function easeInOutCubic(t) {
-  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-}
-
-function drawCanvas() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  if (!canvas.width) { requestAnimationFrame(drawCanvas); return; }
-
-  const now = Date.now() / 1000;
-  const dashOffset = (Date.now() / 100) % 20;
-
-  // 1. Glowing fiber-optic communication channels (Ambient UDS lines)
-  Object.values(nodes).forEach(n => {
-    ctx.beginPath();
-    ctx.moveTo(kernelX, kernelY);
-    ctx.lineTo(n.x, n.y);
-    
-    // Line ambient shadow glow
-    ctx.strokeStyle = 'rgba(99, 102, 241, 0.08)';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    
-    // Fiber core pulsing dash
-    ctx.strokeStyle = activeNodeFilter === n.fullName 
-      ? 'rgba(34, 211, 238, 0.45)' 
-      : 'rgba(99, 102, 241, 0.22)';
-    ctx.lineWidth = 1.2;
-    ctx.setLineDash([4, 8]);
-    ctx.lineDashOffset = -dashOffset;
-    ctx.stroke();
-    ctx.setLineDash([]); 
-  });
-
-  // 2. Kernel Neural Fusion Core
-  const corePulse = 1 + Math.sin(now * 6) * 0.05;
-  
-  // Outer reactor energy ring 1 (Rotates counter-clockwise)
-  ctx.beginPath();
-  ctx.arc(kernelX, kernelY, 32 * corePulse, -now * 0.8, -now * 0.8 + Math.PI * 1.4);
-  ctx.strokeStyle = 'rgba(167, 139, 250, 0.25)'; // Purple energy orbit
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  // Reactor energy ring 2 (Rotates clockwise)
-  ctx.beginPath();
-  ctx.arc(kernelX, kernelY, 26 * corePulse, now * 1.2, now * 1.2 + Math.PI * 0.8);
-  ctx.strokeStyle = 'rgba(34, 211, 238, 0.45)'; // Cyan force shield
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  // Outer glow shadow core
-  ctx.beginPath();
-  ctx.arc(kernelX, kernelY, 18, 0, Math.PI * 2);
-  const coreGrad = ctx.createRadialGradient(kernelX, kernelY, 0, kernelX, kernelY, 18);
-  coreGrad.addColorStop(0, '#ffffff');
-  coreGrad.addColorStop(0.3, '#6366f1'); // Indigo core reactor
-  coreGrad.addColorStop(0.8, '#4f46e5');
-  coreGrad.addColorStop(1, 'rgba(79, 70, 229, 0)');
-  ctx.fillStyle = coreGrad;
-  
-  ctx.shadowBlur = 25;
-  ctx.shadowColor = '#6366f1';
-  ctx.fill();
-  ctx.shadowBlur = 0; // reset
-
-  // CORE center text
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 7.5px monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('CORE', kernelX, kernelY);
-
-  // 3. Nodes (Interactive, Breathing, Colorized Plugins)
-  Object.entries(nodes).forEach(([id, n]) => {
-    const breath = 1 + Math.sin(now * 3.5 + n.x) * 0.05;
-    const baseRadius = 11;
-    const r = baseRadius * breath;
-    
-    // Decay flash effect
-    if (n.flashAmount > 0) {
-      n.flashAmount -= 0.03 * animSpeed;
-      if (n.flashAmount < 0) n.flashAmount = 0.0;
-    }
-    
-    // Halo glow
-    const totalGlow = (hoveredNodeId === id || activeNodeFilter === n.fullName) 
-      ? 0.5 + 0.5 * Math.sin(now * 10) 
-      : n.flashAmount;
-    
-    ctx.beginPath();
-    ctx.arc(n.x, n.y, r + 5 + totalGlow * 8, 0, Math.PI * 2);
-    ctx.fillStyle = n.color + (0.08 + totalGlow * 0.15).toFixed(2);
-    ctx.fill();
-
-    // Node outer border ring
-    ctx.beginPath();
-    ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
-    ctx.strokeStyle = n.color;
-    ctx.lineWidth = (hoveredNodeId === id || activeNodeFilter === n.fullName) ? 2.5 : 1.8;
-    ctx.stroke();
-
-    // Node glass center backdrop
-    ctx.fillStyle = '#111827';
-    ctx.fill();
-
-    // Glowing inner core dot
-    ctx.beginPath();
-    ctx.arc(n.x, n.y, 3.5, 0, Math.PI * 2);
-    ctx.fillStyle = (hoveredNodeId === id || activeNodeFilter === n.fullName) ? '#fff' : n.color;
-    ctx.fill();
-
-    // Node Label Pill
-    const label = n.label || id.substring(0, 7);
-    ctx.font = 'bold 8.5px system-ui';
-    const tw = ctx.measureText(label).width;
-    const lx = n.x, ly = n.y + 22;
-
-    // Outer boundary pill
-    ctx.fillStyle = activeNodeFilter === n.fullName 
-      ? 'rgba(99, 102, 241, 0.92)' 
-      : hoveredNodeId === id 
-        ? 'rgba(31, 41, 55, 0.95)' 
-        : 'rgba(15, 23, 42, 0.78)';
-        
-    ctx.strokeStyle = activeNodeFilter === n.fullName 
-      ? 'rgba(34, 211, 238, 0.8)' 
-      : hoveredNodeId === id 
-        ? 'rgba(99, 102, 241, 0.6)' 
-        : 'rgba(55, 65, 81, 0.5)';
-        
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    if (ctx.roundRect) {
-      ctx.roundRect(lx - tw/2 - 5, ly - 7, tw + 10, 14, 4);
-    } else {
-      ctx.rect(lx - tw/2 - 5, ly - 7, tw + 10, 14);
-    }
-    ctx.fill();
-    ctx.stroke();
-
-    // Label Text
-    ctx.fillStyle = activeNodeFilter === n.fullName ? '#ffffff' : '#f3f4f6';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, lx, ly);
-  });
-
-  // 4. Particle Events Flow (Snappy Physics & Comet Trails)
-  if (!isAnimPaused) {
-    for (let i = particles.length - 1; i >= 0; i--) {
-      const p = particles[i];
-      p.progress = Math.min(1.0, p.progress + p.speed * animSpeed);
-      
-      // Store history for comet trail
-      p.history.push({x: p.x, y: p.y});
-      if (p.history.length > 7) p.history.shift();
-
-      // Organic acceleration/deceleration using cubic easing
-      const t = easeInOutCubic(p.progress);
-
-      if (p.phase === 1) {
-        p.x = p.sx + (p.kx - p.sx) * t;
-        p.y = p.sy + (p.ky - p.sy) * t;
-        
-        // At Core Reactor
-        if (p.progress >= 1.0) {
-          spawnExplosion(kernelX, kernelY, p.color);
-          p.phase = 2;
-          p.progress = 0.0;
-          p.history = [];
-        }
-      } else {
-        p.x = p.kx + (p.dx - p.kx) * t;
-        p.y = p.ky + (p.dy - p.ky) * t;
-        
-        // At Target Node
-        if (p.progress >= 1.0) {
-          spawnExplosion(p.dx, p.dy, p.color);
-          particles.splice(i, 1);
-          continue;
-        }
-      }
-
-      // Draw comets trails (fading transparency comets)
-      for (let h = 0; h < p.history.length; h++) {
-        const pt = p.history[h];
-        const ratio = h / p.history.length;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, 1.2 + ratio * 2.8, 0, Math.PI * 2);
-        ctx.fillStyle = p.color;
-        ctx.globalAlpha = ratio * 0.38;
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1.0;
-
-      // Glow-orb center
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffffff';
-      
-      ctx.shadowBlur = 12;
-      ctx.shadowColor = p.color;
-      ctx.fill();
-      ctx.shadowBlur = 0; 
-    }
-  } else {
-    // Draw frozen positions
-    particles.forEach(p => {
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
-      ctx.fillStyle = p.color;
-      ctx.fill();
-    });
-  }
-
-  // 5. Sparks Burst Particle Physics
-  for (let i = explosions.length - 1; i >= 0; i--) {
-    const ex = explosions[i];
-    if (!isAnimPaused) {
-      ex.x += ex.vx * animSpeed;
-      ex.y += ex.vy * animSpeed;
-      ex.life -= ex.decay * animSpeed;
-    }
-    if (ex.life <= 0) {
-      explosions.splice(i, 1);
-      continue;
-    }
-    
-    ctx.beginPath();
-    ctx.arc(ex.x, ex.y, ex.size * ex.life, 0, Math.PI * 2);
-    ctx.fillStyle = ex.color;
-    ctx.globalAlpha = ex.life * 0.95;
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1.0; 
-
-  // 6. Canvas Tooltip Float
-  if (hoveredNodeId) {
-    let name = '';
-    let description = '';
-    let extra = '';
-    
-    if (hoveredNodeId === 'kernel') {
-      name = 'Kernel Core';
-      description = 'System Orchestrator (UDS Socket Router)';
-      extra = `Active for ${document.getElementById('uptime').textContent}`;
-    } else {
-      const node = nodes[hoveredNodeId];
-      name = node.fullName;
-      
-      const plug = pluginData[node.fullName];
-      if (plug) {
-        description = `Type: ${plug.type.toUpperCase()} · Status: ${plug.status || 'ready'}`;
-        extra = `${plug.eventCount || 0} events processed`;
-      } else {
-        description = 'Dynamic auto-evolved plugin';
-      }
-    }
-    
-    ctx.font = 'bold 10px system-ui';
-    const nameWidth = ctx.measureText(name).width;
-    ctx.font = '8.5px system-ui';
-    const descWidth = ctx.measureText(description).width;
-    
-    const w = Math.max(nameWidth, descWidth) + 20;
-    const h = 42;
-    
-    const tx = hoveredNodeId === 'kernel' ? kernelX : nodes[hoveredNodeId].x;
-    const ty = hoveredNodeId === 'kernel' ? kernelY - 36 : nodes[hoveredNodeId].y - 32;
-    
-    ctx.fillStyle = 'rgba(10, 14, 26, 0.92)';
-    ctx.strokeStyle = 'rgba(99, 102, 241, 0.7)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(tx - w/2, ty - 10, w, h, 6);
-    else ctx.rect(tx - w/2, ty - 10, w, h);
-    ctx.fill();
-    ctx.stroke();
-    
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 9.5px system-ui';
-    ctx.textAlign = 'center';
-    ctx.fillText(name, tx, ty + 4);
-    
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
-    ctx.font = '8px system-ui';
-    ctx.fillText(description, tx, ty + 15);
-    
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.7)';
-    ctx.font = '7px system-ui';
-    ctx.fillText(extra, tx, ty + 24);
-  }
-
-  requestAnimationFrame(drawCanvas);
-}
-
-window.addEventListener('resize', resizeCanvas);
-resizeCanvas();
-drawCanvas();
-
-// ── Logs panel ─────────────────────────────────────────────────────────────
-let logSseStarted = false;
-let logSrcFilter = '';
-const logBuffer = [];
-const logPlugins = new Set();
-
+// ── Logs Panel ──
 function startLogSSE() {
-  logSseStarted = true;
+  if (state.logSseStarted) return;
+  state.logSseStarted = true;
   const les = new EventSource('/log-events');
   les.onmessage = e => {
-    const entry = JSON.parse(e.data);
-    logBuffer.push(entry);
-    if (logBuffer.length > 500) logBuffer.shift();
-    if (entry.source) { logPlugins.add(entry.source); updateLogPluginList(); }
-    appendLogLine(entry);
+    try {
+      const entry = JSON.parse(e.data);
+      state.logs.push(entry);
+      if (state.logs.length > 500) state.logs.shift();
+      const src = entry.source || '?';
+      state.logSources[src] = (state.logSources[src] || 0) + 1;
+      document.getElementById('log-count-all').textContent = state.logs.length;
+      document.getElementById('tc-logs').textContent = state.logs.length;
+      updateLogPluginList();
+      appendLogLine(entry);
+    } catch (err) {}
   };
 }
 
 function updateLogPluginList() {
   const list = document.getElementById('log-plugin-list');
-  const existing = new Set(Array.from(list.children).map(b => b.dataset.src));
-  logPlugins.forEach(src => {
-    if (!existing.has(src)) {
-      const btn = document.createElement('button');
-      btn.className = 'log-plugin-btn'; btn.dataset.src = src;
-      btn.textContent = src; btn.onclick = () => selectLogSrc(btn, src);
-      list.appendChild(btn);
-    }
-  });
-}
-
-function selectLogSrc(btn, src) {
-  logSrcFilter = src;
-  document.querySelectorAll('.log-plugin-btn').forEach(b => b.classList.toggle('active', b === btn));
-  const stream = document.getElementById('log-stream');
-  stream.innerHTML = '';
-  logBuffer.filter(e => matchLog(e)).forEach(e => appendLogLine(e, true));
+  if (!list) return;
+  const srcs = Object.keys(state.logSources).sort();
+  list.innerHTML = srcs.map(src => {
+    const active = state.logSrcFilter === src ? ' is-active' : '';
+    return `<button type="button" class="log-src-btn${active}" data-src="${esc(src)}">
+      <span>${esc(src)}</span>
+      <span class="tab-count">${state.logSources[src]}</span>
+    </button>`;
+  }).join('');
 }
 
 function matchLog(e) {
   const level = document.getElementById('log-level').value;
   const search = document.getElementById('log-search').value.toLowerCase();
-  if (logSrcFilter && e.source !== logSrcFilter) return false;
+  if (state.logSrcFilter && e.source !== state.logSrcFilter) return false;
   if (level && e.level !== level) return false;
-  if (search && !(e.message||'').toLowerCase().includes(search) && !(e.source||'').toLowerCase().includes(search)) return false;
+  if (search && !(e.message || '').toLowerCase().includes(search) && !(e.source || '').toLowerCase().includes(search)) return false;
   return true;
 }
 
 function applyLogFilters() {
   const stream = document.getElementById('log-stream');
+  if (!stream) return;
   stream.innerHTML = '';
-  logBuffer.filter(matchLog).slice(-200).forEach(e => appendLogLine(e, true));
+  state.logs.filter(matchLog).slice(-250).forEach(e => appendLogLine(e, true));
 }
+window.applyLogFilters = applyLogFilters;
 
 function appendLogLine(e, noScroll) {
   if (!matchLog(e)) return;
   const stream = document.getElementById('log-stream');
+  if (!stream) return;
   const div = document.createElement('div');
-  div.className = 'log-line log-' + (e.level||'INFO');
-  const t = new Date(e.ts||Date.now()).toTimeString().substring(0,8);
-  div.innerHTML = `<span class='log-ts'>${t}</span><span class='log-src'>[${esc(e.source||'?')}]</span>${esc(e.message||'')}`;
+  const lvl = e.level || 'INFO';
+  div.className = 'log-line log-' + lvl;
+  const t = new Date(e.ts || Date.now()).toTimeString().slice(0, 8);
+  div.innerHTML = `<span style="color:var(--text-subtle)">${t}</span>
+    <span style="font-weight:700">${esc(lvl)}</span>
+    <span style="color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(e.source || '?')}</span>
+    <span style="word-break:break-word">${esc(e.message || '')}</span>`;
   stream.appendChild(div);
   if (stream.children.length > 300) stream.removeChild(stream.firstChild);
-  if (!noScroll && document.getElementById('log-autoscroll').checked) stream.scrollTop = stream.scrollHeight;
+  if (!noScroll && document.getElementById('log-autoscroll').checked) {
+    stream.scrollTop = stream.scrollHeight;
+  }
 }
 
-function clearLogs() {
-  logBuffer.length = 0;
+document.querySelector('.logs-sidebar').addEventListener('click', e => {
+  const btn = e.target.closest('.log-src-btn');
+  if (!btn) return;
+  state.logSrcFilter = btn.dataset.src || '';
+  document.querySelectorAll('.log-src-btn').forEach(b => b.classList.toggle('is-active', b.dataset.src === state.logSrcFilter));
+  applyLogFilters();
+});
+
+document.getElementById('log-level').addEventListener('change', applyLogFilters);
+document.getElementById('log-search').addEventListener('input', applyLogFilters);
+document.getElementById('btn-logs-clear').addEventListener('click', () => {
+  state.logs.length = 0;
+  state.logSources = {};
   document.getElementById('log-stream').innerHTML = '';
-}
+  document.getElementById('log-count-all').textContent = '0';
+  document.getElementById('tc-logs').textContent = '0';
+  updateLogPluginList();
+});
 
-// ── Blackboard panel ───────────────────────────────────────────────────────
-const bbData = {};
-
+// ── Blackboard Panel ──
 function refreshBlackboard() {
   fetch('/api/blackboard')
     .then(r => r.json())
     .then(arr => {
-      if (Array.isArray(arr)) { arr.forEach(e => { bbData[e.compositeKey||e.key] = e; }); renderBbTable(); }
+      if (Array.isArray(arr)) {
+        arr.forEach(e => { state.bb[e.compositeKey || e.key] = e; });
+        renderBbTable();
+      }
     }).catch(() => {});
 }
 
-function onBbUpdate(d) {
-  const key = d.compositeKey || d.key;
-  bbData[key] = d;
-  const row = document.querySelector('[data-bbkey="' + key + '"]');
-  if (row) { row.classList.add('bb-flash'); setTimeout(() => row.classList.remove('bb-flash'), 1000); }
+window.onBbUpdate = function (d) {
+  if (!d) return;
+  const ck = d.compositeKey || d.key;
+  state.bb[ck] = d;
   renderBbTable();
-}
-
-function applyBbFilters() { renderBbTable(); }
+};
 
 function renderBbTable() {
-  const scope  = document.getElementById('bb-scope').value;
+  const scope = document.getElementById('bb-scope').value;
   const search = document.getElementById('bb-search').value.toLowerCase();
-  const tbody  = document.getElementById('bb-tbody');
-  const entries = Object.values(bbData)
-    .filter(e => (!scope || e.scope === scope) && (!search || (e.key||'').toLowerCase().includes(search)))
-    .sort((a,b) => (b.updatedTs||0) - (a.updatedTs||0));
-  if (!entries.length) { tbody.innerHTML = "<tr><td colspan='6' class='empty-msg'>No entries</td></tr>"; return; }
-  tbody.innerHTML = '';
-  entries.forEach(e => {
-    const tr = tbody.insertRow();
-    tr.dataset.bbkey = e.compositeKey || e.key;
-    const val = String(e.value||'');
-    const short = val.length > 60 ? val.substring(0,60)+'…' : val;
-    const ago = e.updatedTs ? Math.floor((Date.now()-e.updatedTs)/1000)+'s ago' : '—';
-    const ttl = e.ttl > 0 ? e.ttl+'s' : '∞';
-    const tags = e.tags ? (Array.isArray(e.tags) ? e.tags : [e.tags]).map(t => `<span class='tag'>${esc(t)}</span>`).join('') : '';
-    tr.innerHTML = `<td class='mono'>${esc(e.key||'')}</td>
-      <td><span class='bb-scope-${esc(e.scope||'global')}'>${esc(e.scope||'global')}</span></td>
-      <td><span class='bb-val' onclick='openBbModal("${esc(e.compositeKey||e.key||'')}")' title='Click to view'>${esc(short)}</span></td>
-      <td><div class='tags-wrap'>${tags}</div></td>
-      <td class='mono'>${ttl}</td><td class='mono'>${ago}</td>`;
+  const tbody = document.getElementById('bb-tbody');
+  const meta = document.getElementById('bb-count-meta');
+  if (!tbody) return;
+
+  const entries = Object.values(state.bb)
+    .filter(e => (!scope || e.scope === scope) && (!search || (e.key || '').toLowerCase().includes(search) || String(e.value || '').toLowerCase().includes(search)))
+    .sort((a, b) => (b.updatedTs || 0) - (a.updatedTs || 0));
+
+  if (meta) meta.textContent = `${entries.length} entradas`;
+  if (!entries.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">Nenhuma entrada encontrada</td></tr>`;
+    return;
+  }
+
+  const now = Date.now();
+  tbody.innerHTML = entries.map(e => {
+    const ck = e.compositeKey || e.key || '';
+    const val = String(e.value || '');
+    const shortVal = val.length > 56 ? val.slice(0, 54) + '…' : val;
+    const ttl = e.ttl > 0 ? e.ttl + 's' : '∞';
+    const ago = e.updatedTs ? fmtAge(now - e.updatedTs) : '—';
+    const tags = e.tags ? (Array.isArray(e.tags) ? e.tags : [e.tags]).map(t => `<span class="badge b-sys">${esc(t)}</span>`).join(' ') : '—';
+    return `<tr>
+      <td data-label="Chave" class="mono" style="font-weight:600">${esc(e.key || '')}</td>
+      <td data-label="Escopo"><span class="badge b-bb">${esc(e.scope || 'global')}</span></td>
+      <td data-label="Valor" class="cell-trunc"><button type="button" class="link-btn" data-bbkey="${esc(ck)}">${esc(shortVal)}</button></td>
+      <td data-label="Tags">${tags}</td>
+      <td data-label="TTL" class="mono">${ttl}</td>
+      <td data-label="Atualizado" class="mono">${ago}</td>
+    </tr>`;
+  }).join('');
+}
+
+document.getElementById('bb-tbody').addEventListener('click', e => {
+  const btn = e.target.closest('[data-bbkey]');
+  if (!btn) return;
+  const entry = state.bb[btn.dataset.bbkey];
+  if (!entry) return;
+  openInspector({
+    title: entry.key || btn.dataset.bbkey,
+    badges: [
+      { text: 'scope: ' + (entry.scope || 'global'), cls: 'b-bb' },
+      { text: 'v' + (entry.version || 1), cls: 'b-sys' }
+    ],
+    payload: entry.value || ''
   });
-}
+});
 
-function openBbModal(ck) {
-  const e = bbData[ck];
-  if (!e) return;
-  document.getElementById('modal-key').textContent = e.key || ck;
-  let val = e.value || '';
-  try { val = JSON.stringify(JSON.parse(val), null, 2); } catch {}
-  document.getElementById('modal-value').textContent = val;
-  document.getElementById('bb-modal').classList.remove('hidden');
-}
-function closeModal() { document.getElementById('bb-modal').classList.add('hidden'); }
-document.getElementById('bb-modal').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
+document.getElementById('bb-scope').addEventListener('change', renderBbTable);
+document.getElementById('bb-search').addEventListener('input', renderBbTable);
+document.getElementById('btn-bb-refresh').addEventListener('click', refreshBlackboard);
 
-// ── Trace panel ────────────────────────────────────────────────────────────
-const traceData = {};
-
-function refreshTrace() {
-  fetch('/api/trace').then(r => r.json()).then(arr => {
-    if (Array.isArray(arr)) {
-      arr.forEach(t => { if (!traceData[t.traceId]) traceData[t.traceId] = t; });
-      renderTraceList();
-    }
-  }).catch(() => {});
-}
-
-function renderTraceList() {
-  const filter = document.getElementById('trace-filter').value.toLowerCase();
-  const list   = document.getElementById('trace-list');
-  const entries = Object.values(traceData)
-    .filter(t => !filter || t.traceId.toLowerCase().includes(filter))
-    .sort((a,b) => (b.lastTs||0) - (a.lastTs||0)).slice(0, 30);
-  if (!entries.length) { list.innerHTML = "<div class='empty-msg' style='padding:24px'>No trace found</div>"; return; }
-  // Re-render
-  const existing = {};
-  list.querySelectorAll('.trace-row').forEach(r => { existing[r.dataset.tid] = r; });
-  const newList = document.createElement('div');
-  entries.forEach(t => {
-    let row = existing[t.traceId];
-    if (!row) {
-      row = document.createElement('div');
-      row.className = 'trace-row'; row.dataset.tid = t.traceId;
-      row.onclick = () => toggleTrace(row, t.traceId);
-    }
-    const dur = t.firstTs && t.lastTs ? (t.lastTs - t.firstTs) + 'ms' : '—';
-    const time = t.firstTs ? new Date(t.firstTs).toTimeString().substring(0,8) : '';
-    row.innerHTML = `<div class='trace-id'>${esc(t.traceId.substring(0,16))}…</div>
-      <div class='trace-meta'>${t.spanCount||0} spans · ${dur} · ${time}</div>
-      <div class='trace-spans' id='spans-${esc(t.traceId.substring(0,8))}'></div>`;
-    newList.appendChild(row);
-  });
-  list.innerHTML = ''; list.appendChild(newList);
-}
-
-function toggleTrace(row, traceId) {
-  row.classList.toggle('expanded');
-  if (!row.classList.contains('expanded')) return;
-  const spansDiv = row.querySelector('.trace-spans');
-  if (spansDiv.children.length) return;
-  fetch('/api/trace/' + encodeURIComponent(traceId))
-    .then(r => r.json()).then(spans => {
-      if (!Array.isArray(spans)) return;
-      spansDiv.innerHTML = '';
-      spans.slice(0, 50).forEach(s => {
-        const div = document.createElement('div');
-        div.className = 'span-row';
-        const t = new Date(s.ts||Date.now()).toTimeString().substring(0,8);
-        div.innerHTML = `<span class='span-type'><span class='badge ${badgeClass(s.type)}'></span> ${esc(s.type)}</span>
-          <span class='span-src'>${esc(s.source||'')}</span>
-          <span class='span-ts'>${t}</span>`;
-        spansDiv.appendChild(div);
-      });
-    }).catch(() => {});
-}
-
-function applyTraceFilter() { renderTraceList(); }
-function clearTraceFilter() { document.getElementById('trace-filter').value = ''; renderTraceList(); }
-
-// ── Analytics ──────────────────────────────────────────────────────────────
+// ── Diagnostics & Export ──
 function refreshAnalytics() {
-  if (!rawSnapshot || !rawSnapshot.uptime) return;
+  const agents = Object.values(state.agents);
+  const totalCalls = agents.reduce((acc, a) => acc + (a.toolCalls || 0), 0);
+  const avgTools = agents.length ? (totalCalls / agents.length).toFixed(1) : '0.0';
+  document.getElementById('a-avg-tools').textContent = avgTools;
 
-  // 1. Uptime, Events, Errors, Latency are automatically set via applyStats
-  
-  // Compute average tool calls per mission
-  let totalToolCalls = 0;
-  let countAgents = 0;
-  if (rawSnapshot.agents) {
-    rawSnapshot.agents.forEach(a => {
-      totalToolCalls += (a.toolCalls || 0);
-      countAgents++;
-    });
-  }
-  const avgTools = countAgents > 0 ? (totalToolCalls / countAgents).toFixed(1) : '0.0';
-  const aAvgTools = document.getElementById('a-avg-tools');
-  if (aAvgTools) aAvgTools.textContent = avgTools;
-
-  // 2. Capabilities Table Sorting (Ranking)
-  const capTbody = document.getElementById('a-cap-tbody');
-  if (capTbody && rawSnapshot.capabilities) {
-    const sortedCaps = [...rawSnapshot.capabilities]
-      .sort((a, b) => (b.invocations || 0) - (a.invocations || 0))
-      .slice(0, 5);
-
-    if (sortedCaps.length === 0) {
-      capTbody.innerHTML = "<tr><td colspan='2' class='empty-msg'>No data registered</td></tr>";
+  // Proportional Event Mix Bars
+  const mixEl = document.getElementById('a-event-mix');
+  if (mixEl) {
+    if (!state.events.length) {
+      mixEl.innerHTML = `<div class="empty-state">Aguardando eventos para calcular distribuição.</div>`;
     } else {
-      capTbody.innerHTML = sortedCaps.map(c => `
-        <tr>
-          <td class='mono'>${esc(c.name)}</td>
-          <td class='mono' style='text-align:right; font-weight:bold; color:var(--cyan)'>${c.invocations || 0}</td>
-        </tr>
-      `).join('');
-    }
-  }
-
-  // 3. Agents Table
-  const agentTbody = document.getElementById('a-agent-tbody');
-  if (agentTbody && rawSnapshot.agents) {
-    if (rawSnapshot.agents.length === 0) {
-      agentTbody.innerHTML = "<tr><td colspan='3' class='empty-msg'>No registered agents</td></tr>";
-    } else {
-      agentTbody.innerHTML = rawSnapshot.agents.map(a => `
-        <tr>
-          <td style='font-weight:600'>${esc(a.id)}</td>
-          <td class='mono' style='text-align:right'>${a.toolCalls || 0}</td>
-          <td><span class='badge ${a.status === 'BUSY' ? 'b-ok' : 'b-sys'}'>${esc(a.status || 'IDLE')}</span></td>
-        </tr>
-      `).join('');
-    }
-  }
-
-  // 4. Grouped Errors from logs
-  const errTbody = document.getElementById('a-err-tbody');
-  if (errTbody) {
-    const errorLogs = logBuffer.filter(log => log.level === 'ERROR');
-    if (errorLogs.length === 0) {
-      errTbody.innerHTML = "<tr><td colspan='2' class='empty-msg' style='color:var(--green)'>✓ No errors registered in logs</td></tr>";
-    } else {
-      // Aggregate by plugin
-      const grouped = {};
-      errorLogs.forEach(log => {
-        grouped[log.source] = log.message;
+      const counts = { chat: 0, capability: 0, agent: 0, workflow: 0, blackboard: 0, error: 0, system: 0 };
+      state.events.forEach(ev => {
+        const t = ev.type || '';
+        if (t.includes('error') || t.includes('fail')) counts.error++;
+        else if (t.startsWith('chat.')) counts.chat++;
+        else if (t.startsWith('capability.') || t.startsWith('tool.')) counts.capability++;
+        else if (t.startsWith('agent.')) counts.agent++;
+        else if (t.startsWith('workflow.')) counts.workflow++;
+        else if (t.startsWith('blackboard.')) counts.blackboard++;
+        else counts.system++;
       });
-      errTbody.innerHTML = Object.entries(grouped).map(([source, msg]) => `
-        <tr>
-          <td style='color:var(--red); font-weight:600'>${esc(source)}</td>
-          <td class='pay' title='${esc(msg)}'>${esc(msg)}</td>
-        </tr>
-      `).join('');
+      const total = state.events.length;
+      const palette = {
+        chat: 'var(--accent)', capability: 'var(--tool)', agent: 'var(--agent)',
+        workflow: 'var(--warn)', blackboard: 'var(--bb)', error: 'var(--err)', system: 'var(--idle)'
+      };
+      mixEl.innerHTML = Object.entries(counts)
+        .filter(([, v]) => v > 0)
+        .sort((a, b) => b[1] - a[1])
+        .map(([k, v]) => {
+          const pct = Math.round((v / total) * 100);
+          return `<div class="dist-bar-row">
+            <span class="mono" style="text-transform:uppercase">${k}</span>
+            <div class="dist-bar-track"><div class="dist-bar-fill" style="width:${pct}%;background:${palette[k]}"></div></div>
+            <span class="mono" style="text-align:right;color:var(--text-muted)">${v} (${pct}%)</span>
+          </div>`;
+        }).join('') + `<div class="chart-summary">Base: últimos ${total} eventos capturados</div>`;
     }
+  }
+
+  // Top Capabilities
+  const capBody = document.getElementById('a-cap-tbody');
+  const sortedCaps = Object.values(state.capabilities).sort((a, b) => (b.invocations || 0) - (a.invocations || 0)).slice(0, 8);
+  capBody.innerHTML = sortedCaps.length
+    ? sortedCaps.map(c => `<tr><td data-label="Capability" class="mono">${esc(c.name)}</td><td data-label="Invocações" class="mono" style="font-weight:700">${c.invocations || 0}</td></tr>`).join('')
+    : `<tr><td colspan="2" class="empty-state">Sem dados registrados</td></tr>`;
+
+  // Grouped Errors
+  const errBody = document.getElementById('a-err-tbody');
+  const errs = state.logs.filter(l => l.level === 'ERROR');
+  if (!errs.length) {
+    errBody.innerHTML = `<tr><td colspan="2" class="empty-state" style="color:var(--ok)">Nenhum erro registrado nos logs.</td></tr>`;
+  } else {
+    const grouped = {};
+    errs.forEach(l => { grouped[l.source || '?'] = l.message || ''; });
+    errBody.innerHTML = Object.entries(grouped).map(([src, msg]) =>
+      `<tr><td data-label="Plugin" style="color:var(--err);font-weight:600">${esc(src)}</td><td data-label="Mensagem" class="cell-trunc" title="${esc(msg)}">${esc(msg)}</td></tr>`
+    ).join('');
   }
 }
 
-// Periodically update analytics when visible
-setInterval(() => {
-  const panel = document.getElementById('panel-analytics');
-  if (panel && !panel.classList.contains('hidden')) {
-    refreshAnalytics();
-  }
-}, 3000);
-
-function exportSystemData() {
+document.getElementById('btn-export').addEventListener('click', () => {
   fetch('/api/export')
-    .then(resp => resp.json())
+    .then(r => r.json())
     .then(data => {
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `mk7-diagnostic-${new Date().toISOString().substring(0,10)}-${Math.floor(Math.random()*1000)}.json`;
+      a.download = `mk8-kiwi-diagnostic-${new Date().toISOString().slice(0, 10)}.json`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     })
-    .catch(err => alert('Failed to export analysis data: ' + err.message));
+    .catch(err => alert('Falha ao exportar diagnóstico: ' + err.message));
+});
+
+setInterval(() => {
+  if (state.activeTab === 'analytics') refreshAnalytics();
+  if (state.activeTab === 'trace') refreshTrace();
+}, 4000);
+
+setTimeout(refreshTrace, 1200);
+
+// ── SSE Connection ──
+const pill = document.getElementById('status-pill');
+const statusText = document.getElementById('status-text');
+function connect() {
+  const es = new EventSource('/events');
+  es.onopen = () => {
+    pill.className = 'status-pill online';
+    statusText.textContent = 'Live';
+  };
+  es.onmessage = e => {
+    try {
+      const m = JSON.parse(e.data);
+      switch (m.kind) {
+        case 'snapshot':      applySnapshot(m); break;
+        case 'stats':         applyStats(m); break;
+        case 'agentUpdate':   if (window.onAgentUpdate) window.onAgentUpdate(m.data); break;
+        case 'missionUpdate': if (window.onMissionUpdate) window.onMissionUpdate(m.data); break;
+        case 'pluginUpdate':  if (window.onPluginUpdate) window.onPluginUpdate(m.data); break;
+        case 'dagUpdate':     if (window.onDagUpdate) window.onDagUpdate(m.data); break;
+        case 'capUpdate':     if (window.onCapUpdate) window.onCapUpdate(m.data); break;
+        case 'eventLog':      if (window.onEventLog) window.onEventLog(m.data); break;
+        case 'bbUpdate':      if (window.onBbUpdate) window.onBbUpdate(m.data); break;
+        case 'particle':      spawnParticle(m.src, m.dst, m.color, m.label); break;
+      }
+    } catch (err) {}
+  };
+  es.onerror = () => {
+    pill.className = 'status-pill offline';
+    statusText.textContent = 'Reconectando...';
+    es.close();
+    setTimeout(connect, 3000);
+  };
 }
-
-function sweepInactivePlugins() {
-  const now = Date.now();
-  Object.values(pluginCache).forEach(p => {
-    const lane = pluginLanes[p.id];
-    if (!lane) return;
-    
-    const st = p.status || 'registered';
-    const type = (p.type || 'system').toLowerCase();
-    const isRunning = st === 'BUSY' || st === 'running' || st === 'PLANNING' || st === 'TASKING' || st === 'DISPATCHING' || st === 'DELEGATING' || st === 'EVALUATING';
-    const isSpawning = st === 'SPAWNING';
-    const lastActiveTime = p.lastTs || 0;
-    const isRecentlyActive = (now - lastActiveTime) < 12000; // 12 seconds
-    
-    const shouldShow = isRunning || isSpawning || isRecentlyActive;
-    
-    // Smooth transition toggle
-    lane.classList.toggle('sw-hidden', !shouldShow);
-  });
-  
-  // Update empty state messaging if all are hidden
-  const wrap = document.getElementById('swimlane-wrap');
-  
-  sortSwimlanes();
-  
-  // Find all visible lanes in sorted DOM order to mark the last visible card and show connecting arrows
-  const visibleLanes = Array.from(wrap.querySelectorAll('.swimlane:not(.sw-hidden)'));
-  visibleLanes.forEach((lane, idx) => {
-    if (idx === visibleLanes.length - 1) {
-      lane.classList.add('sw-last-visible');
-    } else {
-      lane.classList.remove('sw-last-visible');
-    }
-  });
-  
-  let em = wrap.querySelector('.sw-empty-chain-msg');
-  if (visibleLanes.length === 0) {
-    if (!em) {
-      em = document.createElement('div');
-      em.className = 'empty-msg sw-empty-chain-msg';
-      em.style.width = '100%';
-      em.textContent = 'No plugins currently in active execution.';
-      wrap.appendChild(em);
-    }
-  } else {
-    if (em) em.remove();
-  }
-}
-
-// Sweep inactive plugins every 1 second
-setInterval(sweepInactivePlugins, 1000);
-
-// ── Escape helper ──────────────────────────────────────────────────────────
-function esc(s) {
-  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-}
-
+connect();
 </script>
 </body>
 </html>
