@@ -47,6 +47,7 @@ public class AgentTests {
         test("triggers: template fields, missing ones empty",             AgentTests::triggerRendering);
         test("triggers: payload is delimited data in the prompt",         AgentTests::triggerPromptDelimitsData);
         test("triggers: absent block yields no triggers",                 AgentTests::noTriggers);
+        test("sessions: <project>/data unless MK8_SESSIONS_DIR is set",   AgentTests::sessionsDir);
         test("llm: provider fills endpoint, fallbacks inherit",          AgentTests::llmChainResolution);
         test("llm: fallbacks without a key are left out",                AgentTests::llmBuildSkipsKeyless);
         test("llm: failover order, cooldown and all-failed error",       AgentTests::llmFailover);
@@ -109,6 +110,13 @@ public class AgentTests {
         check(t.respondToChat() && t.sessionField().equals("sessionId"), "defaults: respondToChat, sessionId");
         check(t.session(m.readTree("{\"sessionId\":\"tg-1\"}"), "fallback").equals("tg-1"), "session from payload");
         check(t.session(m.readTree("{}"), "fallback").equals("fallback"), "session falls back to the event's");
+    }
+
+    static void sessionsDir() {
+        var root = java.nio.file.Path.of("proj");
+        check(SessionStore.dir(root, null).equals(root.resolve("data")), "default: <project>/data");
+        check(SessionStore.dir(root, " ").equals(root.resolve("data")), "blank override ignored");
+        check(SessionStore.dir(root, "t/sessions").equals(java.nio.file.Path.of("t/sessions")), "override used");
     }
 
     static void triggerRendering() throws Exception {

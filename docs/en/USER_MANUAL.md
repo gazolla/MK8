@@ -370,7 +370,7 @@ Back up `mind/`, `data/` and `~/.kiwi/` to keep Kiwi's memory.
 | `MK8_DASHBOARD_HOST` / `MK8_DASHBOARD_PORT` | Dashboard address (default `127.0.0.1:8080`) |
 | `MK8_HEARTBEAT_SECONDS` | Steward cycle interval (default 3600, minimum 10) |
 | `MK8_NET_ALLOW_PRIVATE` | `true` lets the browser and RSS tools reach `localhost` and private networks (testing against a local server only) |
-| `MK8_MIND_DIR`, `MK8_WORKFLOW_DB`, `MK8_BUDGET_FILE`, `MK8_MCP_CONFIG`, `MK8_WORKSPACE_DIR`, `MK8_SCRATCH_DIR` | Move Kiwi's files (useful for a test instance) |
+| `MK8_MIND_DIR`, `MK8_WORKFLOW_DB`, `MK8_BUDGET_FILE`, `MK8_MCP_CONFIG`, `MK8_WORKSPACE_DIR`, `MK8_SCRATCH_DIR`, `MK8_SESSIONS_DIR` | Move Kiwi's files (useful for a test instance) |
 
 ## 19. Troubleshooting
 

@@ -45,6 +45,7 @@ pick up the change the next time they start (after their idle timeout, or a rest
 export MK8_SOCKET=/tmp/kiwi-test.sock MK8_MIND_DIR=/tmp/kiwi-test/mind \
        MK8_WORKFLOW_DB=/tmp/kiwi-test/workflows.db MK8_BUDGET_FILE=/tmp/kiwi-test/budget.json \
        MK8_WORKSPACE_DIR=/tmp/kiwi-test/workspace MK8_SCRATCH_DIR=/tmp/kiwi-test/scratch \
+       MK8_SESSIONS_DIR=/tmp/kiwi-test/sessions \
        MK8_DASHBOARD_PORT=18080
 jbang Boot.java --dev
 ```

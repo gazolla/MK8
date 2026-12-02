@@ -16,8 +16,8 @@ import java.util.concurrent.*;
  *   jbang tests/RoutingEval.java --only 5        the first 5 cases
  *   jbang tests/RoutingEval.java --wait 120      seconds to wait for each answer (default 180)
  *
- * It boots its OWN Kiwi on a private socket, with mind/, workspace, scratch, workflows, budget and
- * MCP config in a temporary folder, Telegram idle and a heartbeat that never ticks — the owner's
+ * It boots its OWN Kiwi on a private socket, with mind/, workspace, scratch, workflows, budget,
+ * agent sessions and MCP config in a temporary folder, Telegram idle and a heartbeat that never ticks — the owner's
  * Kiwi and files are untouched. The plugin installer is stopped first, so a creation request
  * can never install anything. Each message goes in a new session; the route is read from the
  * capabilities the assistant invokes for it until it answers: the highest route among them
@@ -146,6 +146,7 @@ public class RoutingEval {
         env.put("MK8_WORKSPACE_DIR", tmp.resolve("workspace").toString());
         env.put("MK8_SCRATCH_DIR", tmp.resolve("scratch").toString());
         env.put("MK8_WORKFLOW_DB", tmp.resolve("workflows.db").toString());
+        env.put("MK8_SESSIONS_DIR", tmp.resolve("sessions").toString());
         env.put("MK8_BUDGET_FILE", tmp.resolve("budget.json").toString());
         env.put("MK8_MCP_CONFIG", tmp.resolve("mcp.json").toString());
         env.put("MK8_DASHBOARD_PORT", "18089");

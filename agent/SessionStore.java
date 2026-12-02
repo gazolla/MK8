@@ -35,7 +35,12 @@ public class SessionStore {
 
     SessionStore(String agentId, Path projectRoot) {
         this.agentId = agentId;
-        this.dbPath  = projectRoot.resolve("data/sessions-" + agentId + ".db");
+        this.dbPath  = dir(projectRoot, System.getenv("MK8_SESSIONS_DIR")).resolve("sessions-" + agentId + ".db");
+    }
+
+    /** Where the session DBs live: {@code <project>/data/}, or MK8_SESSIONS_DIR (e.g. a test instance). */
+    static Path dir(Path projectRoot, String override) {
+        return override != null && !override.isBlank() ? Path.of(override) : projectRoot.resolve("data");
     }
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────

@@ -101,6 +101,7 @@ Flags combine (`--dev --clean`). Environment:
 | `MK8_BUDGET_FILE` | Kiwi budget usage file (default `projects/Kiwi/data/budget.json`) |
 | `MK8_HEARTBEAT_SECONDS` | Kiwi heartbeat interval (default 3600; minimum 10) |
 | `MK8_MCP_CONFIG` | Kiwi MCP servers file (default `projects/Kiwi/data/mcp.json`) |
+| `MK8_SESSIONS_DIR` | Agents' conversation histories, `sessions-<agent>.db` (default `<project>/data/`) |
 | `MK8_WORKSPACE_DIR` / `MK8_SCRATCH_DIR` | Kiwi owner workspace (default `projects/Kiwi/workspace/`) and per-agent scratches (default `projects/Kiwi/scratch/`) |
 
 Details: [projects/Kiwi/README.md](projects/Kiwi/README.md).
