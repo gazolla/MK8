@@ -12,11 +12,11 @@
     "agent.spawn", "agent.ready", "agent.busy", "agent.idle",
     "workflow.dag", "workflow.dag.result", "workflow.dag.error", "workflow.dag.cancelled",
     "workflow.dag.task.start", "workflow.dag.task.done", "workflow.dag.task.failed",
-    "blackboard.write", "blackboard.query.result", "blackboard.read.result",
+    "blackboard.query.result", "blackboard.read.result",
     "plugin.register", "plugin.load", "plugin.ready", "system.catalog.ready",
     "kernel.error", "health.response"
   ],
-  "wildcardSubscribes": ["blackboard.updated.*", "log.*"],
+  "wildcardSubscribes": ["blackboard.updated.*"],
   "publishes": ["blackboard.query", "capability.invoke"],
 
   "launch": {

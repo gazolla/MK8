@@ -338,6 +338,7 @@ public class Boot {
         Jbang.pace();                                       // concurrent jbang starts collide on its cache (Windows)
         ProcessBuilder pb = new ProcessBuilder(Jbang.cmd(cmd)).directory(workDir);
         if (!dotEnv.isEmpty()) pb.environment().putAll(dotEnv);
+        pb.environment().put("MK8_LOGS_DIR", logsDir.getAbsolutePath());   // where logs/system.log is (dashboard)
         if (interactive) {
             pb.inheritIO();
         } else {

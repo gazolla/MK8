@@ -37,7 +37,13 @@ public class DashboardPlugin {
     // Set MK8_DASHBOARD_HOST=0.0.0.0 to deliberately expose it on the network.
     private static final String HOST     = Optional.ofNullable(System.getenv("MK8_DASHBOARD_HOST"))
                                                    .filter(h -> !h.isBlank()).orElse("127.0.0.1");
-    private static final Path   LOGS_DIR = Path.of("logs");
+    /** The project's logs/ — Boot and the kernel pass it (MK8_LOGS_DIR); the plugin's own dir is not it. */
+    private static final Path   LOGS_DIR = Optional.ofNullable(System.getenv("MK8_LOGS_DIR"))
+                                                   .filter(d -> !d.isBlank()).map(Path::of).orElse(Path.of("logs"));
+    /** The kernel's LogInterceptor consumes every log.* event and writes it here: the Logs tab tails it. */
+    private static final Path   SYSTEM_LOG = LOGS_DIR.resolve("system.log");
+    private static final java.util.regex.Pattern LOG_LINE =
+            java.util.regex.Pattern.compile("^\\[([^\\]]+)\\] \\[(\\w+)\\] \\[([^\\]]+)\\] ?(.*)$");
     private static final long   START_TS = System.currentTimeMillis();
 
     // ── Asset Cache ───────────────────────────────────────────────────────────
@@ -134,6 +140,7 @@ public class DashboardPlugin {
         System.out.println("[DASHBOARD] Starting HTTP server on port " + PORT);
         startHttpServer();
         startMetricsBroadcast();
+        Thread.ofVirtual().name("system-log-tail").start(this::tailSystemLog);
 
         // PluginBase.run owns the UDS connection + event loop, registers capabilities, and
         // dispatches each frame to handle() on its own virtual thread (replaces the MK7
@@ -180,13 +187,11 @@ public class DashboardPlugin {
             case "workflow.dag.task.start" -> onWorkflowTask(ev, "RUNNING");
             case "workflow.dag.task.done"  -> onWorkflowTask(ev, "DONE");
             case "workflow.dag.task.failed"-> { onWorkflowTask(ev, "FAILED"); errorCount.incrementAndGet(); }
-            case "blackboard.write"         -> onBbWrite(ev);
             case "blackboard.query.result"  -> onBbQueryResult(ev);
             case "system.catalog.ready"     -> requestCatalog();
             case "kernel.error"             -> { errorCount.incrementAndGet(); lastActivity.set("Kernel error"); }
             default -> {
                 if (t.startsWith("blackboard.updated.")) onBbUpdated(ev);
-                else if (t.startsWith("log."))           onLogEvent(ev);
             }
         }
 
@@ -490,27 +495,10 @@ public class DashboardPlugin {
 
     // ── Blackboard ────────────────────────────────────────────────────────────
 
-    private void onBbWrite(KernelEvent ev) {
-        try {
-            JsonNode p     = KernelEvent.MAPPER.readTree(ev.payload());
-            String key     = p.path("key").asText("?");
-            String scope   = p.path("scope").asText("global");
-            String scopeId = p.path("scopeId").asText("");
-            String ck      = scope + ":" + scopeId + ":" + key;
-            ObjectNode entry = KernelEvent.MAPPER.createObjectNode();
-            entry.put("compositeKey", ck).put("key", key).put("scope", scope).put("scopeId", scopeId);
-            entry.put("value", p.path("value").toString()).put("ttl", p.path("ttl").asLong(0))
-                 .put("updatedTs", System.currentTimeMillis());
-            long ver = p.path("expectedVersion").asLong(-1);
-            entry.put("version", ver >= 0 ? ver + 1 : 1);
-            if (p.has("tags")) entry.set("tags", p.get("tags"));
-            bbCache.put(ck, entry);
-            broadcastMsg("bbUpdate", entry);
-        } catch (Exception ignored) {}
-    }
-
+    /** The kernel consumes blackboard.write; its blackboard.updated.* tells the page to query again. */
     private void onBbUpdated(KernelEvent ev) {
         lastActivity.set("Blackboard: " + ev.type().substring("blackboard.updated.".length()));
+        broadcastMsg("bbChanged", KernelEvent.MAPPER.createObjectNode());
     }
 
     private void onBbQueryResult(KernelEvent ev) {
@@ -523,25 +511,72 @@ public class DashboardPlugin {
 
     // ── Logs ──────────────────────────────────────────────────────────────────
 
-    private void onLogEvent(KernelEvent ev) {
-        try {
-            String level  = ev.type().startsWith("log.") ? ev.type().substring(4).toUpperCase() : "INFO";
-            String source = ev.source() != null ? ev.source() : "?";
-            String msg    = ev.payload();
-            String text   = msg;
+    /**
+     * Follows logs/system.log: its last lines first (the tab is not empty on open), then each new
+     * line as it is written. A line that is not "[ts] [LEVEL] [source] msg" continues the previous one.
+     */
+    private void tailSystemLog() {
+        long pos = 0;
+        String lastSource = "?";
+        boolean first = true;
+        while (true) {
             try {
-                JsonNode p = KernelEvent.MAPPER.readTree(msg);
-                if (p.has("message")) text = p.get("message").asText();
-            } catch (Exception ignored) {}
+                if (Files.exists(SYSTEM_LOG)) {
+                    long size = Files.size(SYSTEM_LOG);
+                    if (size < pos) pos = 0;                                   // rotated or truncated
+                    if (first) pos = Math.max(0, size - 256 * 1024);            // backlog: the tail only
+                    if (size > pos) {
+                        byte[] chunk;
+                        try (var ch = java.nio.channels.FileChannel.open(SYSTEM_LOG, StandardOpenOption.READ)) {
+                            var buf = java.nio.ByteBuffer.allocate((int) Math.min(size - pos, 4 * 1024 * 1024));
+                            ch.read(buf, pos);
+                            chunk = Arrays.copyOf(buf.array(), buf.position());
+                        }
+                        int lastNl = -1;
+                        for (int i = chunk.length - 1; i >= 0; i--) if (chunk[i] == '\n') { lastNl = i; break; }
+                        if (lastNl >= 0) {                                      // whole lines only
+                            String[] lines = new String(chunk, 0, lastNl + 1, StandardCharsets.UTF_8).split("\\R");
+                            int from = first && pos > 0 ? 1 : 0;                // the first backlog line may be cut
+                            for (int i = from; i < lines.length; i++) {
+                                if (lines[i].isBlank()) continue;
+                                var m = LOG_LINE.matcher(lines[i]);
+                                if (m.matches()) {
+                                    lastSource = m.group(3);
+                                    publishLog(m.group(2), lastSource, m.group(4), logTime(m.group(1)), !first);
+                                } else publishLog("INFO", lastSource, lines[i], System.currentTimeMillis(), !first);
+                            }
+                            pos += lastNl + 1;
+                        }
+                    }
+                    first = false;
+                }
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                return;
+            } catch (Exception ignored) {
+                try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
+            }
+        }
+    }
 
+    /** "2026-12-02 02:03:16.312" (local time, as the LogInterceptor writes it) → epoch ms; now if unreadable. */
+    static long logTime(String ts) {
+        try {
+            return java.time.LocalDateTime.parse(ts.replace(' ', 'T'))
+                    .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+        } catch (Exception e) { return System.currentTimeMillis(); }
+    }
+
+    private void publishLog(String level, String source, String text, long ts, boolean live) {
+        try {
             ObjectNode entry = KernelEvent.MAPPER.createObjectNode();
-            entry.put("level", level).put("source", source).put("message", trunc(text, 200))
-                 .put("ts", System.currentTimeMillis());
+            entry.put("level", level.toUpperCase()).put("source", source).put("message", trunc(text, 500))
+                 .put("ts", ts);
             synchronized (logEntries) {
                 logEntries.addLast(entry);
                 if (logEntries.size() > 500) logEntries.removeFirst();
             }
-            // Broadcast to log SSE clients
+            if (!live) return;                                          // the backlog reaches a page on connect
             String line = "data: " + KernelEvent.MAPPER.writeValueAsString(entry) + "\n\n";
             List<PrintWriter> dead = new ArrayList<>();
             for (PrintWriter w : logSseClients) {
@@ -696,11 +731,25 @@ public class DashboardPlugin {
                 String corrId = UUID.randomUUID().toString();
                 var future = new CompletableFuture<String>();
                 pendingBbQueries.put(corrId, future);
-                String qPayload = "{\"scope\":\"all\"}";
+                String qPayload = "{}";                                     // no filter: every scope
                 KernelEvent qEv = KernelEvent.withCorrelation("blackboard.query", qPayload, "dashboard", corrId, null);
                 synchronized (kernelOut) { KernelEvent.writeFrame(kernelOut, KernelEvent.MAPPER.writeValueAsString(qEv)); }
                 String result = future.get(4, TimeUnit.SECONDS);
-                sendJson(ex, result != null ? result : buildBbJson());
+                if (result != null) {                                       // {"entries":[...]} → the page's rows
+                    bbCache.clear();
+                    for (JsonNode e : KernelEvent.MAPPER.readTree(result).path("entries")) {
+                        ObjectNode row = KernelEvent.MAPPER.createObjectNode();
+                        String scope = e.path("scope").asText("global"), scopeId = e.path("scopeId").asText("");
+                        String key = e.path("key").asText("?");
+                        row.put("compositeKey", scope + ":" + scopeId + ":" + key).put("key", key)
+                           .put("scope", scope).put("scopeId", scopeId).put("value", e.path("value").asText(""))
+                           .put("author", e.path("author").asText("")).put("version", e.path("version").asLong(0))
+                           .put("updatedTs", e.path("updatedAt").asLong(0));
+                        if (e.has("tags")) row.set("tags", e.get("tags"));
+                        bbCache.put(row.path("compositeKey").asText(), row);
+                    }
+                }
+                sendJson(ex, buildBbJson());
                 return;
             } catch (Exception ignored) {}
         }

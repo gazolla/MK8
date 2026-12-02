@@ -1580,10 +1580,18 @@ function refreshBlackboard() {
     .then(r => r.json())
     .then(arr => {
       if (Array.isArray(arr)) {
+        state.bb = {};                         // the query is the whole board: removed entries go too
         arr.forEach(e => { state.bb[e.compositeKey || e.key] = e; });
         renderBbTable();
       }
     }).catch(() => {});
+}
+
+// A write anywhere (blackboard.updated.*): query again, at most every 0.5 s, while the tab is open.
+let bbRefreshTimer = null;
+function onBbChanged() {
+  if (state.activeTab !== 'bb' || bbRefreshTimer) return;
+  bbRefreshTimer = setTimeout(() => { bbRefreshTimer = null; refreshBlackboard(); }, 500);
 }
 
 window.onBbUpdate = function (d) {
@@ -1758,6 +1766,7 @@ function connect() {
         case 'capUpdate':     if (window.onCapUpdate) window.onCapUpdate(m.data); break;
         case 'eventLog':      if (window.onEventLog) window.onEventLog(m.data); break;
         case 'bbUpdate':      if (window.onBbUpdate) window.onBbUpdate(m.data); break;
+        case 'bbChanged':     onBbChanged(); break;
         case 'particle':      spawnParticle(m.src, m.dst, m.color, m.label); break;
       }
     } catch (err) {}

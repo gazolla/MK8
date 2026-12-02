@@ -646,10 +646,11 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
         logsDir.mkdirs();
         File logFile = new File(logsDir, pluginId + ".log");
         Jbang.pace();                                    // concurrent jbang starts collide on its cache (Windows)
-        return new ProcessBuilder(Jbang.cmd(command))
+        ProcessBuilder pb = new ProcessBuilder(Jbang.cmd(command))
                 .directory(dir.toFile())
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(logFile))
-                .redirectErrorStream(true)
-                .start();
+                .redirectErrorStream(true);
+        pb.environment().put("MK8_LOGS_DIR", logsDir.getAbsolutePath());   // plugins find the logs (dashboard)
+        return pb.start();
     }
 }
