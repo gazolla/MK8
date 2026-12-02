@@ -49,6 +49,7 @@ public class ToolsTests {
         test("email: attachment only from workspace/, exactly one recipient",          ToolsTests::emailGuards);
         test("wikipedia: lang must be a language code (it is part of the host)",       ToolsTests::wikipediaLang);
         test("rss: decodes the charset the server or the XML declares",                ToolsTests::rssCharset);
+        test("rss: the newest item date is read (RSS and Atom), so a frozen feed shows", ToolsTests::rssNewest);
         test("datetime: an unknown zone is an error, not the host's time",            ToolsTests::datetimeZone);
 
         if (List.of(args).contains("--offline")) { skipped++; System.out.println("  SKIP  regression suites (--offline)"); }
@@ -140,6 +141,16 @@ public class ToolsTests {
         byte[] utf8Bom = ("﻿" + xml.replace("ISO-8859-1", "UTF-8")).getBytes(StandardCharsets.UTF_8);
         String s = RssNewsTool.decode(utf8Bom, "");
         check(s.startsWith("<?xml") && s.contains("São"), "UTF-8 with BOM");
+    }
+
+    static void rssNewest() {
+        var frozen = List.<Map<String, String>>of(Map.of("pubDate", "Tue, 04 Apr 2023 01:08:44 GMT"),
+                Map.of("pubDate", "Wed, 05 Apr 2023 22:50:25 GMT"), Map.of("title", "no date"));
+        check("2023-04-05T22:50:25Z".equals(String.valueOf(RssNewsTool.newest(frozen))), "RFC 1123 dates: " + RssNewsTool.newest(frozen));
+        check(RssNewsTool.newest(frozen).isBefore(java.time.Instant.now().minus(RssNewsTool.STALE_AFTER)), "2023 feed not stale");
+        check(RssNewsTool.parseDate("2026-12-01T10:00:00-03:00") != null, "Atom ISO-8601 date");
+        check(RssNewsTool.parseDate("Mon, 1 Dec 2026 10:00:00 +0000") != null, "numeric offset");
+        check(RssNewsTool.newest(List.of(Map.of("pubDate", "yesterday"))) == null, "an unparsable date must not mark stale");
     }
 
     static void datetimeZone() throws Exception {

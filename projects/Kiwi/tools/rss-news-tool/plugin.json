@@ -1,7 +1,7 @@
 {
   "id" : "rss-news-tool",
   "type" : "tool",
-  "version" : "1.1.0",
+  "version" : "1.2.0",
   "description" : "News through RSS/Atom: finds a site's feed (linked or at a common path) and returns its latest items. Public internet URLs only.",
   "lifecycle" : {
     "mode" : "on-demand",
@@ -15,8 +15,8 @@
   },
   "capabilities" : [ {
     "name" : "tool.rss.fetch",
-    "description" : "Fetches the latest news of a site through its RSS/Atom feed (up to 20 items: title, link, description, date, author). Reports rssSupported=false when the site has no feed.",
-    "version" : "1.1.0",
+    "description" : "Fetches the latest news of a site through its RSS/Atom feed (up to 20 items: title, link, description, date, author). Reports rssSupported=false when the site has no feed, and stale=true when its newest item is over 7 days old (a frozen feed: not the latest news — use a news search).",
+    "version" : "1.2.0",
     "triggerEvent" : "capability.tool.rss.fetch",
     "replyEvent" : "capability.result",
     "idempotent" : true,
@@ -36,7 +36,9 @@
         "result" : { "type" : "string" },
         "rssSupported" : { "type" : "boolean" },
         "feedUrl" : { "type" : "string" },
-        "news" : { "type" : "array" }
+        "news" : { "type" : "array" },
+        "newest" : { "type" : "string", "description" : "Date of the most recent item (ISO-8601)" },
+        "stale" : { "type" : "boolean", "description" : "true when the newest item is over 7 days old" }
       }
     },
     "exclusive" : false,

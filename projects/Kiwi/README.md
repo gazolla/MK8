@@ -90,7 +90,7 @@ Tools are plugins that run on-demand to provide specific capabilities. They comp
 * **DateTime (`tools/datetime`)**: Returns the ISO-8601 date and time for a given timezone.
 * **Email Sender (`tools/email-sender-tool`)**: Sends an email via SMTP to one recipient, optionally attaching a file from `workspace/`; the sender address and app password come from the vault.
 * **Filesystem (`tools/filesystem`)**: Performs file operations (read, write, list, exists, delete) sandboxed inside the `workspace/` directory.
-* **RSS News (`tools/rss-news-tool`)**: Parses RSS feeds to extract headlines and content.
+* **RSS News (`tools/rss-news-tool`)**: Parses RSS feeds to extract headlines and content. A feed whose newest item is over 7 days old is reported `stale` (some big outlets froze theirs — CNN's stopped in 2023), so agents turn to the news search instead of presenting old items as the latest news.
 * **Search (`tools/search`)**: Queries search engines via API to find web pages.
 * **Weather (`tools/weather-tool`)**: Retrieves forecasts from the Open-Meteo API.
 * **Wikipedia (`tools/wikipedia`)**: Queries the Wikipedia search API and extracts summaries.

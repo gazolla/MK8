@@ -19,6 +19,10 @@ import java.net.http.HttpResponse;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -40,6 +44,9 @@ import org.xml.sax.InputSource;
  *   2. otherwise the common feed paths (/rss, /feed, …) are tried, within a total deadline.
  * Only public internet URLs (helpers/Net.java). The text is decoded with the charset the server or
  * the XML declaration names (many Brazilian feeds are ISO-8859-1), UTF-8 otherwise.
+ * A feed whose newest item is older than {@link #STALE_AFTER} is reported stale (some big outlets
+ * left their feeds frozen years ago — CNN's stopped in 2023), so the caller turns to a news search
+ * instead of presenting old items as the latest news.
  */
 public class RssNewsTool {
 
@@ -48,6 +55,7 @@ public class RssNewsTool {
     static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
     /** The whole discovery must fit well inside the caller's tool timeout (90 s). */
     static final Duration DEADLINE = Duration.ofSeconds(60);
+    static final Duration STALE_AFTER = Duration.ofDays(7);
     static final String FEED_ACCEPT = "application/rss+xml, application/atom+xml, application/xml, text/xml";
 
     // Realistic browser UA — anti-bot defenses (Cloudflare etc.) reject obvious bot agents.
@@ -93,17 +101,25 @@ public class RssNewsTool {
             ObjectNode result = KernelEvent.MAPPER.createObjectNode();
             result.put("site", siteUrl);
             if (feedUrl == null) {
-                result.put("result", "No RSS/Atom feed found for " + siteUrl + ".");
+                result.put("result", "No RSS/Atom feed found for " + siteUrl + ". Use a news search instead.");
                 result.put("rssSupported", false);
                 reply(event, "capability.result", result, out);
                 return;
             }
             List<Map<String, String>> items = parseFeed(feedUrl);
+            Instant newest = newest(items);
+            boolean stale = newest != null && newest.isBefore(Instant.now().minus(STALE_AFTER));
             result.put("result", items.isEmpty()
                     ? "Feed found at " + feedUrl + " but no items could be extracted."
+                    : stale
+                    ? "STALE FEED: the newest of " + items.size() + " items in " + feedUrl + " is from "
+                      + newest.toString().substring(0, 10) + " — this feed is no longer updated, so these are"
+                      + " NOT the latest news. Use a news search instead."
                     : items.size() + " news items from the RSS feed of " + siteUrl + ".");
             result.put("rssSupported", true);
             result.put("feedUrl", feedUrl);
+            if (newest != null) result.put("newest", newest.toString());
+            result.put("stale", stale);
             result.put("newsCount", items.size());
             ArrayNode news = result.putArray("news");
             for (Map<String, String> item : items) item.forEach(news.addObject()::put);
@@ -190,6 +206,26 @@ public class RssNewsTool {
         String lower = content.toLowerCase();
         return lower.contains("just a moment") || lower.contains("cf-browser-verification")
                 || lower.contains("challenge-platform") || lower.contains("enable javascript and cookies");
+    }
+
+    /** The most recent item date (RSS RFC 1123 or Atom ISO-8601), or null when no date parses. */
+    static Instant newest(List<Map<String, String>> items) {
+        Instant max = null;
+        for (Map<String, String> item : items) {
+            Instant t = parseDate(item.getOrDefault("pubDate", ""));
+            if (t != null && (max == null || t.isAfter(max))) max = t;
+        }
+        return max;
+    }
+
+    static Instant parseDate(String s) {
+        s = s.trim();
+        if (s.isEmpty()) return null;
+        String noWeekday = s.replaceFirst("^[A-Za-z]{3},\\s*", "");     // feeds often get the weekday wrong
+        try { return ZonedDateTime.parse(noWeekday, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant(); } catch (Exception ignored) {}
+        try { return OffsetDateTime.parse(s).toInstant(); } catch (Exception ignored) {}
+        try { return Instant.parse(s); } catch (Exception ignored) {}
+        return null;
     }
 
     static List<Map<String, String>> parseFeed(String feedUrl) throws Exception {

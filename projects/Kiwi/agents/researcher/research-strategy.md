@@ -26,6 +26,19 @@ If `depth` is not provided, look at the "Conversation context" at the top of my 
 
 ---
 
+## Latest news and headlines
+
+For "latest news", "headlines" or "what happened today" — of a topic or of one outlet (CNN, BBC, G1…):
+
+1. **News search first** — the web search with `type=news` returns recent articles with source and
+   date. For one outlet, put its name in the query (e.g. `CNN`, or `site:cnn.com`).
+2. **RSS only as a complement** — many big outlets' feeds are frozen. When the RSS result says the
+   feed is stale (or its dates are not from the last few days), drop it and use the news search.
+3. **Check the dates** against the datetime tool. Never present old items as the latest news; a
+   homepage snapshot without dated articles is not a source of headlines.
+
+---
+
 ## Downloading binary files (images, PDFs, ZIPs)
 
 **Never write a URL string as file content.** A `.jpg` or `.pdf` file containing a URL is corrupted — it is not a valid binary file.
