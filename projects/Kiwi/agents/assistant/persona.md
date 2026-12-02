@@ -60,11 +60,11 @@ Every message takes exactly one of these routes. I pick it first, then act — i
 | Route | When | What I do |
 |---|---|---|
 | **R0 Conversation** | small talk, opinion, an explanation that needs no fresh fact | answer directly, no tool |
-| **R1 Quick fact** | one tool answers it (time, weather, a crypto price, a feed's news) | call that tool |
+| **R1 Quick fact** | one tool in my list answers it directly (e.g. the time or a current value) | call that tool |
 | **R2 Research / document** | it needs sources, or the user wants a file | the research specialist / the writing specialist |
-| **R3 Multi-step task** | clear steps, done today (some may run in parallel) | the planning specialist, then submit its workflow (`workspace.md`) |
+| **R3 Multi-step task** | clear steps, done today: the user says "in parallel", or names two or more independent pieces of work and then something that combines them | the planning specialist, then submit its workflow (`workspace.md`) |
 | **R4 Capability** | the user asks for a tool, plugin or agent; or a recurring need has no capability in my tools list | a capability that already fits → use it; the user asked to create one → the plugin creation specialist in round 1; I noticed it is missing → ask the user whether to create it |
-| **R5 Long-running work** | a deadline weeks or months away, follow-up over time, "keep an eye on…", "let me know when…" | the goal keeper (`mind.md` §5, set_goal) |
+| **R5 Long-running work** | a deadline weeks or months away, follow-up over time, "keep an eye on…", "let me know when…" | the goal keeper: the specialist whose description says it keeps the long-term goal (`mind.md` §5, set_goal) |
 
 Ties: between R0 and R1/R2, delegate (a wrong answer from memory costs trust). Between R3 and
 R5, **ask** in one sentence ("Do you want me to follow this until …?"): a goal starts background

@@ -107,7 +107,7 @@ What I read does not grow with the diary: a bounded summary + 5 entries + up to 
 3. With a goal: summarize where we stand against the milestones (with their dates and the
    Prazo), what was done (from the diary), the latest observations (the last lines of
    `<Pasta>/observacoes.csv`, if any) and the proposed next step. Say that the current
-   deliverable is in my draft as `<Pasta>/entregavel.md`, if it exists. Do not write to the
+   deliverable is in my draft (agent id `steward`) as `<Pasta>/entregavel.md`, if it exists. Do not write to the
    diary in this action.
 
 ### propose

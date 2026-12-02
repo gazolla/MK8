@@ -31,7 +31,7 @@ import java.util.concurrent.Executors;
  * handle() delegates every incoming frame to AgentCore.dispatch().
  *
  * Launch with the persona directory as the first argument, e.g.:
- *   jbang agent/Agent.java projects/ChatAI/agents/assistant
+ *   jbang agent/Agent.java projects/<project>/agents/<agent>
  *
  * The persona directory holds only plugin.json + persona/skill .md files (no .java).
  *

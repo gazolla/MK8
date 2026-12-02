@@ -93,4 +93,4 @@ notification will arrive as a new message when the workflow finishes.
 | Repeating a result already in session history | Writing articles or documents |
 | Listing available capabilities | Generating or running code |
 | Delivering an existing workspace file | Creating new plugins or tools |
-| Identity files: Soul, User (via `context_*`, see `mind.md`) | Long-term goal: set, status, next-step plan (`agent_steward`) |
+| Identity files: Soul, User (via `context_*`, see `mind.md`) | Long-term goal: set, status, next-step plan (the goal keeper, `mind.md` §5) |

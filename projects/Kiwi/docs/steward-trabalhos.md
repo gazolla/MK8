@@ -21,6 +21,19 @@ Roteamento (`tests/RoutingEval.java`, 24 casos, Kiwi isolado, instalador parado)
 O único desvio, "veja a cotação do bitcoin e do ethereum e depois escreva um resumo", foi R1 (as
 tools direto) em vez de R3; o caso passou a aceitar os dois.
 
+Rotas genéricas (dez/2026): as instruções do assistant não nomeiam mais nenhum agente — o
+steward é "o guardião do objetivo", achado pela descrição no catálogo (capability com a tag
+`goal`), e diz o próprio id na resposta de status para a entrega. O `RoutingEval` lê a rota das
+**tags e do tipo** da capability no catálogo vivo (`goal`/`context-owner` → R5,
+`research`/`writing`/`document` → R2, `planning`/`workflow` → R3, `plugin`/`code`/`install` →
+R4, tipo `tool` → R1), não do nome. O runtime `agent/` deixou de citar o Kiwi e o steward.
+A rota de uma mensagem é a **mais alta** entre as chamadas que o assistant faz até responder
+(R5 > R4 > R3 > R2 > R1): uma consulta rápida no caminho (a data) não esconde para onde o trabalho
+foi. O critério de R3 ficou explícito ("em paralelo", ou duas ou mais partes independentes e algo
+que as combina). Rodadas: 96 %, 96 %, 92 % (antes do critério de R3) e 96 % — a oscilação fica
+sempre na fronteira R2/R3, quando o assistant encadeia especialistas sozinho em vez de planejar
+(ex.: "veja duas cotações e escreva um resumo" → R2). O rótulo desse caso não foi afrouxado.
+
 ## 1. Onde queremos chegar
 
 Hoje o steward persegue um objetivo de **pesquisa**: um passo reversível por hora, um diário,

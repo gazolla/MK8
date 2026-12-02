@@ -1,4 +1,4 @@
-// Shared file — included via //SOURCES in Agent.java and in Kiwi's Boot (no JBang header).
+// Shared file — included via //SOURCES in Agent.java and in a project's boot launcher (no JBang header).
 // Depends only on Jackson and PluginConfig: no model library, so a launcher can use it.
 
 import com.fasterxml.jackson.databind.JsonNode;

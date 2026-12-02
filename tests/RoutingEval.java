@@ -20,8 +20,11 @@ import java.util.concurrent.*;
  * MCP config in a temporary folder, Telegram idle and a heartbeat that never ticks — the owner's
  * Kiwi and files are untouched. The plugin installer is stopped first, so a creation request
  * can never install anything. Each message goes in a new session; the route is read from the
- * first capability the assistant invokes for it (bookkeeping calls — context, approvals, the
- * catalog — are skipped; no call at all is R0). Exit 0 when at least 90% of the cases match.
+ * capabilities the assistant invokes for it until it answers: the highest route among them
+ * (R5 > R4 > R3 > R2 > R1), so a quick lookup made on the way (the date) does not hide where the
+ * work went. Bookkeeping calls — context, approvals, the catalog — are skipped; no call is R0. The route is read from what the catalog says of
+ * that capability (its plugin type and tags), never from its name, so a specialist added or
+ * renamed later is classified the same way. Exit 0 when at least 90% of the cases match.
  */
 public class RoutingEval {
 
@@ -47,6 +50,7 @@ public class RoutingEval {
         try {
             if (!KernelSocket.awaitAlive(sock, 300_000)) throw new IllegalStateException("kernel never came up");
             if (Dev.providerOf("chat.respond", 600) == null) throw new IllegalStateException("assistant never came up");
+            loadCatalog();
             try (DevClient c = DevClient.connect("routing-eval", List.of("chat.response"), true)) {
                 c.send(KernelEvent.of("system.plugin.stop",
                         KernelEvent.MAPPER.writeValueAsString(Map.of("pluginId", "plugin-installer")), "routing-eval"));
@@ -81,23 +85,52 @@ public class RoutingEval {
         KernelEvent ev;
         while (System.currentTimeMillis() < deadline && (ev = c.receive()) != null) {
             if (!session.equals(ev.sessionId())) continue;
-            if (route == null && "capability.invoke".equals(ev.type()) && "assistant".equals(ev.source())) {
-                String cap = KernelEvent.MAPPER.readTree(ev.payload()).path("name").asText();
-                route = routeOf(cap);
+            if ("capability.invoke".equals(ev.type()) && "assistant".equals(ev.source())) {
+                String r = routeOf(KernelEvent.MAPPER.readTree(ev.payload()).path("name").asText());
+                if (r != null && (route == null || rank(r) > rank(route))) route = r;
             }
             if ("chat.response".equals(ev.type())) return route == null ? "R0" : route;
         }
         return route == null ? "timeout" : route;
     }
 
-    /** The route a capability stands for; null for bookkeeping calls (keep waiting). */
+    /** R1 < R2 < … < R5; anything else (an unknown capability) ranks lowest. */
+    static int rank(String route) {
+        char c = route.charAt(0) == 'R' && route.length() > 1 ? route.charAt(1) : '0';
+        return Character.isDigit(c) ? c - '0' : 0;
+    }
+
+    /** capability → {plugin type, tags}, from the live kernel catalog (system.capability.list). */
+    static final Map<String, Set<String>> TAGS  = new HashMap<>();
+    static final Map<String, String>      TYPES = new HashMap<>();
+
+    static void loadCatalog() throws Exception {
+        String corrId = UUID.randomUUID().toString();
+        try (DevClient c = DevClient.connect("routing-eval-catalog", List.of("capability.result"))) {
+            KernelEvent ev = c.request(KernelEvent.withCorrelation("capability.invoke",
+                    KernelEvent.MAPPER.writeValueAsString(Map.of("name", "system.capability.list")),
+                    "routing-eval-catalog", corrId, null), 10_000L, e -> corrId.equals(e.correlationId()));
+            JsonNode r = KernelEvent.MAPPER.readTree(ev.payload());
+            JsonNode list = r.has("result") ? KernelEvent.MAPPER.readTree(r.get("result").asText()) : r;
+            for (JsonNode e : list) {
+                Set<String> tags = new HashSet<>();
+                e.path("tags").forEach(t -> tags.add(t.asText()));
+                TAGS.put(e.path("capability").asText(), tags);
+                TYPES.put(e.path("capability").asText(), e.path("type").asText(""));
+            }
+        }
+    }
+
+    /** The route a capability stands for, from its tags and type; null for bookkeeping (keep waiting). */
     static String routeOf(String cap) {
-        if (cap.startsWith("context.goal.") || cap.equals("agent.steward"))          return "R5 " + cap;
-        if (cap.startsWith("context.") || cap.startsWith("budget.") || cap.startsWith("system.capability")) return null;
-        if (cap.equals("agent.research") || cap.equals("agent.write"))              return "R2 " + cap;
-        if (cap.equals("agent.plan") || cap.equals("system.workflow.submit"))       return "R3 " + cap;
-        if (cap.equals("agent.create") || cap.startsWith("agent.code.") || cap.startsWith("tool.plugin.")) return "R4 " + cap;
-        if (cap.startsWith("tool.") || cap.startsWith("mcp."))                      return "R1 " + cap;
+        Set<String> t = TAGS.getOrDefault(cap, Set.of());
+        if (t.contains("goal") || t.contains("context-owner"))                       return "R5 " + cap;
+        if (t.contains("context") || t.contains("budget") || t.contains("approval")
+                || t.contains("approval-owner") || cap.startsWith("system.capability")) return null;
+        if (t.contains("research") || t.contains("writing") || t.contains("document")) return "R2 " + cap;
+        if (t.contains("planning") || t.contains("workflow"))                        return "R3 " + cap;
+        if (t.contains("plugin") || t.contains("code") || t.contains("install"))     return "R4 " + cap;
+        if ("tool".equals(TYPES.get(cap)) || t.contains("mcp"))                      return "R1 " + cap;
         return "other " + cap;
     }
 

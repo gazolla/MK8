@@ -434,12 +434,12 @@ public class AgentCore {
     String keyProblem(Exception e) {
         if (missingKeyEnv != null)
             return "I cannot reach my language model: the environment variable " + missingKeyEnv
-                    + " is not set. Set it where Kiwi is started and start Kiwi again.";
+                    + " is not set. Set it where the system is started and start it again.";
         String m = String.valueOf(e.getMessage());
         if (m.contains("\"code\":401") || m.contains("\"code\":403")) {
             String keyEnv = llmChain.isEmpty() ? "the API key" : llmChain.get(0).apiKeyEnv();
             return "My language model provider refused the key in " + keyEnv
-                    + " (unauthorized): it is wrong, revoked or has no credit. Fix it and start Kiwi again.";
+                    + " (unauthorized): it is wrong, revoked or has no credit. Fix it and start the system again.";
         }
         return null;
     }
@@ -498,7 +498,7 @@ public class AgentCore {
     }
 
     void log(String msg)      { Log.info(msg);  }
-    /** ERROR = not resolved, nobody was told: the kernel reports it (system.error) to the owner and the steward. */
+    /** ERROR = not resolved, nobody was told: the kernel reports it (system.error) to whoever listens for it. */
     void logError(String msg) { Log.error(msg); }
     /** WARN = handled, or already told to whoever asked. */
     void logWarn(String msg)  { Log.warn(msg);  }
