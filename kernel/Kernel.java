@@ -123,10 +123,32 @@ public class Kernel {
     // ── Socket path (instance — set before start()) ───────────────────────────
     Path socketPath = Path.of(KernelEvent.DEFAULT_SOCKET);
 
+    // ── Security policy (generic, zero domain coupling) ──────────────────────
+    static final int MAX_WRITE_QUEUE = Math.max(64, Integer.getInteger("mk8.maxWriteQueue", 4096));
+    static final int MAX_PRIVATE_CORRS = 4096;
+    static final java.util.regex.Pattern DEFAULT_ID_PATTERN =
+            java.util.regex.Pattern.compile(System.getProperty("mk8.idPattern", "^[A-Za-z0-9][A-Za-z0-9._-]*$"));
+
+    volatile Set<String> privatePrefixes = parsePrefixes(System.getProperty("mk8.privatePrefixes", "secret."));
+    volatile boolean strictIds = Boolean.getBoolean("mk8.strictIds");
+    final Map<String, Boolean> privateCorrelations = Collections.synchronizedMap(
+            new LinkedHashMap<>(128, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+                    return size() > MAX_PRIVATE_CORRS;
+                }
+            });
+
+    static Set<String> parsePrefixes(String raw) {
+        if (raw == null || raw.isBlank() || "none".equalsIgnoreCase(raw.strip())) return Set.of();
+        Set<String> s = new LinkedHashSet<>();
+        for (String p : raw.split(",")) if (!p.isBlank()) s.add(p.strip());
+        return Collections.unmodifiableSet(s);
+    }
+
     // ── Instance-owned routing tables ────────────────────────────────────────
     final ConcurrentHashMap<String, CopyOnWriteArrayList<Connection>> exactRoutes  = new ConcurrentHashMap<>();
     final CopyOnWriteArrayList<PrefixRoute>                           prefixRoutes  = new CopyOnWriteArrayList<>();
-    /** Plugins registered with "observe": true — a copy of every routed event except log.* (dashboards). */
+    /** Plugins registered with "observe": true — a copy of every routed non-private event except log.* (dashboards). */
     final CopyOnWriteArrayList<Connection>                            observers     = new CopyOnWriteArrayList<>();
     final ConcurrentHashMap<String, Connection>                       byPluginId    = new ConcurrentHashMap<>();
     final ConcurrentHashMap<String, String>                           pendingRoutes = new ConcurrentHashMap<>();
@@ -161,8 +183,15 @@ public class Kernel {
             else if (arg.startsWith("--scan-exclude=")) {
                 for (String n : arg.substring(15).split(",")) if (!n.isBlank()) scanExclude.add(n.strip());
             }
-            else if (arg.startsWith("--log-level=")) LOG_LEVEL         = LogLevel.of(arg.substring(12));
-            else                                     names.add(arg);
+            else if (arg.startsWith("--private-prefixes=")) {
+                String val = arg.substring(19);
+                kernel.privatePrefixes = parsePrefixes(val);
+                System.setProperty("mk8.privatePrefixes", val);
+            }
+            else if (arg.equals("--inherit-env"))        System.setProperty("mk8.inheritEnv", "true");
+            else if (arg.equals("--strict-ids"))         kernel.strictIds = true;
+            else if (arg.startsWith("--log-level="))     LOG_LEVEL = LogLevel.of(arg.substring(12));
+            else                                         names.add(arg);
         }
 
         var config = new KernelConfig(
@@ -210,6 +239,7 @@ public class Kernel {
         var address = UnixDomainSocketAddress.of(socketPath);
         try (var server = ServerSocketChannel.open(StandardProtocolFamily.UNIX)) {
             server.bind(address);
+            KernelSocket.restrictSocket(socketPath);
             log(LogLevel.INFO, "[KERNEL] Listening at:  " + socketPath);
             log(LogLevel.INFO, "[KERNEL] Interceptors:  " + interceptors.stream()
                     .map(i -> i.getClass().getSimpleName()).toList());
@@ -241,8 +271,19 @@ public class Kernel {
             while ((json = KernelEvent.readFrame(in)) != null) {
                 KernelEvent event = KernelEvent.MAPPER.readValue(json, KernelEvent.class);
                 if (Events.PLUGIN_REGISTER.equals(event.type())) {
+                    if (conn != null) {
+                        log(LogLevel.WARN, "[KERNEL] Duplicate plugin.register ignored for " + conn.pluginId);
+                        continue;
+                    }
                     conn = register(event, channel);
+                    if (conn == null) break;
                 } else if (conn != null) {
+                    if (event.source() == null || !conn.pluginId.equals(event.source())) {
+                        event = new KernelEvent(event.id(), event.type(), event.payload(), event.timestamp(),
+                                conn.pluginId, event.correlationId(), event.sessionId(), event.workflowId(),
+                                event.replyTo(), event.traceId(), event.spanId());
+                        json = KernelEvent.MAPPER.writeValueAsString(event);
+                    }
                     route(event, json, conn);
                 }
             }
@@ -260,9 +301,33 @@ public class Kernel {
     Connection register(KernelEvent event, SocketChannel channel) throws Exception {
         JsonNode cfg      = KernelEvent.MAPPER.readTree(event.payload());
         String   pluginId = cfg.path("id").asText("");
-        Connection conn   = new Connection(pluginId, channel);
-
-        byPluginId.put(pluginId, conn);
+        if (!SafePath.isSafeId(pluginId, DEFAULT_ID_PATTERN) || "kernel".equalsIgnoreCase(pluginId)) {
+            log(LogLevel.WARN, "[KERNEL] Rejected invalid pluginId on register: '" + pluginId + "'");
+            try { channel.close(); } catch (IOException ignored) {}
+            return null;
+        }
+        String requiredToken = System.getenv("MK8_KERNEL_TOKEN");
+        if (requiredToken != null && !requiredToken.isBlank()) {
+            String supplied = cfg.path("token").asText("");
+            if (!java.security.MessageDigest.isEqual(
+                    requiredToken.getBytes(UTF8), supplied.getBytes(UTF8))) {
+                log(LogLevel.WARN, "[KERNEL] Rejected plugin.register with invalid token for " + pluginId);
+                try { channel.close(); } catch (IOException ignored) {}
+                return null;
+            }
+        }
+        Connection conn = new Connection(pluginId, channel);
+        if (strictIds) {
+            Connection prev = byPluginId.putIfAbsent(pluginId, conn);
+            if (prev != null && prev.channel != null && prev.channel.isOpen()) {
+                log(LogLevel.WARN, "[KERNEL] Strict IDs: rejected duplicate active registration for " + pluginId);
+                conn.shutdown();
+                return null;
+            }
+            if (prev != null) byPluginId.put(pluginId, conn);
+        } else {
+            byPluginId.put(pluginId, conn);
+        }
 
         JsonNode subs = cfg.path("subscribes");
         if (subs.isArray()) {
@@ -323,8 +388,8 @@ public class Kernel {
 
     void route(KernelEvent event, String json, Connection source) {
         // Observers see the traffic before any interceptor consumes it (invocations, results, writes)
-        // and are left out of the delivery below, so nothing reaches them twice.
-        if (!observers.isEmpty() && !event.type().startsWith("log."))
+        // and are left out of the delivery below, so nothing reaches them twice. Private events are hidden.
+        if (!isPrivateEvent(event) && !observers.isEmpty() && !event.type().startsWith("log."))
             for (Connection o : observers) if (o != source) enqueue(o, json);
         if (event.type().startsWith(Events.MESSAGE_PREFIX)) {
             routeDirectMessage(event, json);
@@ -332,6 +397,33 @@ public class Kernel {
         }
         if (runInterceptors(event, json)) return;
         broadcast(event, json, source);
+    }
+
+    boolean isPrivateEvent(KernelEvent event) {
+        if (event == null || privatePrefixes.isEmpty()) return false;
+        String type = event.type();
+        if (type != null) {
+            for (String prefix : privatePrefixes) {
+                if (type.startsWith(prefix)) return true;
+            }
+        }
+        String corrId = event.correlationId();
+        if (corrId != null && privateCorrelations.containsKey(corrId)) {
+            return true;
+        }
+        if ("capability.invoke".equals(type) && event.payload() != null) {
+            try {
+                JsonNode p = KernelEvent.MAPPER.readTree(event.payload());
+                String name = p.path("name").asText("");
+                for (String prefix : privatePrefixes) {
+                    if (name.startsWith(prefix)) {
+                        if (corrId != null) privateCorrelations.put(corrId, Boolean.TRUE);
+                        return true;
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        return false;
     }
 
     private void routeDirectMessage(KernelEvent event, String json) {
@@ -377,6 +469,9 @@ public class Kernel {
                 if (ix.intercept(event, json)) return true;
             } catch (Exception e) {
                 System.err.println("[KERNEL] Interceptor error on " + event.type() + ": " + e.getMessage());
+                String t = event.type();
+                if (t != null && (t.startsWith("capability.") || t.startsWith("system.") || t.startsWith("blackboard.")))
+                    return true;
             }
         }
         return false;
@@ -385,10 +480,10 @@ public class Kernel {
     // ── Writer queue ──────────────────────────────────────────────────────────
 
     void enqueue(Connection conn, String json) {
-        try {
-            conn.writeQueue.put(buildFrame(json));
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+        if (conn == null || conn.closed.get()) return;
+        if (!conn.writeQueue.offer(buildFrame(json))) {
+            System.err.println("[KERNEL] Write queue full (" + MAX_WRITE_QUEUE + ") — disconnecting slow consumer: " + conn.pluginId);
+            unregister(conn);
         }
     }
 
@@ -455,7 +550,8 @@ interface InterceptorLifecycle {
 class Connection {
     final String pluginId;
     final SocketChannel channel;
-    final LinkedBlockingQueue<byte[]> writeQueue = new LinkedBlockingQueue<>();
+    final BlockingQueue<byte[]> writeQueue = new ArrayBlockingQueue<>(Kernel.MAX_WRITE_QUEUE);
+    final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean(false);
 
     static final byte[] POISON = new byte[0];
 
@@ -482,7 +578,10 @@ class Connection {
     }
 
     void shutdown() {
-        try { writeQueue.put(POISON); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        if (!closed.compareAndSet(false, true)) return;
+        writeQueue.clear();
+        writeQueue.offer(POISON);
+        try { if (channel != null) channel.close(); } catch (IOException ignored) {}
     }
 }
 

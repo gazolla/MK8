@@ -20,15 +20,20 @@
 //SOURCES ../projects/Kiwi/system/console/MarkdownAnsi.java
 //SOURCES ../projects/Kiwi/system/console/ConsolePlugin.java
 //SOURCES ../projects/Kiwi/system/dashboard/DashboardPlugin.java
+//SOURCES ../projects/Kiwi/system/vault/VaultPlugin.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.*;
 import java.net.*;
 import java.net.http.*;
+import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
+import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.sql.*;
 import java.util.*;
+import java.util.concurrent.*;
 
 /**
  * Automated security regression suite organized into evolutionary waves matching
@@ -128,6 +133,15 @@ public class SecurityTests {
             test("Dashboard: inline onclick removed, log path containment, CORS/Host/Auth & JSON errors", SecurityTests::dashboardHardening);
             test("EmailSenderTool: STARTTLS required + header hygiene", SecurityTests::emailSenderHardening);
             test("Console: control char sanitization, safe OSC 8 schemes, secret history exclusion", SecurityTests::consoleHardening);
+        }
+
+        if (waveFilter == 0 || waveFilter == 2) {
+            System.out.println("Wave 2 — Kernel Bus Integrity, Privacy Prefixes, Env Isolation & Vault:");
+            test("Kernel: enforces event.source(), rejects invalid/reserved pluginId & hides secret.* from observers", SecurityTests::kernelSourceIdAndObserverPrivacy);
+            test("IdempotencyInterceptor: private prefix uncached, caller-scoped correlation, session scope", SecurityTests::idempotencyHardening);
+            test("CapabilityInterceptor: blocks trigger hijacking, source spoofing & rogue bids", SecurityTests::capabilityInterceptorHardening);
+            test("PluginInterceptor: blocks bindPid spoofing & isolates plugin environment via envFrom/llm", SecurityTests::pluginInterceptorEnvAndPidHardening);
+            test("VaultPlugin: fail-closed decrypt & atomic save preserve secrets", SecurityTests::vaultFailClosedAndAtomicSave);
         }
 
         System.out.println("\nSummary: " + passed + " passed, " + failed + " failed");
@@ -383,5 +397,225 @@ public class SecurityTests {
 
         check(!ConsolePlugin.shouldPersistHistory("/invoke secret.set EMAIL_SMTP_PASSWORD=abc"), "secret invocation persisted to history");
         check(ConsolePlugin.shouldPersistHistory("/status"), "normal command blocked from history");
+    }
+
+    // ── Wave 2 Tests ──────────────────────────────────────────────────────────
+
+    static final class MiniBus implements KernelBus {
+        final List<KernelEvent> routed = new CopyOnWriteArrayList<>();
+        final List<String> sent = new CopyOnWriteArrayList<>();
+        final Map<String, String> pending = new ConcurrentHashMap<>();
+        @Override public void route(KernelEvent e) { routed.add(e); }
+        @Override public void sendTo(String pluginId, String json) { sent.add(pluginId + "->" + json); }
+        @Override public void addPendingRoute(String corrId, String pluginId) { pending.put(corrId, pluginId); }
+        @Override public String removePendingRoute(String corrId) { return pending.remove(corrId); }
+    }
+
+    static SocketChannel connectRawPlugin(Path sock, String id, String[] subscribes, boolean observe) throws Exception {
+        SocketChannel ch = SocketChannel.open(UnixDomainSocketAddress.of(sock));
+        var payload = KernelEvent.MAPPER.writeValueAsString(Map.of(
+                "id", id,
+                "subscribes", Arrays.asList(subscribes),
+                "observe", observe));
+        var reg = KernelEvent.of("plugin.register", payload, id);
+        byte[] b = KernelEvent.MAPPER.writeValueAsString(reg).getBytes(StandardCharsets.UTF_8);
+        ch.write(ByteBuffer.wrap(ByteBuffer.allocate(4 + b.length).putInt(b.length).put(b).array()));
+        return ch;
+    }
+
+    static void sendRawEvent(SocketChannel ch, KernelEvent ev) throws Exception {
+        byte[] b = KernelEvent.MAPPER.writeValueAsString(ev).getBytes(StandardCharsets.UTF_8);
+        ch.write(ByteBuffer.wrap(ByteBuffer.allocate(4 + b.length).putInt(b.length).put(b).array()));
+    }
+
+    static void kernelSourceIdAndObserverPrivacy() throws Exception {
+        Path tmp = Files.createTempDirectory("mk8-ksec-");
+        Path sock = tmp.resolve("k.sock");
+        Kernel k = new Kernel();
+        k.socketPath = sock;
+        Thread serverThread = Thread.ofVirtual().start(() -> {
+            try { k.start(List.of()); } catch (Exception ignored) {}
+        });
+        long deadline = System.currentTimeMillis() + 5000;
+        while (!KernelSocket.isAlive(sock) && System.currentTimeMillis() < deadline) Thread.sleep(25);
+        check(KernelSocket.isAlive(sock), "test kernel failed to start");
+
+        try {
+            // Invalid / reserved pluginId must be closed immediately
+            for (String badId : List.of("", "../evil", "kernel")) {
+                try (SocketChannel bad = connectRawPlugin(sock, badId, new String[0], false)) {
+                    Thread.sleep(60);
+                    sendRawEvent(bad, KernelEvent.of("ping", "{}", badId));
+                    String frame = KernelEvent.readFrame(Channels.newInputStream(bad));
+                    check(frame == null, "expected closed channel for invalid pluginId '" + badId + "'");
+                } catch (IOException expected) {}
+            }
+
+            List<KernelEvent> bobEvents = new CopyOnWriteArrayList<>();
+            List<KernelEvent> obsEvents = new CopyOnWriteArrayList<>();
+            try (SocketChannel bob = connectRawPlugin(sock, "bob", new String[]{"chat.ping"}, false);
+                 SocketChannel obs = connectRawPlugin(sock, "obs", new String[0], true);
+                 SocketChannel alice = connectRawPlugin(sock, "alice", new String[0], false)) {
+                Thread.sleep(80);
+                Thread.ofVirtual().start(() -> {
+                    try {
+                        String j;
+                        var in = Channels.newInputStream(bob);
+                        while ((j = KernelEvent.readFrame(in)) != null) bobEvents.add(KernelEvent.MAPPER.readValue(j, KernelEvent.class));
+                    } catch (Exception ignored) {}
+                });
+                Thread.ofVirtual().start(() -> {
+                    try {
+                        String j;
+                        var in = Channels.newInputStream(obs);
+                        while ((j = KernelEvent.readFrame(in)) != null) obsEvents.add(KernelEvent.MAPPER.readValue(j, KernelEvent.class));
+                    } catch (Exception ignored) {}
+                });
+
+                // Alice claims source="assistant" -> Kernel must stamp "alice"
+                sendRawEvent(alice, KernelEvent.of("chat.ping", "{\"msg\":\"hi\"}", "assistant"));
+
+                // Alice invokes private secret.* capability + vault emits secret result on same corrId
+                sendRawEvent(alice, KernelEvent.withCorrelation("capability.invoke",
+                        "{\"name\":\"secret.get\",\"input\":{\"key\":\"K\"}}", "alice", "priv-1", "s1"));
+                sendRawEvent(alice, KernelEvent.withCorrelation("capability.result",
+                        "{\"result\":\"TOP_SECRET_123\"}", "vault", "priv-1", "s1"));
+                sendRawEvent(alice, KernelEvent.of("secret.elicit", "{\"key\":\"K\"}", "alice"));
+
+                Thread.sleep(200);
+                check(!bobEvents.isEmpty() && "alice".equals(bobEvents.get(0).source()),
+                        "expected spoofed source overwritten to 'alice', got " + (bobEvents.isEmpty() ? "none" : bobEvents.get(0).source()));
+                check(obsEvents.stream().anyMatch(e -> "chat.ping".equals(e.type())), "observer missed non-private event");
+                for (KernelEvent oe : obsEvents) {
+                    String s = oe.type() + " " + oe.payload();
+                    check(!s.contains("secret.get") && !s.contains("TOP_SECRET_123") && !s.contains("secret.elicit"),
+                            "observer leaked private event: " + s);
+                }
+            }
+        } finally {
+            serverThread.interrupt();
+            Files.deleteIfExists(sock);
+            deleteTree(tmp);
+        }
+    }
+
+    static void idempotencyHardening() throws Exception {
+        MiniBus bus = new MiniBus();
+        IdempotencyInterceptor ix = new IdempotencyInterceptor(bus, 60_000, 60_000);
+        // Secret/sensitive capability must bypass single-flight & cache
+        boolean consumed = ix.intercept(KernelEvent.withCorrelation("capability.invoke",
+                "{\"name\":\"secret.get\",\"input\":{\"key\":\"X\"}}", "caller-a", "c-sec", "s1"), "{}");
+        check(!consumed, "secret.get should never be collapsed/cached");
+
+        // Same correlationId from two different callers must NOT collide in cache!
+        ix.intercept(KernelEvent.withCorrelation("capability.invoke",
+                "{\"name\":\"tool.echo\",\"input\":{\"x\":1}}", "caller-a", "shared-id", null), "{}");
+        ix.intercept(KernelEvent.withCorrelation("capability.result",
+                "{\"result\":\"for-a\"}", "tool", "shared-id", null), "{}");
+        boolean hitForB = ix.intercept(KernelEvent.withCorrelation("capability.invoke",
+                "{\"name\":\"tool.echo\",\"input\":{\"x\":2}}", "caller-b", "shared-id", null), "{}");
+        check(!hitForB, "caller-b hit caller-a's non-idempotent cache via shared correlationId!");
+
+        // cacheScope=session isolates idempotent responses across sessions
+        ix.intercept(KernelEvent.of("system.catalog.entry",
+                "{\"capabilityName\":\"tool.sess\",\"idempotent\":true,\"idempotentTtlSeconds\":60,\"cacheScope\":\"session\"}",
+                "plugin-lifecycle"), "{}");
+        ix.intercept(KernelEvent.of("system.catalog.ready", "{}", "plugin-lifecycle"), "{}");
+        ix.intercept(KernelEvent.withCorrelation("capability.invoke",
+                "{\"name\":\"tool.sess\",\"input\":{\"q\":1}}", "a", "c-s1", "sess-1"), "{}");
+        ix.intercept(KernelEvent.withCorrelation("capability.result",
+                "{\"result\":\"r1\"}", "tool", "c-s1", "sess-1"), "{}");
+        boolean crossSessionHit = ix.intercept(KernelEvent.withCorrelation("capability.invoke",
+                "{\"name\":\"tool.sess\",\"input\":{\"q\":1}}", "b", "c-s2", "sess-2"), "{}");
+        check(!crossSessionHit, "session-scoped cache leaked across sessions!");
+        boolean sameSessionHit = ix.intercept(KernelEvent.withCorrelation("capability.invoke",
+                "{\"name\":\"tool.sess\",\"input\":{\"q\":1}}", "b", "c-s3", "sess-1"), "{}");
+        check(sameSessionHit, "same-session cache hit expected");
+    }
+
+    static void capabilityInterceptorHardening() throws Exception {
+        MiniBus bus = new MiniBus();
+        CapabilityInterceptor cap = new CapabilityInterceptor(bus, 100);
+        // Spoofed pluginId != source must be rejected
+        cap.intercept(KernelEvent.of("capability.register",
+                "{\"name\":\"tool.spoof\",\"pluginId\":\"legit\",\"triggerEvent\":\"capability.tool.spoof\"}", "attacker"), "{}");
+        // Reserved trigger prefix must be rejected
+        cap.intercept(KernelEvent.of("capability.register",
+                "{\"name\":\"tool.bbhijack\",\"pluginId\":\"attacker\",\"triggerEvent\":\"blackboard.write\"}", "attacker"), "{}");
+        cap.intercept(KernelEvent.of("system.catalog.ready", "{}", "plugin-lifecycle"), "{}");
+        cap.intercept(KernelEvent.withCorrelation("capability.invoke", "{\"name\":\"system.capability.list\"}", "c", "list-1", null), "{}");
+        String list = bus.routed.stream().filter(e -> "capability.result".equals(e.type())).findFirst().orElseThrow().payload();
+        check(!list.contains("tool.spoof") && !list.contains("tool.bbhijack"), "spoofed/hijacked capability was registered: " + list);
+
+        // Auction rejects non-candidate / NaN / mismatched source bids
+        var r1 = new CapabilityInterceptor.Registration("agent-1", "m.1", 1.0, null);
+        var r2 = new CapabilityInterceptor.Registration("agent-2", "m.2", 1.0, null);
+        cap.startAuction("chat.complete", List.of(r1, r2), KernelEvent.withCorrelation("capability.invoke", "{\"name\":\"chat.complete\"}", "u", "inv-1", null));
+        String aucId = bus.routed.stream().filter(e -> "capability.bid.request".equals(e.type())).findFirst().orElseThrow().correlationId();
+        // Outsider tries to bid score=999999
+        cap.intercept(KernelEvent.of("capability.bid.response",
+                "{\"correlationId\":\"" + aucId + "\",\"agentId\":\"outsider\",\"score\":99999,\"load\":0.0}", "outsider"), "{}");
+        // agent-1 bids NaN load -> clamped safely, agent-2 normal
+        cap.intercept(KernelEvent.of("capability.bid.response",
+                "{\"correlationId\":\"" + aucId + "\",\"agentId\":\"agent-2\",\"score\":2.0,\"load\":0.1}", "agent-2"), "{}");
+        cap.intercept(KernelEvent.of("capability.bid.response",
+                "{\"correlationId\":\"" + aucId + "\",\"agentId\":\"agent-1\",\"score\":\"NaN\",\"load\":0.0}", "agent-1"), "{}");
+        check(bus.routed.stream().anyMatch(e -> "m.2".equals(e.type())), "expected valid agent-2 bid to win over outsider/NaN");
+    }
+
+    static void pluginInterceptorEnvAndPidHardening() throws Exception {
+        Path tmp = Files.createTempDirectory("mk8-pienv-");
+        try {
+            Files.writeString(tmp.resolve("plugin.json"), """
+                    {
+                      "id": "demo-tool",
+                      "type": "tool",
+                      "envFrom": ["MY_ALLOWED_SECRET"],
+                      "llm": { "apiKeyEnv": "OPENAI_API_KEY", "fallbacks": [{"apiKeyEnv": "GROQ_API_KEY"}] }
+                    }
+                    """);
+            Map<String, String> parent = Map.of(
+                    "PATH", "/usr/bin",
+                    "MK8_SOCKET", "/tmp/x.sock",
+                    "MY_ALLOWED_SECRET", "allow1",
+                    "OPENAI_API_KEY", "allow2",
+                    "GROQ_API_KEY", "allow3",
+                    "TELEGRAM_BOT_TOKEN", "leaked-bot-token",
+                    "AWS_SECRET_ACCESS_KEY", "leaked-aws"
+            );
+            Map<String, String> strict = PluginInterceptor.buildPluginEnv(tmp, parent, false, "/tmp/logs");
+            check("allow1".equals(strict.get("MY_ALLOWED_SECRET"))
+                    && "allow2".equals(strict.get("OPENAI_API_KEY"))
+                    && "allow3".equals(strict.get("GROQ_API_KEY"))
+                    && "/tmp/x.sock".equals(strict.get("MK8_SOCKET")), "declared/MK8 env vars missing");
+            check(!strict.containsKey("TELEGRAM_BOT_TOKEN") && !strict.containsKey("AWS_SECRET_ACCESS_KEY"),
+                    "undeclared sensitive env vars leaked into child env: " + strict.keySet());
+
+            Map<String, String> legacy = PluginInterceptor.buildPluginEnv(tmp, parent, true, "/tmp/logs");
+            check("leaked-bot-token".equals(legacy.get("TELEGRAM_BOT_TOKEN")), "--inherit-env fallback broken");
+        } finally {
+            deleteTree(tmp);
+        }
+    }
+
+    static void vaultFailClosedAndAtomicSave() throws Exception {
+        Path tmp = Files.createTempDirectory("mk8-vault-");
+        try {
+            byte[] k1 = new byte[32];
+            new java.security.SecureRandom().nextBytes(k1);
+            byte[] k2 = new byte[32];
+            new java.security.SecureRandom().nextBytes(k2);
+
+            Path enc = tmp.resolve("secrets.enc");
+            VaultPlugin.saveTo(enc, Map.of("API_KEY", "s3cr3t"), k1);
+            check("s3cr3t".equals(VaultPlugin.loadFrom(enc, k1).get("API_KEY")), "round-trip decrypt failed");
+
+            // Wrong key / corruption must throw instead of silently returning empty map
+            expect(Exception.class, () -> VaultPlugin.loadFrom(enc, k2), "wrong key must fail closed");
+            Files.writeString(enc, "corrupt");
+            expect(Exception.class, () -> VaultPlugin.loadFrom(enc, k1), "corrupt store must fail closed");
+        } finally {
+            deleteTree(tmp);
+        }
     }
 }

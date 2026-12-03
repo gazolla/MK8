@@ -45,6 +45,7 @@ class IdempotencyInterceptor implements EventInterceptor {
     private static final long   IN_FLIGHT_TTL_MS  =
             Long.getLong("mk8.idempotency.inFlightSeconds", 600) * 1000;
     private static final int    CORR_ID_LOG_LEN   = 8;
+    private static final int    MAX_CACHE         = Math.max(64, Integer.getInteger("mk8.idempotency.maxCache", 2048));
     private static final String SOURCE_KERNEL     = "kernel";
     private static final String KEY_PREFIX        = "cap:";
 
@@ -58,14 +59,21 @@ class IdempotencyInterceptor implements EventInterceptor {
     /** One downstream execution: who waits for it and how long its result stays cached. */
     record Flight(List<Waiter> waiters, long cacheTtlMs) {}
 
-    // key → cached capability.result
-    private final Map<String, KernelEvent>  cache       = new ConcurrentHashMap<>();
+    // key → cached capability.result (bounded LRU)
+    private final Map<String, KernelEvent>  cache       = Collections.synchronizedMap(
+            new LinkedHashMap<>(128, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<String, KernelEvent> eldest) {
+                    return size() > MAX_CACHE;
+                }
+            });
     // key → the single downstream execution in progress
     private final Map<String, Flight>       inFlight    = new ConcurrentHashMap<>();
     // correlationId of the forwarded invoke → its key
     private final Map<String, String>       corrIdToKey = new ConcurrentHashMap<>();
     // idempotent capability → cache TTL in ms
     private final CatalogView<Long>         idempotent  = new CatalogView<>();
+    private final CatalogView<Boolean>      sensitiveCaps = new CatalogView<>();
+    private final CatalogView<Boolean>      sessionScopedCaps = new CatalogView<>();
 
     private final KernelBus bus;
     private final long      cacheTtlMs;
@@ -104,7 +112,7 @@ class IdempotencyInterceptor implements EventInterceptor {
             case EVT_INVOKE              -> handleInvoke(event);
             case EVT_RESULT, EVT_ERROR   -> handleResult(event);
             case EVT_CATALOG_ENTRY       -> { handleCatalogEntry(event); yield false; }
-            case EVT_CATALOG_READY       -> { idempotent.commit();       yield false; }
+            case EVT_CATALOG_READY       -> { idempotent.commit(); sensitiveCaps.commit(); sessionScopedCaps.commit(); yield false; }
             default                      -> false;
         };
     }
@@ -113,9 +121,23 @@ class IdempotencyInterceptor implements EventInterceptor {
 
     private void handleCatalogEntry(KernelEvent event) throws Exception {
         JsonNode p = KernelEvent.MAPPER.readTree(event.payload());
+        String cap = p.path("capabilityName").asText("");
+        if (cap.isEmpty()) return;
+        if (p.path("sensitive").asBoolean(false)) sensitiveCaps.stage(cap, Boolean.TRUE);
+        if ("session".equalsIgnoreCase(p.path("cacheScope").asText(""))) sessionScopedCaps.stage(cap, Boolean.TRUE);
         if (p.path("idempotent").asBoolean(false))
-            idempotent.stage(p.path("capabilityName").asText(),
-                    p.path("idempotentTtlSeconds").asLong(cacheTtlMs / 1000) * 1000);
+            idempotent.stage(cap, p.path("idempotentTtlSeconds").asLong(cacheTtlMs / 1000) * 1000);
+    }
+
+    private boolean isSensitiveOrPrivate(String capName) {
+        if (capName == null || capName.isBlank()) return false;
+        if (Boolean.TRUE.equals(sensitiveCaps.get(capName))) return true;
+        String raw = System.getProperty("mk8.privatePrefixes", "secret.");
+        if (raw == null || raw.isBlank() || "none".equalsIgnoreCase(raw.strip())) return false;
+        for (String p : raw.split(",")) {
+            if (!p.isBlank() && capName.startsWith(p.strip())) return true;
+        }
+        return false;
     }
 
     // ── Invoke handling ───────────────────────────────────────────────────────
@@ -126,8 +148,16 @@ class IdempotencyInterceptor implements EventInterceptor {
 
         JsonNode p     = KernelEvent.MAPPER.readTree(event.payload());
         String   name  = p.path("name").asText("");
+        if (isSensitiveOrPrivate(name)) return false;
+
         Long     ttl   = idempotent.get(name);
-        String   key   = ttl != null ? requestKey(name, p.path("input")) : corrId;
+        String   callerScope = Boolean.getBoolean("mk8.idempotency.scopeCaller") && event.source() != null
+                ? event.source() + ":" : "";
+        String   key   = ttl != null
+                ? (Boolean.TRUE.equals(sessionScopedCaps.get(name))
+                        ? requestKey(name, p.path("input"), event.sessionId())
+                        : requestKey(name, p.path("input")))
+                : ("corr:" + callerScope + corrId + ":" + requestKey(name, p.path("input")));
         long     ttlMs = ttl != null ? ttl : cacheTtlMs;
         Waiter   me    = new Waiter(event.source(), corrId);
 
@@ -223,9 +253,14 @@ class IdempotencyInterceptor implements EventInterceptor {
 
     /** "cap:" + sha256(name + "|" + canonical JSON of input). */
     static String requestKey(String capability, JsonNode input) {
+        return requestKey(capability, input, null);
+    }
+
+    static String requestKey(String capability, JsonNode input, String sessionScope) {
         try {
             Object value = input == null || input.isMissingNode() ? null : CANONICAL.treeToValue(input, Object.class);
-            String canonical = capability + "|" + CANONICAL.writeValueAsString(value);
+            String prefix = (sessionScope != null && !sessionScope.isBlank()) ? sessionScope + "|" : "";
+            String canonical = prefix + capability + "|" + CANONICAL.writeValueAsString(value);
             byte[] hash = MessageDigest.getInstance("SHA-256").digest(canonical.getBytes(StandardCharsets.UTF_8));
             return KEY_PREFIX + HexFormat.of().formatHex(hash);
         } catch (Exception e) {

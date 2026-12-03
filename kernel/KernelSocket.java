@@ -6,6 +6,7 @@ import java.net.UnixDomainSocketAddress;
 import java.nio.channels.SocketChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Optional;
 
 /**
@@ -49,6 +50,24 @@ final class KernelSocket {
             throw new IllegalStateException("another MK8 kernel is already listening at " + socket);
         if (Files.deleteIfExists(socket))
             System.err.println("[MK8] Removed stale kernel socket left by a previous run: " + socket);
+        restrictParentDir(socket);
+    }
+
+    /** Best-effort 0700 on parent directory (POSIX); no-op on Windows. */
+    static void restrictParentDir(Path socket) {
+        try {
+            Path parent = socket.getParent();
+            if (parent != null && Files.isDirectory(parent))
+                Files.setPosixFilePermissions(parent, PosixFilePermissions.fromString("rwx------"));
+        } catch (Exception ignored) {}
+    }
+
+    /** Best-effort 0600 on the socket file (POSIX); no-op on Windows. */
+    static void restrictSocket(Path socket) {
+        try {
+            if (Files.exists(socket))
+                Files.setPosixFilePermissions(socket, PosixFilePermissions.fromString("rw-------"));
+        } catch (Exception ignored) {}
     }
 
     /**

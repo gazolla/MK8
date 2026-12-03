@@ -251,9 +251,33 @@ class CapabilityInterceptor implements EventInterceptor {
 
     // ── Registration ──────────────────────────────────────────────────────────
 
+    private static final List<String> RESERVED_TRIGGER_PREFIXES = List.of(
+            "plugin.", "blackboard.", "secret.",
+            "capability.register", "capability.unregister", "capability.invoke",
+            "capability.result", "capability.error", "capability.bid.", "capability.query");
+
+    private static boolean isAllowedTrigger(String trigger, String source) {
+        if (trigger == null) return true;
+        if (trigger.startsWith("system.")) {
+            return "plugin-lifecycle".equals(source) || "kernel".equals(source);
+        }
+        for (String p : RESERVED_TRIGGER_PREFIXES) {
+            if (trigger.startsWith(p)) return false;
+        }
+        return true;
+    }
+
     void handleRegister(KernelEvent event) throws Exception {
         RegisterPayload r = parseRegister(event);
         if (r == null) return;
+        if (event.source() != null && !r.pluginId().equals(event.source())) {
+            System.err.println("[CAP-IDX] Rejected registration spoofing pluginId=" + r.pluginId() + " from source=" + event.source());
+            return;
+        }
+        if (!isAllowedTrigger(r.trigger(), event.source())) {
+            System.err.println("[CAP-IDX] Rejected reserved triggerEvent=" + r.trigger() + " from " + r.pluginId());
+            return;
+        }
 
         registrations.computeIfAbsent(r.name(), k -> new CopyOnWriteArrayList<>())
                 .add(new Registration(r.pluginId(), r.trigger(), r.bidWeight(), r.contract()));
@@ -274,6 +298,10 @@ class CapabilityInterceptor implements EventInterceptor {
     void handleUnregister(KernelEvent event) throws Exception {
         RegisterPayload r = parseRegister(event);
         if (r == null) return;
+        if (event.source() != null && !r.pluginId().equals(event.source())) {
+            System.err.println("[CAP-IDX] Rejected unregister spoofing pluginId=" + r.pluginId() + " from source=" + event.source());
+            return;
+        }
         registrations.getOrDefault(r.name(), List.of()).removeIf(reg -> reg.pluginId().equals(r.pluginId()));
         System.out.println("[CAP-IDX] Unregistered: " + r.name() + " from " + r.pluginId());
     }
@@ -411,9 +439,16 @@ class CapabilityInterceptor implements EventInterceptor {
         if (ctx == null || ctx.isResolved()) return;
 
         String agentId = p.path(F_AGENT_ID).asText(null);
-        double score   = p.path(F_SCORE).asDouble(1.0);
-        double load    = p.path(F_LOAD).asDouble(0.0);
         if (agentId == null) return;
+        if (event.source() != null && !agentId.equals(event.source())) return;
+        boolean candidate = ctx.candidates.stream().anyMatch(c -> c.pluginId().equals(agentId));
+        if (!candidate) return;
+        if (ctx.bids.stream().anyMatch(b -> b.agentId().equals(agentId))) return;
+
+        double rawScore = p.path(F_SCORE).asDouble(1.0);
+        double rawLoad  = p.path(F_LOAD).asDouble(0.0);
+        double score    = Double.isFinite(rawScore) ? Math.max(0.0, Math.min(1000.0, rawScore)) : 0.0;
+        double load     = Double.isFinite(rawLoad)  ? Math.max(0.0, Math.min(1.0, rawLoad))    : 1.0;
         ctx.bids.add(new BidEntry(agentId, score, load));
 
         System.out.println("[CAP-IDX] Bid from " + agentId + " score=" + score

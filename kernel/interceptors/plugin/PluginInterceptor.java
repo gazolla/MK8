@@ -44,6 +44,15 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
     private static final long   RESTART_WINDOW_MS   = 60_000L;
     private static final int    RESTART_MAX         = 3;
     private static final int    DEFAULT_IDEMPOTENT_TTL_S = 300;
+    private static final Set<String> DEFAULT_SCAN_EXCLUDE = Set.of("workspace", "data", "logs", "scratch");
+    private static final Set<String> BASE_ENV = Set.of(
+            "PATH", "Path", "HOME", "USERPROFILE", "HOMEPATH", "HOMEDRIVE", "TEMP", "TMP",
+            "SystemRoot", "ComSpec", "WINDIR", "OS", "PATHEXT", "SYSTEMDRIVE",
+            "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
+            "LANG", "LC_ALL", "LC_CTYPE", "TERM", "COLORTERM", "NO_COLOR", "WT_SESSION",
+            "JAVA_HOME", "JBANG_HOME", "JBANG_DIR", "APPDATA", "LOCALAPPDATA",
+            "XDG_RUNTIME_DIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "USER", "USERNAME", "SHELL"
+    );
     // JSON field keys — payload de catalog.entry
     private static final String F_PLUGIN_ID         = "pluginId";
     private static final String F_PLUGIN_DIR        = "pluginDir";
@@ -232,7 +241,9 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
                         pluginIndex.computeIfAbsent(pluginId, k -> new CopyOnWriteArrayList<>()).add(entry);
 
                         // Publish catalog entry so CapabilityInterceptor builds its local copy
-                        publishCatalogEntry(entry);
+                        boolean sensitive = cap.path("sensitive").asBoolean(false);
+                        String cacheScope = cap.path("cacheScope").asText(null);
+                        publishCatalogEntry(entry, sensitive, cacheScope);
                         capCount++;
                     }
                 } catch (Exception e) {
@@ -287,7 +298,7 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
                 if (dir.equals(mk8Root)) return FileVisitResult.CONTINUE;
                 String name = dir.getFileName().toString();
                 boolean skip = dir.equals(kernelDir) || name.startsWith(".") || name.startsWith("_")
-                        || scanExclude.contains(name);
+                        || DEFAULT_SCAN_EXCLUDE.contains(name) || scanExclude.contains(name);
                 return skip ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
             }
             @Override
@@ -437,7 +448,7 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
 
     // ── Publish helpers ───────────────────────────────────────────────────────
 
-    private void publishCatalogEntry(CatalogEntry e) {
+    private void publishCatalogEntry(CatalogEntry e, boolean sensitive, String cacheScope) {
         try {
             var m = new LinkedHashMap<String, Object>();
             m.put(F_PLUGIN_ID,    e.pluginId());
@@ -455,6 +466,8 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
             if (e.inputSchema() != null) m.put("inputSchema", e.inputSchema());
             if (!e.tags().isEmpty())     m.put("tags",        e.tags());
             if (e.internal())            m.put("internal",    true);
+            if (sensitive)               m.put("sensitive",   true);
+            if (cacheScope != null && !cacheScope.isBlank()) m.put("cacheScope", cacheScope);
             if (e.idempotent()) {
                 m.put("idempotent",           true);
                 m.put("idempotentTtlSeconds", e.idempotentTtlSeconds());
@@ -498,12 +511,17 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
 
     // ── Supervision: crash detection + auto-restart ───────────────────────────
 
-    /** plugin.ready carries {id, pid} — learn the OS pid of every plugin (spawned or not). */
+    /** plugin.ready carries {id, pid} — learn the OS pid for matching source only if not managed by Kernel. */
     private void bindPid(KernelEvent event) throws Exception {
         JsonNode p = KernelEvent.MAPPER.readTree(event.payload());
         String id  = p.path("id").asText("");
         long   pid = p.path("pid").asLong(-1);
         if (id.isBlank() || pid < 0) return;
+        if (event.source() == null || !id.equals(event.source())) {
+            System.err.println("[PLUGIN-MGR] Rejected bindPid spoofing id=" + id + " from source=" + event.source());
+            return;
+        }
+        if (managed.containsKey(id)) return;
         Supervision s = supervised.computeIfAbsent(id, k -> new Supervision());
         s.pid = pid;
         s.stopping = false; // a fresh ready means it's up again
@@ -641,6 +659,41 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
         } catch (Exception ignored) {}
     }
 
+    static Map<String, String> buildPluginEnv(Path pluginDir, Map<String, String> inheritedEnv,
+                                              boolean inheritAll, String logsDirPath) {
+        if (inheritAll) {
+            Map<String, String> full = new LinkedHashMap<>(inheritedEnv);
+            if (logsDirPath != null) full.put("MK8_LOGS_DIR", logsDirPath);
+            return full;
+        }
+        Set<String> allowed = new LinkedHashSet<>(BASE_ENV);
+        if (pluginDir != null) {
+            Path manifest = pluginDir.resolve("plugin.json");
+            if (Files.isRegularFile(manifest)) {
+                try {
+                    JsonNode j = KernelEvent.MAPPER.readTree(manifest.toFile());
+                    String k = j.path("llm").path("apiKeyEnv").asText("");
+                    if (!k.isBlank()) allowed.add(k);
+                    j.path("llm").path("fallbacks").forEach(fb -> {
+                        String fk = fb.path("apiKeyEnv").asText("");
+                        if (!fk.isBlank()) allowed.add(fk);
+                    });
+                    j.path("envFrom").forEach(v -> {
+                        String ek = v.asText("");
+                        if (!ek.isBlank()) allowed.add(ek);
+                    });
+                } catch (Exception ignored) {}
+            }
+        }
+        Map<String, String> clean = new LinkedHashMap<>();
+        for (var e : inheritedEnv.entrySet()) {
+            String key = e.getKey();
+            if (key.startsWith("MK8_") || allowed.contains(key)) clean.put(key, e.getValue());
+        }
+        if (logsDirPath != null) clean.put("MK8_LOGS_DIR", logsDirPath);
+        return clean;
+    }
+
     /** Shared process launcher (DRY) — used by on-demand spawn and supervision restart. */
     private Process startProcess(String[] command, Path dir, String pluginId) throws Exception {
         logsDir.mkdirs();
@@ -650,7 +703,10 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
                 .directory(dir.toFile())
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(logFile))
                 .redirectErrorStream(true);
-        pb.environment().put("MK8_LOGS_DIR", logsDir.getAbsolutePath());   // plugins find the logs (dashboard)
+        boolean inheritAll = Boolean.getBoolean("mk8.inheritEnv");
+        Map<String, String> filtered = buildPluginEnv(dir, pb.environment(), inheritAll, logsDir.getAbsolutePath());
+        pb.environment().clear();
+        pb.environment().putAll(filtered);
         return pb.start();
     }
 }

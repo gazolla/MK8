@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "description": "Telegram channel (helpers/Channel.java contract) — long-polling; the owner's chats become sessions tg-<chatId>.",
   "lifecycle": { "mode": "persistent" },
+  "envFrom": ["TELEGRAM_BOT_TOKEN", "TELEGRAM_ALLOWED_USERS"],
 
   "capabilities": [
     {

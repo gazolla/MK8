@@ -14,7 +14,7 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.OutputStream;
 import java.nio.file.*;
-import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.*;
 import java.security.SecureRandom;
 import java.util.*;
 
@@ -101,32 +101,47 @@ public class VaultPlugin {
         if (key.isEmpty())   { error(event, "key is required", out); return; }
         if (value.isEmpty()) { error(event, "value is required", out); return; }
 
-        synchronized (LOCK) {
-            Map<String, String> store = load();
-            store.put(key, value);
-            save(store);
+        try {
+            synchronized (LOCK) {
+                Map<String, String> store = loadOrThrow();
+                store.put(key, value);
+                save(store);
+            }
+            Log.rawInfo("[VAULT] set key=" + key + " (value redacted)");          // never log the value
+            result(event, "stored: " + key, out);
+        } catch (Exception e) {
+            Log.rawError("[VAULT] set failed (preserving store): " + e.getMessage());
+            error(event, "vault unavailable: " + e.getMessage(), out);
         }
-        Log.rawInfo("[VAULT] set key=" + key + " (value redacted)");          // never log the value
-        result(event, "stored: " + key, out);
     }
 
     static void handleGet(KernelEvent event, OutputStream out) throws Exception {
         String key = input(event).path("key").asText("").trim();
         if (key.isEmpty()) { error(event, "key is required", out); return; }
 
-        String value;
-        synchronized (LOCK) { value = load().get(key); }
-        if (value == null) { Log.rawInfo("[VAULT] get key=" + key + " → MISS"); error(event, "no secret: " + key, out); return; }
-        Log.rawInfo("[VAULT] get key=" + key + " → HIT (value redacted)");
-        result(event, value, out);
+        try {
+            String value;
+            synchronized (LOCK) { value = loadOrThrow().get(key); }
+            if (value == null) { Log.rawInfo("[VAULT] get key=" + key + " → MISS"); error(event, "no secret: " + key, out); return; }
+            Log.rawInfo("[VAULT] get key=" + key + " → HIT (value redacted)");
+            result(event, value, out);
+        } catch (Exception e) {
+            Log.rawError("[VAULT] get failed: " + e.getMessage());
+            error(event, "vault unavailable: " + e.getMessage(), out);
+        }
     }
 
     static void handleHas(KernelEvent event, OutputStream out) throws Exception {
         String key = input(event).path("key").asText("").trim();
-        boolean has;
-        synchronized (LOCK) { has = key.isEmpty() ? false : load().containsKey(key); }
-        Log.rawInfo("[VAULT] has key=" + key + " → " + has);
-        result(event, String.valueOf(has), out);
+        try {
+            boolean has;
+            synchronized (LOCK) { has = !key.isEmpty() && loadOrThrow().containsKey(key); }
+            Log.rawInfo("[VAULT] has key=" + key + " → " + has);
+            result(event, String.valueOf(has), out);
+        } catch (Exception e) {
+            Log.rawError("[VAULT] has failed: " + e.getMessage());
+            error(event, "vault unavailable: " + e.getMessage(), out);
+        }
     }
 
     // ── Replies ─────────────────────────────────────────────────────────────
@@ -147,17 +162,23 @@ public class VaultPlugin {
 
     // ── Encrypted storage ─────────────────────────────────────────────────────
 
-    @SuppressWarnings("unchecked")
     static Map<String, String> load() {
+        return loadOrThrow();
+    }
+
+    static Map<String, String> loadOrThrow() {
         try {
-            if (!Files.exists(SECRETS_FILE)) return new LinkedHashMap<>();
-            byte[] blob = Files.readAllBytes(SECRETS_FILE);
-            byte[] plain = decrypt(blob);
-            return KENV(plain);
+            return loadFrom(SECRETS_FILE, key());
         } catch (Exception e) {
-            Log.rawError("[VAULT] load failed: " + e.getMessage());
-            return new LinkedHashMap<>();
+            throw new IllegalStateException("decrypt/load failed: " + e.getMessage(), e);
         }
+    }
+
+    static Map<String, String> loadFrom(Path file, byte[] rawKey) throws Exception {
+        if (!Files.exists(file)) return new LinkedHashMap<>();
+        byte[] blob = Files.readAllBytes(file);
+        byte[] plain = decryptWith(blob, rawKey);
+        return KENV(plain);
     }
 
     @SuppressWarnings("unchecked")
@@ -166,17 +187,39 @@ public class VaultPlugin {
     }
 
     static void save(Map<String, String> store) throws Exception {
+        saveTo(SECRETS_FILE, store, key());
+    }
+
+    static void saveTo(Path target, Map<String, String> store, byte[] rawKey) throws Exception {
+        Files.createDirectories(target.getParent());
+        restrict(target.getParent());
         byte[] plain = KernelEvent.MAPPER.writeValueAsBytes(store);
-        byte[] blob  = encrypt(plain);
-        Files.write(SECRETS_FILE, blob);
-        restrict(SECRETS_FILE);
+        byte[] blob  = encryptWith(plain, rawKey);
+        Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
+        Path bak = target.resolveSibling(target.getFileName() + ".bak");
+        Files.write(tmp, blob);
+        restrict(tmp);
+        if (Files.exists(target)) {
+            Files.copy(target, bak, StandardCopyOption.REPLACE_EXISTING);
+            restrict(bak);
+        }
+        try {
+            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException ignored) {
+            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+        restrict(target);
     }
 
     static byte[] encrypt(byte[] plain) throws Exception {
+        return encryptWith(plain, key());
+    }
+
+    static byte[] encryptWith(byte[] plain, byte[] rawKey) throws Exception {
         byte[] iv = new byte[GCM_IV_BYTES];
         RNG.nextBytes(iv);
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-        c.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key(), "AES"), new GCMParameterSpec(GCM_TAG_BITS, iv));
+        c.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(rawKey, "AES"), new GCMParameterSpec(GCM_TAG_BITS, iv));
         byte[] ct = c.doFinal(plain);
         byte[] out = new byte[iv.length + ct.length];
         System.arraycopy(iv, 0, out, 0, iv.length);
@@ -185,10 +228,16 @@ public class VaultPlugin {
     }
 
     static byte[] decrypt(byte[] blob) throws Exception {
+        return decryptWith(blob, key());
+    }
+
+    static byte[] decryptWith(byte[] blob, byte[] rawKey) throws Exception {
+        if (blob == null || blob.length <= GCM_IV_BYTES)
+            throw new IllegalStateException("corrupt or truncated secret store");
         byte[] iv = Arrays.copyOfRange(blob, 0, GCM_IV_BYTES);
         byte[] ct = Arrays.copyOfRange(blob, GCM_IV_BYTES, blob.length);
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-        c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key(), "AES"), new GCMParameterSpec(GCM_TAG_BITS, iv));
+        c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(rawKey, "AES"), new GCMParameterSpec(GCM_TAG_BITS, iv));
         return c.doFinal(ct);
     }
 
@@ -215,11 +264,30 @@ public class VaultPlugin {
         restrict(VAULT_DIR);
     }
 
-    /** Best-effort 0600 (files) / 0700 (dir) on POSIX; no-op elsewhere. */
+    /** Best-effort owner-only permissions: 0600/0700 on POSIX, owner-only ACL on Windows. */
     static void restrict(Path p) {
         try {
             boolean dir = Files.isDirectory(p);
             Files.setPosixFilePermissions(p, PosixFilePermissions.fromString(dir ? "rwx------" : "rw-------"));
+            return;
+        } catch (UnsupportedOperationException ignored) {
+        } catch (Exception ignored) {
+            return;
+        }
+        try {
+            AclFileAttributeView aclView = Files.getFileAttributeView(p, AclFileAttributeView.class);
+            if (aclView == null) return;
+            UserPrincipal owner = aclView.getOwner();
+            Set<AclEntryFlag> flags = Files.isDirectory(p)
+                    ? EnumSet.of(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT)
+                    : EnumSet.noneOf(AclEntryFlag.class);
+            AclEntry entry = AclEntry.newBuilder()
+                    .setType(AclEntryType.ALLOW)
+                    .setPrincipal(owner)
+                    .setPermissions(EnumSet.allOf(AclEntryPermission.class))
+                    .setFlags(flags)
+                    .build();
+            aclView.setAcl(List.of(entry));
         } catch (Exception ignored) {}
     }
 }

@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "description": "Secrets store — holds API keys/passwords for generated tools so secrets never live in plugin.json or reach the LLM.",
   "lifecycle": { "mode": "persistent" },
+  "envFrom": ["KIWI_VAULT_KEY"],
 
   "capabilities": [
     {
@@ -20,6 +21,7 @@
         }
       },
       "internal": true,
+      "sensitive": true,
       "exclusive": false,
       "bidWeight": 1.0,
       "tags": ["secret", "vault"]
@@ -35,6 +37,7 @@
         "properties": { "key": { "type": "string", "description": "Secret name to fetch" } }
       },
       "internal": true,
+      "sensitive": true,
       "exclusive": false,
       "bidWeight": 1.0,
       "tags": ["secret", "vault"]
@@ -50,6 +53,7 @@
         "properties": { "key": { "type": "string", "description": "Secret name to check" } }
       },
       "internal": true,
+      "sensitive": true,
       "exclusive": false,
       "bidWeight": 1.0,
       "tags": ["secret", "vault"]
