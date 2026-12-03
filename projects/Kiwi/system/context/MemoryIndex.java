@@ -21,8 +21,10 @@ import java.util.regex.Pattern;
  */
 final class MemoryIndex implements AutoCloseable {
 
-    /** One journal entry. */
-    record Entry(String ts, String kind, String content) {}
+    /** One journal entry; goal = the Pasta of the goal it belongs to ("" for none). */
+    record Entry(String ts, String kind, String content, String goal) {
+        Entry(String ts, String kind, String content) { this(ts, kind, content, ""); }
+    }
 
     private static final Pattern TOKEN = Pattern.compile("[\\p{L}\\p{N}]+");
     private final Connection conn;
@@ -34,8 +36,14 @@ final class MemoryIndex implements AutoCloseable {
         Connection c = DriverManager.getConnection("jdbc:sqlite:" + dbFile.toAbsolutePath());
         try (Statement st = c.createStatement()) {
             st.execute("PRAGMA journal_mode=WAL");
+            // An index from before entries had a goal is dropped: sync rebuilds it from the journal.
+            boolean hasGoal = false, exists = false;
+            try (ResultSet rs = st.executeQuery("PRAGMA table_info(memory)")) {
+                while (rs.next()) { exists = true; hasGoal |= "goal".equals(rs.getString("name")); }
+            }
+            if (exists && !hasGoal) st.execute("DROP TABLE memory");
             st.execute("CREATE VIRTUAL TABLE IF NOT EXISTS memory USING fts5("
-                     + "ts UNINDEXED, kind, content, tokenize = 'unicode61 remove_diacritics 2')");
+                     + "ts UNINDEXED, kind, content, goal UNINDEXED, tokenize = 'unicode61 remove_diacritics 2')");
         } catch (SQLException e) {
             c.close();
             throw e;
@@ -50,8 +58,8 @@ final class MemoryIndex implements AutoCloseable {
     }
 
     synchronized void add(Entry e) throws SQLException {
-        try (PreparedStatement ps = conn.prepareStatement("INSERT INTO memory(ts, kind, content) VALUES (?,?,?)")) {
-            ps.setString(1, e.ts()); ps.setString(2, e.kind()); ps.setString(3, e.content());
+        try (PreparedStatement ps = conn.prepareStatement("INSERT INTO memory(ts, kind, content, goal) VALUES (?,?,?,?)")) {
+            ps.setString(1, e.ts()); ps.setString(2, e.kind()); ps.setString(3, e.content()); ps.setString(4, e.goal());
             ps.executeUpdate();
         }
     }
@@ -75,23 +83,30 @@ final class MemoryIndex implements AutoCloseable {
 
     /** The {@code k} entries most relevant to {@code query} (any word, as prefix), best first. */
     synchronized List<Entry> search(String query, int k) throws SQLException {
-        return search(query, k, null);
+        return search(query, k, null, null);
     }
 
     /**
-     * With {@code kind}, only entries of that kind: the most relevant first, then — when fewer
-     * than k match the words — the most recent ones of that kind. A learning written in general
+     * With {@code kind} (and/or {@code goal}), only entries of that kind (or goal): the most
+     * relevant first, then — when fewer than k match the words — the most recent such entries. A learning written in general
      * words ("prices vary between shops") is found by a goal that never uses them.
      */
-    synchronized List<Entry> search(String query, int k, String kind) throws SQLException {
-        boolean byKind = kind != null && !kind.isBlank();
+    synchronized List<Entry> search(String query, int k, String kind, String goal) throws SQLException {
+        boolean byKind = kind != null && !kind.isBlank(), byGoal = goal != null && !goal.isBlank();
+        String filter = (byKind ? " AND kind = ?" : "") + (byGoal ? " AND goal = ?" : "");
+        List<String> values = new ArrayList<>();
+        if (byKind) values.add(kind);
+        if (byGoal) values.add(goal);
         String match = matchExpression(query);
         List<Entry> found = new ArrayList<>();
-        if (!match.isEmpty())
-            collect(found, "SELECT ts, kind, content FROM memory WHERE memory MATCH ?" + (byKind ? " AND kind = ?" : "")
-                    + " ORDER BY bm25(memory) LIMIT ?", k, byKind ? List.of(match, kind) : List.of(match));
-        if (byKind && found.size() < k)
-            collect(found, "SELECT ts, kind, content FROM memory WHERE kind = ? ORDER BY rowid DESC LIMIT ?", k, List.of(kind));
+        if (!match.isEmpty()) {
+            List<String> params = new ArrayList<>(List.of(match));
+            params.addAll(values);
+            collect(found, "SELECT ts, kind, content, goal FROM memory WHERE memory MATCH ?" + filter
+                    + " ORDER BY bm25(memory) LIMIT ?", k, params);
+        }
+        if ((byKind || byGoal) && found.size() < k)
+            collect(found, "SELECT ts, kind, content, goal FROM memory WHERE 1=1" + filter + " ORDER BY rowid DESC LIMIT ?", k, values);
         return found;
     }
 
@@ -102,7 +117,7 @@ final class MemoryIndex implements AutoCloseable {
             ps.setInt(params.size() + 1, k);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next() && found.size() < k) {
-                    Entry e = new Entry(rs.getString(1), rs.getString(2), rs.getString(3));
+                    Entry e = new Entry(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4));
                     if (!found.contains(e)) found.add(e);
                 }
             }

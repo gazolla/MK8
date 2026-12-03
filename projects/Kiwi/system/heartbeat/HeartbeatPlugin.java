@@ -23,9 +23,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * Every intervalSeconds (plugin.json "heartbeat"; MK8_HEARTBEAT_SECONDS overrides) one tick:
  *   1. context.status            — no active goal ⇒ nothing happens (zero cycles, zero LLM cost);
- *                                  the goal's next cycle (goal.nextCycle) not reached yet ⇒ nothing
- *                                  happens either. When the goal names no newer time than the last
- *                                  cycle, cycles stay fallbackSeconds apart (as before Fase 10);
+ *                                  a goal whose next cycle (nextCycle) is not reached yet waits.
+ *                                  When a goal names no newer time than its last cycle, its cycles
+ *                                  stay fallbackSeconds apart (as before Fase 10). With several
+ *                                  goals (status.goals) the most overdue due one gets the cycle,
+ *                                  and its Pasta goes in the target input ("pasta");
  *   2. budget.authorize          — spend one "cycle" for the target's subject; denied ⇒ no cycle;
  *   3. invoke the target         — e.g. agent.steward {action:"cycle"}: an on-demand agent is
  *                                  started by the kernel like for any capability call.
@@ -55,7 +57,8 @@ public class HeartbeatPlugin {
     static final AtomicBoolean inFlight      = new AtomicBoolean();
     static volatile Supplier<LocalDateTime> clock = LocalDateTime::now;   // the owner's local time
     static volatile long    fallbackSeconds  = 3600;
-    static volatile LocalDateTime lastStarted;                            // last cycle started (memory)
+    // Last cycle started per goal (its Pasta; "" for a goal without one) — memory only.
+    static final Map<String, LocalDateTime> lastStarted = new java.util.concurrent.ConcurrentHashMap<>();
 
     public static void main(String[] args) throws Exception {
         KernelEvent.initLogging();
@@ -127,10 +130,19 @@ public class HeartbeatPlugin {
 
         var status = invoker.invoke("context.status", Map.of(), 30_000);
         if (status == null || !status.ok()) return log("no-goal", "context.status unavailable — skipped");
-        JsonNode goal = result(status).path("goal");
-        if (!goal.path("active").asBoolean(false)) return log("no-goal", "no active goal — skipped");
-        String wait = notDue(goal.path("nextCycle").asText(null));
-        if (wait != null) return log("waiting", wait);
+        JsonNode st = result(status);
+        JsonNode goals = st.has("goals") ? st.get("goals") : KernelEvent.MAPPER.createArrayNode().add(st.path("goal"));
+        String pasta = null, wait = null;
+        LocalDateTime best = null;
+        for (JsonNode g : goals) {
+            if (!g.path("active").asBoolean(false)) continue;
+            String p = g.path("pasta").asText(""), next = g.path("nextCycle").asText(null);
+            String why = notDue(p, next);
+            if (why != null) { wait = (p.isEmpty() ? "" : p + ": ") + why; continue; }
+            LocalDateTime due = dueSince(p, next);
+            if (best == null || due.isBefore(best)) { best = due; pasta = p; }
+        }
+        if (pasta == null) return wait == null ? log("no-goal", "no active goal — skipped") : log("waiting", wait);
 
         var auth = invoker.invoke("budget.authorize", Map.of("subject", subject, "spend", Map.of("cycle", 1)), 30_000);
         if (auth == null || !auth.ok()) return log("denied", "budget unavailable — no cycle (fail closed)");
@@ -138,10 +150,12 @@ public class HeartbeatPlugin {
         if (!a.path("allowed").asBoolean(false)) return log("denied", "budget: " + a.path("reason").asText());
 
         if (!inFlight.compareAndSet(false, true)) return log("busy", "previous cycle still running — skipped");
-        lastStarted = clock.get();
+        lastStarted.put(pasta, clock.get());
+        JsonNode input = pasta.isEmpty() ? targetInput
+                : ((com.fasterxml.jackson.databind.node.ObjectNode) targetInput.deepCopy()).put("pasta", pasta);
         Thread.ofVirtual().start(() -> {
             try {
-                var r = invoker.invoke(targetCapability, targetInput, targetTimeoutMs);
+                var r = invoker.invoke(targetCapability, input, targetTimeoutMs);
                 String what = r == null ? "no answer (timeout)" : r.type() + " " + abbreviate(r.payload());
                 Log.rawInfo("[HEARTBEAT] cycle finished: " + what);
             } catch (Exception e) {
@@ -150,7 +164,8 @@ public class HeartbeatPlugin {
                 inFlight.set(false);
             }
         });
-        return log("started", "cycle started → " + targetCapability + " (remaining " + a.path("remaining") + ")");
+        return log("started", "cycle started → " + targetCapability + (pasta.isEmpty() ? "" : " for " + pasta)
+                + " (remaining " + a.path("remaining") + ")");
     }
 
     /**
@@ -158,14 +173,24 @@ public class HeartbeatPlugin {
      * wait. A time newer than the last cycle ⇒ due once reached. No time, or none newer than the
      * last cycle (the agent did not set one) ⇒ cycles stay fallbackSeconds apart.
      */
-    static String notDue(String nextCycle) {
-        LocalDateTime now = clock.get(), next = null;
-        try { if (nextCycle != null) next = LocalDateTime.parse(nextCycle); } catch (Exception ignored) {}
+    static String notDue(String pasta, String nextCycle) {
+        LocalDateTime now = clock.get(), next = parse(nextCycle), last = lastStarted.get(pasta);
         if (next != null && now.isBefore(next)) return "next cycle at " + next + " — skipped";
-        boolean fresh = next != null && (lastStarted == null || next.isAfter(lastStarted));
-        if (!fresh && lastStarted != null && now.isBefore(lastStarted.plusSeconds(fallbackSeconds)))
-            return "no new next cycle set — next at " + lastStarted.plusSeconds(fallbackSeconds).withNano(0) + " — skipped";
+        boolean fresh = next != null && (last == null || next.isAfter(last));
+        if (!fresh && last != null && now.isBefore(last.plusSeconds(fallbackSeconds)))
+            return "no new next cycle set — next at " + last.plusSeconds(fallbackSeconds).withNano(0) + " — skipped";
         return null;
+    }
+
+    /** Since when a due goal has been waiting: its next cycle, else when its fallback spacing ended (never run: first). */
+    static LocalDateTime dueSince(String pasta, String nextCycle) {
+        LocalDateTime next = parse(nextCycle), last = lastStarted.get(pasta);
+        if (next != null && (last == null || next.isAfter(last))) return next;
+        return last == null ? LocalDateTime.MIN : last.plusSeconds(fallbackSeconds);
+    }
+
+    static LocalDateTime parse(String t) {
+        try { return t == null ? null : LocalDateTime.parse(t); } catch (Exception e) { return null; }
     }
 
     static JsonNode result(KernelClient.Reply r) throws Exception {

@@ -48,6 +48,10 @@ public class ContextTests {
         test("goal: status reports the next cycle; empty or invalid = none", ContextTests::nextCycle);
         test("goal: concluido is a switch state; the goal is no longer active", ContextTests::concluded);
         test("archive: a concluded goal moves out; journal and index stay",  ContextTests::archiveGoal);
+        test("goals: several at once, each named by its Pasta",             ContextTests::severalGoals);
+        test("goals: journal entries carry their goal; load/search filter",  ContextTests::journalPerGoal);
+        test("goals: the old Goal.md/Summary.md become the first goal",      ContextTests::migratesOldGoal);
+        test("goals: an index from before the goal column is rebuilt",       ContextTests::oldIndexRebuilt);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -133,7 +137,7 @@ public class ContextTests {
         ok(call("save", "steward", "{\"scope\":\"goal\",\"content\":\"# Goal\\nStatus: sem objetivo ativo\"}"));
         check(!ok(call("status", "steward", "{}")).path("goal").path("active").asBoolean(), "template status → not active");
         ok(call("save", "steward", "{\"scope\":\"goal\",\"statusChange\":true,\"content\":\"# Goal\\nStatus: ativo\"}"));
-        check(Files.readString(ContextPlugin.mindDir.resolve("Goal.md")).contains("ativo"), "steward wrote goal");
+        check(Files.readString(goalFile()).contains("ativo"), "steward wrote goal");
         check(ok(call("status", "steward", "{}")).path("goal").path("active").asBoolean(), "Status: ativo → active");
     }
 
@@ -222,6 +226,9 @@ public class ContextTests {
 
     static void summaryCovers() throws Exception {
         fresh();
+        check(error(call("save", "steward", "{\"scope\":\"summary\",\"content\":\"sem objetivo\"}")).contains("belongs to a goal"),
+                "a summary needs a goal");
+        ok(call("save", "steward", "{\"scope\":\"goal\",\"content\":\"# Goal\\nStatus: ativo\\nPasta: blog\"}"));
         for (int i = 1; i <= 3; i++) journal("nota", "entrada " + i);
         check(ok(call("status", "steward", "{}")).path("journal").path("unsummarized").asInt() == 3, "3 unsummarized");
         check(error(call("save", "assistant", "{\"scope\":\"summary\",\"content\":\"x\"}")) != null, "assistant cannot write it");
@@ -286,11 +293,11 @@ public class ContextTests {
         }
         check(!ok(call("status", "steward", "{}")).path("goal").path("active").asBoolean(), "still paused");
         ok(call("save", "steward", "{\"scope\":\"goal\",\"content\":\"# Goal\\nStatus: pausado\\n## Estado atual\\npost 1 publicado\"}"));
-        check(Files.readString(ContextPlugin.mindDir.resolve("Goal.md")).contains("post 1 publicado"), "other sections change freely");
+        check(Files.readString(goalFile()).contains("post 1 publicado"), "other sections change freely");
         check(error(call("goal.status", "steward", "{\"status\":\"ativo\"}")).contains("assistant"), "the steward cannot resume itself");
         check(ok(call("goal.status", "assistant", "{\"status\":\"ativo\"}")).asText().contains("ativo"), "the assistant resumes it");
         check(ok(call("status", "steward", "{}")).path("goal").path("active").asBoolean(), "active again");
-        check(Files.readString(ContextPlugin.mindDir.resolve("Goal.md")).contains("post 1 publicado"), "only the Status line changed");
+        check(Files.readString(goalFile()).contains("post 1 publicado"), "only the Status line changed");
         check(error(call("goal.status", "assistant", "{\"status\":\"apagado\"}")) != null, "unknown status refused");
     }
 
@@ -319,12 +326,11 @@ public class ContextTests {
         Path dir = ContextPlugin.mindDir.resolve(where);
         check(Files.readString(dir.resolve("Goal.md")).contains("Viagem Lisboa") && Files.readString(dir.resolve("Summary.md")).contains("resumo"),
                 "both files moved");
-        check(!Files.exists(ContextPlugin.mindDir.resolve("Goal.md")), "no goal now");
+        check(ContextPlugin.goals().isEmpty(), "no goal now");
         check(ok(call("load", "steward", "{\"scope\":\"goal\"}")).path("template").asBoolean(), "the next goal starts from the template");
         JsonNode st = ok(call("status", "steward", "{}"));
-        check(st.path("journal").path("entries").asInt() == 1 && st.path("journal").path("unsummarized").asInt() == 0,
-                "journal intact, new summary covers it: " + st.path("journal"));
-        check(ok(call("load", "steward", "{\"scope\":\"summary\"}")).path("content").asText().contains(where), "the summary points at the archive");
+        check(st.path("journal").path("entries").asInt() == 1 && st.path("goals").size() == 0, "journal intact, no goals: " + st);
+        check(ok(call("load", "steward", "{\"scope\":\"summary\"}")).path("template").asBoolean(), "the next goal's summary starts empty");
         check(ok(call("search", "steward", "{\"query\":\"passagens antecedencia\"}")).path("matches").size() == 1, "the learning is still found");
         JsonNode byKind = ok(call("search", "steward", "{\"query\":\"maquina cafe graos\",\"kind\":\"reflexao\"}")).path("matches");
         check(byKind.size() == 1 && byKind.get(0).path("content").asText().contains("antecedência"),
@@ -336,6 +342,93 @@ public class ContextTests {
         ok(call("save", "steward", "{\"scope\":\"goal\",\"content\":\"# Goal\\nStatus: ativo\\nPasta: Viagem Lisboa\"}"));
         ok(call("goal.status", "assistant", "{\"status\":\"concluido\"}"));
         check(ok(call("goal.archive", "steward", "{}")).path("archived").asText().equals(where + "-2"), "same day, same folder: -2");
+    }
+
+    static String goal(String pasta, String status) {
+        return "{\"scope\":\"goal\",\"pasta\":\"" + pasta + "\",\"content\":\"# Goal\\nStatus: " + status + "\\nPasta: " + pasta + "\"}";
+    }
+
+    static void severalGoals() throws Exception {
+        fresh();
+        ok(call("save", "steward", "{\"scope\":\"goal\",\"content\":\"# Goal\\nStatus: ativo\\nPasta: Viagem Lisboa\"}"));
+        check(ContextPlugin.goals().equals(List.of("viagem-lisboa")), "the first goal is named by its Pasta: " + ContextPlugin.goals());
+        String why = error(call("save", "steward", "{\"scope\":\"goal\",\"content\":\"# Goal\\nStatus: ativo\\nPasta: blog\"}"));
+        check(why != null && why.contains("pasta=blog"), "a second goal needs its pasta (never overwrites the first): " + why);
+        ok(call("save", "steward", goal("blog", "ativo")));
+        check(ContextPlugin.goals().equals(List.of("blog", "viagem-lisboa")), "two goals: " + ContextPlugin.goals());
+        check(error(call("load", "steward", "{\"scope\":\"goal\"}")).contains("several goals"), "without pasta: refused, naming them");
+        check(ok(call("load", "steward", "{\"scope\":\"goal\",\"pasta\":\"blog\"}")).path("content").asText().contains("Pasta: blog"), "load by pasta");
+        check(ok(call("load", "steward", "{\"scope\":\"goal\",\"pasta\":\"novo\"}")).path("template").asBoolean(), "an unknown pasta: the template");
+        ok(call("goal.status", "assistant", "{\"status\":\"pausado\",\"pasta\":\"blog\"}"));
+        check(error(call("goal.status", "assistant", "{\"status\":\"ativo\"}")) != null, "the switch without pasta: refused");
+        JsonNode st = ok(call("status", "steward", "{}"));
+        check(st.path("goal").path("several").asInt() == 2 && st.path("goal").path("active").asBoolean(), "goal: several, one active: " + st.path("goal"));
+        JsonNode goals = st.path("goals");
+        check(goals.size() == 2 && goals.get(0).path("pasta").asText().equals("blog") && !goals.get(0).path("active").asBoolean()
+                && goals.get(1).path("active").asBoolean(), "goals listed with their switch: " + goals);
+        why = error(call("save", "steward", "{\"scope\":\"goal\",\"pasta\":\"blog\",\"content\":\"# Goal\\nStatus: pausado\\nPasta: outro\"}"));
+        check(why != null && why.contains("never changes"), "a goal is never renamed: " + why);
+        ok(call("save", "steward", "{\"scope\":\"summary\",\"pasta\":\"blog\",\"content\":\"resumo do blog\"}"));
+        check(ok(call("load", "steward", "{\"scope\":\"summary\",\"pasta\":\"viagem-lisboa\"}")).path("template").asBoolean(), "summaries are per goal");
+        ok(call("goal.status", "assistant", "{\"status\":\"concluido\",\"pasta\":\"blog\"}"));
+        check(ok(call("goal.archive", "steward", "{\"pasta\":\"blog\"}")).path("archived").asText().endsWith("-blog"), "archive one goal");
+        check(ContextPlugin.goals().equals(List.of("viagem-lisboa")), "the other goal stays: " + ContextPlugin.goals());
+        check(ok(call("load", "steward", "{\"scope\":\"goal\"}")).path("pasta").asText().equals("viagem-lisboa"), "one goal again: no pasta needed");
+    }
+
+    static void journalPerGoal() throws Exception {
+        fresh();
+        ok(call("save", "steward", goal("blog", "ativo")));
+        journal("resultado", "post 1 publicado");                       // the only goal: tagged with it
+        ok(call("save", "steward", goal("viagem", "ativo")));
+        journal("nota", "nota geral");                                  // several, none named: untagged
+        ok(call("save", "steward", "{\"scope\":\"journal\",\"kind\":\"resultado\",\"pasta\":\"viagem\",\"content\":\"passagem achada\"}"));
+        check(error(call("save", "steward", "{\"scope\":\"journal\",\"pasta\":\"nada\",\"content\":\"x\"}")).contains("no goal"), "unknown goal refused");
+        String j = Files.readString(ContextPlugin.mindDir.resolve("Journal.md"));
+        check(j.contains("resultado @blog — post 1") && j.contains("nota — nota geral") && j.contains("resultado @viagem — passagem"),
+                "entries carry their goal: " + j);
+        JsonNode l = ok(call("load", "steward", "{\"scope\":\"journal\",\"pasta\":\"viagem\"}"));
+        check(l.path("totalEntries").asInt() == 1 && l.path("content").asText().contains("passagem"), "load keeps one goal: " + l);
+        JsonNode m = ok(call("search", "steward", "{\"query\":\"post passagem\",\"pasta\":\"blog\"}")).path("matches");
+        check(m.size() == 1 && m.get(0).path("pasta").asText().equals("blog"), "search keeps one goal: " + m);
+        check(ok(call("search", "steward", "{\"pasta\":\"viagem\"}")).path("matches").size() == 1, "pasta alone: that goal's latest");
+        JsonNode goals = ok(call("status", "steward", "{}")).path("goals");
+        check(goals.get(0).path("unsummarized").asInt() == 1 && goals.get(1).path("unsummarized").asInt() == 1, "unsummarized per goal: " + goals);
+        ok(call("save", "steward", "{\"scope\":\"summary\",\"pasta\":\"viagem\",\"content\":\"resumo\"}"));
+        goals = ok(call("status", "steward", "{}")).path("goals");
+        check(goals.get(1).path("unsummarized").asInt() == 0 && goals.get(0).path("unsummarized").asInt() == 1, "a summary covers its own goal: " + goals);
+    }
+
+    static void migratesOldGoal() throws Exception {
+        fresh();
+        Files.createDirectories(ContextPlugin.mindDir);
+        Files.writeString(ContextPlugin.mindDir.resolve("Goal.md"), "# Goal\nStatus: ativo\nPasta: Café em grãos\n");
+        Files.writeString(ContextPlugin.mindDir.resolve("Summary.md"), "<!-- covers: 0 entries -->\nresumo antigo\n");
+        JsonNode st = ok(call("status", "steward", "{}"));
+        check(st.path("goal").path("pasta").asText().equals("cafe-em-graos") && st.path("goal").path("active").asBoolean(), "migrated: " + st.path("goal"));
+        check(!Files.exists(ContextPlugin.mindDir.resolve("Goal.md")) && Files.exists(ContextPlugin.mindDir.resolve("goals/cafe-em-graos.md"))
+                && Files.readString(ContextPlugin.mindDir.resolve("summaries/cafe-em-graos.md")).contains("resumo antigo"), "files moved");
+        Files.writeString(ContextPlugin.mindDir.resolve("Summary.md"), "Objetivo anterior arquivado em arquivo/x/.\n");
+        ok(call("status", "steward", "{}"));
+        check(!Files.exists(ContextPlugin.mindDir.resolve("Summary.md")), "a summary without a goal goes to the archive");
+        try (var l = Files.list(ContextPlugin.mindDir.resolve("arquivo"))) { check(l.count() == 1, "kept in arquivo/"); }
+    }
+
+    static void oldIndexRebuilt() throws Exception {
+        fresh();
+        Files.createDirectories(ContextPlugin.mindDir);
+        Files.writeString(ContextPlugin.mindDir.resolve("Journal.md"), "# Journal\n- [2026-12-01 09:00] reflexao — aprendizado antigo\n");
+        try (var c = java.sql.DriverManager.getConnection("jdbc:sqlite:" + ContextPlugin.mindDir.resolve("memory.db"));
+             var st = c.createStatement()) {
+            st.execute("CREATE VIRTUAL TABLE memory USING fts5(ts UNINDEXED, kind, content, tokenize = 'unicode61 remove_diacritics 2')");
+            st.execute("INSERT INTO memory(ts, kind, content) VALUES ('2026-12-01 09:00','reflexao','aprendizado antigo')");
+        }
+        check(ok(call("search", "steward", "{\"query\":\"aprendizado\"}")).path("matches").size() == 1, "the old index is rebuilt and still finds it");
+    }
+
+    /** The only goal's file (mind/goals/<Pasta>.md). */
+    static Path goalFile() throws Exception {
+        return ContextPlugin.file("goal", ContextPlugin.goals().get(0));
     }
 
     static String version(String scope) throws Exception {
@@ -374,8 +467,14 @@ public class ContextTests {
         if (op.equals("save")) {
             var n = (com.fasterxml.jackson.databind.node.ObjectNode) KernelEvent.MAPPER.readTree(input);
             String scope = n.path("scope").asText();
-            if (!n.has("version") && ContextPlugin.SCOPES.contains(scope) && !scope.equals("journal"))
-                n.put("version", ContextPlugin.version(ContextPlugin.file(scope)));
+            if (!n.has("version") && ContextPlugin.SCOPES.contains(scope) && !scope.equals("journal")) {
+                // As an agent does: the version context_load returns for that file (goal/summary: that goal).
+                var load = KernelEvent.MAPPER.createObjectNode().put("scope", scope);
+                if (n.has("pasta")) load.put("pasta", n.get("pasta").asText());
+                JsonNode l = raw("load", caller, load.toString());
+                n.put("version", l.path("type").asText().equals("capability.result")
+                        ? KernelEvent.MAPPER.readTree(l.path("payload").asText()).path("result").path("version").asText("new") : "new");
+            }
             input = n.toString();
         }
         return raw(op, caller, input);

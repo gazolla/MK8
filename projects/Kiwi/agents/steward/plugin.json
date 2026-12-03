@@ -2,7 +2,7 @@
   "id": "steward",
   "type": "agent",
   "version": "1.1.0",
-  "description": "Deliberative goal keeper. Keeps the owner's long-term goal (Goal.md) and its journal, reports progress and proposes the next steps. Autonomy level D4: on its own (heartbeat cycle) it runs reversible work within its budget; an irreversible step, creating a new capability (through the creator, for a missing tool or a repeated pattern), or improving an existing one (a reviewed proposal: the owner approves generating it, then applying it after seeing its diff; it installs only if the old regression suite stays green) runs only after the owner approves that exact DAG.",
+  "description": "Deliberative goal keeper. Keeps the owner's long-term goals (each named by its Pasta) and its journal, reports progress and proposes the next steps. Autonomy level D4: on its own (heartbeat cycle) it runs reversible work within its budget; an irreversible step, creating a new capability (through the creator, for a missing tool or a repeated pattern), or improving an existing one (a reviewed proposal: the owner approves generating it, then applying it after seeing its diff; it installs only if the old regression suite stays green) runs only after the owner approves that exact DAG.",
   "lifecycle": {
     "mode": "on-demand",
     "idleTimeoutSeconds": 1800
@@ -31,8 +31,9 @@
       "replyEvent": "capability.result",
       "inputSchema": {
         "required": ["action"],
-        "optional": ["goal", "criteria", "notes"],
+        "optional": ["goal", "criteria", "notes", "pasta"],
         "properties": {
+          "pasta": { "type": "string", "description": "Which goal (its Pasta), when the owner has several: the heartbeat passes it with cycle; the assistant with status/close/set_goal about one of them" },
           "action": {
             "type": "string",
             "enum": ["set_goal", "status", "propose", "reflect", "cycle", "incident", "close"]

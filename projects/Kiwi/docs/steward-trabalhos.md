@@ -5,8 +5,16 @@
 > governança antes de autonomia. Este plano só **estende** o que existe; nada é removido. O que
 > muda de sentido está listado no §5 (mudanças de contrato).
 
-**Estado:** Fases 8 a 13 e as rotas do assistant com a medição de roteamento (§6.1–6.2)
-implementadas (dez/2026). Próxima: Fase 14 (só quando houver demanda).
+**Estado:** Fases 8 a 14 e as rotas do assistant com a medição de roteamento (§6.1–6.2)
+implementadas (dez/2026). Próxima: Fase 15 (só se a medição justificar).
+
+Fase 14, verificada com LLM real num Kiwi isolado (heartbeat de 60 s): um `mind/Goal.md` do
+formato antigo migrou sozinho para `mind/goals/blog-java.md`; "mais um objetivo: …Lisboa…" criou
+`goals/lisboa-2027.md` sem tocar no blog, com a entrada `decisao @lisboa-2027`; o heartbeat rodou
+um ciclo "for blog-java" (entradas `@blog-java`) e deixou a viagem esperando o seu `Próximo
+ciclo`; "como vão meus objetivos?" listou os dois; "pause a viagem" pausou só ela. Testes:
+`ContextTests` (vários objetivos, diário por objetivo, migração, índice antigo reconstruído) e
+`HeartbeatTests` (o mais atrasado primeiro, com a sua `pasta`).
 
 Fase 13, verificada com LLM real num Kiwi isolado: com um objetivo de marcos cumpridos, o ciclo
 mandou "posso encerrar?" (e não encerrou); "pode encerrar" → `concluido`, versão final,
@@ -397,7 +405,11 @@ ciclo usa as duas.
 **Verificação ao vivo:** fechar um objetivo curto; abrir outro do mesmo tipo; o primeiro ciclo
 do novo cita um aprendizado do anterior encontrado por busca.
 
-### Fase 14 — Vários objetivos ao mesmo tempo (só quando houver demanda)
+### Fase 14 — Vários objetivos ao mesmo tempo (feita)
+
+Feita como abaixo, com o parâmetro chamado `pasta` (o nome do objetivo é a sua Pasta, que nunca
+muda). Uma chamada sem `pasta` com vários objetivos é recusada, nomeando-os; com um só, nada
+muda. Entradas do Journal levam ` @pasta` na linha.
 
 **Por que por último:** mexe no `context`, no heartbeat e nas duas personas, e o modelo em
 sequência da Fase 13 já cobre a maioria dos usos.

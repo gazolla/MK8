@@ -2,7 +2,7 @@
   "id": "context",
   "type": "system",
   "version": "1.0.0",
-  "description": "Owner of Kiwi's identity files (mind/Soul.md, User.md, Goal.md, Journal.md): agents read and write them only through context.*.",
+  "description": "Owner of Kiwi's identity files (mind/Soul.md, User.md, the goals in mind/goals/<Pasta>.md with their summaries, Journal.md): agents read and write them only through context.*.",
   "lifecycle": { "mode": "on-demand", "idleTimeoutSeconds": 600 },
 
   "context": {
@@ -22,7 +22,7 @@
   "capabilities": [
     {
       "name": "context.status",
-      "description": "Which identity files exist: soul (whether the user ratified it, and templateNewer: the template has rules the ratified Soul has not reviewed; version: the template version the owner ratified), user, goal (whether it is active: a \"Status: ativo\" line; status: that line's value — ativo, pausado or concluido; nextCycle: its \"Próximo ciclo:\" time, when set), journal (entries, and unsummarized = entries newer than the last summary), summary, bootstrapped (user exists and soul ratified), and userProfile: the owner's profile and preferences (User.md), when it exists. Call it once at the start of every conversation.",
+      "description": "Which identity files exist: soul (whether the user ratified it, and templateNewer: the template has rules the ratified Soul has not reviewed; version: the template version the owner ratified), user, goal (the only goal: its pasta, whether it is active — a \"Status: ativo\" line —, status: that line's value, ativo, pausado or concluido; nextCycle: its \"Próximo ciclo:\" time, when set), journal (entries, and unsummarized = entries newer than the last summary), summary, goals (every goal: pasta, status, active, nextCycle, unsummarized — with several goals, goal only says several and whether any is active), bootstrapped (user exists and soul ratified), and userProfile: the owner's profile and preferences (User.md), when it exists. Call it once at the start of every conversation.",
       "version": "1.0.0",
       "triggerEvent": "capability.context.status",
       "replyEvent": "capability.result",
@@ -40,11 +40,12 @@
       "replyEvent": "capability.result",
       "inputSchema": {
         "required": ["scope"],
-        "optional": ["limit", "template"],
+        "optional": ["limit", "template", "pasta"],
         "properties": {
           "scope": { "type": "string", "enum": ["soul", "user", "goal", "journal", "summary"], "description": "Which file" },
           "limit": { "type": "integer", "description": "journal only: how many recent entries (default 20)" },
-          "template": { "type": "boolean", "description": "true: the file's template instead of the file" }
+          "template": { "type": "boolean", "description": "true: the file's template instead of the file" },
+          "pasta": { "type": "string", "description": "Which goal (its Pasta). goal/summary: needed only when there are several goals; journal: only that goal's entries" }
         }
       },
       "outputSchema": { "properties": { "result": { "type": "object" } } },
@@ -54,20 +55,21 @@
     },
     {
       "name": "context.save",
-      "description": "Write one identity file. soul/user/goal/summary: replaces the whole file with content; pass the version that context_load returned (a file changed since then is refused: load again and merge). journal: one dated entry; pass ref (e.g. the workflow id) so the same kind+ref is recorded only once. The goal's Status line (ativo/pausado) never changes through a save once set: use context.goal.status. Journal kinds: decisao, tentativa, resultado, reflexao, bloqueio, proposta, aviso (a note sent to the owner). Soul needs ratified:true, which is allowed only after the user explicitly approved the exact text. summary is capped at 4000 characters. Each file has its own writers: soul and user by the assistant, goal, journal and summary by the steward.",
+      "description": "Write one identity file. soul/user/goal/summary: replaces the whole file with content; pass the version that context_load returned (a file changed since then is refused: load again and merge). journal: one dated entry; pass ref (e.g. the workflow id) so the same kind+ref is recorded only once. The goal's Status line (ativo/pausado) never changes through a save once set: use context.goal.status. Journal kinds: decisao, tentativa, resultado, reflexao, bloqueio, proposta, aviso (a note sent to the owner). Soul needs ratified:true, which is allowed only after the user explicitly approved the exact text. summary is capped at 4000 characters. Each file has its own writers: soul and user by the assistant, goal, journal and summary by the steward. Several goals: each is named by its Pasta (pass pasta; the Pasta of a goal never changes).",
       "version": "1.0.0",
       "triggerEvent": "capability.context.save",
       "replyEvent": "capability.result",
       "inputSchema": {
         "required": ["scope", "content"],
-        "optional": ["version", "kind", "ref", "ratified"],
+        "optional": ["version", "kind", "ref", "ratified", "pasta"],
         "properties": {
           "scope":    { "type": "string", "enum": ["soul", "user", "goal", "journal", "summary"], "description": "Which file" },
           "content":  { "type": "string", "description": "Full new file content (journal: the entry text)" },
           "version":  { "type": "string", "description": "soul/user/goal/summary: the version from context_load" },
           "kind":     { "type": "string", "description": "journal only: entry kind" },
           "ref":      { "type": "string", "description": "journal only: id the entry is about (e.g. workflow id); recorded once per kind" },
-          "ratified": { "type": "boolean", "description": "soul only: true when the user explicitly approved this text" }
+          "ratified": { "type": "boolean", "description": "soul only: true when the user explicitly approved this text" },
+          "pasta": { "type": "string", "description": "Which goal (its Pasta). goal/summary: needed when there are several goals, or to create another goal; journal: the goal the entry is about (default: the only goal)" }
         }
       },
       "outputSchema": { "properties": { "result": { "type": "string" } } },
@@ -83,8 +85,10 @@
       "replyEvent": "capability.result",
       "inputSchema": {
         "required": ["status"],
+        "optional": ["pasta"],
         "properties": {
-          "status": { "type": "string", "enum": ["ativo", "pausado", "concluido"], "description": "ativo = pursue the goal, pausado = stop for now, concluido = finished (then archived)" }
+          "status": { "type": "string", "enum": ["ativo", "pausado", "concluido"], "description": "ativo = pursue the goal, pausado = stop for now, concluido = finished (then archived)" },
+          "pasta": { "type": "string", "description": "Which goal (its Pasta). Needed only when there are several goals" }
         }
       },
       "outputSchema": { "properties": { "result": { "type": "string" } } },
@@ -94,11 +98,11 @@
     },
     {
       "name": "context.goal.archive",
-      "description": "Archive a concluded goal (Status: concluido, set by the owner): Goal.md and Summary.md move to mind/arquivo/<date>-<Pasta>/, so the next goal starts from the template. The journal is not archived: it stays searchable with context.search, and the new summary points at the archive. Only the goal's writer.",
+      "description": "Archive a concluded goal (Status: concluido, set by the owner): its goal and summary move to mind/arquivo/<date>-<Pasta>/ (as Goal.md and Summary.md); the other goals stay. The journal is not archived: it stays searchable with context.search. Only the goal's writer.",
       "version": "1.0.0",
       "triggerEvent": "capability.context.goal.archive",
       "replyEvent": "capability.result",
-      "inputSchema": { "properties": {} },
+      "inputSchema": { "optional": ["pasta"], "properties": { "pasta": { "type": "string", "description": "Which goal (its Pasta). Needed only when there are several goals" } } },
       "outputSchema": { "properties": { "result": { "type": "object" } } },
       "exclusive": false,
       "bidWeight": 1.0,
@@ -111,11 +115,12 @@
       "triggerEvent": "capability.context.search",
       "replyEvent": "capability.result",
       "inputSchema": {
-        "optional": ["query", "k", "kind"],
+        "optional": ["query", "k", "kind", "pasta"],
         "properties": {
           "query": { "type": "string", "description": "Words to look for (required unless kind is given)" },
           "k":     { "type": "integer", "description": "How many entries (default 5, max 20)" },
-          "kind":  { "type": "string", "description": "Only entries of this kind (decisao, tentativa, resultado, reflexao, bloqueio, proposta, aviso)" }
+          "kind":  { "type": "string", "description": "Only entries of this kind (decisao, tentativa, resultado, reflexao, bloqueio, proposta, aviso)" },
+          "pasta": { "type": "string", "description": "Only the entries of this goal (its Pasta)" }
         }
       },
       "outputSchema": { "properties": { "result": { "type": "object" } } },

@@ -20,8 +20,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 /**
- * ContextPlugin — the single owner of Kiwi's identity files (mind/Soul.md, User.md, Goal.md,
- * Journal.md). Every agent reads and writes them only through these capabilities, never from
+ * ContextPlugin — the single owner of Kiwi's identity files (mind/Soul.md, User.md, the goals in
+ * mind/goals/<Pasta>.md with their summaries in mind/summaries/<Pasta>.md, Journal.md). Every agent reads and writes them only through these capabilities, never from
  * disk, so there is one source of truth and one place that enforces the rules.
  *
  *   context.status {}                          → which files exist, Soul ratified?, journal size,
@@ -37,9 +37,13 @@ import java.util.*;
  *   context.search {query, k?, kind?}          → the k journal entries most relevant to query
  *                                                (FTS5 index, see MemoryIndex); with kind, only
  *                                                that kind, topped up with its latest entries
- *   context.goal.status {status}               → pause/resume/finish the goal (ativo|pausado|concluido)
- *   context.goal.archive {}                    → a concluded goal: Goal.md and Summary.md move to
+ *   context.goal.status {status, pasta?}       → pause/resume/finish a goal (ativo|pausado|concluido)
+ *   context.goal.archive {pasta?}              → a concluded goal: its goal and summary move to
  *                                                mind/arquivo/<date>-<Pasta>/; the journal stays
+ *
+ * Several goals: a goal is named by its Pasta. goal/summary calls take pasta; without it they
+ * mean the only goal (several goals and no pasta: refused, naming them). Journal entries carry
+ * the goal they belong to ("@pasta"), and load/search can keep only one goal's entries.
  *
  * The journal grows forever, so nobody reads it whole: the steward works from the summary
  * (Summary.md — its own condensed reflection, size-capped), the last few entries and a search.
@@ -72,7 +76,8 @@ public class ContextPlugin {
     static final java.util.regex.Pattern NEXT_CYCLE = java.util.regex.Pattern.compile(
             "(?im)^[ \\t]*(?:pr[oó]ximo ciclo|next cycle):[ \\t]*(.*)$");
     static final java.util.regex.Pattern ENTRY =
-            java.util.regex.Pattern.compile("^- \\[([^\\]]+)\\] (\\S+) — (.*)$", java.util.regex.Pattern.DOTALL);
+            java.util.regex.Pattern.compile("^- \\[([^\\]]+)\\] (\\S+)(?: @(\\S+))? — (.*)$", java.util.regex.Pattern.DOTALL);
+    static final java.util.regex.Pattern PASTA_LINE = java.util.regex.Pattern.compile("(?im)^[ \\t]*pasta:[ \\t]*(.*)$");
     static final DateTimeFormatter TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     static final Object LOCK = new Object();
 
@@ -122,13 +127,14 @@ public class ContextPlugin {
         Log.configure(SOURCE_ID, out);
         KernelEvent event = KernelEvent.MAPPER.readValue(json, KernelEvent.class);
         try {
+            synchronized (LOCK) { migrate(); }                     // a goal from before Phase 14 moves once
             Object result = switch (event.type()) {
                 case "capability.context.status" -> status();
                 case "capability.context.load"   -> load(input(event));
                 case "capability.context.save"   -> save(event.source(), input(event));
                 case "capability.context.search" -> search(input(event));
                 case "capability.context.goal.status" -> goalStatus(event.source(), input(event));
-                case "capability.context.goal.archive" -> archive(event.source());
+                case "capability.context.goal.archive" -> archive(event.source(), input(event));
                 default -> null;   // bids are answered by PluginBase
             };
             if (result != null) reply("capability.result", event, Map.of("result", result), out);
@@ -141,44 +147,71 @@ public class ContextPlugin {
     // ── Capabilities ──────────────────────────────────────────────────────────
 
     static Map<String, Object> status() throws Exception {
-        Map<String, Object> s = new LinkedHashMap<>();
-        for (String scope : SCOPES) {
-            Path f = file(scope);
-            Map<String, Object> e = new LinkedHashMap<>();
-            e.put("exists", Files.exists(f));
-            if (Files.exists(f)) e.put("updatedAt", Files.getLastModifiedTime(f).toString());
-            if (scope.equals("soul")) {
-                boolean ratified = Files.exists(f) && read(f).startsWith(RATIFIED_MARK);
-                e.put("ratified", ratified);
-                // The template gained rules the owner has not reviewed: offered, never applied alone.
-                e.put("templateNewer", ratified && soulTemplateVersion(template("soul")) > soulTemplateVersion(read(f)));
-                if (ratified) e.put("version", soulTemplateVersion(read(f)));   // which template the owner reviewed
+        synchronized (LOCK) {
+            Map<String, Object> s = new LinkedHashMap<>();
+            List<String> goals = goals();
+            String only = goals.size() == 1 ? goals.get(0) : null;   // one goal: goal/summary are that one
+            for (String scope : SCOPES) {
+                boolean perGoal = scope.equals("goal") || scope.equals("summary");
+                Path f = !perGoal ? file(scope) : only == null ? null : file(scope, only);
+                boolean exists = f != null && Files.exists(f);
+                Map<String, Object> e = new LinkedHashMap<>();
+                e.put("exists", exists);
+                if (exists) e.put("updatedAt", Files.getLastModifiedTime(f).toString());
+                if (scope.equals("soul")) {
+                    boolean ratified = exists && read(f).startsWith(RATIFIED_MARK);
+                    e.put("ratified", ratified);
+                    // The template gained rules the owner has not reviewed: offered, never applied alone.
+                    e.put("templateNewer", ratified && soulTemplateVersion(template("soul")) > soulTemplateVersion(read(f)));
+                    if (ratified) e.put("version", soulTemplateVersion(read(f)));   // which template the owner reviewed
+                }
+                if (scope.equals("goal")) {
+                    if (only != null) e.putAll(goalInfo(only));
+                    else if (goals.size() > 1) {                     // several: see "goals"
+                        e.put("exists", true);
+                        e.put("several", goals.size());
+                        e.put("active", goalsInfo(goals).stream().anyMatch(g -> Boolean.TRUE.equals(g.get("active"))));
+                    } else e.put("active", false);
+                }
+                if (scope.equals("journal")) {
+                    e.put("entries", exists ? entries(read(f)).size() : 0);
+                    if (goals.size() <= 1) e.put("unsummarized", unsummarized(only));   // entries newer than the last summary
+                }
+                s.put(scope, e);
             }
-            if (scope.equals("goal")) {
-                e.put("active", Files.exists(f) && ACTIVE_GOAL.matcher(read(f)).find());
-                if (Files.exists(f)) e.put("status", statusLine(read(f)));
-                var next = Files.exists(f) ? nextCycle(read(f)) : null;
-                if (next != null) e.put("nextCycle", next.toString());   // absent or invalid: no field
-            }
-            if (scope.equals("journal")) {
-                int n = Files.exists(f) ? entries(read(f)).size() : 0;
-                e.put("entries", n);
-                e.put("unsummarized", n - covered());   // entries newer than the last summary
-            }
-            s.put(scope, e);
+            s.put("goals", goalsInfo(goals));
+            boolean bootstrapped = (boolean) ((Map<?, ?>) s.get("user")).get("exists")
+                                && (boolean) ((Map<?, ?>) s.get("soul")).get("ratified");
+            s.put("bootstrapped", bootstrapped);
+            // Every conversation starts with this call and needs the owner's profile: hand it over
+            // here instead of costing a second call.
+            if (Files.exists(file("user"))) s.put("userProfile", read(file("user")));
+            return s;
         }
-        boolean bootstrapped = (boolean) ((Map<?, ?>) s.get("user")).get("exists")
-                            && (boolean) ((Map<?, ?>) s.get("soul")).get("ratified");
-        s.put("bootstrapped", bootstrapped);
-        // Every conversation starts with this call and needs the owner's profile: hand it over
-        // here instead of costing a second call.
-        if (Files.exists(file("user"))) s.put("userProfile", read(file("user")));
-        return s;
+    }
+
+    /** One goal as status lists it: its Pasta, switch, whether it is active, next cycle, unsummarized entries. */
+    static Map<String, Object> goalInfo(String pasta) throws Exception {
+        String g = read(file("goal", pasta));
+        Map<String, Object> e = new LinkedHashMap<>();
+        e.put("exists", true);
+        e.put("pasta", pasta);
+        e.put("active", ACTIVE_GOAL.matcher(g).find());
+        e.put("status", statusLine(g));
+        var next = nextCycle(g);
+        if (next != null) e.put("nextCycle", next.toString());   // absent or invalid: no field
+        e.put("unsummarized", unsummarized(pasta));
+        return e;
+    }
+
+    static List<Map<String, Object>> goalsInfo(List<String> goals) throws Exception {
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (String p : goals) list.add(goalInfo(p));
+        return list;
     }
 
     static Map<String, Object> load(JsonNode in) throws Exception {
         String scope = scope(in);
-        Path f = file(scope);
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("scope", scope);
         if (in.path("template").asBoolean(false)) {           // the template itself, e.g. to review new rules
@@ -186,24 +219,38 @@ public class ContextPlugin {
             r.put("content", template(scope));
             return r;
         }
-        if (!Files.exists(f)) {
-            r.put("exists", false);
-            r.put("template", true);
-            r.put("content", template(scope));
-            if (!scope.equals("journal")) r.put("version", NEW_VERSION);
-            return r;
-        }
-        r.put("exists", true);
-        if (scope.equals("journal")) {
-            List<String> all = entries(read(f));
-            int limit = Math.max(1, in.path("limit").asInt(journalTail));
-            r.put("totalEntries", all.size());
-            r.put("content", String.join("\n", all.subList(Math.max(0, all.size() - limit), all.size())));
-        } else {
+        synchronized (LOCK) {
+            if (scope.equals("journal")) {
+                Path f = file("journal");
+                String pasta = slug(in.path("pasta").asText(""));
+                List<String> all = new ArrayList<>();
+                if (Files.exists(f))
+                    for (String e : entries(read(f))) if (pasta.isEmpty() || pasta.equals(parse(e).goal())) all.add(e);
+                int limit = Math.max(1, in.path("limit").asInt(journalTail));
+                r.put("exists", Files.exists(f));
+                r.put("totalEntries", all.size());
+                r.put("content", String.join("\n", all.subList(Math.max(0, all.size() - limit), all.size())));
+                if (!Files.exists(f)) { r.put("template", true); r.put("content", template(scope)); }
+                return r;
+            }
+            Path f = file(scope);
+            if (scope.equals("goal") || scope.equals("summary")) {
+                String pasta = resolve(in, null);
+                if (pasta != null) r.put("pasta", pasta);
+                f = pasta == null ? null : file(scope, pasta);
+            }
+            if (f == null || !Files.exists(f)) {
+                r.put("exists", false);
+                r.put("template", true);
+                r.put("content", template(scope));
+                r.put("version", NEW_VERSION);
+                return r;
+            }
+            r.put("exists", true);
             r.put("content", read(f));
             r.put("version", version(f));
+            return r;
         }
-        return r;
     }
 
     static String save(String caller, JsonNode in) throws Exception {
@@ -217,6 +264,21 @@ public class ContextPlugin {
         synchronized (LOCK) {
             Files.createDirectories(mindDir);
             Path f = file(scope);
+            String pasta = null;
+            if (scope.equals("goal")) {
+                pasta = resolve(in, text);
+                // The Pasta is the goal's name: a save never renames a goal or writes over another one.
+                String line = slug(pastaLine(text));
+                if (!line.isEmpty() && !line.equals(pasta))
+                    throw new IllegalArgumentException("this save is for goal '" + pasta + "' but its Pasta line says '" + line
+                            + "': to create another goal, pass pasta=" + line + " (the Pasta of a goal never changes)");
+                f = file("goal", pasta);
+            } else if (scope.equals("summary")) {
+                pasta = resolve(in, null);
+                if (pasta == null || !Files.exists(file("goal", pasta)))
+                    throw new IllegalStateException("a summary belongs to a goal: there is no goal" + (pasta == null ? "" : " '" + pasta + "'"));
+                f = file("summary", pasta);
+            }
             String now = LocalDateTime.now().format(TS);
             String content = text;
             if (!scope.equals("journal")) {
@@ -231,10 +293,17 @@ public class ContextPlugin {
                     && SWITCH_STATES.contains(statusLine(read(f))))
                 throw new IllegalStateException("the goal's Status line is the owner's on/off switch: keep it as \""
                         + statusLine(read(f)) + "\" (only context.goal.status, on the owner's request, changes it)");
+            Files.createDirectories(f.getParent());
             switch (scope) {
                 case "journal" -> {
                     String kind = in.path("kind").asText("nota").strip().replaceAll("\\s+", "-");
                     if (kind.isEmpty()) kind = "nota";
+                    // The goal the entry belongs to: pasta when given, else the only goal (none: untagged).
+                    String goal = slug(in.path("pasta").asText(""));
+                    List<String> goals = goals();
+                    if (goal.isEmpty() && goals.size() == 1) goal = goals.get(0);
+                    if (!goal.isEmpty() && !goals.contains(goal))
+                        throw new IllegalArgumentException("there is no goal '" + goal + "' (goals: " + goals + ")");
                     // ref (e.g. a workflow id) makes the entry idempotent: one kind+ref is recorded once.
                     String ref = in.path("ref").asText("").strip();
                     if (!ref.isEmpty()) {
@@ -246,7 +315,8 @@ public class ContextPlugin {
                             }
                         if (!content.contains(ref)) content = content + " (ref " + ref + ")";
                     }
-                    String entry = ENTRY_PREFIX + now + "] " + kind + " — " + content.replace("\n", "\n  ");
+                    String entry = ENTRY_PREFIX + now + "] " + kind + (goal.isEmpty() ? "" : " @" + goal)
+                            + " — " + content.replace("\n", "\n  ");
                     MemoryIndex idx = index();             // synced with the file *before* it changes
                     String current = Files.exists(f) ? read(f) : "# Journal\n";
                     write(f, current.stripTrailing() + "\n" + entry + "\n");
@@ -267,16 +337,16 @@ public class ContextPlugin {
                 }
                 default -> write(f, content + "\n");
             }
-            Log.rawInfo("[CONTEXT] " + caller + " saved " + scope);
-            return scope + " saved";
+            Log.rawInfo("[CONTEXT] " + caller + " saved " + scope + (pasta == null ? "" : " " + pasta));
+            return scope + " saved" + (pasta == null ? "" : " (" + pasta + ")");
         }
     }
 
     /**
-     * context.goal.status {status: ativo|pausado} — the goal's on/off switch, kept apart from the
-     * goal's content: the agent that pursues the goal can write the goal but never flip its own
-     * switch (it could re-enable itself). Only "context.statusOwners" (the assistant, acting on
-     * what the owner says) may call it.
+     * context.goal.status {status: ativo|pausado|concluido, pasta?} — a goal's on/off switch, kept
+     * apart from the goal's content: the agent that pursues the goal can write the goal but never
+     * flip its own switch (it could re-enable itself). Only "context.statusOwners" (the assistant,
+     * acting on what the owner says) may call it.
      */
     static String goalStatus(String caller, JsonNode in) throws Exception {
         if (!statusOwners.contains(caller))
@@ -284,68 +354,156 @@ public class ContextPlugin {
         String status = in.path("status").asText("").strip().toLowerCase(Locale.ROOT);
         if (!SWITCH_STATES.contains(status)) throw new IllegalArgumentException("status must be one of " + SWITCH_STATES);
         synchronized (LOCK) {
-            Path f = file("goal");
-            if (!Files.exists(f)) throw new IllegalStateException("there is no goal yet");
+            String pasta = resolve(in, null);
+            if (pasta == null || !Files.exists(file("goal", pasta)))
+                throw new IllegalStateException("there is no goal" + (pasta == null ? " yet" : " '" + pasta + "'"));
+            Path f = file("goal", pasta);
             String goal = read(f);
             var m = STATUS_LINE.matcher(goal);
             String updated = m.find() ? goal.substring(0, m.start()) + "Status: " + status + goal.substring(m.end())
                                       : "Status: " + status + "\n" + goal;
             write(f, updated);
-            Log.rawInfo("[CONTEXT] " + caller + " set the goal status to " + status);
-            return "goal " + status;
+            Log.rawInfo("[CONTEXT] " + caller + " set goal " + pasta + " to " + status);
+            return "goal " + pasta + " " + status;
         }
     }
 
     /**
-     * context.goal.archive {} — closes a concluded goal (Status: concluido, set by the owner's
-     * switch): Goal.md and Summary.md move to mind/arquivo/<date>-<Pasta>/, so the next goal
-     * starts from the template. The journal is not archived: it stays one and searchable, and the
-     * new summary starts after its last entry, pointing at the archive.
+     * context.goal.archive {pasta?} — closes a concluded goal (Status: concluido, set by the owner's
+     * switch): its goal and summary move to mind/arquivo/<date>-<Pasta>/ (as Goal.md and Summary.md).
+     * The journal is not archived: it stays one and searchable.
      */
-    static Map<String, Object> archive(String caller) throws Exception {
+    static Map<String, Object> archive(String caller, JsonNode in) throws Exception {
         if (!owners.getOrDefault("goal", Set.of()).contains(caller))
             throw new IllegalStateException("the goal can only be archived by " + owners.get("goal") + ", not by " + caller);
         synchronized (LOCK) {
-            Path goal = file("goal");
-            if (!Files.exists(goal)) throw new IllegalStateException("there is no goal to archive");
-            if (!statusLine(read(goal)).equals("concluido"))
+            String pasta = resolve(in, null);
+            if (pasta == null || !Files.exists(file("goal", pasta)))
+                throw new IllegalStateException("there is no goal to archive" + (pasta == null ? "" : " ('" + pasta + "')"));
+            if (!statusLine(read(file("goal", pasta))).equals("concluido"))
                 throw new IllegalStateException("only a concluded goal is archived (Status: concluido, set by the owner)");
-            var m = java.util.regex.Pattern.compile("(?im)^[ \t]*pasta:[ \t]*(.*)$").matcher(read(goal));
-            String slug = (m.find() ? m.group(1) : "").strip().toLowerCase(Locale.ROOT)
-                    .replaceAll("[^a-z0-9-]+", "-").replaceAll("^-+|-+$", "");
-            String base = java.time.LocalDate.now() + "-" + (slug.isEmpty() ? "objetivo" : slug);
+            String base = java.time.LocalDate.now() + "-" + pasta;
             Path dir = mindDir.resolve("arquivo").resolve(base);
             for (int i = 2; Files.exists(dir); i++) dir = mindDir.resolve("arquivo").resolve(base + "-" + i);
             Files.createDirectories(dir);
             List<String> moved = new ArrayList<>();
             for (String scope : List.of("goal", "summary")) {
-                Path f = file(scope);
+                Path f = file(scope, pasta);
                 if (!Files.exists(f)) continue;
-                Files.move(f, dir.resolve(f.getFileName()), StandardCopyOption.ATOMIC_MOVE);
-                moved.add(f.getFileName().toString());
+                String name = file(scope).getFileName().toString();
+                Files.move(f, dir.resolve(name), StandardCopyOption.ATOMIC_MOVE);
+                moved.add(name);
             }
             String where = mindDir.relativize(dir).toString().replace('\\', '/');
-            int covers = Files.exists(file("journal")) ? entries(read(file("journal"))).size() : 0;
-            write(file("summary"), COVERS_MARK + covers + " entries -->\nObjetivo anterior arquivado em " + where
-                    + "/. Seus aprendizados continuam no diário: busque-os com context_search.\n");
-            Log.rawInfo("[CONTEXT] " + caller + " archived the goal to " + where);
-            return Map.of("archived", where, "files", moved);
+            Log.rawInfo("[CONTEXT] " + caller + " archived goal " + pasta + " to " + where);
+            return Map.of("archived", where, "files", moved, "pasta", pasta);
         }
     }
 
     static Map<String, Object> search(JsonNode in) throws Exception {
         String query = in.path("query").asText("").strip();
         String kind  = in.path("kind").asText("").strip();
-        if (query.isEmpty() && kind.isEmpty()) throw new IllegalArgumentException("query (or kind) is required");
+        String pasta = slug(in.path("pasta").asText(""));
+        if (query.isEmpty() && kind.isEmpty() && pasta.isEmpty())
+            throw new IllegalArgumentException("query (or kind, or pasta) is required");
         int k = Math.max(1, Math.min(20, in.path("k").asInt(searchK)));
         synchronized (LOCK) {
             List<Map<String, String>> matches = new ArrayList<>();
-            for (MemoryIndex.Entry e : index().search(query, k, kind))
-                matches.add(Map.of("ts", e.ts(), "kind", e.kind(), "content", e.content()));
+            for (MemoryIndex.Entry e : index().search(query, k, kind, pasta)) {
+                Map<String, String> m = new LinkedHashMap<>(Map.of("ts", e.ts(), "kind", e.kind(), "content", e.content()));
+                if (!e.goal().isEmpty()) m.put("pasta", e.goal());
+                matches.add(m);
+            }
             Path j = file("journal");
             return Map.of("query", query, "matches", matches,
                     "totalEntries", Files.exists(j) ? entries(read(j)).size() : 0);
         }
+    }
+
+    // ── Goals (mind/goals/<Pasta>.md, mind/summaries/<Pasta>.md) ──────────────
+
+    /** The Pastas of the current goals, sorted. */
+    static List<String> goals() throws Exception {
+        Path d = mindDir.resolve("goals");
+        if (!Files.isDirectory(d)) return List.of();
+        try (var s = Files.list(d)) {
+            return s.map(p -> p.getFileName().toString()).filter(n -> n.endsWith(".md"))
+                    .map(n -> n.substring(0, n.length() - 3)).sorted().toList();
+        }
+    }
+
+    /**
+     * Which goal a goal/summary call is about: pasta when given; else the only goal; with none,
+     * a new goal's Pasta line (a goal save — "objetivo" when empty) or none. With several goals
+     * and no pasta the call is refused, naming them.
+     */
+    static String resolve(JsonNode in, String newGoalContent) throws Exception {
+        String p = slug(in.path("pasta").asText(""));
+        if (!p.isEmpty()) return p;
+        List<String> goals = goals();
+        if (goals.size() == 1) return goals.get(0);
+        if (goals.size() > 1) throw new IllegalArgumentException("there are several goals " + goals + ": pass pasta");
+        if (newGoalContent == null) return null;
+        String line = slug(pastaLine(newGoalContent));
+        return line.isEmpty() ? "objetivo" : line;
+    }
+
+    /**
+     * Before Phase 14 the goal was mind/Goal.md (and its summary mind/Summary.md): it becomes the
+     * first goal, named by its Pasta. A summary left without a goal goes to the archive.
+     */
+    static void migrate() throws Exception {
+        Path old = file("goal"), oldSummary = file("summary");
+        if (Files.exists(old)) {
+            String p = slug(pastaLine(read(old)));
+            if (p.isEmpty()) p = "objetivo";
+            if (Files.exists(file("goal", p))) return;            // never overwrite: left for the owner to sort out
+            Files.createDirectories(file("goal", p).getParent());
+            Files.move(old, file("goal", p), StandardCopyOption.ATOMIC_MOVE);
+            if (Files.exists(oldSummary)) {
+                Files.createDirectories(file("summary", p).getParent());
+                Files.move(oldSummary, file("summary", p), StandardCopyOption.ATOMIC_MOVE);
+            }
+            Log.rawInfo("[CONTEXT] migrated Goal.md to goals/" + p + ".md");
+        } else if (Files.exists(oldSummary)) {
+            Path dir = mindDir.resolve("arquivo");
+            Files.createDirectories(dir);
+            Files.move(oldSummary, dir.resolve("Summary-" + java.time.LocalDate.now() + "-" + System.currentTimeMillis() + ".md"),
+                    StandardCopyOption.ATOMIC_MOVE);
+        }
+    }
+
+    /** A goal's file: goals/<pasta>.md or summaries/<pasta>.md. */
+    static Path file(String scope, String pasta) {
+        return mindDir.resolve(scope.equals("goal") ? "goals" : "summaries").resolve(pasta + ".md");
+    }
+
+    /** The goal's "Pasta:" value ("" when absent). */
+    static String pastaLine(String goal) {
+        var m = PASTA_LINE.matcher(goal);
+        return m.find() ? m.group(1).strip() : "";
+    }
+
+    /** A Pasta as a file name: lower case, accents dropped, anything else → "-" ("Viagem Lisboa" → "viagem-lisboa"). */
+    static String slug(String s) {
+        String n = java.text.Normalizer.normalize(s == null ? "" : s.strip(), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT);
+        return n.replaceAll("[^a-z0-9-]+", "-").replaceAll("^-+|-+$", "");
+    }
+
+    /** Entries of the goal newer than its summary (untagged ones count too while it is the only goal). */
+    static int unsummarized(String pasta) throws Exception {
+        Path j = file("journal");
+        if (!Files.exists(j)) return 0;
+        List<String> all = entries(read(j));
+        if (pasta == null) return all.size();
+        boolean only = goals().size() == 1;
+        int n = 0;
+        for (int i = covered(pasta); i < all.size(); i++) {
+            String g = parse(all.get(i)).goal();
+            if (g.equals(pasta) || (only && g.isEmpty())) n++;
+        }
+        return n;
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
@@ -364,16 +522,17 @@ public class ContextPlugin {
         return index;
     }
 
-    /** "- [ts] kind — text\n  more" → Entry(ts, kind, "text\nmore"). */
+    /** "- [ts] kind @pasta — text\n  more" → Entry(ts, kind, "text\nmore", pasta); "@pasta" is optional. */
     static MemoryIndex.Entry parse(String raw) {
         var m = ENTRY.matcher(raw);
         if (!m.matches()) return new MemoryIndex.Entry("", "nota", raw);
-        return new MemoryIndex.Entry(m.group(1), m.group(2), m.group(3).replace("\n  ", "\n"));
+        return new MemoryIndex.Entry(m.group(1), m.group(2), m.group(4).replace("\n  ", "\n"),
+                m.group(3) == null ? "" : m.group(3));
     }
 
-    /** How many journal entries the current summary covers (0 without one). */
-    static int covered() throws Exception {
-        Path f = file("summary");
+    /** How many journal entries the goal's summary covers (0 without one). */
+    static int covered(String pasta) throws Exception {
+        Path f = file("summary", pasta);
         if (!Files.exists(f)) return 0;
         String first = read(f).lines().findFirst().orElse("");
         if (!first.startsWith(COVERS_MARK)) return 0;

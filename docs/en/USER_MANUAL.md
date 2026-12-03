@@ -205,8 +205,9 @@ environment or, if it is not set there, from the vault.
 
 ## 10. Long-term goals and the steward
 
-The **steward** keeps one long-term goal for you and a journal of what was tried, decided and
-learned.
+The **steward** keeps your long-term goals and a journal of what was tried, decided and
+learned. You can have **several goals at once**; each is named by its **Pasta** (folder, which
+never changes) and lives in `mind/goals/<folder>.md`.
 
 | Say | Effect |
 |---|---|
@@ -216,13 +217,17 @@ learned.
 | "O que já tentamos sobre X?" | Searches the journal |
 | "Qual o próximo passo?" / "Monte um plano" | A concrete step-by-step plan |
 | "Pause meu objetivo" / "Retome o objetivo" | Stops / resumes the background work |
+| "Mais um objetivo: …" / "Além disso, quero …" | Creates another goal, with its own Pasta, leaving the current ones alone |
+| "Como vão meus objetivos?" | One line per goal (Pasta, status, next milestone) |
+| "Pause a viagem" / "Como vai o blog?" | The request applies to that goal only; if it is unclear which, the assistant asks |
 | "Pode encerrar" / "Encerre o objetivo" | Concludes it: final deliverable, final reflection, goal archived |
 
 While the goal is active, the steward works at the goal's **Ritmo** ("diário às 08:00",
 "semanal", "a cada 6 horas"): at the end of each cycle it writes the line `Próximo ciclo:
-AAAA-MM-DDTHH:MM` in `Goal.md`, and the **heartbeat** does not wake it before that — waiting costs
+AAAA-MM-DDTHH:MM` in the goal's file, and the **heartbeat** does not wake it before that — waiting costs
 no budget and no LLM. Edit the line by hand to bring it forward or push it back. Without the
-line it runs at most once an hour. In each cycle it may do **one small step that is reversible** — research, lookups,
+line it runs at most once an hour. With several goals each cycle works on one: the one that has
+been waiting longest; the others wait their turn. In each cycle it may do **one small step that is reversible** — research, lookups,
 drafts in its scratch folder — within its daily budget. It works on the most urgent milestone
 first, keeps what it observes in `<folder>/observacoes.csv` and the deliverable as it stands in
 `<folder>/entregavel.md`, both in its draft (`projects/Kiwi/scratch/steward/`). It does not
@@ -236,7 +241,8 @@ conversation:
 **Closing.** When every milestone is done and the criterion met, or the Prazo has passed, the
 steward asks "posso encerrar?" in a note; it never closes on its own. Say **"pode encerrar"**:
 the goal becomes `concluido` (no more cycles), the steward writes the final deliverable and the
-final reflection, and `Goal.md` and `Summary.md` move to `mind/arquivo/<date>-<folder>/`. The
+final reflection, and the goal's file and its summary move to `mind/arquivo/<date>-<folder>/` (`Goal.md`,
+`Summary.md`); the other goals carry on. The
 goal's agreements and pending requests are cancelled. The **journal is not archived**: the next
 goal starts by searching it for the earlier goals' learnings ("compare prices in 3 shops") and
 uses them in its milestones.
@@ -377,7 +383,7 @@ ignored.
 
 | Path | Content | In git? |
 |---|---|---|
-| `projects/Kiwi/mind/` | `Soul.md`, `User.md`, `Goal.md`, `Journal.md`, `Summary.md`, journal index | no |
+| `projects/Kiwi/mind/` | `Soul.md`, `User.md`, `Journal.md`, `goals/<folder>.md`, `summaries/<folder>.md`, journal index (an old `Goal.md` moves to `goals/` by itself) | no |
 | `projects/Kiwi/data/` | conversations (`sessions-*.db`), workflows, budget, approvals, `mcp.json`, proposals | no |
 | `projects/Kiwi/workspace/` | files the agents produced for you | no |
 | `projects/Kiwi/scratch/` | agents' drafts (steward) | no |

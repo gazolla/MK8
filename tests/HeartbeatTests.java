@@ -30,6 +30,7 @@ public class HeartbeatTests {
         test("next cycle in the future: wait, no budget spent",      HeartbeatTests::nextCycleWaits);
         test("next cycle reached: one cycle, then wait for a new one", HeartbeatTests::nextCycleDue);
         test("no next cycle: cycles stay fallbackSeconds apart",      HeartbeatTests::noNextCycleSpacing);
+        test("several goals: the most overdue gets the cycle, with its pasta", HeartbeatTests::severalGoals);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -111,7 +112,7 @@ public class HeartbeatTests {
         HeartbeatPlugin.clock = () -> T0.plusMinutes(15);
         check(HeartbeatPlugin.tick().equals("waiting"), "same time left unchanged: wait (fallback spacing)");
         stub(true, "{\"allowed\":true}", null, "2026-12-03T08:30");
-        HeartbeatPlugin.lastStarted = T0;
+        HeartbeatPlugin.lastStarted.put("", T0);
         HeartbeatPlugin.clock = () -> T0.plusMinutes(30);
         check(HeartbeatPlugin.tick().equals("started"), "a newer time set by the agent: started when reached");
         waitIdle();
@@ -133,6 +134,32 @@ public class HeartbeatTests {
         waitIdle();
     }
 
+    static void severalGoals() throws Exception {
+        List<String> inputs = new ArrayList<>();
+        String goals = "[{\"pasta\":\"blog\",\"active\":true,\"nextCycle\":\"2026-12-03T08:30\"},"
+                + "{\"pasta\":\"viagem\",\"active\":true,\"nextCycle\":\"2026-12-03T08:00\"},"
+                + "{\"pasta\":\"casa\",\"active\":false},"
+                + "{\"pasta\":\"curso\",\"active\":true,\"nextCycle\":\"2026-12-04T08:00\"}]";
+        stub(true, "{\"allowed\":true}", null);
+        HeartbeatPlugin.invoker = (cap, in, t) -> {
+            calls.add(cap);
+            return switch (cap) {
+                case "context.status"   -> reply("{\"result\":{\"goals\":" + goals + "}}");
+                case "budget.authorize" -> reply("{\"result\":{\"allowed\":true}}");
+                default -> { inputs.add(in.toString()); yield reply("{\"result\":\"cycle done\"}"); }
+            };
+        };
+        HeartbeatPlugin.clock = () -> T0.plusHours(1);                     // 09:00: blog and viagem are due
+        check(HeartbeatPlugin.tick().equals("started"), "one cycle");
+        waitIdle();
+        check(inputs.size() == 1 && inputs.get(0).contains("\"pasta\":\"viagem\""), "the most overdue first: " + inputs);
+        check(HeartbeatPlugin.tick().equals("started"), "the next tick: the other due goal");
+        waitIdle();
+        check(inputs.get(1).contains("\"pasta\":\"blog\""), "then blog: " + inputs);
+        check(HeartbeatPlugin.tick().equals("waiting"), "nothing else due (paused never, future waits)");
+        check(inputs.size() == 2, "never the paused one nor the future one: " + inputs);
+    }
+
     // ── Stubs ─────────────────────────────────────────────────────────────────
 
     /** context.status says goal.active; budget.authorize answers authResult (null = no answer). */
@@ -143,7 +170,7 @@ public class HeartbeatTests {
     /** nextCycle: goal.nextCycle in the status (null = absent). Resets the clock and the last cycle. */
     static void stub(boolean goalActive, String authResult, CountDownLatch targetCalled, String nextCycle) {
         calls.clear();
-        HeartbeatPlugin.lastStarted = null;
+        HeartbeatPlugin.lastStarted.clear();
         HeartbeatPlugin.clock = java.time.LocalDateTime::now;
         String goal = "{\"active\":" + goalActive + (nextCycle == null ? "" : ",\"nextCycle\":\"" + nextCycle + "\"") + "}";
         HeartbeatPlugin.invoker = (cap, in, t) -> {
