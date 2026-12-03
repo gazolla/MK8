@@ -145,7 +145,7 @@ it; use it only for per-caller behavior (e.g. the filesystem tool's per-agent sc
 | `PluginBase.run(config, socket, handler, onConnected)` | Same, plus `onConnected(out)` once per connection, right after registration |
 | `PluginBase.publish(event, out)` / `publishSafe(…)` | Send an event (thread-safe); `publishSafe` swallows errors |
 | `PluginConfig.load("plugin.json")` | Typed access: `id()`, `llmModel()`, `llmBaseUrl()`, `llmApiKeyEnv()`, `llmMaxTokens()`, `llmTemperature()`, `capabilities()`, `raw()` |
-| `Log` (`kernel/Log.java`) | `Log.configure(source, out)` then `Log.info/warn/error` — goes to stdout and, with the `LogInterceptor`, to `logs/system.log`. **`error` = a problem this plugin could not resolve**: the kernel reports it as `system.error`, the channels show it to the owner and the steward gets it as an incident. **`warn` = handled, or already told to whoever asked** (a capability error returned to the caller, a chat answer). |
+| `Log` (`kernel/Log.java`) | `Log.configure(source, out)` then `Log.info/warn/error` — goes to stdout and, with the `LogInterceptor`, to `logs/system.log`. **`error` = a problem this plugin could not resolve**: the kernel reports it as `system.error`, the triage (`system/triage`) turns it into a numbered incident and tells the owner (without the triage, the channels show the raw error). **`warn` = handled, or already told to whoever asked** (a capability error returned to the caller, a chat answer). |
 
 The plugin's stdout/stderr also go to its own log file (`logs/<launch.name>.log`).
 

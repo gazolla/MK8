@@ -57,6 +57,7 @@ public class WorkflowTests {
         test("routine: never twice at once, survives a restart, no pattern", WorkflowTests::routineRunning);
         test("routine: a failed run is told to the owner (log.error), with the reason", WorkflowTests::routineFailureTold);
         test("routine: onceAt runs once at its time, then is deleted; validated", WorkflowTests::routineOnce);
+        test("routine: a manager fixes someone's routine and it keeps its owner", WorkflowTests::routineManagerFix);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -476,6 +477,15 @@ public class WorkflowTests {
         check(r.path("lastStatus").asText().equals("ERROR") && r.path("nextRun").asText().equals("never (ran once)"), "a failed one stays, not re-run: " + r);
         WorkflowEngine.clock = () -> NOON;
         check(WorkflowEngine.runDue(bus).isEmpty(), "never runs again");
+    }
+
+    static void routineManagerFix() throws Exception {
+        var bus = freshEngine();                                          // managers: assistant
+        routineCall("save", "steward", "{\"name\":\"blog-btc\",\"at\":\"08:00\",\"dag\":" + QUOTE + "}", bus);
+        check(routineError("save", "writer", "{\"name\":\"blog-btc\",\"at\":\"09:00\",\"dag\":" + QUOTE + "}", bus).contains("belongs to steward"), "others still refused");
+        routineCall("save", "assistant", "{\"name\":\"blog-btc\",\"at\":\"09:00\",\"dag\":" + QUOTE + "}", bus);
+        JsonNode r = routineCall("list", "x", "{}", bus).get(0);
+        check(r.path("owner").asText().equals("steward") && r.path("schedule").asText().equals("daily at 09:00"), "fixed, owner kept: " + r);
     }
 
     static void routineValidation() throws Exception {

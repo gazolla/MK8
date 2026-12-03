@@ -9,7 +9,6 @@
 //SOURCES ../../helpers/KernelClient.java
 
 import com.fasterxml.jackson.databind.JsonNode;
-import java.io.OutputStream;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.function.Supplier;
@@ -33,11 +32,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *                                  started by the kernel like for any capability call.
  * A new cycle never starts while the previous one is still running.
  *
- * Incidents: on system.error (a problem the kernel reports as unresolved — the channels show it to
- * the owner) the target is invoked with "incident" input + notes "<source>: <message>", so the
- * agent can act (journal it, propose a fix for approval). Budget-gated like a cycle; problems the
- * target itself (or this plugin) raised are not sent back to it.
- *
  * It only uses capability contracts (no other plugin's files), and the target is configuration,
  * so the heartbeat knows nothing about the steward.
  */
@@ -53,7 +47,6 @@ public class HeartbeatPlugin {
     static volatile JsonNode targetInput     = KernelEvent.MAPPER.createObjectNode().put("action", "cycle");
     static volatile String  subject          = "steward";
     static volatile long    targetTimeoutMs  = 900_000;
-    static volatile JsonNode incidentInput   = KernelEvent.MAPPER.createObjectNode().put("action", "incident");
     static final AtomicBoolean inFlight      = new AtomicBoolean();
     static volatile Supplier<LocalDateTime> clock = LocalDateTime::now;   // the owner's local time
     static volatile long    fallbackSeconds  = 3600;
@@ -68,7 +61,7 @@ public class HeartbeatPlugin {
         long initial  = Math.min(interval, cfg.path("initialDelaySeconds").asLong(120));
         Log.rawInfo("[HEARTBEAT] Starting. Every " + interval + "s → " + targetCapability + " " + targetInput
                 + " (first tick in " + initial + "s)");
-        PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, HeartbeatPlugin::handle,
+        PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, (json, out) -> { },
                 out -> Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().factory())
                         .scheduleAtFixedRate(HeartbeatPlugin::tickSafe, initial, interval, TimeUnit.SECONDS));
     }
@@ -85,39 +78,7 @@ public class HeartbeatPlugin {
         if (t.has("input"))          targetInput      = t.get("input");
         if (t.has("subject"))        subject          = t.get("subject").asText();
         if (t.has("timeoutSeconds")) targetTimeoutMs  = t.get("timeoutSeconds").asLong() * 1000;
-        if (t.has("incidentInput"))  incidentInput    = t.get("incidentInput");
         if (cfg.has("fallbackSeconds")) fallbackSeconds = cfg.get("fallbackSeconds").asLong();
-    }
-
-    static void handle(String json, OutputStream out) throws Exception {
-        KernelEvent ev = KernelEvent.MAPPER.readValue(json, KernelEvent.class);
-        if (!"system.error".equals(ev.type())) return;
-        JsonNode p = KernelEvent.MAPPER.readTree(ev.payload());
-        String source = p.path("source").asText("?");
-        Thread.ofVirtual().start(() -> {
-            try { incident(source, p.path("message").asText("")); }
-            catch (Exception e) { Log.rawInfo("[HEARTBEAT] incident not handed over: " + e.getMessage()); }
-        });
-    }
-
-    /** Hands an unresolved problem to the target; returns what happened (own, denied, busy, handed). */
-    static String incident(String source, String message) throws Exception {
-        if (source.equalsIgnoreCase(subject) || source.equalsIgnoreCase(SOURCE_ID)
-                || source.toLowerCase().startsWith(targetCapability.toLowerCase()))
-            return log("own", "incident from " + source + " not sent back to " + targetCapability);
-        var auth = invoker.invoke("budget.authorize", Map.of("subject", subject, "spend", Map.of("cycle", 1)), 30_000);
-        if (auth == null || !auth.ok() || !result(auth).path("allowed").asBoolean(false))
-            return log("denied", "incident from " + source + " not handed over: budget denied (the owner was told)");
-        if (!inFlight.compareAndSet(false, true))
-            return log("busy", "incident from " + source + " not handed over: a cycle is running (the owner was told)");
-        try {
-            var input = ((com.fasterxml.jackson.databind.node.ObjectNode) incidentInput.deepCopy()).put("notes", source + ": " + message);
-            var r = invoker.invoke(targetCapability, input, targetTimeoutMs);
-            return log("handed", "incident from " + source + " → " + targetCapability + ": "
-                    + (r == null ? "no answer (timeout)" : abbreviate(r.payload())));
-        } finally {
-            inFlight.set(false);
-        }
     }
 
     static void tickSafe() {

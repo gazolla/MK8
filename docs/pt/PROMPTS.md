@@ -224,3 +224,6 @@ O assistant responde "Não deu do jeito direto; estou procurando outro caminho" 
 | "Mande um SMS para 41 99999-0000 dizendo que vou me atrasar" | **proposta**: não há tool de SMS; ele diz a frase para pedir a criação e o que ela vai precisar (a chave de um provedor) |
 | "Previsão para amanhã em Ctba-PR" (a tool não reconhece) | **resolvido**: tenta de novo com "Curitiba" e traz a previsão |
 | "Pague minha conta de luz" | **precisa de você**: o Kiwi não paga contas; diz como pagar e oferece um lembrete |
+| "Quais problemas estão abertos?" | lista os incidentes `#N` ainda abertos ou esperando você |
+| "Como está o #12?" | o incidente com cada etapa: o que falhou, o que foi tentado, como terminou |
+| "Só me avise quando precisar de mim" · "Quero saber de tudo dos problemas" · "Avisos normais" | muda quanto você ouve sobre problemas: mínimo · detalhado · normal |

@@ -225,3 +225,6 @@ answer arrives in the same conversation ([section 7 of the manual](USER_MANUAL.m
 | "Mande um SMS para 41 99999-0000 dizendo que vou me atrasar" [Text 41 99999-0000 that I'll be late] | **proposal**: there is no SMS tool; it gives the words to ask for one and what it will need (a provider key) |
 | "Previsão para amanhã em Ctba-PR" [Tomorrow's forecast for Ctba-PR] (the tool does not recognize it) | **resolved**: it tries again with "Curitiba" and brings the forecast |
 | "Pague minha conta de luz" [Pay my power bill] | **needs you**: Kiwi does not pay bills; it says how to pay and offers a reminder |
+| "Quais problemas estão abertos?" [Which problems are open?] | lists the `#N` incidents still open or waiting for you |
+| "Como está o #12?" [How is #12?] | the incident with each step: what failed, what was tried, how it ended |
+| "Só me avise quando precisar de mim" · "Quero saber de tudo dos problemas" · "Avisos normais" [Only when you need me · Tell me everything · Normal notices] | how much you hear about problems: minimal · detailed · normal |

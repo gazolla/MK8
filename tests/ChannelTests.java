@@ -38,6 +38,7 @@ public class ChannelTests {
         test("system.error: shown to the owner, except its own",         ChannelTests::systemError);
         test("send: to one session or to every conversation",           ChannelTests::send);
         test("send: a routine's saved chat id / dead session still reaches the owner", ChannelTests::sendDurableTarget);
+        test("triage: alive → raw system.error left to it (own still raw); icon on owner.notify", ChannelTests::triageAlive);
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -179,6 +180,22 @@ public class ChannelTests {
         check(ch.send("todos", null).equals("sent to 2 conversation(s)"), "every conversation");
         try { ch.send("x", "tg-1"); check(false, "unknown session must fail"); }
         catch (IllegalArgumentException e) { check(e.getMessage().contains("tg-1"), e.getMessage()); }
+    }
+
+    static void triageAlive() throws Exception {
+        var ch = channel("1");
+        ch.handle(KernelEvent.of("owner.notify", "{\"text\":\"🔧 #3 A rotina x falhou\",\"icon\":\"\"}", "triage"));
+        check(rec.last().equals("text:1:🔧 #3 A rotina x falhou"), "no 🔔 when the note brings its icon: " + rec.last());
+        ch.handle(KernelEvent.of("triage.alive", "{\"seconds\":60}", "triage"));
+        rec.shown.clear();
+        check(ch.handle(KernelEvent.of("system.error", "{\"source\":\"MCP\",\"message\":\"down\"}", "kernel")), "taken");
+        check(rec.shown.isEmpty(), "the triage tells it, not the channel: " + rec.shown);
+        ch.handle(KernelEvent.of("system.error", "{\"source\":\"triage\",\"message\":\"state not saved\"}", "kernel"));
+        check(rec.shown.equals(List.of("text:1:⚠️ triage: state not saved")), "the triage's own problem comes raw: " + rec.shown);
+        ch.triageUntil = 0;                                          // it stopped beating
+        rec.shown.clear();
+        ch.handle(KernelEvent.of("system.error", "{\"source\":\"MCP\",\"message\":\"down\"}", "kernel"));
+        check(rec.shown.equals(List.of("text:1:⚠️ MCP: down")), "without the triage, raw again: " + rec.shown);
     }
 
     /** A routine saves its target once and runs after restarts and /reset, when no session is live. */

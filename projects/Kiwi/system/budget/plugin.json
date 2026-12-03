@@ -8,7 +8,7 @@
   "budget": {
     "policies": {
       "troubleshooter": {
-        "daily": { "workflow": 10, "tasks": 20, "notify": 10 },
+        "daily": { "workflow": 10, "tasks": 20, "notify": 10, "incident": 10 },
         "additiveOnly": true,
         "capabilities": [
           "owner.inform",

@@ -321,6 +321,25 @@ trabalhando" de hoje. O resultado chega na mesma conversa; etapas intermediária
 2. Troubleshooter: corrigir e salvar de novo a rotina; tentar de novo a tarefa.
 3. Ao vivo: rotina com destino errado (o caso de 03/12) → corrigida sozinha + 📌.
 
+**Implementado (03/12/2026).**
+- `system/triage/` (sem LLM, persistente): todo `system.error` e todo `workflow.dag.error` de rotina
+  (ou sem agente dono) vira incidente `#N` com assinatura (UUIDs e números normalizados; a mesma
+  assinatura aberta ou do último dia soma no mesmo `#N`). Rotina falhou → `🔧 #N … Estou
+  cuidando` → `agent.troubleshoot` (um por vez, orçamento `incident`, 2 tentativas/dia por
+  incidente) → `✅`/`💡`/`⚠️ #N`. Outros erros: só o aviso `⚠️ #N`, numerado. Estado em
+  `data/triage.json` (`MK8_TRIAGE_FILE`), 7 dias; reinício marca o que estava em andamento como
+  "precisa de você". Capacidades `system.triage.incidents` e `system.triage.level`.
+- Itens da Fase 3 adiantados: com a triagem viva (`triage.alive`), os canais deixam de mostrar o
+  `system.error` cru (voltam a mostrar se ela parar); o repasse de incidentes do heartbeat e o
+  `action=incident` do steward saíram (DRY).
+- Troubleshooter: seção "rotina que falhou" (lista, testa a correção só com leitura, salva de novo
+  mantendo o dono, roda); `owner_inform` de progresso só no nível detalhado. O workflow aceita que
+  um gerente (`assistant`, `troubleshooter`) regrave a rotina de outro, mantendo o dono.
+- Diferença do plano: o nível do dono fica no estado da triagem (não no `User.md`).
+- Teste ao vivo (kernel isolado): rotina de clima com cidade "Ctba-PR, Brazil (Paraná)" falhou →
+  `#1` → o troubleshooter testou "Curitiba", regravou e rodou a rotina → `✅ #1 Resolvido`;
+  "como está o #1?" e "só me avise quando precisar de mim" pelo assistant.
+
 ### Fase 3 — Plugins, externos (C1–C6, D1–D6)
 1. `system.logs.tail` (mascarado), runbook versionado.
 2. Com a triagem de pé, os canais deixam de mostrar o `system.error` cru (§4).

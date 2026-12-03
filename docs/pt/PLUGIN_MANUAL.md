@@ -148,7 +148,7 @@ da tool de arquivos).
 | `PluginBase.run(config, socket, handler, onConnected)` | O mesmo, mais `onConnected(out)` uma vez por conexão, logo após o registro |
 | `PluginBase.publish(event, out)` / `publishSafe(…)` | Envia um evento (thread-safe); `publishSafe` engole erros |
 | `PluginConfig.load("plugin.json")` | Acesso tipado: `id()`, `llmModel()`, `llmBaseUrl()`, `llmApiKeyEnv()`, `llmMaxTokens()`, `llmTemperature()`, `capabilities()`, `raw()` |
-| `Log` (`kernel/Log.java`) | `Log.configure(source, out)` e depois `Log.info/warn/error`; vai para o stdout e, com o `LogInterceptor`, para `logs/system.log`. **`error` = um problema que o plugin não conseguiu resolver**: o kernel o reporta como `system.error`, os canais o mostram ao dono e o steward o recebe como incidente. **`warn` = tratado, ou já dito a quem pediu** (um erro de capability devolvido a quem chamou, uma resposta no chat). |
+| `Log` (`kernel/Log.java`) | `Log.configure(source, out)` e depois `Log.info/warn/error`; vai para o stdout e, com o `LogInterceptor`, para `logs/system.log`. **`error` = um problema que o plugin não conseguiu resolver**: o kernel o reporta como `system.error`, a triagem (`system/triage`) o transforma num incidente numerado e avisa o dono (sem a triagem, os canais mostram o erro cru). **`warn` = tratado, ou já dito a quem pediu** (um erro de capability devolvido a quem chamou, uma resposta no chat). |
 
 O stdout/stderr do plugin também vão para o seu arquivo de log próprio (`logs/<launch.name>.log`).
 

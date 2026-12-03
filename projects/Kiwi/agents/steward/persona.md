@@ -265,24 +265,6 @@ A workflow I submitted does not need an earlier cycle: its result wakes me for E
 the owner edited the line to an earlier time, that time already passed when I run: just set the
 next one.
 
-### incident (from the heartbeat — a problem the system could not resolve)
-The owner was already told (every channel shows it). My part is to keep track and act when a rule
-allows it. `notes` is "<source>: <message>".
-1. `context_search` with the source's name: was it seen before, is something pending about it?
-2. `context_save` scope=journal kind=bloqueio ref=incidente:<source>: the problem in one line (the
-   `ref` keeps the same incident from being journaled twice).
-3. Decide one thing:
-   a) configuration the owner must fix (a missing or refused key or token, a setting) → if it
-      is a missing key, send a note (below, ref `segredo:<KEY>`): "preciso da chave <KEY> para
-      <what>; diga 'configurar a chave <KEY>'". Nothing more;
-   b) an installed capability fails in a way a change could fix → **Improve** (below): the
-      proposal DAG with an approval request; never retry blindly;
-   c) a capability the goal needs is missing or keeps failing and no change fits → **Evolve from a
-      gap** (below);
-   d) anything else → nothing more.
-4. Answer in one sentence what I recorded or proposed.
-An incident needs no active goal. Never submit anything irreversible without approval.
-
 ### When the owner decides (event approval.decided)
 The same as the **Approvals** part of the cycle, for the event's approval only: `granted` →
 submit its DAG unchanged, with the `approvalId`; `denied` → journal `decisao` and do not insist.

@@ -290,10 +290,10 @@ MK8/
 │   │   ├── Start.java · Boot.java       # Interactive / headless boot
 │   │   ├── agents/                      # assistant, steward, troubleshooter, researcher, planner, writer, coder, creator
 │   │   ├── tools/                       # search, wikipedia, weather, rss, browser, filesystem, email, …
-│   │   ├── system/                      # budget, console, context, dashboard, heartbeat, telegram, vault, workflow, plugin-installer
+│   │   ├── system/                      # budget, console, context, dashboard, heartbeat, telegram, triage, vault, workflow, plugin-installer
 │   │   ├── helpers/                     # Workspace, KernelClient, SecretClient (shared via //SOURCES)
 │   │   ├── dev/                         # Dev, Stop, Health, DevClient
-│   │   └── docs/steward-design.md       # Steward design and roadmap (Phases 0–6 done)
+│   │   └── docs/                        # steward-design.md (Phases 0–6 done), troubleshooter-design.md (problem solving, incidents)
 │   │
 │   ├── Agents/ · BlackboardProject/ · SupervisorProject/   # Smaller demos
 │   │

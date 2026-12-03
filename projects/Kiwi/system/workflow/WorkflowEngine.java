@@ -1054,14 +1054,17 @@ public class WorkflowEngine {
         if (bad == null) bad = detectCycle(parseTasks(dag)).map(c -> "cycle detected among tasks " + c).orElse(null);
         if (bad == null) bad = providers.apply(dag);
         var old = bad == null ? store.routine(name) : Optional.<WorkflowStore.Routine>empty();
-        if (old.isPresent() && !old.get().owner().equals(event.source()))
+        if (old.isPresent() && !old.get().owner().equals(event.source()) && !routineManagers.contains(event.source()))
             bad = "routine " + name + " belongs to " + old.get().owner() + "; choose another name";
         if (bad != null) { replyError(event, "routine: " + bad, out); return; }
+        // A manager fixing someone's routine keeps its owner: the runs stay under the owner's budget.
+        String owner = old.map(WorkflowStore.Routine::owner).orElse(event.source());
         // onceAt shares the "at" column: a full date-time there means "once" (no schema change).
-        store.saveRoutine(name, event.source(), dag.toString(), !onceAt.isEmpty() ? onceAt : at.isEmpty() ? null : at, every,
+        store.saveRoutine(name, owner, dag.toString(), !onceAt.isEmpty() ? onceAt : at.isEmpty() ? null : at, every,
                 clock.get().withNano(0).toString());
         var saved = store.routine(name).orElseThrow();
-        log("routine " + name + " saved by " + event.source() + " (" + schedule(saved) + ")");
+        log("routine " + name + " saved by " + event.source() + (owner.equals(event.source()) ? "" : " for " + owner)
+                + " (" + schedule(saved) + ")");
         replyResult(event, Map.of("saved", name, "schedule", schedule(saved), "nextRun", String.valueOf(nextRun(saved))), out);
     }
 

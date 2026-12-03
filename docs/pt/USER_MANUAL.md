@@ -201,6 +201,23 @@ duas tentativas, só passos reversíveis). A resposta chega na mesma conversa e 
 Ele nunca manda nada a outras pessoas, não apaga seus arquivos, não gasta dinheiro, não cria nem
 altera capacidades e não mexe em configuração ou segredos: isso ele só propõe.
 
+**Problemas em segundo plano: incidentes numerados.** Quando algo falha sem ninguém esperando (uma
+rotina, um plugin, um erro do sistema), a **triagem** abre um incidente com número e avisa:
+
+| Nota | Quando |
+|---|---|
+| `🔧 #12 A rotina X falhou: … Estou cuidando.` | uma rotina falhou; o troubleshooter vai tentar consertar (no máximo 2 vezes por dia) |
+| `✅ #12 Resolvido: …` · `💡 #12 Proposta: …` · `⚠️ #12 Precisa de você: …` | como o incidente terminou |
+| `⚠️ #13 MCP: …` | um problema do sistema (ainda sem conserto automático): só o aviso, numerado |
+| `⏸️ #12 A rotina X foi suspensa` | três falhas seguidas |
+
+O mesmo problema repetido não abre outro incidente: soma no mesmo #N. Com a triagem rodando, ela
+substitui o aviso cru `⚠️ fonte: mensagem` de antes; se ela parar, o aviso cru volta. Pergunte
+**"quais problemas estão abertos?"** ou **"como está o #12?"** a qualquer momento. Quanto você
+ouve é com você: **"quero saber de tudo dos problemas"** (detalhado, inclui cada etapa),
+**"avisos normais"** (padrão: abertura, fechamento e o que precisa de você) ou **"só me avise
+quando precisar de mim"** (mínimo).
+
 ## 8. Arquivos e o workspace
 
 - Tudo que os agentes escrevem vai para **`projects/Kiwi/workspace/`**; eles não podem escrever
@@ -424,7 +441,7 @@ está definida é ignorado.
 | Caminho | Conteúdo | No git? |
 |---|---|---|
 | `projects/Kiwi/mind/` | `Soul.md`, `User.md`, `Journal.md`, `goals/<pasta>.md`, `summaries/<pasta>.md`, índice do diário (um `Goal.md` antigo migra sozinho para `goals/`) | não |
-| `projects/Kiwi/data/` | conversas (`sessions-*.db`), workflows, orçamento, aprovações, `mcp.json`, propostas | não |
+| `projects/Kiwi/data/` | conversas (`sessions-*.db`), workflows, orçamento, aprovações, incidentes (`triage.json`), `mcp.json`, propostas | não |
 | `projects/Kiwi/workspace/` | arquivos que os agentes produziram para você | não |
 | `projects/Kiwi/scratch/` | rascunhos dos agentes (steward) | não |
 | `projects/Kiwi/logs/` | logs | não |
@@ -445,7 +462,7 @@ Faça backup de `mind/`, `data/` e `~/.kiwi/` para preservar a memória do Kiwi.
 | `MK8_KERNEL_TOKEN` / `MK8_BOOTSTRAP_SHA256` | Token opcional para registro UDS no Kernel; SHA-256 opcional para o zip de bootstrap |
 | `MK8_HEARTBEAT_SECONDS` | De quanto em quanto tempo o heartbeat confere se é hora de um ciclo do steward (padrão 900, mínimo 10) |
 | `MK8_NET_ALLOW_PRIVATE` | `true` deixa as tools de navegador e RSS acessarem `localhost` e redes privadas (só para testar contra um servidor local) |
-| `MK8_MIND_DIR`, `MK8_WORKFLOW_DB`, `MK8_BUDGET_FILE`, `MK8_MCP_CONFIG`, `MK8_WORKSPACE_DIR`, `MK8_SCRATCH_DIR`, `MK8_SESSIONS_DIR`, `MK8_VAULT_DIR`, `MK8_LOGS_DIR` | Mudam de lugar os arquivos do Kiwi (útil para uma instância de teste) |
+| `MK8_MIND_DIR`, `MK8_WORKFLOW_DB`, `MK8_BUDGET_FILE`, `MK8_TRIAGE_FILE`, `MK8_MCP_CONFIG`, `MK8_WORKSPACE_DIR`, `MK8_SCRATCH_DIR`, `MK8_SESSIONS_DIR`, `MK8_VAULT_DIR`, `MK8_LOGS_DIR` | Mudam de lugar os arquivos do Kiwi (útil para uma instância de teste) |
 
 ## 19. Solução de problemas
 

@@ -84,7 +84,7 @@
     },
     {
       "name": "system.workflow.routine.save",
-      "description": "Save a routine: a named DAG the workflow engine runs on its own on a schedule — daily 'at' HH:MM, 'everyHours', or once 'onceAt' a date and time (a reminder: a one-task DAG with a send capability; deleted after it runs) — with no LLM per run. Each run is a normal workflow submitted as you (your budget, allow-list and standing agreements; never an approval id), so only a DAG you could submit without asking passes. Saving the same name again replaces it (only its owner may). Use it for a collection repeated the same way every period; read what it collected (the files it writes) instead of redoing it.",
+      "description": "Save a routine: a named DAG the workflow engine runs on its own on a schedule — daily 'at' HH:MM, 'everyHours', or once 'onceAt' a date and time (a reminder: a one-task DAG with a send capability; deleted after it runs) — with no LLM per run. Each run is a normal workflow submitted as you (your budget, allow-list and standing agreements; never an approval id), so only a DAG you could submit without asking passes. Saving the same name again replaces it (only its owner may — or a manager fixing it, who keeps its owner). Use it for a collection repeated the same way every period; read what it collected (the files it writes) instead of redoing it.",
       "version": "1.0.0",
       "triggerEvent": "capability.system.workflow.routine.save",
       "replyEvent": "capability.result",
@@ -281,7 +281,7 @@
     }
   },
 
-  "routines": { "tickSeconds": 15, "maxFailures": 3, "managers": ["assistant"] },
+  "routines": { "tickSeconds": 15, "maxFailures": 3, "managers": ["assistant", "troubleshooter"] },
 
   "launch": {
     "name":         "Workflow",

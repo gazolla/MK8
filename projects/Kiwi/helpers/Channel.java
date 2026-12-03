@@ -20,10 +20,13 @@
 //   Secrets    secret.elicit {sessionId, key, prompt} for one of its sessions: the user's next
 //              message goes straight to the vault (secret.set), never to the model; the channel may
 //              erase it (Surface.redact); then the assistant is nudged to retry.
-//   Owner      owner.notify {text} (e.g. a pending approval): shown in every owner conversation —
-//              the allowed users' private conversations plus those seen since start.
+//   Owner      owner.notify {text, icon?} (e.g. a pending approval): shown in every owner conversation —
+//              the allowed users' private conversations plus those seen since start — as
+//              "<icon> text" (icon 🔔 by default; "" for a text that brings its own).
 //              system.error {source, message} (a problem nobody resolved, reported by the kernel):
-//              shown the same way, as "⚠️ source: message" — except one this channel itself raised.
+//              shown the same way, as "⚠️ source: message" — except one this channel itself raised,
+//              and, while the triage is alive (triage.alive), any but the triage's own: the triage
+//              turns it into a numbered incident note.
 //   Send       system.<channel>.send {message, sessionId?}: to one conversation, or to every owner
 //              conversation. sessionId may also name an owner conversation directly ("123456789") or
 //              a session of it that no longer lives (after a restart or /reset), so a routine's
@@ -75,6 +78,9 @@ public final class Channel {
     final Map<String, Set<Path>> pendingFiles = new ConcurrentHashMap<>();  // conversation → files
     final Map<String, String> awaitingSecret = new ConcurrentHashMap<>();   // conversation → key
     volatile Path allowedFileRoot = null;
+    static final String TRIAGE = "triage", TRIAGE_ALIVE = "triage.alive";
+    /** Until when the triage counts as alive (its last triage.alive + 2.5 intervals). */
+    volatile long triageUntil = 0;
     volatile java.util.function.Predicate<String> privateConversationFilter = c -> c != null && !c.startsWith("-");
 
     /** Configures which conversation ids count as private owner DMs (excluded: group chats starting with '-'). */
@@ -215,14 +221,20 @@ public final class Channel {
     public boolean handle(KernelEvent ev) {
         JsonNode p = tree(ev.payload());
         if ("owner.notify".equals(ev.type())) {
-            String text = p.path("text").asText("");
+            String text = p.path("text").asText(""), icon = p.path("icon").asText("🔔");
             if (text.isBlank()) return false;
-            ownerConversations().forEach(c -> surface.text(c, "🔔 " + text));
+            ownerConversations().forEach(c -> surface.text(c, icon.isEmpty() ? text : icon + " " + text));
+            return true;
+        }
+        if (TRIAGE_ALIVE.equals(ev.type())) {
+            triageUntil = System.currentTimeMillis() + 2_500L * Math.max(5, p.path("seconds").asInt(60));
             return true;
         }
         if ("system.error".equals(ev.type())) {
             String source = p.path("source").asText("?"), message = p.path("message").asText("");
             if (message.isBlank() || source.equalsIgnoreCase(id)) return false;   // its own problem it cannot show
+            // The triage numbers it and tells the owner (⚠️ #N …); only its own problems come raw.
+            if (System.currentTimeMillis() < triageUntil && !source.equalsIgnoreCase(TRIAGE)) return true;
             ownerConversations().forEach(c -> surface.text(c, "⚠️ " + source + ": " + message));
             return true;
         }

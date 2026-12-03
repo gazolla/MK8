@@ -2,7 +2,7 @@
   "id": "heartbeat",
   "type": "system",
   "version": "1.1.0",
-  "description": "Periodic attention for the long-term goals: while a goal is active and the budget allows, starts a steward cycle (one at a time, for the most overdue goal, passing its pasta) when the goal's next cycle (its line Próximo ciclo:) is reached, or every fallbackSeconds when it names none. Hands every unresolved problem (system.error) to the steward as an incident.",
+  "description": "Periodic attention for the long-term goals: while a goal is active and the budget allows, starts a steward cycle (one at a time, for the most overdue goal, passing its pasta) when the goal's next cycle (its line Próximo ciclo:) is reached, or every fallbackSeconds when it names none.",
   "lifecycle": { "mode": "persistent" },
 
   "heartbeat": {
@@ -13,14 +13,13 @@
       "capability": "agent.steward",
       "input": { "action": "cycle" },
       "subject": "steward",
-      "timeoutSeconds": 900,
-      "incidentInput": { "action": "incident" }
+      "timeoutSeconds": 900
     }
   },
 
   "capabilities": [],
 
-  "subscribes": ["system.error"],
+  "subscribes": [],
 
   "publishes": [
     "capability.invoke"

@@ -31,14 +31,16 @@
       "replyEvent": "capability.result",
       "inputSchema": {
         "required": ["kind", "goal"],
-        "optional": ["tried", "error", "source", "sessionId"],
+        "optional": ["tried", "error", "source", "sessionId", "incident", "progress"],
         "properties": {
           "kind":      { "type": "string", "enum": ["request", "failure"], "description": "request: no capability serves it the direct way; failure: something that was tried errored" },
           "goal":      { "type": "string", "description": "What the owner wanted, in their words (with times, places, names)" },
           "tried":     { "type": "string", "description": "What was tried: capability and input (omit if nothing)" },
           "error":     { "type": "string", "description": "The error as it came, or why nothing fits" },
           "source":    { "type": "string", "description": "Who failed: a plugin, capability, workflow id or routine" },
-          "sessionId": { "type": "string", "description": "The owner's conversation (session id), when there is one" }
+          "sessionId": { "type": "string", "description": "The owner's conversation (session id), when there is one" },
+          "incident":  { "type": "string", "description": "The incident number (#N) the triage opened for it, to quote in a progress note" },
+          "progress":  { "type": "boolean", "description": "The owner wants to hear each step: one short progress note is welcome" }
         }
       },
       "outputSchema": {

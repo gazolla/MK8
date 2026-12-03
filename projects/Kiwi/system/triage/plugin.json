@@ -1,0 +1,78 @@
+{
+  "id": "triage",
+  "type": "system",
+  "version": "1.0.0",
+  "description": "First line for problems, no LLM: every unresolved problem (system.error) and every failed routine run becomes a numbered incident (#N) the owner can follow; failed routines go to the troubleshooter (one at a time, budget gated, a few tries a day) and the incident closes with its outcome. While it is alive (triage.alive) the channels show its notes instead of raw errors.",
+  "lifecycle": { "mode": "persistent" },
+
+  "triage": {
+    "maxMessages": 4,
+    "triesPerDay": 2,
+    "keepDays": 7,
+    "aliveSeconds": 60,
+    "solver": { "capability": "agent.troubleshoot", "subject": "troubleshooter", "timeoutSeconds": 900 }
+  },
+
+  "capabilities": [
+    {
+      "name": "system.triage.incidents",
+      "description": "The owner's problems as numbered incidents (#N). {id: \"#12\"} → that incident with its steps (what failed, what was tried, how it ended); {open: true} → those still open or waiting for the owner; {} → the last days' incidents. Each has id, title, status (aberto, na fila, tentando, resolvido, proposta, precisa de você, informado), count (repetitions) and its last step.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.system.triage.incidents",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "optional": ["id", "open"],
+        "properties": {
+          "id":   { "type": "string", "description": "An incident number, e.g. \"#12\"" },
+          "open": { "type": "boolean", "description": "Only the open ones" }
+        }
+      },
+      "outputSchema": { "properties": { "result": { "type": "object" } } },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": ["troubleshooting"]
+    },
+    {
+      "name": "system.triage.level",
+      "description": "How much the owner hears about problems: detalhado (every step), normal (opening, closing and what needs them — the default) or mínimo (only what needs them). Give level to change it; omit it to read it.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.system.triage.level",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "optional": ["level"],
+        "properties": {
+          "level": { "type": "string", "enum": ["detalhado", "normal", "mínimo"] }
+        }
+      },
+      "outputSchema": { "properties": { "result": { "type": "object" } } },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": ["troubleshooting"]
+    }
+  ],
+
+  "subscribes": [
+    "system.error",
+    "workflow.dag.error",
+    "capability.bid.request",
+    "capability.system.triage.incidents",
+    "capability.system.triage.level"
+  ],
+
+  "publishes": [
+    "owner.notify",
+    "triage.alive",
+    "capability.invoke",
+    "capability.register",
+    "capability.result",
+    "capability.error",
+    "capability.bid.response"
+  ],
+
+  "launch": {
+    "name":         "Triage",
+    "command":      ["jbang", "TriagePlugin.java"],
+    "order":        24,
+    "delayAfterMs": 0
+  }
+}

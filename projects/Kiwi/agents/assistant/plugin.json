@@ -73,7 +73,7 @@
       "filterEquals": "$self",
       "sessionField": "sessionId",
       "respondToChat": true,
-      "promptTemplate": "A background workflow you started for the user has failed (id {{workflowId}}). Tell the user, in the language of the conversation, which tasks failed and why, if known. Do not retry automatically."
+      "promptTemplate": "A background workflow you started for the user has failed (id {{workflowId}}). If the failed task was the problem solver (agent.troubleshoot), tell the user plainly what failed and stop. Otherwise this is R6: submit the problem solver once (kind=failure, goal = what the user wanted, tried = the failed tasks, error = their reasons, sessionId = this conversation) and tell the user in one sentence, in the language of the conversation, that it failed and you are looking for another way. Never retry the same workflow."
     }
   ],
   "subscribes": [

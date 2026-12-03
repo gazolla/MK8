@@ -34,6 +34,7 @@
     "secret.elicit",
     "owner.notify",
     "system.error",
+    "triage.alive",
     "workspace.file.updated",
     "capability.bid.request",
     "capability.system.telegram.send"

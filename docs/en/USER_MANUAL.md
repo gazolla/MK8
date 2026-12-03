@@ -196,6 +196,23 @@ steps only). The answer arrives in the same conversation and is always one of th
 It never sends anything to other people, deletes your files, spends money, creates or changes
 capabilities, or touches configuration or secrets: those it only proposes.
 
+**Background problems: numbered incidents.** When something fails with nobody waiting on it (a
+routine, a plugin, a system error), the **triage** opens a numbered incident and tells you:
+
+| Note | When |
+|---|---|
+| `🔧 #12 A rotina X falhou: … Estou cuidando.` [routine X failed; I'm on it] | a routine failed; the troubleshooter will try to fix it (twice a day at most) |
+| `✅ #12 Resolvido: …` · `💡 #12 Proposta: …` · `⚠️ #12 Precisa de você: …` | how the incident ended: resolved · proposal · needs you |
+| `⚠️ #13 MCP: …` | a system problem (no automatic fix yet): the notice only, numbered |
+| `⏸️ #12 A rotina X foi suspensa` | three failures in a row |
+
+The same problem again does not open another incident: it counts on the same #N. While the
+triage runs it replaces the raw `⚠️ source: message` notice of before; if it stops, the raw notice
+comes back. Ask **"quais problemas estão abertos?"** [which problems are open?] or **"como está o
+#12?"** [how is #12?] at any time. How much you hear is up to you: **"quero saber de tudo dos
+problemas"** (detailed, every step), **"avisos normais"** (default: opening, closing and what needs
+you) or **"só me avise quando precisar de mim"** (minimal).
+
 ## 8. Files and the workspace
 
 - Everything agents write goes to **`projects/Kiwi/workspace/`** — they cannot write anywhere
@@ -417,7 +434,7 @@ ignored.
 | Path | Content | In git? |
 |---|---|---|
 | `projects/Kiwi/mind/` | `Soul.md`, `User.md`, `Journal.md`, `goals/<folder>.md`, `summaries/<folder>.md`, journal index (an old `Goal.md` moves to `goals/` by itself) | no |
-| `projects/Kiwi/data/` | conversations (`sessions-*.db`), workflows, budget, approvals, `mcp.json`, proposals | no |
+| `projects/Kiwi/data/` | conversations (`sessions-*.db`), workflows, budget, approvals, incidents (`triage.json`), `mcp.json`, proposals | no |
 | `projects/Kiwi/workspace/` | files the agents produced for you | no |
 | `projects/Kiwi/scratch/` | agents' drafts (steward) | no |
 | `projects/Kiwi/logs/` | logs | no |
@@ -438,7 +455,7 @@ Back up `mind/`, `data/` and `~/.kiwi/` to keep Kiwi's memory.
 | `MK8_KERNEL_TOKEN` / `MK8_BOOTSTRAP_SHA256` | Optional shared UDS registration token; optional SHA-256 checksum for remote repo bootstrap zip |
 | `MK8_HEARTBEAT_SECONDS` | How often the heartbeat checks whether a steward cycle is due (default 900, minimum 10) |
 | `MK8_NET_ALLOW_PRIVATE` | `true` lets the browser and RSS tools reach `localhost` and private networks (testing against a local server only) |
-| `MK8_MIND_DIR`, `MK8_WORKFLOW_DB`, `MK8_BUDGET_FILE`, `MK8_MCP_CONFIG`, `MK8_WORKSPACE_DIR`, `MK8_SCRATCH_DIR`, `MK8_SESSIONS_DIR`, `MK8_VAULT_DIR`, `MK8_LOGS_DIR` | Move Kiwi's files (useful for a test instance) |
+| `MK8_MIND_DIR`, `MK8_WORKFLOW_DB`, `MK8_BUDGET_FILE`, `MK8_TRIAGE_FILE`, `MK8_MCP_CONFIG`, `MK8_WORKSPACE_DIR`, `MK8_SCRATCH_DIR`, `MK8_SESSIONS_DIR`, `MK8_VAULT_DIR`, `MK8_LOGS_DIR` | Move Kiwi's files (useful for a test instance) |
 
 ## 19. Troubleshooting
 

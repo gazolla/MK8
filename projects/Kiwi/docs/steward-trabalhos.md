@@ -376,9 +376,9 @@ com uma aprovação para o conjunto.
    devolver nem registrar o segredo"*. O `summary` da aprovação diz qual chave a tool usará. A
    regra 4 do Soul não muda (usar não é expor). O coder já tem `refs/ref-secrets.md`, e o
    installer já aceita tool com segredo sem chamada real no smoke test.
-2. **Chave ausente:** a tool falha com "missing secret X" → `system.error` → o heartbeat entrega
-   como `incident` (já existe) → o steward registra `bloqueio` (caso "configuração que o dono
-   precisa corrigir", já existe) e, com a Fase 9, avisa: *"preciso da chave X; diga 'configurar
+2. **Chave ausente:** a tool falha com "missing secret X" → `system.error` → a triagem abre um
+   incidente `#N` (antes, o heartbeat entregava como `incident` ao steward, que registrava
+   `bloqueio`) e avisa: *"preciso da chave X; diga 'configurar
    a chave X'"*. O assistant já enxerga `secret.request` do vault (o 🔐 do Manual de Uso §9),
    cuja descrição manda usá-la quando falta um segredo; a persona do assistant ganha uma linha
    para "configurar a chave X".

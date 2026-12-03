@@ -11,6 +11,7 @@
     "secret.elicit",
     "owner.notify",
     "system.error",
+    "triage.alive",
     "workspace.file.updated",
     "plugin.ready",
     "system.catalog.ready",
