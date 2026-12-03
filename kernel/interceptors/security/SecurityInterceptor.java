@@ -163,6 +163,7 @@ class SecurityInterceptor implements EventInterceptor, InterceptorLifecycle {
         CapPolicy pol = capPolicies.getOrDefault(capName, runtimeCaps.get(capName));
         if (pol == null) return false;
 
+        caller = owner(caller);
         CallerProfile profile = callerProfiles.get(caller);
         String callerType = profile != null ? profile.pluginType() : "";
 
@@ -172,6 +173,15 @@ class SecurityInterceptor implements EventInterceptor, InterceptorLifecycle {
         System.err.println("[SECURITY] Blocked " + capName + " from=" + caller + ": " + denial);
         sendDeniedError(event, caller, denial);
         return true;
+    }
+
+    /**
+     * A plugin's short-lived helper connection (Kiwi's KernelClient: "<pluginId>.client-<suffix>", e.g. a
+     * tool reading the vault) is judged as that plugin — never with more access than the plugin has.
+     */
+    static String owner(String caller) {
+        int i = caller.lastIndexOf(".client-");
+        return i > 0 ? caller.substring(0, i) : caller;
     }
 
     static String checkAccess(String caller, String callerType, CallerProfile profile, String capName, CapPolicy pol) {

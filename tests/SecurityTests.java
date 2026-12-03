@@ -608,6 +608,35 @@ public class SecurityTests {
 
             Map<String, String> legacy = PluginInterceptor.buildPluginEnv(tmp, parent, true, "/tmp/logs");
             check("leaked-bot-token".equals(legacy.get("TELEGRAM_BOT_TOKEN")), "--inherit-env fallback broken");
+
+            // An agent naming only its provider (as every Kiwi agent does) gets that provider's key,
+            // and each fallback's — otherwise an on-demand agent starts with no LLM at all.
+            Files.writeString(tmp.resolve("plugin.json"), """
+                    { "id": "demo-agent", "type": "agent",
+                      "llm": { "provider": "openrouter", "fallbacks": [{"provider": "groq"}, {"model": "x"}] } }
+                    """);
+            Map<String, String> keys = new HashMap<>(parent);
+            keys.put("OPENROUTER_API_KEY", "or");
+            Map<String, String> agent = PluginInterceptor.buildPluginEnv(tmp, keys, false, "/tmp/logs");
+            check("or".equals(agent.get("OPENROUTER_API_KEY")) && "allow3".equals(agent.get("GROQ_API_KEY")),
+                    "provider key not passed to agent: " + agent.keySet());
+            check(!agent.containsKey("OPENAI_API_KEY") && !agent.containsKey("TELEGRAM_BOT_TOKEN"),
+                    "agent got keys it does not use: " + agent.keySet());
+            Files.writeString(tmp.resolve("plugin.json"), "{ \"id\": \"bare-agent\", \"type\": \"agent\" }");
+            keys.put("NVIDIA_API_KEY", "nv");
+            check("nv".equals(PluginInterceptor.buildPluginEnv(tmp, keys, false, null).get("NVIDIA_API_KEY")),
+                    "default LLM key not passed to an agent without an llm block");
+
+            // Every real Kiwi agent gets the key of the provider it names.
+            try (var dirs = Files.list(Path.of("projects/Kiwi/agents"))) {
+                for (Path d : dirs.filter(p -> Files.isRegularFile(p.resolve("plugin.json"))).toList()) {
+                    var llm = KernelEvent.MAPPER.readTree(d.resolve("plugin.json").toFile()).path("llm");
+                    String env = PluginInterceptor.llmKeyEnv(llm);
+                    Map<String, String> all = new HashMap<>(Map.of("PATH", "/usr/bin", env, "k"));
+                    check("k".equals(PluginInterceptor.buildPluginEnv(d, all, false, null).get(env)),
+                            d.getFileName() + " would start without " + env);
+                }
+            }
         } finally {
             deleteTree(tmp);
         }
@@ -694,6 +723,15 @@ public class SecurityTests {
                     "tool plugin should reach secret.get");
             check(sec.intercept(KernelEvent.withCorrelation("capability.invoke", "{\"name\":\"secret.set\"}", "tool-search", "c7", null), "{}"),
                     "tool plugin must not reach secret.set");
+
+            // 4. a plugin's helper connection (KernelClient: "<id>.client-<x>", e.g. SecretClient in a tool)
+            //    is judged as that plugin — no more, no less; an unknown short-lived caller stays refused.
+            check(!sec.intercept(KernelEvent.withCorrelation("capability.invoke", "{\"name\":\"secret.get\"}", "tool-search.client-1a2b3c4d", "c8", null), "{}"),
+                    "a tool's SecretClient connection should reach secret.get");
+            check(sec.intercept(KernelEvent.withCorrelation("capability.invoke", "{\"name\":\"secret.get\"}", "untrusted.client-1a2b3c4d", "c9", null), "{}"),
+                    "an agent's helper connection must not reach secret.get");
+            check(sec.intercept(KernelEvent.withCorrelation("capability.invoke", "{\"name\":\"secret.get\"}", "kernel-client-1a2b3c4d", "c10", null), "{}"),
+                    "an unknown caller must not reach secret.get");
         } finally {
             deleteTree(tmp);
         }

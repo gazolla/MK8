@@ -1080,7 +1080,7 @@ by the coder and calls the installer with a smoke test.
 | `subscribes` / `publishes` | yes | event types; `subscribes` decides what you receive |
 | `wildcardSubscribes` | no | prefixes ending in `*`, e.g. `blackboard.updated.session.*` |
 | `observe` | no | `true`: a copy of every routed non-private event except `log.*`, before any interceptor consumes it (never twice and never its own); for monitors such as the dashboard |
-| `envFrom` | no | env var names to inherit when `PluginInterceptor` spawns this plugin (alongside OS base vars, `MK8_*` and `llm` API key envs; pass `--inherit-env` to inherit all) |
+| `envFrom` | no | env var names to inherit when `PluginInterceptor` spawns this plugin (alongside OS base vars, `MK8_*` and the key of each `llm` entry — its `apiKeyEnv`, else `<PROVIDER>_API_KEY` from `provider`; pass `--inherit-env` to inherit all) |
 | `llm`, `agent`, `thinking`, `eventTriggers` | agents (`llm` also AI tools) | see Part III |
 | any other block | no | your own config, read with `PluginConfig.raw()` (e.g. `mcp`, `budget`, `workspace`) |
 
@@ -1097,7 +1097,7 @@ by the coder and calls the installer with a smoke test.
 | `internal` | hidden from agents without `seeInternalTools` (enforced by `SecurityInterceptor` when loaded) |
 | `sensitive` | `true`: excluded from `IdempotencyInterceptor` single-flight and cache |
 | `cacheScope` | `"session"`: isolate idempotent cache entries per `sessionId` |
-| `allowedCallers`, `allowedCallerTypes`, `deniedCallers` | optional caller ACL lists enforced by `SecurityInterceptor` (prefixes ending in `*` supported) |
+| `allowedCallers`, `allowedCallerTypes`, `deniedCallers` | optional caller ACL lists enforced by `SecurityInterceptor` (prefixes ending in `*` supported); a plugin's helper connection `<id>.client-<x>` (Kiwi's `KernelClient`/`SecretClient`) is judged as plugin `<id>` |
 | `idempotent`, `idempotentTtlSeconds` | share and cache equal requests (default 300 s) |
 | `exclusive` | one provider at a time |
 | `bidWeight` | auction score when several plugins provide it (default 1.0) |

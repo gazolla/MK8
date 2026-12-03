@@ -677,10 +677,13 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
             if (Files.isRegularFile(manifest)) {
                 try {
                     JsonNode j = KernelEvent.MAPPER.readTree(manifest.toFile());
-                    String k = j.path("llm").path("apiKeyEnv").asText("");
+                    JsonNode llm = j.path("llm");
+                    String k = llmKeyEnv(llm);
                     if (!k.isBlank()) allowed.add(k);
-                    j.path("llm").path("fallbacks").forEach(fb -> {
-                        String fk = fb.path("apiKeyEnv").asText("");
+                    else if ("agent".equals(j.path("type").asText()))
+                        allowed.add("NVIDIA_API_KEY");             // PluginConfig.llmApiKeyEnv() default
+                    llm.path("fallbacks").forEach(fb -> {
+                        String fk = llmKeyEnv(fb);
                         if (!fk.isBlank()) allowed.add(fk);
                     });
                     j.path("envFrom").forEach(v -> {
@@ -697,6 +700,17 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
         }
         if (logsDirPath != null) clean.put("MK8_LOGS_DIR", logsDirPath);
         return clean;
+    }
+
+    /**
+     * The key variable an llm entry reads: its explicit {@code apiKeyEnv}, else its {@code provider}'s
+     * ({@code <PROVIDER>_API_KEY}, the convention of every provider agent/LlmEndpoints knows); "" if neither.
+     */
+    static String llmKeyEnv(JsonNode entry) {
+        String k = entry.path("apiKeyEnv").asText("");
+        if (!k.isBlank()) return k;
+        String p = entry.path("provider").asText("");
+        return p.isBlank() ? "" : p.toUpperCase(Locale.ROOT) + "_API_KEY";
     }
 
     /** Shared process launcher (DRY) — used by on-demand spawn and supervision restart. */

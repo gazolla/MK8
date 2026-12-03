@@ -1101,7 +1101,7 @@ revisar e chama o installer com um smoke test.
 | `subscribes` / `publishes` | sim | tipos de evento; `subscribes` decide o que você recebe |
 | `wildcardSubscribes` | não | prefixos terminados em `*`, por exemplo `blackboard.updated.session.*` |
 | `observe` | não | `true`: uma cópia de todo evento roteado não privado, exceto `log.*`, antes que um interceptor o consuma (nunca duas vezes e nunca os seus); para monitores como o dashboard |
-| `envFrom` | não | nomes de variáveis de ambiente herdadas quando o `PluginInterceptor` sobe este plugin (junto das variáveis base de SO, `MK8_*` e chaves de `llm`; passe `--inherit-env` para herdar tudo) |
+| `envFrom` | não | nomes de variáveis de ambiente herdadas quando o `PluginInterceptor` sobe este plugin (junto das variáveis base de SO, `MK8_*` e a chave de cada entrada de `llm` — seu `apiKeyEnv`, senão `<PROVIDER>_API_KEY` do `provider`; passe `--inherit-env` para herdar tudo) |
 | `llm`, `agent`, `thinking`, `eventTriggers` | agentes (`llm` também tools com IA) | veja a Parte III |
 | qualquer outro bloco | não | configuração sua, lida com `PluginConfig.raw()` (por exemplo `mcp`, `budget`, `workspace`) |
 
@@ -1118,7 +1118,7 @@ revisar e chama o installer com um smoke test.
 | `internal` | escondida dos agentes sem `seeInternalTools` (aplicado pelo `SecurityInterceptor` quando carregado) |
 | `sensitive` | `true`: excluída do cache e single-flight do `IdempotencyInterceptor` |
 | `cacheScope` | `"session"`: isola entradas de cache idempotente por `sessionId` |
-| `allowedCallers`, `allowedCallerTypes`, `deniedCallers` | listas opcionais de ACL de chamadores aplicadas pelo `SecurityInterceptor` (aceita sufixo `*`) |
+| `allowedCallers`, `allowedCallerTypes`, `deniedCallers` | listas opcionais de ACL de chamadores aplicadas pelo `SecurityInterceptor` (aceita sufixo `*`); a conexão auxiliar de um plugin `<id>.client-<x>` (`KernelClient`/`SecretClient` do Kiwi) é julgada como o plugin `<id>` |
 | `idempotent`, `idempotentTtlSeconds` | compartilha e guarda em cache pedidos iguais (padrão 300 s) |
 | `exclusive` | um provedor por vez |
 | `bidWeight` | pontuação no leilão quando vários plugins a oferecem (padrão 1.0) |

@@ -29,12 +29,27 @@ public final class KernelClient {
 
     private KernelClient() {}
 
+    /** Separator between the owning plugin's id and the connection's suffix (kernel side: SecurityInterceptor). */
+    static final String CLIENT_SEP = ".client-";
+    /**
+     * The plugin this process is — the id in ./plugin.json (plugins run in their own folder) — so the
+     * kernel's access rules judge this connection as that plugin; "kernel-client" outside a plugin.
+     */
+    static final String SELF = selfId();
+
+    static String selfId() {
+        try {
+            String id = KernelEvent.MAPPER.readTree(Path.of("plugin.json").toFile()).path("id").asText("");
+            return id.isBlank() ? "kernel-client" : id;
+        } catch (Exception e) { return "kernel-client"; }
+    }
+
     /** Invokes {@code capability} with {@code input} on the kernel at {@code socket}; null on timeout. */
     public static Reply invoke(Path socket, String capability, Object input, long timeoutMs) throws Exception {
         try (SocketChannel ch = SocketChannel.open(UnixDomainSocketAddress.of(socket))) {
             OutputStream out = Channels.newOutputStream(ch);
             InputStream  in  = Channels.newInputStream(ch);
-            String id = "kernel-client-" + UUID.randomUUID().toString().substring(0, 8);
+            String id = SELF + CLIENT_SEP + UUID.randomUUID().toString().substring(0, 8);
 
             // First frame must be a registration (the kernel routes the targeted reply back to us).
             ObjectNode cfg = KernelEvent.MAPPER.createObjectNode();
