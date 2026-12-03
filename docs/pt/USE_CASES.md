@@ -267,8 +267,8 @@ jbang projects/Kiwi/dev/Dev.java --invoke system.workflow.submit (Get-Content br
 | Executar um DAG uma vez, com durabilidade | ✅ |
 | Detectar trabalho repetido (`workflow.patterns`) | ✅ |
 | Algo periódico dentro do Kiwi | ✅ só o **heartbeat**, e só para **um alvo** (o ciclo do steward) |
-| **Salvar** um workflow com nome e rodá-lo de novo | ❌ |
-| **Agendar** (cron: "todo dia às 7h") | ❌ |
+| **Salvar** um workflow com nome e rodá-lo de novo | ✅ rotinas (`system.workflow.routine.save/run`) |
+| **Agendar** (cron: "todo dia às 7h") | ✅ só diário `at` HH:MM ou a cada N horas, como o dono da rotina (hoje o steward as cria) |
 | Aprovação **permanente** para um DAG recorrente | ❌ — aprovação vale para aquele DAG, **uma vez**, 24 h |
 | Lembrar "o que já avisei" entre execuções (monitor sem repetição) | ⚠️ só via arquivos no workspace ou o diário do steward |
 
@@ -369,9 +369,9 @@ rodar **depois de reiniciar** o Kiwi. É o caminho natural para virar recurso na
 
 Ordenados pelo que destrava mais casos de uso do §2:
 
-1. **Workflows nomeados** — `system.workflow.save {name, dag}` / `system.workflow.run {name, vars}`,
+1. **Workflows nomeados** (✅ em parte: rotinas, sem `vars`) — `system.workflow.save {name, dag}` / `system.workflow.run {name, vars}`,
    guardados no `workflows.db`. O planner passa a reutilizar em vez de replanejar.
-2. **Agendador nativo** — plugin de sistema `scheduler` (cron + fuso), submetendo workflows
+2. **Agendador nativo** (✅ em parte: o motor de workflows roda as rotinas, sem cron nem sujeito próprio) — plugin de sistema `scheduler` (cron + fuso), submetendo workflows
    nomeados com um **sujeito de orçamento próprio** (limites diários por agendamento) e
    reportando falhas por `owner.notify` (resolve a "falha silenciosa noturna").
 3. **Aprovação permanente com limite** — aprovar um DAG recorrente uma vez, com validade e número

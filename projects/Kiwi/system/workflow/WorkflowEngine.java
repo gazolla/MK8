@@ -17,7 +17,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import java.io.OutputStream;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.regex.*;
@@ -46,6 +50,13 @@ import java.util.regex.*;
  * Events received via kernel pendingRoutes: capability.result, capability.error (targeted)
  * Events published: capability.invoke, chat.response, workflow.dag.task.{start,done,failed},
  *                   workflow.dag.{result,partial,error,cancelled}, blackboard.write, blackboard.purge
+ *
+ * Routines (Fase 15): system.workflow.routine.save/list/run/delete keep named DAGs that the
+ * engine itself runs on a schedule ("at" HH:MM daily, or "everyHours") — no LLM per run. A run
+ * goes through the same gate as a submit, as the routine's owner (its budget, allow-list and
+ * standing agreements; never an approvalId), and its outcome is kept on the routine. A run is
+ * announced with "routine" and "owner" and an empty originAgent, so it wakes no agent; it never
+ * counts as a repeated pattern. maxFailures failed runs in a row suspend the routine.
  *
  * Concurrency model: each WorkflowState is synchronized independently.
  * Tasks within a workflow are settled inside synchronized(wf) using a fixed-point loop.
@@ -142,6 +153,18 @@ public class WorkflowEngine {
     // Whether a plugin id is an agent (kernel catalog). Agents tell the user themselves through
     // their eventTriggers; for any other submitter the engine answers the chat directly.
     static volatile Predicate<String>       isAgent        = WorkflowEngine::catalogListsAgent;
+    // "no provider for …" when a DAG names a capability the catalog lacks; null otherwise or when unknown.
+    static volatile Function<JsonNode, String> providers   = WorkflowEngine::unprovidedNow;
+
+    // ── Routines ──
+    static final String ROUTINE_PREFIX = "routine:";              // correlationId of a routine run
+    static final Pattern ROUTINE_NAME  = Pattern.compile("^[a-z0-9][a-z0-9-]{1,60}$");
+    static final int ROUTINE_SUMMARY_MAX = 1000;
+    static volatile Supplier<LocalDateTime> clock = LocalDateTime::now;
+    static volatile int routineTickSeconds = 60, maxFailures = 3;
+    static volatile Set<String> routineManagers = Set.of();       // may run/delete anyone's routine
+    static volatile OutputStream schedulerOut;                    // the current connection
+    static final java.util.concurrent.atomic.AtomicBoolean schedulerStarted = new java.util.concurrent.atomic.AtomicBoolean();
 
     // ── Entry point ───────────────────────────────────────────────────────────
 
@@ -149,8 +172,14 @@ public class WorkflowEngine {
         KernelEvent.initLogging();
         log("Starting (persistent)...");
         store = WorkflowStore.open(dbPath(), LOCK_WAIT_MS);   // refuses if another engine owns the db
+        JsonNode cfg = KernelEvent.MAPPER.readTree(Path.of("plugin.json").toFile()).path("routines");
+        routineTickSeconds = Math.max(5, cfg.path("tickSeconds").asInt(60));
+        maxFailures        = Math.max(1, cfg.path("maxFailures").asInt(3));
+        Set<String> managers = new HashSet<>();
+        cfg.path("managers").forEach(m -> managers.add(m.asText()));
+        routineManagers = Set.copyOf(managers);
         PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, WorkflowEngine::handle,
-                out -> recover(out, idempotentCapabilities()));
+                out -> { recover(out, idempotentCapabilities()); startScheduler(out); });
     }
 
     /** MK8_WORKFLOW_DB, else <Kiwi project>/data/workflows.db. */
@@ -167,6 +196,10 @@ public class WorkflowEngine {
             case "capability.system.workflow.status" -> handleStatus(event, out);
             case "capability.system.workflow.cancel" -> handleCancelCapability(event, out);
             case "capability.system.workflow.patterns" -> handlePatterns(event, out);
+            case "capability.system.workflow.routine.save"   -> handleRoutineSave(event, out);
+            case "capability.system.workflow.routine.list"   -> handleRoutineList(event, out);
+            case "capability.system.workflow.routine.run"    -> handleRoutineRun(event, out);
+            case "capability.system.workflow.routine.delete" -> handleRoutineDelete(event, out);
             case "workflow.cancel"                    -> handleCancel(event, out);
             case "capability.result"                  -> handleTaskResult(event, out, false);
             case "capability.error"                   -> handleTaskResult(event, out, true);
@@ -438,15 +471,20 @@ public class WorkflowEngine {
 
     /** The submit gate: no provider for a capability refuses the DAG before the budget spends anything. */
     static String admit(String subject, JsonNode dag, String approvalId) {
+        String missing = providers.apply(dag);
+        return missing != null ? missing : authorizeByBudget(subject, dag, approvalId);
+    }
+
+    /** {@link #unprovided} against the live catalog; null when the catalog cannot be asked. */
+    static String unprovidedNow(JsonNode dag) {
         try {
             Set<String> known = new HashSet<>();
             catalog().forEach(c -> known.add(c.path("capability").asText()));
-            String missing = unprovided(dag, known);
-            if (missing != null) return missing;
+            return unprovided(dag, known);
         } catch (Exception e) {
-            log("catalog unavailable (" + e.getMessage() + ") — capabilities not checked at submit");
+            log("catalog unavailable (" + e.getMessage() + ") — capabilities not checked");
+            return null;
         }
-        return authorizeByBudget(subject, dag, approvalId);
     }
 
     /** "no provider for X, Y" when a task names a capability the catalog does not list; else null. */
@@ -723,6 +761,8 @@ public class WorkflowEngine {
     private static JsonNode resolveTextBindings(WorkflowState wf, TextNode tn) {
         var text = tn.asText();
         if (!text.contains("{{")) return tn;
+        // {{now}}: when the task is dispatched (local, to the minute) — lets a routine date what it records.
+        text = text.replace("{{now}}", clock.get().withSecond(0).withNano(0).toString());
         var m  = BINDING.matcher(text);
         var sb = new StringBuilder();
         while (m.find()) {
@@ -805,6 +845,7 @@ public class WorkflowEngine {
         log("workflow " + wf.workflowId + " → " + resultType);
 
         held.remove(wf.workflowId);
+        routineEnded(wf, status, (String) resultMap.get("summary"));
         announce(wf, resultType, resultMap, out);
         purgeBlackboard(wf, out);
         startWaiting(out);
@@ -816,7 +857,9 @@ public class WorkflowEngine {
         m.put("workflowId",    wf.workflowId);
         m.put("sessionId",     wf.sessionId != null ? wf.sessionId : "");
         m.put("correlationId", wf.correlationId != null ? wf.correlationId : "");
-        m.put("originAgent",   wf.originAgent != null ? wf.originAgent : "");
+        String routine = routineOf(wf.correlationId);
+        m.put("originAgent",   routine == null && wf.originAgent != null ? wf.originAgent : "");
+        if (routine != null) { m.put("routine", routine); m.put("owner", wf.originAgent); }
         m.put("status",        status);
         m.put("summary",       summary);
         return m;
@@ -829,7 +872,8 @@ public class WorkflowEngine {
     static void announce(WorkflowState wf, String type, Map<String, Object> payload, OutputStream out) throws Exception {
         PluginBase.publish(KernelEvent.withCorrelation(type, KernelEvent.MAPPER.writeValueAsString(payload),
                 SOURCE_ID, wf.correlationId, wf.sessionId), out);
-        if (!isAgent.test(wf.originAgent)) publishChat(wf.sessionId, (String) payload.get("summary"), out);
+        if (routineOf(wf.correlationId) == null && !isAgent.test(wf.originAgent))
+            publishChat(wf.sessionId, (String) payload.get("summary"), out);
     }
 
     /** taskId → failure reason, for failed tasks that recorded one. */
@@ -937,6 +981,7 @@ public class WorkflowEngine {
         Map<String, List<WorkflowStore.WorkflowRow>> bySignature = new LinkedHashMap<>();
         for (var row : done) {
             if (!origin.isEmpty() && !origin.equals(row.originAgent())) continue;
+            if (routineOf(row.correlationId()) != null) continue;      // already a routine
             try {
                 List<String> caps = new ArrayList<>();
                 KernelEvent.MAPPER.readTree(row.dagJson()).path("tasks").forEach(t -> caps.add(t.path("capability").asText()));
@@ -960,7 +1005,185 @@ public class WorkflowEngine {
         return out;
     }
 
+    // ── Routines ──────────────────────────────────────────────────────────────
+
+    static void handleRoutineSave(KernelEvent event, OutputStream out) throws Exception {
+        JsonNode in = inputOf(event);
+        String name = in.path("name").asText("").strip(), at = in.path("at").asText("").strip();
+        int every = in.path("everyHours").asInt(0);
+        JsonNode dag = in.path("dag");
+        if (dag.isTextual()) dag = KernelEvent.MAPPER.readTree(dag.asText());
+        String bad = !ROUTINE_NAME.matcher(name).matches() ? "name must be lowercase letters, digits and '-' (2-61 chars)"
+                : !dag.path("tasks").isArray() || dag.path("tasks").isEmpty() ? "dag must contain a 'tasks' array"
+                : at.isEmpty() == (every == 0) ? "give exactly one schedule: at (HH:MM, daily) or everyHours (1-168)"
+                : every != 0 && (every < 1 || every > 168) ? "everyHours must be 1-168"
+                : !at.isEmpty() && !at.matches("\\d{2}:\\d{2}") ? "at must be HH:MM" : null;
+        if (bad == null && !at.isEmpty()) try { LocalTime.parse(at); } catch (Exception e) { bad = "at must be HH:MM"; }
+        if (bad == null) bad = detectCycle(parseTasks(dag)).map(c -> "cycle detected among tasks " + c).orElse(null);
+        if (bad == null) bad = providers.apply(dag);
+        var old = bad == null ? store.routine(name) : Optional.<WorkflowStore.Routine>empty();
+        if (old.isPresent() && !old.get().owner().equals(event.source()))
+            bad = "routine " + name + " belongs to " + old.get().owner() + "; choose another name";
+        if (bad != null) { replyError(event, "routine: " + bad, out); return; }
+        store.saveRoutine(name, event.source(), dag.toString(), at.isEmpty() ? null : at, every,
+                clock.get().withNano(0).toString());
+        var saved = store.routine(name).orElseThrow();
+        log("routine " + name + " saved by " + event.source() + " (" + schedule(saved) + ")");
+        replyResult(event, Map.of("saved", name, "schedule", schedule(saved), "nextRun", nextRun(saved).toString()), out);
+    }
+
+    static void handleRoutineList(KernelEvent event, OutputStream out) throws Exception {
+        String owner = inputOf(event).path("owner").asText("").strip();
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (var r : store.routines()) {
+            if (!owner.isEmpty() && !owner.equals(r.owner())) continue;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("name", r.name());
+            m.put("owner", r.owner());
+            m.put("schedule", schedule(r));
+            m.put("nextRun", r.suspended() ? "suspended" : nextRun(r).toString());
+            m.put("lastRun", r.lastRun() == null ? "" : r.lastRun());
+            m.put("lastStatus", r.lastStatus() == null ? "" : r.lastStatus());
+            m.put("lastWorkflowId", r.lastWorkflow() == null ? "" : r.lastWorkflow());
+            m.put("lastSummary", r.lastSummary() == null ? "" : r.lastSummary());
+            m.put("failures", r.failures());
+            m.put("suspended", r.suspended());
+            m.put("dag", KernelEvent.MAPPER.readTree(r.dagJson()));
+            list.add(m);
+        }
+        replyResult(event, list, out);
+    }
+
+    static void handleRoutineRun(KernelEvent event, OutputStream out) throws Exception {
+        var r = permitted(event, out);
+        if (r == null) return;
+        if (running(r)) { replyError(event, "routine: " + r.name() + " is still running (" + r.lastWorkflow() + ")", out); return; }
+        String refused = runRoutine(r, out);
+        if (refused != null) replyError(event, refused.startsWith("no provider") ? refused : "budget: " + refused, out);
+        else replyResult(event, Map.of("started", r.name(), "workflowId", store.routine(r.name()).orElseThrow().lastWorkflow()), out);
+    }
+
+    static void handleRoutineDelete(KernelEvent event, OutputStream out) throws Exception {
+        var r = permitted(event, out);
+        if (r == null) return;
+        store.deleteRoutine(r.name());
+        log("routine " + r.name() + " deleted by " + event.source());
+        replyResult(event, Map.of("deleted", r.name()), out);
+    }
+
+    /** The routine named in the input, when the caller owns it or is a manager; else replies the error. */
+    static WorkflowStore.Routine permitted(KernelEvent event, OutputStream out) throws Exception {
+        String name = inputOf(event).path("name").asText("").strip();
+        var r = store.routine(name);
+        if (r.isEmpty()) { replyError(event, "routine: no routine named '" + name + "'", out); return null; }
+        if (!r.get().owner().equals(event.source()) && !routineManagers.contains(event.source())) {
+            replyError(event, "routine: " + name + " belongs to " + r.get().owner(), out);
+            return null;
+        }
+        return r.get();
+    }
+
+    /** Starts one run as the routine's owner; the refusal reason when the gate refused it, else null. */
+    static String runRoutine(WorkflowStore.Routine r, OutputStream out) throws Exception {
+        String now = clock.get().withNano(0).toString();
+        JsonNode dag = KernelEvent.MAPPER.readTree(r.dagJson());
+        String denied = authorize.check(r.owner(), dag, null);
+        if (denied != null) {
+            store.routineStarted(r.name(), now, "REFUSED", null, denied);
+            store.routineEnded(r.name(), "REFUSED", denied, false, maxFailures);
+            log("routine " + r.name() + " refused: " + denied);
+            return denied;
+        }
+        String wfId = UUID.randomUUID().toString();
+        store.routineStarted(r.name(), now, "RUNNING", wfId, "");
+        log("routine " + r.name() + " → workflow " + wfId);
+        startWorkflow(dag, wfId, ROUTINE_PREFIX + r.name() + ":" + UUID.randomUUID(), null, r.owner(), out);
+        return null;
+    }
+
+    /** Runs every routine that is due, not suspended and not still running; returns their names. */
+    static List<String> runDue(OutputStream out) throws Exception {
+        List<String> started = new ArrayList<>();
+        LocalDateTime now = clock.get();
+        for (var r : store.routines()) {
+            if (r.suspended() || running(r) || now.isBefore(nextRun(r))) continue;
+            runRoutine(r, out);
+            started.add(r.name());
+        }
+        return started;
+    }
+
+    /** One scheduler per process; it always publishes on the current connection. */
+    static void startScheduler(OutputStream out) {
+        schedulerOut = out;
+        if (!schedulerStarted.compareAndSet(false, true)) return;
+        Thread.ofVirtual().start(() -> {
+            while (true) {
+                try {
+                    Thread.sleep(routineTickSeconds * 1000L);
+                    runDue(schedulerOut);
+                } catch (InterruptedException e) {
+                    return;
+                } catch (Exception e) {
+                    Log.rawError("[WORKFLOW] routine scheduler: " + e.getMessage());
+                }
+            }
+        });
+    }
+
+    /** Next run: daily at HH:MM after the last run (or creation), or everyHours after the last run (first: at once). */
+    static LocalDateTime nextRun(WorkflowStore.Routine r) {
+        LocalDateTime base = LocalDateTime.parse(r.lastRun() != null ? r.lastRun() : r.createdAt());
+        if (r.everyHours() > 0) return r.lastRun() == null ? base : base.plusHours(r.everyHours());
+        LocalDateTime next = base.toLocalDate().atTime(LocalTime.parse(r.at()));
+        return next.isAfter(base) ? next : next.plusDays(1);
+    }
+
+    static String schedule(WorkflowStore.Routine r) {
+        return r.everyHours() > 0 ? "every " + r.everyHours() + "h" : "daily at " + r.at();
+    }
+
+    /** Whether the routine's last run is still RUNNING or queued. */
+    static boolean running(WorkflowStore.Routine r) throws Exception {
+        if (!"RUNNING".equals(r.lastStatus()) || r.lastWorkflow() == null) return false;
+        String st = store.status(r.lastWorkflow()).orElse("");
+        return st.equals("RUNNING") || st.equals("WAITING");
+    }
+
+    /** The routine a workflow ran for (its correlationId), or null. */
+    static String routineOf(String correlationId) {
+        if (correlationId == null || !correlationId.startsWith(ROUTINE_PREFIX)) return null;
+        String rest = correlationId.substring(ROUTINE_PREFIX.length());
+        int colon = rest.indexOf(':');
+        return colon < 0 ? rest : rest.substring(0, colon);
+    }
+
+    static void routineEnded(WorkflowState wf, String status, String summary) {
+        String name = routineOf(wf.correlationId);
+        if (name == null) return;
+        try {
+            String s = summary == null ? "" : summary.length() > ROUTINE_SUMMARY_MAX ? summary.substring(0, ROUTINE_SUMMARY_MAX) + "…" : summary;
+            store.routineEnded(name, status, s, !"ERROR".equals(status), maxFailures);
+            if (store.routine(name).map(WorkflowStore.Routine::suspended).orElse(false))
+                log("routine " + name + " suspended after " + maxFailures + " failed runs");
+        } catch (Exception e) {
+            Log.rawError("[WORKFLOW] routine " + name + " outcome not saved: " + e.getMessage());
+        }
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
+
+    /** The invoke's input (the agent wraps it as {name, input}; tolerate a flat payload). */
+    static JsonNode inputOf(KernelEvent event) throws Exception {
+        JsonNode p = KernelEvent.MAPPER.readTree(event.payload());
+        return p.has("input") ? p.get("input") : p;
+    }
+
+    static void replyResult(KernelEvent origin, Object result, OutputStream out) throws Exception {
+        PluginBase.publish(KernelEvent.withCorrelation("capability.result",
+                KernelEvent.MAPPER.writeValueAsString(Map.of("result", KernelEvent.MAPPER.writeValueAsString(result))),
+                SOURCE_ID, origin.correlationId(), origin.sessionId()), out);
+    }
 
     static void publishChat(String sessionId, String text, OutputStream out) {
         if (sessionId == null || sessionId.isBlank()) return;

@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.Predicate;
 
 /**
@@ -50,6 +51,10 @@ public class WorkflowTests {
         test("lease: resources are inferred and normalized",                 WorkflowTests::resourceInference);
         test("patterns: a sequence done 3 times is reported, once",         WorkflowTests::repeatedPatterns);
         test("submit: a capability with no provider refuses the DAG",       WorkflowTests::unprovidedCapability);
+        test("routine: runs at its time as its owner, silently, once a day",  WorkflowTests::routineDaily);
+        test("routine: save is validated and owned",                          WorkflowTests::routineValidation);
+        test("routine: refused runs count, 3 in a row suspend it",            WorkflowTests::routineSuspended);
+        test("routine: never twice at once, survives a restart, no pattern", WorkflowTests::routineRunning);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -323,6 +328,10 @@ public class WorkflowTests {
         WorkflowEngine.isAgent = id -> false;    // no kernel in these tests
         WorkflowEngine.authorize = (who, dag, approval) -> null;
         WorkflowEngine.held.clear();
+        WorkflowEngine.providers = dag -> null;
+        WorkflowEngine.clock = () -> NOON.minusHours(5);         // 07:00
+        WorkflowEngine.routineManagers = java.util.Set.of("assistant");
+        WorkflowEngine.maxFailures = 3;
         return new ByteArrayOutputStream();
     }
 
@@ -383,6 +392,138 @@ public class WorkflowTests {
     }
 
     static String json(KernelEvent e) throws Exception { return KernelEvent.MAPPER.writeValueAsString(e); }
+
+    // ── Routines ──────────────────────────────────────────────────────────────
+
+    static final java.time.LocalDateTime NOON = java.time.LocalDateTime.parse("2026-12-03T12:00");
+    static final String QUOTE = "{\"tasks\":[{\"id\":\"q\",\"capability\":\"tool.crypto.quote\",\"input\":{\"coin\":\"btc\"}},"
+            + "{\"id\":\"w\",\"capability\":\"tool.filesystem.op\",\"dependsOn\":[\"q\"],"
+            + "\"input\":{\"op\":\"append\",\"path\":\"blog/obs.csv\",\"content\":\"{{now}};btc;{{q.output.result}}\"}}]}";
+
+    static void routineDaily() throws Exception {
+        var bus = freshEngine();
+        JsonNode saved = routineCall("save", "steward", "{\"name\":\"blog-btc\",\"at\":\"08:00\",\"dag\":" + QUOTE + "}", bus);
+        check(saved.path("nextRun").asText().equals("2026-12-03T08:00"), "next run today 08:00: " + saved);
+        WorkflowEngine.clock = () -> NOON.minusHours(4).minusMinutes(1);
+        check(WorkflowEngine.runDue(bus).isEmpty(), "07:59: not yet");
+        WorkflowEngine.clock = () -> NOON.minusHours(4);
+        check(WorkflowEngine.runDue(bus).equals(List.of("blog-btc")), "08:00: runs");
+        JsonNode inv = invokeOf(bus, "tool.crypto.quote");
+        check(inv != null && KernelEvent.MAPPER.readTree(inv.path("payload").asText()).path("onBehalfOf").asText().equals("steward"),
+                "the task runs for the owner");
+        answer(inv, "btc 100", bus);
+        JsonNode append = invokeOf(bus, "tool.filesystem.op");
+        String line = KernelEvent.MAPPER.readTree(append.path("payload").asText()).path("input").path("content").asText();
+        check(line.equals("2026-12-03T08:00;btc;btc 100"), "{{now}} dates the line: " + line);
+        answer(append, "appended", bus);
+        JsonNode result = KernelEvent.MAPPER.readTree(published(bus, "workflow.dag.result"));
+        check(result.path("routine").asText().equals("blog-btc") && result.path("owner").asText().equals("steward")
+                && result.path("originAgent").asText().isEmpty(), "announced as a routine, waking no agent: " + result);
+        check(published(bus, "chat.response") == null, "silent");
+        JsonNode r = routineCall("list", "steward", "{}", bus).get(0);
+        check(r.path("lastStatus").asText().equals("DONE") && r.path("lastRun").asText().equals("2026-12-03T08:00")
+                && r.path("nextRun").asText().equals("2026-12-04T08:00"), "outcome kept, next run tomorrow: " + r);
+        WorkflowEngine.clock = () -> NOON.plusHours(10);
+        check(WorkflowEngine.runDue(bus).isEmpty(), "once a day");
+        WorkflowEngine.clock = () -> NOON.plusHours(20);
+        check(WorkflowEngine.runDue(bus).equals(List.of("blog-btc")), "next day 08:00 runs again");
+    }
+
+    static void routineValidation() throws Exception {
+        var bus = freshEngine();
+        String[][] bad = {
+                {"{\"name\":\"Blog BTC\",\"at\":\"08:00\",\"dag\":" + QUOTE + "}", "name must be"},
+                {"{\"name\":\"blog-btc\",\"dag\":" + QUOTE + "}", "exactly one schedule"},
+                {"{\"name\":\"blog-btc\",\"at\":\"08:00\",\"everyHours\":6,\"dag\":" + QUOTE + "}", "exactly one schedule"},
+                {"{\"name\":\"blog-btc\",\"at\":\"25:00\",\"dag\":" + QUOTE + "}", "HH:MM"},
+                {"{\"name\":\"blog-btc\",\"everyHours\":200,\"dag\":" + QUOTE + "}", "1-168"},
+                {"{\"name\":\"blog-btc\",\"at\":\"08:00\",\"dag\":{\"tasks\":[]}}", "tasks"},
+                {"{\"name\":\"blog-btc\",\"at\":\"08:00\",\"dag\":" + CHAIN.formatted(",\"dependsOn\":[\"t3\"]").replace("\"dependsOn\":[\"t1\"],\"dependsOn\"", "\"dependsOn\"") + "}", "cycle"}};
+        for (String[] b : bad) {
+            String err = routineError("save", "steward", b[0], bus);
+            check(err != null && err.contains(b[1]), b[1] + ": " + err);
+        }
+        WorkflowEngine.providers = dag -> "no provider for tool.crypto.quote";
+        check(routineError("save", "steward", "{\"name\":\"blog-btc\",\"at\":\"08:00\",\"dag\":" + QUOTE + "}", bus).contains("no provider"),
+                "a capability that does not exist");
+        WorkflowEngine.providers = dag -> null;
+        routineCall("save", "steward", "{\"name\":\"blog-btc\",\"everyHours\":6,\"dag\":" + QUOTE + "}", bus);
+        check(routineError("save", "writer", "{\"name\":\"blog-btc\",\"at\":\"09:00\",\"dag\":" + QUOTE + "}", bus).contains("belongs to steward"),
+                "another plugin cannot replace it");
+        check(routineError("delete", "writer", "{\"name\":\"blog-btc\"}", bus).contains("belongs to steward"), "nor delete it");
+        check(routineError("run", "nobody", "{\"name\":\"nada\"}", bus).contains("no routine named"), "unknown name");
+        routineCall("save", "steward", "{\"name\":\"blog-btc\",\"at\":\"09:00\",\"dag\":" + QUOTE + "}", bus);
+        check(routineCall("list", "x", "{\"owner\":\"steward\"}", bus).get(0).path("schedule").asText().equals("daily at 09:00"), "replaced by its owner");
+        check(routineCall("delete", "assistant", "{\"name\":\"blog-btc\"}", bus).path("deleted").asText().equals("blog-btc"), "a manager deletes it");
+        check(routineCall("list", "x", "{}", bus).isEmpty(), "gone");
+    }
+
+    static void routineSuspended() throws Exception {
+        var bus = freshEngine();
+        WorkflowEngine.authorize = (who, dag, approval) -> who.equals("steward") && approval == null ? "daily workflow limit reached (4/4)" : "wrong subject";
+        routineCall("save", "steward", "{\"name\":\"blog-btc\",\"everyHours\":1,\"dag\":" + QUOTE + "}", bus);
+        check(routineError("run", "steward", "{\"name\":\"blog-btc\"}", bus).contains("budget: daily workflow limit"), "the refusal is told");
+        for (int h = 1; h <= 3; h++) {
+            int hh = h;
+            WorkflowEngine.clock = () -> NOON.minusHours(5).plusHours(hh);
+            WorkflowEngine.runDue(bus);
+        }
+        JsonNode r = routineCall("list", "x", "{}", bus).get(0);
+        check(r.path("suspended").asBoolean() && r.path("failures").asInt() == 3 && r.path("lastStatus").asText().equals("REFUSED")
+                && r.path("nextRun").asText().equals("suspended"), "suspended after 3 in a row: " + r);
+        WorkflowEngine.clock = () -> NOON.plusHours(5);
+        check(WorkflowEngine.runDue(bus).isEmpty(), "a suspended routine does not run");
+        check(invokeOf(bus, "tool.crypto.quote") == null, "nothing was dispatched");
+        WorkflowEngine.authorize = (who, dag, approval) -> null;
+        routineCall("save", "steward", "{\"name\":\"blog-btc\",\"everyHours\":1,\"dag\":" + QUOTE + "}", bus);
+        check(WorkflowEngine.runDue(bus).equals(List.of("blog-btc")), "saving it again resumes it");
+    }
+
+    static void routineRunning() throws Exception {
+        var bus = freshEngine();
+        routineCall("save", "steward", "{\"name\":\"blog-btc\",\"everyHours\":1,\"dag\":" + QUOTE + "}", bus);
+        String wf = routineCall("run", "steward", "{\"name\":\"blog-btc\"}", bus).path("workflowId").asText();
+        check(!wf.isEmpty() && status(wf).equals("RUNNING"), "run now starts a workflow");
+        WorkflowEngine.clock = () -> NOON.plusHours(5);
+        check(WorkflowEngine.runDue(bus).isEmpty(), "due, but the last run is still running");
+        check(routineError("run", "steward", "{\"name\":\"blog-btc\"}", bus).contains("still running"), "nor by hand");
+        var after = restart(c -> c.equals("tool.crypto.quote"));
+        answer(invokeOf(after, "tool.crypto.quote"), "btc 1", after);
+        answer(invokeOf(after, "tool.filesystem.op"), "appended", after);
+        check(KernelEvent.MAPPER.readTree(published(after, "workflow.dag.result")).path("routine").asText().equals("blog-btc"),
+                "a recovered run is still the routine's");
+        check(routineCall("list", "x", "{}", after).get(0).path("lastStatus").asText().equals("DONE"), "and its outcome is kept");
+        for (int i = 0; i < 3; i++) {
+            int n = WorkflowEngine.store.done().size();
+            WorkflowEngine.clock = () -> NOON.plusHours(10 + n);
+            WorkflowEngine.runDue(after);
+            answer(invokeOf(after, "tool.crypto.quote"), "btc", after);
+            answer(invokeOf(after, "tool.filesystem.op"), "ok", after);
+        }
+        check(WorkflowEngine.store.done().size() == 4, "4 runs done: " + WorkflowEngine.store.done().size());
+        check(WorkflowEngine.patterns(WorkflowEngine.store.done(), "", 2).isEmpty(), "a routine's runs are not a pattern");
+    }
+
+    /** Invokes system.workflow.routine.{op} as {@code source}; the parsed result (fails the test on an error). */
+    static JsonNode routineCall(String op, String source, String input, ByteArrayOutputStream bus) throws Exception {
+        JsonNode e = routineReply(op, source, input, bus);
+        check(e.path("type").asText().equals("capability.result"), op + " answered: " + e);
+        return KernelEvent.MAPPER.readTree(KernelEvent.MAPPER.readTree(e.path("payload").asText()).path("result").asText());
+    }
+
+    /** The error reason of system.workflow.routine.{op}, or null when it succeeded. */
+    static String routineError(String op, String source, String input, ByteArrayOutputStream bus) throws Exception {
+        JsonNode e = routineReply(op, source, input, bus);
+        return e.path("type").asText().equals("capability.error")
+                ? KernelEvent.MAPPER.readTree(e.path("payload").asText()).path("reason").asText() : null;
+    }
+
+    static JsonNode routineReply(String op, String source, String input, ByteArrayOutputStream bus) throws Exception {
+        String corr = "r-" + UUID.randomUUID();
+        WorkflowEngine.handle(json(KernelEvent.withCorrelation("capability.system.workflow.routine." + op,
+                "{\"name\":\"system.workflow.routine." + op + "\",\"input\":" + input + "}", source, corr, null)), bus);
+        return events(bus).stream().filter(e -> corr.equals(e.path("correlationId").asText())).findFirst().orElseThrow();
+    }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 

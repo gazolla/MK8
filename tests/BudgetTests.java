@@ -115,6 +115,17 @@ public class BudgetTests {
         check(s.path("usedToday").path("cycle").asInt() == 2, "usage shown: " + s);
         check(s.path("daily").path("workflow").asInt() > 0, "limits shown");
         check(s.path("capabilities").toString().contains("agent.research"), "allow-list shown");
+        check(s.path("inputs").isMissingNode(), "no catalog: no inputs");
+        BudgetPlugin.catalogSchemas = () -> java.util.Map.of("tool.crypto.quote", KernelEvent.MAPPER.createObjectNode()
+                .<com.fasterxml.jackson.databind.node.ObjectNode>set("required", KernelEvent.MAPPER.createArrayNode().add("query"))
+                .set("properties", KernelEvent.MAPPER.createObjectNode().set("query",
+                        KernelEvent.MAPPER.createObjectNode().put("type", "string").put("description", "Currency pair (e.g. BTC/USD)"))),
+                "tool.email.send", KernelEvent.MAPPER.createObjectNode());
+        s = ok(call("status", "{\"subject\":\"steward\"}")).path("subjects").path("steward");
+        check(s.path("inputs").path("tool.crypto.quote").path("query*").asText().equals("Currency pair (e.g. BTC/USD)"),
+                "an allowed capability's input fields, required marked: " + s.path("inputs"));
+        check(s.path("inputs").size() == 1, "only allowed capabilities the catalog describes: " + s.path("inputs"));
+        BudgetPlugin.catalogSchemas = java.util.Map::of;
     }
 
     static final String MAIL_DAG = "{\"tasks\":[{\"id\":\"m\",\"capability\":\"tool.email.send\",\"input\":{\"emaildestino\":\"dono@example.com\",\"titulo\":\"Post\"}}]}";
@@ -451,6 +462,7 @@ public class BudgetTests {
     static void fresh() throws Exception {
         BudgetPlugin.stateFile = Files.createTempDirectory("mk8budget").resolve("budget.json");
         BudgetPlugin.approvalsFile = BudgetPlugin.stateFile.resolveSibling("approvals.json");
+        BudgetPlugin.catalogSchemas = java.util.Map::of;                 // no kernel in these tests
     }
 
     static JsonNode authorize(String subject, String spend, String caps) throws Exception {

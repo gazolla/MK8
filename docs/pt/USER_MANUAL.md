@@ -227,6 +227,8 @@ aprendido. Você pode ter **vários objetivos ao mesmo tempo**; cada um é nomea
 | "Mais um objetivo: …" / "Além disso, quero …" | Cria outro objetivo, com Pasta própria, sem mexer nos atuais |
 | "Como vão meus objetivos?" | Uma linha por objetivo (Pasta, estado, próximo marco) |
 | "Pause a viagem" / "Como vai o blog?" | O pedido vale só para aquele objetivo; se não ficar claro qual, o assistant pergunta |
+| "Quais rotinas estão rodando?" | As rotinas (coletas fixas que rodam sozinhas, sem LLM): nome, horário, última execução |
+| "Pare a rotina X" | Apaga a rotina |
 | "Pode encerrar" / "Encerre o objetivo" | Conclui: versão final do entregável, reflexão final, objetivo arquivado |
 
 Enquanto o objetivo está ativo, o steward trabalha no **Ritmo** do objetivo ("diário às 08:00",
@@ -245,10 +247,18 @@ as conversas:
 
 > 📌 steward: o preço do modelo X caiu para R$ 6.390 (loja Y). Peça o entregável se quiser decidir.
 
+**Rotinas.** Quando o que vigiar é uma **consulta fixa** (a mesma ferramenta e os mesmos dados todo
+período: uma cotação, um preço, o clima), o steward a transforma numa **rotina**: o motor de
+workflows a roda sozinho no horário (diário às HH:MM ou a cada N horas), **sem LLM**, e anota a
+linha em `<pasta>/observacoes.csv`. O ciclo passa a só **avaliar** o que a rotina coletou. Cada
+execução passa pelo mesmo orçamento e pela mesma lista de capacidades do steward (nunca por uma
+aprovação). Três falhas seguidas suspendem a rotina, e o steward a corrige ou desiste e avisa. Ao
+encerrar o objetivo, as rotinas dele são apagadas.
+
 **Encerrar.** Quando todos os marcos estão feitos e o critério foi atingido, ou o Prazo passou,
 o steward pergunta "posso encerrar?" num aviso; ele nunca encerra sozinho. Diga **"pode
 encerrar"**: o objetivo fica `concluido` (sem mais ciclos), o steward escreve a versão final do
-entregável e a reflexão final, e o arquivo do objetivo e o seu resumo vão
+entregável e a reflexão final, as rotinas do objetivo são apagadas, e o arquivo do objetivo e o seu resumo vão
 para `mind/arquivo/<data>-<pasta>/` (`Goal.md`, `Summary.md`); os outros objetivos seguem. Combinados e pedidos pendentes do objetivo são cancelados. O
 **diário não é arquivado**: o próximo objetivo começa buscando nele os aprendizados dos
 anteriores ("comparar preços em 3 lojas") e os usa nos marcos.

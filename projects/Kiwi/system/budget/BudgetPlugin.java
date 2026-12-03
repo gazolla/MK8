@@ -77,6 +77,8 @@ public class BudgetPlugin {
     static volatile int maxStandingDays = 180;
     // Names the kernel catalog lists now (a grant must name a capability that does not exist yet).
     static volatile java.util.function.Supplier<Set<String>> catalogNames = BudgetPlugin::catalogFromKernel;
+    // capability → its inputSchema, from the same catalog (tests replace it).
+    static volatile java.util.function.Supplier<Map<String, JsonNode>> catalogSchemas = BudgetPlugin::schemasFromKernel;
 
     public static void main(String[] args) throws Exception {
         KernelEvent.initLogging();
@@ -509,15 +511,45 @@ public class BudgetPlugin {
     }
 
     static Set<String> catalogFromKernel() {
+        return new HashSet<>(schemasFromKernel().keySet());
+    }
+
+    /** capability → inputSchema of every capability in the kernel catalog; throws when it cannot be asked. */
+    static Map<String, JsonNode> schemasFromKernel() {
         try {
             var reply = KernelClient.invoke("system.capability.list", Map.of(), 10_000);
             if (reply == null || !reply.ok()) throw new IllegalStateException("no catalog answer");
-            Set<String> names = new HashSet<>();
+            Map<String, JsonNode> schemas = new HashMap<>();
             KernelEvent.MAPPER.readTree(KernelEvent.MAPPER.readTree(reply.payload()).path("result").asText("[]"))
-                    .forEach(c -> names.add(c.path("capability").asText()));
-            return names;
+                    .forEach(c -> schemas.put(c.path("capability").asText(), c.path("inputSchema")));
+            return schemas;
         } catch (RuntimeException e) { throw e; }
         catch (Exception e) { throw new IllegalStateException(e.getMessage(), e); }
+    }
+
+    /**
+     * What to put in a DAG task's input for each allowed capability: field → description
+     * (required fields marked "*", descriptions cut at 100 chars). An agent that sees these
+     * capabilities only by name (they are not its tools) can still write a valid task.
+     * Empty when the catalog cannot be asked.
+     */
+    static Map<String, Object> inputs(List<String> caps) {
+        Map<String, JsonNode> schemas;
+        try { schemas = catalogSchemas.get(); } catch (RuntimeException e) { return Map.of(); }
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (String c : caps) {
+            JsonNode schema = schemas.get(c);
+            if (schema == null || !schema.path("properties").isObject()) continue;
+            Set<String> required = new HashSet<>();
+            schema.path("required").forEach(f -> required.add(f.asText()));
+            Map<String, String> fields = new LinkedHashMap<>();
+            schema.path("properties").fields().forEachRemaining(f -> {
+                String d = f.getValue().path("description").asText(f.getValue().path("type").asText(""));
+                fields.put(f.getKey() + (required.contains(f.getKey()) ? "*" : ""), d.length() > 100 ? d.substring(0, 100) + "…" : d);
+            });
+            if (!fields.isEmpty()) out.put(c, fields);
+        }
+        return out;
     }
 
     static ObjectNode find(ObjectNode approvals, String id) {
@@ -583,6 +615,8 @@ public class BudgetPlugin {
                     List<String> caps = new ArrayList<>(e.getValue().capabilities());
                     learned.forEach(c -> { if (!caps.contains(c)) caps.add(c); });
                     s.put("capabilities", caps);
+                    Map<String, Object> inputs = inputs(caps);
+                    if (!inputs.isEmpty()) s.put("inputs", inputs);
                 }
                 if (!learned.isEmpty()) {
                     // Learned when the creation ran, not when it succeeded: only what the catalog

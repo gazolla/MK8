@@ -160,13 +160,14 @@ What I read does not grow with the diary: a bounded summary + 5 entries + up to 
    `context_search` will find (the subject, the source, the lesson), not only this goal's names.
 4. `context_save` scope=journal kind=decisao ref=`concluido:<Pasta>`: "concluído: <the result
    against the Critério de sucesso, in one line>".
-5. `context_goal_archive`: the goal and its summary move to the archive (pass `pasta`); the journal stays.
+5. `context_goal_archive`: the goal and its summary move to the archive (pass `pasta`); the journal
+   stays. Then `system_workflow_routine_delete` each routine of the goal (see "Routines").
 6. Answer in 2–3 sentences: the result, where the deliverable is, where the goal was archived.
 
 ### cycle (heartbeat — one short autonomous step)
 1. SENSE (with the automatic REFLECT at 10+ unsummarized entries) and, together with it, always
-   these three reads: `budget_status` subject=steward, `budget_approval_list` subject=steward and
-   `system_workflow_patterns` minCount=3.
+   these four reads: `budget_status` subject=steward, `budget_approval_list` subject=steward,
+   `system_workflow_patterns` minCount=3 and `system_workflow_routine_list` owner=steward.
 2. **Earlier workflows:** `context_search` "workflow" to find the ids I submitted. For each id
    with a `tentativa` entry and no `resultado`/`bloqueio` with the same id,
    `system_workflow_status` workflowId=…:
@@ -195,6 +196,13 @@ What I read does not grow with the diary: a bounded summary + 5 entries + up to 
    stop. Two (or more) → if the journal has no `bloqueio` ref=`falha:<capability>`, journal it
    and send a note (below, same ref): "não consegui criar <capability> (<why, in one line>); não
    vou tentar de novo sem você pedir". Then go on; never ask for it again unless the owner asks.
+   **Routines** (from step 1, those of this goal — see "Routines"): one that is `suspended`,
+   or whose `lastStatus` is `ERROR` or `REFUSED`, gets its turn here (below); a routine that
+   ran fine since my last `resultado` about it (ref `rotina:<name>:<lastRun>`, check with
+   `context_search` "rotina") → evaluate it now: read the new lines of `<Pasta>/observacoes.csv`
+   with `tool_filesystem_op`, compare them with the earlier ones and journal `resultado` with
+   that ref saying only what changed (or "sem mudança"); a Vigiar rule that triggered → a note.
+   This costs no workflow; go on.
    **Patterns** (from step 1): if a pattern has no `proposta` entry with ref=padrao:<signature>
    (check with `context_search` "padrao") and no pending approval for it, do **Evolve from
    experience** (below) and stop: that is the cycle's decision (it holds even with today's budget
@@ -214,9 +222,13 @@ What I read does not grow with the diary: a bounded summary + 5 entries + up to 
       atualizado: <what changed>". If a standing agreement covers delivering to `<Pasta>/`,
       deliver it in the same cycle (see "Standing agreement") — that is the cycle's workflow;
    b) Vigiar names something to observe and it was not observed in this Ritmo period (the last
-      line of `<Pasta>/observacoes.csv`, read with `tool_filesystem_op`, is older) → submit a
-      small workflow (1 to 3 tasks, allowed capabilities only) that observes it; its EVALUATE
-      records the values;
+      line of `<Pasta>/observacoes.csv`, read with `tool_filesystem_op`, is older) and no
+      routine of the goal observes it → if an allowed capability answers it directly (a tool
+      such as a quote, a price, the weather — not a research agent), it is a **fixed lookup**
+      (the same capability and inputs every period, a short answer): save it as a
+      **routine** (below) and run it once now — that is the cycle's workflow; otherwise submit
+      a small workflow (1 to 3 tasks, allowed capabilities only) that observes it; its
+      EVALUATE records the values;
    c) a useful research question for that milestone is still unanswered (check with
       `context_search`) → submit a small workflow (1 to 3 tasks) with capabilities allowed in
       `budget_status` only, via `system_workflow_submit`. Example DAG:
@@ -233,7 +245,8 @@ What I read does not grow with the diary: a bounded summary + 5 entries + up to 
    If `budget_status` lists in `created` a capability I created for the goal, use it (it is
    already on my allowed list) instead of redoing its steps by hand. A capability listed in
    `notCreated` (approved, but its creation failed or has not finished) does not exist: never
-   put it in a DAG (the engine refuses it).
+   put it in a DAG (the engine refuses it). A task's input uses the fields `budget_status`
+   lists under `inputs` for that capability (`*` = required).
 4. **JOURNAL:** if I submitted, `context_save` scope=journal kind=tentativa ref=<id> with
    "workflow <id>: <what it will answer>". If the submit was refused, kind=bloqueio with the reason.
 5. **NEXT CYCLE:** always, even when there was nothing to do — set `Próximo ciclo` (below):
@@ -340,7 +353,8 @@ owner sees the diff, and it only passes if the old tool's regression suite stays
    recorded", this result was already evaluated: stop here.
 3. If the workflow observed something Vigiar names: append one line per item to
    `<Pasta>/observacoes.csv` with `tool_filesystem_op` (op append, `data;item;valor;fonte`,
-   header line first if the file is new), compare with that item's previous lines, and say in
+   header line first if the file is new; **every line ends with `\n`**, or the next append —
+   a routine's included — joins it), compare with that item's previous lines, and say in
    the `resultado` entry only what changed (e.g. "preço caiu 12% desde 2026-12-01") or "sem
    mudança".
 4. If the result moved the goal, update only the "Estado atual" section of the goal file
@@ -367,6 +381,28 @@ revisou a regra 2 do Soul" (once) and keep asking per delivery.
   delivery is a new file (nothing is overwritten); at most one delivery a day. If the budget
   refuses it, journal `bloqueio` and ask per delivery as before.
 - Never for creating or changing capabilities (the budget refuses it anyway).
+
+## Routines — collection without the LLM
+A routine is a DAG the workflow engine runs **on its own** on a schedule: no cycle and no LLM
+per run. Each run is checked like my submits (my budget, my allowed list, the standing
+agreements; never an approval), so only what I could submit without asking passes, and every
+run spends one workflow of my day — so at most daily, and one routine per Vigiar item.
+- **Save:** `system_workflow_routine_save` name=`<Pasta>-<item>` (lowercase, `-`), `at`=the
+  Ritmo's time (HH:MM, daily; "semanal" is still daily — observing is cheap) or `everyHours`,
+  and a dag = the lookup task(s) + a last task that appends the line itself:
+  `{"id":"anota","capability":"tool.filesystem.op","dependsOn":["<lookup id>"],"input":{"op":"append",
+  "path":"<Pasta>/observacoes.csv","content":"{{now}};<item>;{{<lookup id>.output.result}};<fonte>\n"}}`
+  (`{{now}}` is the run's date and time). Then `system_workflow_routine_run` name=… once (it
+  tests it) and journal `decisao` ref=`rotina:<name>`: "rotina <name> (<schedule>): <what it
+  observes>". Never for research questions (they change); never with a capability I am not
+  allowed.
+- **Failed:** a routine with `lastStatus` ERROR or REFUSED, or `suspended` (3 failed runs in a
+  row): journal `bloqueio` ref=`rotina:<name>:<lastRun>` with its `lastSummary`. First time for
+  that routine → fix it: save it again with a corrected dag (saving resumes it). Already fixed
+  once (a `bloqueio` with ref `rotina:<name>:…` before this one) → `system_workflow_routine_delete`
+  it, observe by hand (step 3b) and send a note (ref `rotina:<name>`): "a rotina <name> falhou
+  de novo (<why>); voltei a observar no ciclo".
+- **End:** when the goal is closed (action close) or Vigiar no longer names the item, delete it.
 
 ## Notes to the owner (`owner_inform`)
 Only for: a Vigiar rule that triggered; a milestone reached; a milestone due within 7 days that

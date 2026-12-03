@@ -5,8 +5,20 @@
 > governança antes de autonomia. Este plano só **estende** o que existe; nada é removido. O que
 > muda de sentido está listado no §5 (mudanças de contrato).
 
-**Estado:** Fases 8 a 14 e as rotas do assistant com a medição de roteamento (§6.1–6.2)
-implementadas (dez/2026). Próxima: Fase 15 (só se a medição justificar).
+**Estado:** Fases 8 a 15 e as rotas do assistant com a medição de roteamento (§6.1–6.2)
+implementadas (dez/2026). O plano termina aqui.
+
+Fase 15, verificada com LLM real num Kiwi isolado: com Vigiar "cotação diária do BTC", o ciclo
+salvou a rotina `bitcoin-usd-btc-usd` (diária às 08:00: `tool.crypto.quote` → append em
+`observacoes.csv` com `{{now}}`) e a testou; o agendador a rodou sozinho depois de um reinício
+(a execução das 08:00 simulada no banco); o ciclo seguinte só avaliou a linha nova ("queda de
+US$ 18,96") e não submeteu nada; "quais rotinas estão rodando?" e "pare a rotina …" funcionaram
+pelo assistant; "pode encerrar" apagou a rotina do objetivo. A verificação revelou e corrigiu: o
+steward não sabia os campos de entrada das capacidades que não são suas ferramentas (usava
+`agent.research` para uma cotação) — `budget.status` agora traz `inputs`; uma linha anotada sem
+`\n` grudava na da rotina — a persona exige `\n` em toda linha. Testes: `WorkflowTests` (rotina
+no horário como o dono, silenciosa, uma vez por dia; validação e dono; recusas suspendem; nunca
+duas ao mesmo tempo, sobrevive a reinício, não é padrão; `{{now}}`) e `BudgetTests` (`inputs`).
 
 Fase 14, verificada com LLM real num Kiwi isolado (heartbeat de 60 s): um `mind/Goal.md` do
 formato antigo migrou sozinho para `mind/goals/blog-java.md`; "mais um objetivo: …Lisboa…" criou
@@ -423,7 +435,13 @@ sequência da Fase 13 já cobre a maioria dos usos.
 - O orçamento continua por sujeito (`steward`), dividido entre os objetivos pela ordem de
   atraso; combinados já são por objetivo (pinos com o slug).
 
-### Fase 15 — Rotina sem LLM (opcional, guiada por medição)
+### Fase 15 — Rotina sem LLM (feita)
+
+Feita no próprio motor de workflows (KISS: ele já guarda e executa DAGs), com
+`system.workflow.routine.save/list/run/delete`, um agendador interno (diário `at` HH:MM ou
+`everyHours`) e o gatilho mais simples: uma **consulta fixa** do Vigiar vira rotina já na primeira
+observação, sem esperar o `system.workflow.patterns`. Sem aprovação nova: cada execução passa pelo
+orçamento e pela lista do steward (ou pelo combinado), como um submit dele.
 
 Só se o custo medido nas Fases 10–13 justificar. A coleta repetida de um objetivo (o mesmo DAG
 todo dia) vira uma **rotina**: workflows com nome (`system.workflow.save/run`) e um agendador,

@@ -17,6 +17,9 @@ import java.util.*;
  * The engine writes a task row before publishing its invoke, so a restart always knows which
  * tasks were in flight.
  *
+ * Routines (Fase 15): one row per named DAG that the engine runs on a schedule, with the
+ * outcome of its last run.
+ *
  * All methods are synchronized on the store: one JDBC connection, short statements.
  */
 final class WorkflowStore implements AutoCloseable {
@@ -27,6 +30,11 @@ final class WorkflowStore implements AutoCloseable {
     /** A persisted workflow row with its tasks (in DAG order). */
     record WorkflowRow(String workflowId, String correlationId, String sessionId, String originAgent,
                        String status, String dagJson, Map<String, TaskRow> tasks) {}
+
+    /** A routine: a named DAG run as its owner, daily at {@code at} (HH:MM) or every {@code everyHours}. */
+    record Routine(String name, String owner, String dagJson, String at, int everyHours, String createdAt,
+                   String lastRun, String lastStatus, String lastWorkflow, String lastSummary,
+                   int failures, boolean suspended) {}
 
     private static final String SCHEMA = """
             CREATE TABLE IF NOT EXISTS workflows (
@@ -50,6 +58,20 @@ final class WorkflowStore implements AutoCloseable {
                 PRIMARY KEY (workflow_id, task_id)
             );
             CREATE INDEX IF NOT EXISTS idx_workflows_status ON workflows(status);
+            CREATE TABLE IF NOT EXISTS routines (
+                name          TEXT PRIMARY KEY,
+                owner         TEXT NOT NULL,
+                dag_json      TEXT NOT NULL,
+                at            TEXT,
+                every_hours   INTEGER NOT NULL DEFAULT 0,
+                created_at    TEXT NOT NULL,
+                last_run      TEXT,
+                last_status   TEXT,
+                last_workflow TEXT,
+                last_summary  TEXT,
+                failures      INTEGER NOT NULL DEFAULT 0,
+                suspended     INTEGER NOT NULL DEFAULT 0
+            );
             """;
 
     private final Connection conn;
@@ -171,6 +193,80 @@ final class WorkflowStore implements AutoCloseable {
             st.setLong(1, System.currentTimeMillis() - maxAgeMs);
             return st.executeUpdate();
         }
+    }
+
+    // ── Routines ──────────────────────────────────────────────────────────────
+
+    /** Creates or replaces a routine; a replaced one keeps its last run (the schedule goes on) and starts unsuspended. */
+    synchronized void saveRoutine(String name, String owner, String dagJson, String at, int everyHours, String now)
+            throws SQLException {
+        try (var st = conn.prepareStatement("""
+                INSERT INTO routines (name, owner, dag_json, at, every_hours, created_at) VALUES (?,?,?,?,?,?)
+                ON CONFLICT(name) DO UPDATE SET dag_json=excluded.dag_json, at=excluded.at,
+                    every_hours=excluded.every_hours, failures=0, suspended=0""")) {
+            st.setString(1, name); st.setString(2, owner); st.setString(3, dagJson);
+            st.setString(4, at); st.setInt(5, everyHours); st.setString(6, now);
+            st.executeUpdate();
+        }
+    }
+
+    synchronized boolean deleteRoutine(String name) throws SQLException {
+        try (var st = conn.prepareStatement("DELETE FROM routines WHERE name=?")) {
+            st.setString(1, name);
+            return st.executeUpdate() > 0;
+        }
+    }
+
+    /** A run started (status RUNNING, with its workflow) or was refused before starting. */
+    synchronized void routineStarted(String name, String when, String status, String workflowId, String summary)
+            throws SQLException {
+        try (var st = conn.prepareStatement(
+                "UPDATE routines SET last_run=?, last_status=?, last_workflow=?, last_summary=? WHERE name=?")) {
+            st.setString(1, when); st.setString(2, status); st.setString(3, workflowId);
+            st.setString(4, summary); st.setString(5, name);
+            st.executeUpdate();
+        }
+    }
+
+    /**
+     * A run ended: a success clears the failure count, anything else adds one, and
+     * {@code maxFailures} failures in a row suspend the routine (saving it again resumes it).
+     */
+    synchronized void routineEnded(String name, String status, String summary, boolean ok, int maxFailures)
+            throws SQLException {
+        try (var st = conn.prepareStatement("""
+                UPDATE routines SET last_status=?, last_summary=?,
+                    failures=CASE WHEN ? THEN 0 ELSE failures+1 END WHERE name=?""");
+             var sus = conn.prepareStatement("UPDATE routines SET suspended=1 WHERE name=? AND failures>=?")) {
+            st.setString(1, status); st.setString(2, summary); st.setBoolean(3, ok); st.setString(4, name);
+            st.executeUpdate();
+            sus.setString(1, name); sus.setInt(2, maxFailures);
+            sus.executeUpdate();
+        }
+    }
+
+    synchronized Optional<Routine> routine(String name) throws SQLException {
+        return routines("WHERE name=?", name).stream().findFirst();
+    }
+
+    /** Every routine, by name. */
+    synchronized List<Routine> routines() throws SQLException {
+        return routines("", null);
+    }
+
+    private List<Routine> routines(String where, String arg) throws SQLException {
+        var out = new ArrayList<Routine>();
+        try (var st = conn.prepareStatement("SELECT name, owner, dag_json, at, every_hours, created_at, last_run,"
+                + " last_status, last_workflow, last_summary, failures, suspended FROM routines " + where + " ORDER BY name")) {
+            if (arg != null) st.setString(1, arg);
+            try (ResultSet rs = st.executeQuery()) {
+                while (rs.next())
+                    out.add(new Routine(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
+                            rs.getInt(5), rs.getString(6), rs.getString(7), rs.getString(8), rs.getString(9),
+                            rs.getString(10), rs.getInt(11), rs.getInt(12) != 0));
+            }
+        }
+        return out;
     }
 
     // ── Reads ─────────────────────────────────────────────────────────────────

@@ -220,6 +220,8 @@ never changes) and lives in `mind/goals/<folder>.md`.
 | "Mais um objetivo: …" / "Além disso, quero …" | Creates another goal, with its own Pasta, leaving the current ones alone |
 | "Como vão meus objetivos?" | One line per goal (Pasta, status, next milestone) |
 | "Pause a viagem" / "Como vai o blog?" | The request applies to that goal only; if it is unclear which, the assistant asks |
+| "Quais rotinas estão rodando?" | The routines (fixed lookups that run on their own, no LLM): name, schedule, last run |
+| "Pare a rotina X" | Deletes the routine |
 | "Pode encerrar" / "Encerre o objetivo" | Concludes it: final deliverable, final reflection, goal archived |
 
 While the goal is active, the steward works at the goal's **Ritmo** ("diário às 08:00",
@@ -238,10 +240,18 @@ conversation:
 
 > 📌 steward: o preço do modelo X caiu para R$ 6.390 (loja Y). Peça o entregável se quiser decidir.
 
+**Routines.** When what to watch is a **fixed lookup** (the same tool and the same inputs every
+period: a quote, a price, the weather), the steward turns it into a **routine**: the workflow
+engine runs it on its own on schedule (daily at HH:MM or every N hours), **with no LLM**, and
+appends the line to `<folder>/observacoes.csv`. The cycle then only **evaluates** what the
+routine collected. Each run goes through the steward's own budget and capability list (never
+an approval). Three failures in a row suspend a routine, and the steward fixes it or gives up
+and tells you. Closing the goal deletes its routines.
+
 **Closing.** When every milestone is done and the criterion met, or the Prazo has passed, the
 steward asks "posso encerrar?" in a note; it never closes on its own. Say **"pode encerrar"**:
 the goal becomes `concluido` (no more cycles), the steward writes the final deliverable and the
-final reflection, and the goal's file and its summary move to `mind/arquivo/<date>-<folder>/` (`Goal.md`,
+final reflection, its routines are deleted, and the goal's file and its summary move to `mind/arquivo/<date>-<folder>/` (`Goal.md`,
 `Summary.md`); the other goals carry on. The
 goal's agreements and pending requests are cancelled. The **journal is not archived**: the next
 goal starts by searching it for the earlier goals' learnings ("compare prices in 3 shops") and

@@ -2,13 +2,13 @@
   "id": "workflow",
   "type": "system",
   "version": "1.0.0",
-  "description": "Executes multi-task DAGs (parallel layers, data binding, failure policies). Merges the MK7 workflow-gateway (submit surface) and workflow-engine (DAG executor) into a single plugin.",
+  "description": "Executes multi-task DAGs (parallel layers, data binding, failure policies). Merges the MK7 workflow-gateway (submit surface) and workflow-engine (DAG executor) into a single plugin. Also keeps routines: named DAGs it runs on a schedule, with no LLM per run.",
   "lifecycle": { "mode": "persistent" },
 
   "capabilities": [
     {
       "name": "system.workflow.submit",
-      "description": "Submit a parallel DAG workflow for background execution. The DAG must contain a 'tasks' array; each task has id, capability, optional input (with {{taskId.output.field}} bindings), dependsOn, onFailure and onDependencyFailure; optional 'resources' lists files it writes (a DAG writing a file another running DAG writes waits for it). The submitter's budget is checked first; a DAG approved by the owner is submitted unchanged with its approvalId. Returns confirmation with the workflowId; the final result is delivered when the DAG completes.",
+      "description": "Submit a parallel DAG workflow for background execution. The DAG must contain a 'tasks' array; each task has id, capability, optional input (with {{taskId.output.field}} bindings, and {{now}} for the dispatch time, e.g. to date a line a routine appends), dependsOn, onFailure and onDependencyFailure; optional 'resources' lists files it writes (a DAG writing a file another running DAG writes waits for it). The submitter's budget is checked first; a DAG approved by the owner is submitted unchanged with its approvalId. Returns confirmation with the workflowId; the final result is delivered when the DAG completes.",
       "version": "1.0.0",
       "triggerEvent": "capability.system.workflow.submit",
       "replyEvent": "capability.result",
@@ -81,6 +81,140 @@
       "exclusive": false,
       "bidWeight": 1.0,
       "tags": ["workflow", "orchestration"]
+    },
+    {
+      "name": "system.workflow.routine.save",
+      "description": "Save a routine: a named DAG the workflow engine runs on its own on a schedule — daily 'at' HH:MM or 'everyHours' — with no LLM per run. Each run is a normal workflow submitted as you (your budget, allow-list and standing agreements; never an approval id), so only a DAG you could submit without asking passes. Saving the same name again replaces it (only its owner may). Use it for a collection repeated the same way every period; read what it collected (the files it writes) instead of redoing it.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.system.workflow.routine.save",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "required": [
+          "name",
+          "dag"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Lowercase letters, digits and '-', e.g. '<pasta>-precos'"
+          },
+          "dag": {
+            "type": "object",
+            "description": "DAG JSON object with a 'tasks' array, as for system.workflow.submit"
+          },
+          "at": {
+            "type": "string",
+            "description": "Daily time HH:MM (local); or use everyHours"
+          },
+          "everyHours": {
+            "type": "integer",
+            "description": "Run every N hours (1-168); the first run is at once"
+          }
+        }
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        }
+      },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": [
+        "workflow",
+        "routine"
+      ]
+    },
+    {
+      "name": "system.workflow.routine.list",
+      "description": "List routines with their schedule, next run, last run (status, workflow id, summary), failures in a row and whether they are suspended (3 failed runs in a row suspend one; saving it again resumes it).",
+      "version": "1.0.0",
+      "triggerEvent": "capability.system.workflow.routine.list",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "properties": {
+          "owner": {
+            "type": "string",
+            "description": "Only the routines of this plugin id (omit for all)"
+          }
+        }
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        }
+      },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": [
+        "workflow",
+        "routine"
+      ]
+    },
+    {
+      "name": "system.workflow.routine.run",
+      "description": "Run a routine now, once (its owner or a manager), e.g. to test it right after saving. Its schedule goes on from this run.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.system.workflow.routine.run",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Routine name"
+          }
+        }
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        }
+      },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": [
+        "workflow",
+        "routine"
+      ]
+    },
+    {
+      "name": "system.workflow.routine.delete",
+      "description": "Delete a routine (its owner or a manager, e.g. the assistant on the owner's request); a run in progress finishes.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.system.workflow.routine.delete",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Routine name"
+          }
+        }
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        }
+      },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": [
+        "workflow",
+        "routine"
+      ]
     }
   ],
 
@@ -89,6 +223,10 @@
     "capability.system.workflow.status",
     "capability.system.workflow.cancel",
     "capability.system.workflow.patterns",
+    "capability.system.workflow.routine.save",
+    "capability.system.workflow.routine.list",
+    "capability.system.workflow.routine.run",
+    "capability.system.workflow.routine.delete",
     "workflow.cancel",
     "capability.bid.request"
   ],
@@ -125,7 +263,9 @@
         "skipped":       { "type": "array",  "items": { "type": "string" } },
         "failedTasks":   { "type": "array",  "items": { "type": "string" } },
         "errors":        { "type": "object", "description": "taskId → failure reason" },
-        "reason":        { "type": "string", "description": "Rejected DAG only (e.g. cycle detected)" }
+        "reason":        { "type": "string", "description": "Rejected DAG only (e.g. cycle detected)" },
+        "routine":       { "type": "string", "description": "A routine's run: its name (originAgent is then empty, so no agent is woken)" },
+        "owner":         { "type": "string", "description": "A routine's run: the routine's owner" }
       }
     },
     "workflow.dag.cancelled": {
@@ -136,6 +276,8 @@
       }
     }
   },
+
+  "routines": { "tickSeconds": 60, "maxFailures": 3, "managers": ["assistant"] },
 
   "launch": {
     "name":         "Workflow",
