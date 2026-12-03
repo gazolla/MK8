@@ -130,7 +130,7 @@ Sem dependências.
 - **`isAlive(path)`**: distingue um kernel que aceita conexões de um arquivo de socket velho.
 - **`claim(path)`**: recusa um kernel vivo e remove um arquivo velho. Todo iniciador o chama antes de lançar um kernel.
 - **`awaitAlive(path, timeout)`**: espera até um kernel aceitar conexões.
-- **`pidFile(path)`**: `<socket>.pid`, onde um launcher grava o seu próprio pid para que uma ferramenta de parada encerre exatamente o sistema daquele socket (o `Boot` e o `dev/Stop.java` do Kiwi); as linhas de comando de outros processos não podem ser lidas no Windows.
+- **`pidFile(path)`**: `<socket>.pid`, onde um launcher grava o seu próprio pid para que uma ferramenta de parada encerre exatamente o sistema daquele socket (o `Boot` e o `dev/Stop.java` do Kiwi); sem ele (ou com o Boot já morto), o `Stop` procura os pontos de entrada do Kiwi nas linhas de comando, que no Windows lê pelo WMI porque o JDK não consegue.
 
 #### `ProcessTree`
 Para um processo **com os seus descendentes**: `destroy()` educado na árvore inteira, um período

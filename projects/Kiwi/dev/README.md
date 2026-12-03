@@ -10,7 +10,7 @@ from `projects/Kiwi/` or from this folder, and act on the system of the current 
 |---|---|
 | `Dev.java` | Boots Kiwi headless when no kernel is up (and tears it down when it exits), or connects to the running one; sends prompts and invokes capabilities |
 | `Health.java` | Environment variables, kernel socket, live capabilities (`system.capability.list`), workspace contents |
-| `Stop.java` | Stops the system on this socket — Boot's recorded pid with its whole process tree — and removes the socket |
+| `Stop.java` | Stops the system on this socket — Boot's recorded pid with its whole process tree; if Boot is gone, every process running a Kiwi entry point (on Windows found through WMI) — and removes the socket |
 | `InspectSchemas.java` | Static report of every `plugin.json`: the capability table and the publish/subscribe matrix |
 | `DevClient.java` | The small kernel client the tools share (not an entry point) |
 

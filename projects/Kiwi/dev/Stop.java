@@ -13,9 +13,9 @@ import java.util.*;
  *
  * Primary path: Boot records its pid next to the socket (KernelSocket.pidFile); Stop ends that
  * process with its whole tree (kernel, plugins, on-demand children) — only that system, on any OS.
- * Fallback (no pid file, e.g. a boot from an older version): kill processes whose command line
- * names a Kiwi entry point, discovered from the plugin.json "launch" blocks — this needs readable
- * command lines, which Windows does not provide.
+ * Fallback (no pid file, or Boot already dead with its plugins still running): kill processes whose
+ * command line names a Kiwi entry point, discovered from the plugin.json "launch" blocks. Windows
+ * hides command lines from the JDK, so there they are read from WMI.
  *
  * Works from any directory (projects/Kiwi/ or projects/Kiwi/dev/).
  * Usage: jbang Stop.java
@@ -62,30 +62,49 @@ public class Stop {
     static long stopByCommandLine() {
         Path root = projectRoot();
         Set<String> patterns = discoverPatterns(root);
+        Map<Long, String> windows = windowsCommandLines();
+        long self = ProcessHandle.current().pid();
 
         return ProcessHandle.allProcesses()
-            .filter(p -> {
-                String cmd = p.info().commandLine().orElse("");
-                if (cmd.isEmpty()) {
-                    String c = p.info().command().orElse("");
-                    String[] procArgs = p.info().arguments().orElse(new String[0]);
-                    cmd = c + " " + String.join(" ", procArgs);
-                }
-                final String finalCmd = cmd;
-                return patterns.stream().anyMatch(finalCmd::contains);
-            })
-            .peek(p -> {
-                String cmd = p.info().commandLine().orElse("");
-                if (cmd.isEmpty()) {
-                    String c = p.info().command().orElse("");
-                    String[] procArgs = p.info().arguments().orElse(new String[0]);
-                    cmd = c + " " + String.join(" ", procArgs);
-                }
-                System.out.printf("[STOP] Killing pid=%-6d  %s%n",
-                    p.pid(), shortCmd(cmd, patterns));
-            })
-            .peek(ProcessHandle::destroyForcibly)
+            .filter(p -> p.pid() != self)
+            .map(p -> Map.entry(p, commandLine(p, windows)))
+            .filter(e -> patterns.stream().anyMatch(e.getValue()::contains))
+            .peek(e -> System.out.printf("[STOP] Killing pid=%-6d  %s%n", e.getKey().pid(), shortCmd(e.getValue(), patterns)))
+            .peek(e -> e.getKey().destroyForcibly())
             .count();
+    }
+
+    /** A process's command line: from the JDK where the OS gives it, else from WMI (Windows), else command + args. */
+    static String commandLine(ProcessHandle p, Map<Long, String> windows) {
+        String cmd = p.info().commandLine().orElse("");
+        if (!cmd.isEmpty()) return cmd;
+        cmd = windows.getOrDefault(p.pid(), "");
+        if (!cmd.isEmpty()) return cmd;
+        return p.info().command().orElse("") + " " + String.join(" ", p.info().arguments().orElse(new String[0]));
+    }
+
+    /**
+     * Windows hides other processes' command lines from the JDK, so an orphaned Kiwi (its Boot died,
+     * no pid file) would go unseen; WMI has them. Empty map elsewhere or if WMI cannot be read.
+     */
+    static Map<Long, String> windowsCommandLines() {
+        Map<Long, String> lines = new HashMap<>();
+        if (!System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")) return lines;
+        try {
+            Process ps = new ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-Command",
+                    "Get-CimInstance Win32_Process | ForEach-Object { [string]$_.ProcessId + [char]9 + $_.CommandLine }")
+                    .redirectErrorStream(true).start();
+            ps.getOutputStream().close();
+            for (String line : new String(ps.getInputStream().readAllBytes()).split("\\R")) {
+                int tab = line.indexOf('\t');
+                if (tab > 0) try { lines.put(Long.parseLong(line.substring(0, tab).strip()), line.substring(tab + 1)); }
+                             catch (NumberFormatException ignored) {}
+            }
+            ps.waitFor();
+        } catch (Exception e) {
+            System.out.println("[STOP] Could not read command lines from WMI: " + e.getMessage());
+        }
+        return lines;
     }
 
     /** Reads all plugin.json "launch.command" arrays and collects .java filenames. */
