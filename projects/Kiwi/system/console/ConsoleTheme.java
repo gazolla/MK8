@@ -142,10 +142,17 @@ final class ConsoleTheme {
     }
 
     String link(String label, String url) {
-        if (hyperlinks && url != null && !url.isBlank()) {
-            return "\u001b]8;;" + url + "\u0007" + accent(label) + "\u001b]8;;\u0007";
+        String safeLabel = sanitize(label, false);
+        String safeUrl = sanitize(url, false).trim();
+        boolean allowedScheme = safeUrl.regionMatches(true, 0, "https://", 0, 8)
+                || safeUrl.regionMatches(true, 0, "http://", 0, 7)
+                || safeUrl.regionMatches(true, 0, "file://", 0, 7);
+        if (hyperlinks && !safeUrl.isBlank() && allowedScheme) {
+            return "\u001b]8;;" + safeUrl + "\u0007" + accent(safeLabel) + "\u001b]8;;\u0007";
         }
-        return label.equals(url) ? accent(label) : accent(label) + muted(" (" + url + ")");
+        return safeLabel.equals(safeUrl) || safeUrl.isBlank()
+                ? accent(safeLabel)
+                : accent(safeLabel) + muted(" (" + safeUrl + ")");
     }
 
     String box(String title, List<String> lines, int termWidth) {
@@ -200,6 +207,10 @@ final class ConsoleTheme {
             sb.append('\n');
         }
         return sb.toString().stripTrailing();
+    }
+
+    static String sanitize(String s, boolean allowNewlines) {
+        return SafePath.stripControlChars(s, allowNewlines);
     }
 
     static String stripAnsi(String s) {

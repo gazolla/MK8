@@ -159,9 +159,11 @@ public class FileSystemTool {
     }
 
     static Path within(Path root, String rel) {
-        Path p = root.resolve(rel).normalize();
-        if (!p.startsWith(root)) throw new SecurityException("Path traversal blocked: " + rel);
-        return p;
+        try {
+            return SafePath.resolveWithin(root, rel);
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
     }
 
     /**
@@ -375,26 +377,33 @@ public class FileSystemTool {
      */
     static Path resolveReadable(String pathStr) {
         if (pathStr == null || pathStr.isBlank()) throw new IllegalArgumentException("Path is required");
-
-        if (pathStr.startsWith("workspace/") || pathStr.equals("workspace")) {
+        String normSlash = pathStr.replace('\\', '/');
+        if (normSlash.startsWith("workspace/") || normSlash.equals("workspace")) {
             return resolve(pathStr);
         }
 
-        Path p = Path.of(pathStr);
-        if (p.isAbsolute()) {
-            Path n = p.normalize();
-            if (n.startsWith(MK8_ROOT)) return requireNotPrivate(n, pathStr);
-            throw new SecurityException("Read blocked outside MK8 root: " + pathStr);
-        }
+        try {
+            Path mk8Real = SafePath.toRealOrNormalized(MK8_ROOT);
+            Path projReal = SafePath.toRealOrNormalized(PROJECT_ROOT);
 
-        for (Path base : new Path[]{ MK8_ROOT, PROJECT_ROOT }) {
-            Path r = base.resolve(pathStr).normalize();
-            if (r.startsWith(MK8_ROOT) && Files.exists(r)) return requireNotPrivate(r, pathStr);
+            Path p = Path.of(pathStr);
+            if (p.isAbsolute()) {
+                Path n = SafePath.toRealOrNormalized(p);
+                if (n.startsWith(mk8Real)) return requireNotPrivate(n, pathStr);
+                throw new SecurityException("Read blocked outside MK8 root: " + pathStr);
+            }
+
+            Path rMk8 = SafePath.resolveWithin(mk8Real, pathStr);
+            if (Files.exists(rMk8)) return requireNotPrivate(rMk8, pathStr);
+
+            Path rProj = SafePath.resolveWithin(projReal, pathStr);
+            if (rProj.startsWith(mk8Real) && Files.exists(rProj)) return requireNotPrivate(rProj, pathStr);
+
+            // Not found under either root — return canonicalized MK8-root resolution so opRead raises a clear error.
+            return requireNotPrivate(rMk8, pathStr);
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
         }
-        // Not found under either root — return an MK8-root resolution so opRead raises a clear error.
-        Path r = MK8_ROOT.resolve(pathStr).normalize();
-        if (!r.startsWith(MK8_ROOT)) throw new SecurityException("Path traversal blocked: " + pathStr);
-        return requireNotPrivate(r, pathStr);
     }
 
     /**
@@ -404,10 +413,17 @@ public class FileSystemTool {
      * the assistant and the steward show the owner a proposal's diff.
      */
     static Path requireNotPrivate(Path abs, String pathStr) {
-        Path rel = MK8_ROOT.relativize(abs);
+        Path base;
+        try {
+            base = SafePath.toRealOrNormalized(MK8_ROOT);
+        } catch (IOException e) {
+            base = MK8_ROOT;
+        }
+        Path rel = base.relativize(abs);
         for (int i = 0; i < rel.getNameCount(); i++) {
-            String s = rel.getName(i).toString();
-            boolean proposals = s.equals("data") && i + 1 < rel.getNameCount() && rel.getName(i + 1).toString().equals("proposals");
+            String s = rel.getName(i).toString().toLowerCase(Locale.ROOT);
+            boolean proposals = s.equals("data") && i + 1 < rel.getNameCount()
+                    && rel.getName(i + 1).toString().equalsIgnoreCase("proposals");
             if ((s.equals("data") && !proposals) || s.equals("mind") || s.equals("logs") || s.equals("scratch")
                     || s.equals(".git") || s.startsWith(".env"))
                 throw new SecurityException("Read blocked: " + pathStr + " is private runtime state ("
@@ -421,12 +437,14 @@ public class FileSystemTool {
         if (pathStr == null || pathStr.isBlank()) throw new IllegalArgumentException("Path is required");
         // Strip leading "workspace/" prefix — LLMs often include it, causing workspace/workspace nesting
         String rel = pathStr;
-        if (rel.startsWith("workspace/")) rel = rel.substring("workspace/".length());
-        else if (rel.equals("workspace"))  rel = "";
-        Path resolved = WORKSPACE.resolve(rel).normalize();
-        if (!resolved.startsWith(WORKSPACE))
-            throw new SecurityException("Path traversal blocked: " + pathStr);
-        return resolved;
+        String normSlash = rel.replace('\\', '/');
+        if (normSlash.startsWith("workspace/")) rel = normSlash.substring("workspace/".length());
+        else if (normSlash.equals("workspace"))  rel = "";
+        try {
+            return SafePath.resolveWithin(WORKSPACE, rel);
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
     }
 
     static void log(String msg, OutputStream out) {

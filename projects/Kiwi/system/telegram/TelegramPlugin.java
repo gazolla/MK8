@@ -8,6 +8,7 @@
 //SOURCES ../../../../kernel/interceptors/plugin/PluginConfig.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginBase.java
 //SOURCES ../../helpers/Channel.java
+//SOURCES ../../helpers/Workspace.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.pengrad.telegrambot.TelegramBot;
@@ -109,7 +110,8 @@ public class TelegramPlugin {
             PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, (json, out) -> { /* idle */ }, TelegramPlugin::connected);
             return;
         }
-        channel = new Channel(pluginId, "tg", System.getenv(Channel.allowListEnv(pluginId)), SURFACE, () -> globalOut);
+        channel = new Channel(pluginId, "tg", System.getenv(Channel.allowListEnv(pluginId)), SURFACE, () -> globalOut)
+                .restrictFilesTo(Workspace.ROOT);
 
         PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, TelegramPlugin::handle, TelegramPlugin::connected);
     }

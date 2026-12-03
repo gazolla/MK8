@@ -903,7 +903,7 @@ function renderCallChain() {
   el.innerHTML = state.callChain.map((n, i) => {
     const latest = i === state.callChain.length - 1 ? ' is-latest' : '';
     const shortLbl = n.label && n.label.length > 22 ? n.label.slice(0, 20) + '…' : n.label;
-    return `<button type="button" class="chain-step${latest}" onclick="setActiveFilter('${esc(n.id)}')">
+    return `<button type="button" class="chain-step${latest}" data-filter-id="${esc(n.id)}">
       <span>${esc(n.id)}</span>
       ${shortLbl ? `<span class="mono" style="color:var(--text-muted);font-weight:400">${esc(shortLbl)}</span>` : ''}
     </button>${i < state.callChain.length - 1 ? '<span class="chain-sep" aria-hidden="true">-&gt;</span>' : ''}`;
@@ -973,11 +973,11 @@ function renderAgentsAndTools() {
           <div class="agent-card-top">
             <div class="agent-name-wrap">
               <span class="status-beacon ${beaconCls}" aria-hidden="true"></span>
-              <button type="button" class="link-btn agent-name" style="color:var(--text);text-decoration:none" onclick="setActiveFilter('${esc(a.id)}')">${esc(a.id)}</button>
+              <button type="button" class="link-btn agent-name" style="color:var(--text);text-decoration:none" data-filter-id="${esc(a.id)}">${esc(a.id)}</button>
             </div>
             <div style="display:flex;align-items:center;gap:6px">
               <span class="badge ${isBusy ? 'b-agent' : 'b-sys'}">${esc(st)}</span>
-              <button type="button" class="btn-subtle" style="height:22px;padding:0 7px;font-size:10.5px" onclick="goTrace('${esc(a.id)}')">Trace</button>
+              <button type="button" class="btn-subtle" style="height:22px;padding:0 7px;font-size:10.5px" data-trace-id="${esc(a.id)}">Trace</button>
             </div>
           </div>
           <div class="agent-meta">
@@ -994,7 +994,7 @@ function renderAgentsAndTools() {
     toolsStrip.innerHTML = others.map(p => {
       const hot = p.lastTs && now - p.lastTs < 15000;
       const evs = p.eventCount || 0;
-      return `<button type="button" class="plugin-chip${hot ? ' is-hot' : ''}" onclick="setActiveFilter('${esc(p.id)}')" title="${esc(p.lastEvent || p.status || '')}">
+      return `<button type="button" class="plugin-chip${hot ? ' is-hot' : ''}" data-filter-id="${esc(p.id)}" title="${esc(p.lastEvent || p.status || '')}">
         <span class="status-beacon ${hot ? 'ok' : ''}" aria-hidden="true"></span>
         <span>${esc(p.id)}</span>
         <span class="mono" style="color:var(--text-subtle)">${evs}</span>
@@ -1783,6 +1783,21 @@ function connect() {
     setTimeout(connect, 3000);
   };
 }
+// Delegated actions (replaces inline onclick handlers)
+document.addEventListener('click', ev => {
+  const filterBtn = ev.target.closest('[data-filter-id]');
+  if (filterBtn) {
+    const id = filterBtn.getAttribute('data-filter-id');
+    if (id) setActiveFilter(id);
+    return;
+  }
+  const traceBtn = ev.target.closest('[data-trace-id]');
+  if (traceBtn) {
+    const id = traceBtn.getAttribute('data-trace-id');
+    if (id) goTrace(id);
+  }
+});
+
 connect();
 </script>
 </body>

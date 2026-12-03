@@ -33,22 +33,65 @@ public class DashboardPlugin {
     // Port 8080 by default; MK8_DASHBOARD_PORT overrides it (e.g. when another app already uses 8080).
     private static final int    PORT     = Optional.ofNullable(System.getenv("MK8_DASHBOARD_PORT"))
                                                    .filter(s -> s.matches("\\d+")).map(Integer::parseInt).orElse(8080);
-    // Loopback by default — the dashboard has no auth and exposes logs, blackboard and traces.
-    // Set MK8_DASHBOARD_HOST=0.0.0.0 to deliberately expose it on the network.
+    // Loopback by default — set MK8_DASHBOARD_HOST=0.0.0.0 to expose on the network (auto-enables bearer/cookie token).
     private static final String HOST     = Optional.ofNullable(System.getenv("MK8_DASHBOARD_HOST"))
                                                    .filter(h -> !h.isBlank()).orElse("127.0.0.1");
+    private static final String CORS_ORIGIN = Optional.ofNullable(System.getenv("MK8_DASHBOARD_CORS"))
+                                                      .map(String::strip).orElse("");
+    private static final String AUTH_MODE   = Optional.ofNullable(System.getenv("MK8_DASHBOARD_AUTH"))
+                                                      .map(String::strip).orElse("");
+    private static final String AUTH_COOKIE = "mk8_dash";
     /** The project's logs/ — Boot and the kernel pass it (MK8_LOGS_DIR); the plugin's own dir is not it. */
-    private static final Path   LOGS_DIR = Optional.ofNullable(System.getenv("MK8_LOGS_DIR"))
+    private static final Path   DEFAULT_LOGS_DIR = Optional.ofNullable(System.getenv("MK8_LOGS_DIR"))
                                                    .filter(d -> !d.isBlank()).map(Path::of).orElse(Path.of("logs"));
     /** The kernel's LogInterceptor consumes every log.* event and writes it here: the Logs tab tails it. */
-    private static final Path   SYSTEM_LOG = LOGS_DIR.resolve("system.log");
+    private static final Path   SYSTEM_LOG = DEFAULT_LOGS_DIR.resolve("system.log");
     private static final java.util.regex.Pattern LOG_LINE =
             java.util.regex.Pattern.compile("^\\[([^\\]]+)\\] \\[(\\w+)\\] \\[([^\\]]+)\\] ?(.*)$");
     private static final long   START_TS = System.currentTimeMillis();
 
+    final Path    logsDir;
+    final String  bindHost;
+    final int     bindPort;
+    final String  corsOrigin;
+    final boolean authRequired;
+    final String  authToken;
+
+    public DashboardPlugin() {
+        this(DEFAULT_LOGS_DIR, HOST, PORT, CORS_ORIGIN, computeAuthRequired(HOST, AUTH_MODE));
+        loadResources();
+    }
+
+    DashboardPlugin(Path logsDir, String bindHost, int bindPort, String corsOrigin, boolean authRequired) {
+        this.logsDir = logsDir != null ? logsDir : DEFAULT_LOGS_DIR;
+        this.bindHost = (bindHost == null || bindHost.isBlank()) ? "127.0.0.1" : bindHost;
+        this.bindPort = bindPort;
+        this.corsOrigin = corsOrigin == null ? "" : corsOrigin.strip();
+        this.authRequired = authRequired;
+        this.authToken = authRequired ? randomToken() : null;
+    }
+
+    static boolean computeAuthRequired(String host, String mode) {
+        if ("required".equalsIgnoreCase(mode) || "true".equalsIgnoreCase(mode)) return true;
+        if ("none".equalsIgnoreCase(mode) || "off".equalsIgnoreCase(mode)) return false;
+        return !isLoopbackHost(host);
+    }
+
+    static boolean isLoopbackHost(String host) {
+        if (host == null) return false;
+        String h = host.strip().toLowerCase(Locale.ROOT);
+        return h.equals("127.0.0.1") || h.equals("localhost") || h.equals("::1") || h.equals("[::1]");
+    }
+
+    private static String randomToken() {
+        byte[] b = new byte[24];
+        new java.security.SecureRandom().nextBytes(b);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(b);
+    }
+
     // ── Asset Cache ───────────────────────────────────────────────────────────
-    private byte[] htmlBytes;
-    private byte[] cssBytes;
+    private byte[] htmlBytes = new byte[0];
+    private byte[] cssBytes  = new byte[0];
 
     // ── Metrics (Instance Fields) ─────────────────────────────────────────────
     private final AtomicLong totalEvents = new AtomicLong();
@@ -96,12 +139,8 @@ public class DashboardPlugin {
     private volatile OutputStream kernelOut = null;
 
     // ─────────────────────────────────────────────────────────────────────────
-    // Constructor & Resource Loader
+    // Resource Loader
     // ─────────────────────────────────────────────────────────────────────────
-
-    public DashboardPlugin() {
-        loadResources();
-    }
 
     private void loadResources() {
         try {
@@ -650,19 +689,137 @@ public class DashboardPlugin {
     // HTTP Server & Handlers
     // ─────────────────────────────────────────────────────────────────────────
 
-    private void startHttpServer() throws Exception {
-        HttpServer server = HttpServer.create(new InetSocketAddress(HOST, PORT), 32);
-        server.createContext("/",              this::serveIndex);
-        server.createContext("/events",        this::serveSSE);
-        server.createContext("/log-events",    this::serveLogSSE);
-        server.createContext("/api/state",     this::serveState);
-        server.createContext("/api/blackboard",this::serveBlackboard);
-        server.createContext("/api/logs",      this::serveLogs);
-        server.createContext("/api/trace",     this::serveTrace);
-        server.createContext("/api/export",    this::serveExport);
+    HttpServer startHttpServer() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress(bindHost, bindPort), 32);
+        int actualPort = server.getAddress().getPort();
+        server.createContext("/",              ex -> { if (allowRequest(ex, true, actualPort)) serveIndex(ex); });
+        server.createContext("/events",        ex -> { if (allowRequest(ex, false, actualPort)) serveSSE(ex); });
+        server.createContext("/log-events",    ex -> { if (allowRequest(ex, false, actualPort)) serveLogSSE(ex); });
+        server.createContext("/api/state",     ex -> { if (allowRequest(ex, false, actualPort)) serveState(ex); });
+        server.createContext("/api/blackboard",ex -> { if (allowRequest(ex, false, actualPort)) serveBlackboard(ex); });
+        server.createContext("/api/logs",      ex -> { if (allowRequest(ex, false, actualPort)) serveLogs(ex); });
+        server.createContext("/api/trace",     ex -> { if (allowRequest(ex, false, actualPort)) serveTrace(ex); });
+        server.createContext("/api/export",    ex -> { if (allowRequest(ex, false, actualPort)) serveExport(ex); });
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         server.start();
-        System.out.println("[DASHBOARD] HTTP ready → http://" + HOST + ":" + PORT);
+        System.out.println("[DASHBOARD] HTTP ready → http://" + bindHost + ":" + actualPort);
+        if (authRequired) {
+            System.out.println("[DASHBOARD] Auth required — open with token: http://"
+                    + (isLoopbackHost(bindHost) ? bindHost : "<host>") + ":" + actualPort + "/?token=" + authToken);
+        }
+        return server;
+    }
+
+    static boolean isValidHostHeader(String hostHeader, String bindHost, int actualPort) {
+        if (!isLoopbackHost(bindHost)) return hostHeader != null && !hostHeader.isBlank();
+        if (hostHeader == null || hostHeader.isBlank()) return false;
+        String h = hostHeader.strip().toLowerCase(Locale.ROOT);
+        if (h.startsWith("[")) {
+            int close = h.indexOf(']');
+            if (close < 0) return false;
+            String addr = h.substring(0, close + 1);
+            return isLoopbackHost(addr);
+        }
+        int colon = h.lastIndexOf(':');
+        String hostname = colon > 0 ? h.substring(0, colon) : h;
+        return isLoopbackHost(hostname);
+    }
+
+    private boolean isAllowedOrigin(String origin, String hostHeader) {
+        if (origin == null || origin.isBlank()) return true;
+        if (!corsOrigin.isBlank() && origin.equals(corsOrigin)) return true;
+        try {
+            java.net.URI u = java.net.URI.create(origin);
+            String oh = u.getHost();
+            if (oh == null) return false;
+            int op = u.getPort();
+            String authority = op > 0 ? oh + ":" + op : oh;
+            if (hostHeader != null && authority.equalsIgnoreCase(hostHeader.strip())) return true;
+            if (isLoopbackHost(bindHost) && isLoopbackHost(oh)) {
+                String expectedHost = hostHeader == null ? bindHost : hostHeader.strip();
+                int expectedColon = expectedHost.lastIndexOf(':');
+                int expectedPort = expectedColon > 0 ? Integer.parseInt(expectedHost.substring(expectedColon + 1)) : -1;
+                return op < 0 || expectedPort < 0 || op == expectedPort;
+            }
+            return false;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean allowRequest(HttpExchange ex, boolean isIndex, int actualPort) throws IOException {
+        applySecurityHeaders(ex);
+        String hostHeader = ex.getRequestHeaders().getFirst("Host");
+        if (!isValidHostHeader(hostHeader, bindHost, actualPort)) {
+            ex.sendResponseHeaders(403, -1);
+            ex.close();
+            return false;
+        }
+        String origin = ex.getRequestHeaders().getFirst("Origin");
+        if (!isAllowedOrigin(origin, hostHeader)) {
+            ex.sendResponseHeaders(403, -1);
+            ex.close();
+            return false;
+        }
+        if ("OPTIONS".equalsIgnoreCase(ex.getRequestMethod())) {
+            ex.sendResponseHeaders(204, -1);
+            ex.close();
+            return false;
+        }
+        if (authRequired) {
+            String token = extractAuthToken(ex);
+            if (token == null || !constantTimeEquals(authToken, token)) {
+                ex.sendResponseHeaders(401, -1);
+                ex.close();
+                return false;
+            }
+            String q = ex.getRequestURI().getRawQuery();
+            if (isIndex && q != null && q.contains("token=")) {
+                ex.getResponseHeaders().add("Set-Cookie",
+                        AUTH_COOKIE + "=" + authToken + "; HttpOnly; SameSite=Strict; Path=/");
+            }
+        }
+        return true;
+    }
+
+    private void applySecurityHeaders(HttpExchange ex) {
+        var h = ex.getResponseHeaders();
+        h.set("X-Content-Type-Options", "nosniff");
+        h.set("Vary", "Origin");
+        if (!corsOrigin.isBlank()) {
+            h.set("Access-Control-Allow-Origin", corsOrigin);
+            h.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
+        }
+    }
+
+    private static String extractAuthToken(HttpExchange ex) {
+        String auth = ex.getRequestHeaders().getFirst("Authorization");
+        if (auth != null && auth.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            return auth.substring(7).strip();
+        }
+        String cookie = ex.getRequestHeaders().getFirst("Cookie");
+        if (cookie != null) {
+            for (String part : cookie.split(";")) {
+                String p = part.strip();
+                if (p.startsWith(AUTH_COOKIE + "=")) return p.substring(AUTH_COOKIE.length() + 1).strip();
+            }
+        }
+        String q = ex.getRequestURI().getRawQuery();
+        if (q != null) {
+            for (String param : q.split("&")) {
+                if (param.startsWith("token=")) {
+                    return java.net.URLDecoder.decode(param.substring(6), StandardCharsets.UTF_8);
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean constantTimeEquals(String a, String b) {
+        if (a == null || b == null) return false;
+        return java.security.MessageDigest.isEqual(
+                a.getBytes(StandardCharsets.UTF_8),
+                b.getBytes(StandardCharsets.UTF_8));
     }
 
     private void serveIndex(HttpExchange ex) throws IOException {
@@ -683,7 +840,6 @@ public class DashboardPlugin {
     private void serveSSE(HttpExchange ex) throws IOException {
         ex.getResponseHeaders().set("Content-Type",  "text/event-stream");
         ex.getResponseHeaders().set("Cache-Control", "no-cache");
-        ex.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
         ex.sendResponseHeaders(200, 0);
         var pw = new PrintWriter(new OutputStreamWriter(ex.getResponseBody(), StandardCharsets.UTF_8));
         sseClients.add(pw);
@@ -704,7 +860,6 @@ public class DashboardPlugin {
     private void serveLogSSE(HttpExchange ex) throws IOException {
         ex.getResponseHeaders().set("Content-Type",  "text/event-stream");
         ex.getResponseHeaders().set("Cache-Control", "no-cache");
-        ex.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
         ex.sendResponseHeaders(200, 0);
         var pw = new PrintWriter(new OutputStreamWriter(ex.getResponseBody(), StandardCharsets.UTF_8));
         logSseClients.add(pw);
@@ -773,8 +928,8 @@ public class DashboardPlugin {
             // Return list of available log files
             try {
                 ArrayNode list = KernelEvent.MAPPER.createArrayNode();
-                if (Files.exists(LOGS_DIR)) {
-                    try (var stream = Files.list(LOGS_DIR)) {
+                if (Files.exists(logsDir)) {
+                    try (var stream = Files.list(logsDir)) {
                         stream.filter(p -> p.toString().endsWith(".log"))
                               .map(p -> p.getFileName().toString())
                               .sorted()
@@ -786,16 +941,29 @@ public class DashboardPlugin {
         }
     }
 
+    static Path resolveLogFileSafe(Path dir, String name) throws IOException {
+        SafePath.requireSafeId(name);
+        Path logPath = SafePath.resolveWithin(dir, name);
+        if (!Files.exists(logPath) && !name.endsWith(".log")) {
+            logPath = SafePath.resolveWithin(dir, name + ".log");
+        }
+        return logPath;
+    }
+
     private void serveLogFile(HttpExchange ex, String name) throws IOException {
         try {
-            Path logPath = LOGS_DIR.resolve(name);
-            if (!Files.exists(logPath)) logPath = LOGS_DIR.resolve(name + ".log");
-            if (!Files.exists(logPath)) { sendJson(ex, "[]"); return; }
+            Path logPath = resolveLogFileSafe(logsDir, name);
+            if (!Files.isRegularFile(logPath)) { sendJson(ex, "[]"); return; }
             List<String> lines = Files.readAllLines(logPath, StandardCharsets.UTF_8);
             int start = Math.max(0, lines.size() - 500);
             ArrayNode arr = KernelEvent.MAPPER.createArrayNode();
             for (int i = start; i < lines.size(); i++) arr.add(lines.get(i));
             sendJson(ex, KernelEvent.MAPPER.writeValueAsString(arr));
+        } catch (IllegalArgumentException | SecurityException e) {
+            byte[] body = formatErrorJson("invalid log name").getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().set("Content-Type", "application/json");
+            ex.sendResponseHeaders(400, body.length);
+            try (var out = ex.getResponseBody()) { out.write(body); }
         } catch (Exception e) { sendJson(ex, "[]"); }
     }
 
@@ -855,7 +1023,15 @@ public class DashboardPlugin {
 
             sendJson(ex, KernelEvent.MAPPER.writeValueAsString(data));
         } catch (Exception e) {
-            sendJson(ex, "{\"error\":\"" + e.getMessage() + "\"}");
+            sendJson(ex, formatErrorJson(e.getMessage()));
+        }
+    }
+
+    static String formatErrorJson(String message) {
+        try {
+            return KernelEvent.MAPPER.writeValueAsString(Map.of("error", message == null ? "error" : message));
+        } catch (Exception ex) {
+            return "{\"error\":\"internal error\"}";
         }
     }
 
@@ -983,7 +1159,6 @@ public class DashboardPlugin {
     private void sendJson(HttpExchange ex, String json) throws IOException {
         byte[] body = json.getBytes(StandardCharsets.UTF_8);
         ex.getResponseHeaders().set("Content-Type", "application/json");
-        ex.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
         ex.sendResponseHeaders(200, body.length);
         try (var out = ex.getResponseBody()) { out.write(body); }
     }

@@ -136,7 +136,7 @@ public class ConsolePlugin {
         }
     };
 
-    final Channel channel = new Channel(SOURCE_ID, OWNER, surface, () -> bus);
+    final Channel channel = new Channel(SOURCE_ID, OWNER, surface, () -> bus).restrictFilesTo(Workspace.ROOT);
 
     public static void main(String[] args) throws Exception {
         System.setProperty("mk8.logging.redirected", "true");
@@ -333,10 +333,32 @@ public class ConsolePlugin {
         }
     }
 
+    static boolean shouldPersistHistory(String line) {
+        if (line == null || line.isBlank()) return false;
+        String lower = line.strip().toLowerCase(Locale.ROOT);
+        if (lower.startsWith("/secret")) return false;
+        if (lower.startsWith("/invoke secret.") || lower.startsWith("/invoke secret_")
+                || lower.startsWith("/invoke \"secret.")) return false;
+        return true;
+    }
+
     void initHistoryAndReadlines() throws IOException {
         Path histPath = Workspace.PROJECT_ROOT.resolve("data").resolve("console-history.txt");
         Files.createDirectories(histPath.getParent());
-        FileHistory fh = new FileHistory(histPath.toFile(), HISTORY_MAX, true);
+        FileHistory fh = new FileHistory(histPath.toFile(), HISTORY_MAX, true) {
+            @Override
+            public void push(int[] entry) {
+                if (awaitingSecret.get() || entry == null) return;
+                String s = new String(entry, 0, entry.length);
+                if (!shouldPersistHistory(s)) return;
+                super.push(entry);
+            }
+        };
+        try {
+            if (Files.exists(histPath) && !System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")) {
+                Files.setPosixFilePermissions(histPath, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+            }
+        } catch (Exception ignored) {}
         this.fileHistory = fh;
 
         InMemoryHistory disabled = new InMemoryHistory(1);
@@ -905,11 +927,12 @@ public class ConsolePlugin {
 
     String renderNotice(String text) {
         if (text == null) return "";
-        if (text.startsWith("⚠️")) return theme.err(text);
-        if (text.startsWith("🔔")) return theme.warn(text);
-        if (text.startsWith("🔐")) return theme.warn(text);
-        if (text.startsWith("✅")) return theme.ok(text);
-        return theme.accent("• ") + text;
+        String clean = ConsoleTheme.sanitize(text, true);
+        if (clean.startsWith("⚠️")) return theme.err(clean);
+        if (clean.startsWith("🔔")) return theme.warn(clean);
+        if (clean.startsWith("🔐")) return theme.warn(clean);
+        if (clean.startsWith("✅")) return theme.ok(clean);
+        return theme.accent("• ") + clean;
     }
 
     synchronized void emitBlock(String msg) {

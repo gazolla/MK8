@@ -70,6 +70,42 @@ public final class Channel {
     final Map<String, String> conversationOf = new ConcurrentHashMap<>();   // session → conversation
     final Map<String, Set<Path>> pendingFiles = new ConcurrentHashMap<>();  // conversation → files
     final Map<String, String> awaitingSecret = new ConcurrentHashMap<>();   // conversation → key
+    volatile Path allowedFileRoot = null;
+
+    /** Restricts workspace.file.updated deliveries strictly inside {@code root}. */
+    public Channel restrictFilesTo(Path root) {
+        this.allowedFileRoot = root;
+        return this;
+    }
+
+    /** Validates and canonicalizes a file path received from workspace.file.updated. */
+    Path safeWorkspaceFile(String raw) {
+        if (raw == null || raw.isBlank() || raw.indexOf('\0') >= 0) return null;
+        try {
+            Path parsed = Path.of(raw);
+            for (Path seg : parsed) {
+                String s = seg.toString().toLowerCase(Locale.ROOT);
+                if ("..".equals(s) || "mind".equals(s) || "data".equals(s) || "logs".equals(s)
+                        || "scratch".equals(s) || ".git".equals(s) || s.startsWith(".env")) {
+                    return null;
+                }
+            }
+            if (Files.isSymbolicLink(parsed)) return null;
+            String fname = parsed.getFileName() != null ? parsed.getFileName().toString().toLowerCase(Locale.ROOT) : "";
+            if (fname.endsWith(".key") || fname.endsWith(".db") || fname.endsWith(".sqlite") || fname.endsWith(".pem")) {
+                return null;
+            }
+            Path root = allowedFileRoot;
+            if (root != null) {
+                String rel = raw.replace('\\', '/');
+                if (!parsed.isAbsolute() && rel.startsWith("workspace/")) rel = rel.substring("workspace/".length());
+                return SafePath.resolveWithin(root, rel);
+            }
+            return parsed.normalize();
+        } catch (Exception e) {
+            return null;
+        }
+    }
 
     /**
      * @param allowed the allow-list value (e.g. the TELEGRAM_ALLOWED_USERS env): comma-separated
@@ -206,8 +242,9 @@ public final class Channel {
             }
             case "workspace.file.updated" -> {
                 String path = p.path("path").asText(null);
-                if (path != null)
-                    pendingFiles.computeIfAbsent(c, k -> Collections.synchronizedSet(new LinkedHashSet<>())).add(Path.of(path));
+                Path safe = safeWorkspaceFile(path);
+                if (safe != null)
+                    pendingFiles.computeIfAbsent(c, k -> Collections.synchronizedSet(new LinkedHashSet<>())).add(safe);
             }
             default -> { return false; }
         }

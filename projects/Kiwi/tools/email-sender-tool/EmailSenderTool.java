@@ -53,7 +53,7 @@ public class EmailSenderTool {
             JsonNode cfg = config.raw().path("config");
 
             InternetAddress to = recipient(field(input, "to", "emaildestino"));
-            String subject = field(input, "subject", "titulo");
+            String subject = sanitizeHeader(field(input, "subject", "titulo"));
             String body = field(input, "body", "msg");
             String attachment = field(input, "attachment", "anexo");
             Path file = attachment.isBlank() ? null : attachmentPath(attachment);
@@ -65,14 +65,9 @@ public class EmailSenderTool {
                         ? "EMAIL_SMTP_USERNAME" : "EMAIL_SMTP_PASSWORD")
                         + " is not set: provide the sender address and its SMTP app password via the vault");
 
-            Properties props = new Properties();
-            props.put("mail.smtp.auth", "true");
-            props.put("mail.smtp.starttls.enable", "true");
-            props.put("mail.smtp.host", cfg.path("mail.smtp.host").asText("smtp.gmail.com"));
-            props.put("mail.smtp.port", cfg.path("mail.smtp.port").asText("587"));
-            props.put("mail.smtp.connectiontimeout", TIMEOUT_MS);
-            props.put("mail.smtp.timeout", TIMEOUT_MS);
-            props.put("mail.smtp.writetimeout", TIMEOUT_MS);
+            Properties props = smtpProperties(
+                    cfg.path("mail.smtp.host").asText("smtp.gmail.com"),
+                    cfg.path("mail.smtp.port").asText("587"));
 
             Session session = Session.getInstance(props, new Authenticator() {
                 @Override
@@ -95,7 +90,7 @@ public class EmailSenderTool {
                 multipart.addBodyPart(text);
                 MimeBodyPart part = new MimeBodyPart();
                 part.setDataHandler(new DataHandler(new FileDataSource(file.toFile())));
-                part.setFileName(file.getFileName().toString());
+                part.setFileName(sanitizeHeader(file.getFileName().toString()));
                 multipart.addBodyPart(part);
                 message.setContent(multipart);
             }
@@ -123,16 +118,30 @@ public class EmailSenderTool {
         return all[0];
     }
 
+    static Properties smtpProperties(String host, String port) {
+        Properties props = new Properties();
+        props.put("mail.smtp.auth", "true");
+        props.put("mail.smtp.starttls.enable", "true");
+        props.put("mail.smtp.starttls.required", "true");
+        props.put("mail.smtp.ssl.checkserveridentity", "true");
+        props.put("mail.smtp.host", host);
+        props.put("mail.smtp.port", port);
+        props.put("mail.smtp.connectiontimeout", TIMEOUT_MS);
+        props.put("mail.smtp.timeout", TIMEOUT_MS);
+        props.put("mail.smtp.writetimeout", TIMEOUT_MS);
+        return props;
+    }
+
+    static String sanitizeHeader(String value) {
+        return SafePath.stripControlChars(value, false);
+    }
+
     /** An existing regular file inside workspace/ ("workspace/" prefix optional). */
     static Path attachmentPath(String attachment) throws java.io.IOException {
         String rel = attachment.replace('\\', '/');
         if (rel.startsWith("workspace/")) rel = rel.substring("workspace/".length());
-        Path p = Workspace.ROOT.resolve(rel).normalize();
-        if (!p.startsWith(Workspace.ROOT))
-            throw new SecurityException("the attachment must be a file inside workspace/: " + attachment);
+        Path p = SafePath.resolveWithin(Workspace.ROOT, rel);
         if (!Files.isRegularFile(p)) throw new IllegalArgumentException("attachment not found in workspace/: " + attachment);
-        if (!p.toRealPath().startsWith(Workspace.ROOT.toRealPath()))          // a link out of the workspace
-            throw new SecurityException("the attachment must be a file inside workspace/: " + attachment);
         return p;
     }
 

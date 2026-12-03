@@ -1,6 +1,7 @@
 // Shared file — included via //SOURCES in all plugins and the kernel.
 // No JBang header (not an entry point).
 //SOURCES KernelSocket.java
+//SOURCES SafePath.java
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.DeserializationFeature;

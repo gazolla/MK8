@@ -31,11 +31,21 @@ public class SessionStore {
 
     private final String agentId;
     private final Path   dbPath;
-    private Connection   conn;
+    private java.sql.Connection conn;
 
     SessionStore(String agentId, Path projectRoot) {
+        this.agentId = SafePath.requireSafeId(agentId);
+        Path base = dir(projectRoot, System.getenv("MK8_SESSIONS_DIR"));
+        try {
+            this.dbPath = SafePath.resolveWithin(base, "sessions-" + this.agentId + ".db");
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    SessionStore(String agentId, Path exactDbPath, boolean directDb) {
         this.agentId = agentId;
-        this.dbPath  = dir(projectRoot, System.getenv("MK8_SESSIONS_DIR")).resolve("sessions-" + agentId + ".db");
+        this.dbPath  = exactDbPath;
     }
 
     /** Where the session DBs live: {@code <project>/data/}, or MK8_SESSIONS_DIR (e.g. a test instance). */
@@ -162,8 +172,9 @@ public class SessionStore {
 
     void clear() {
         if (conn == null) return;
-        try (Statement st = conn.createStatement()) {
-            int n = st.executeUpdate("DELETE FROM sessions WHERE agent_id = '" + agentId + "'");
+        try (PreparedStatement ps = conn.prepareStatement("DELETE FROM sessions WHERE agent_id = ?")) {
+            ps.setString(1, agentId);
+            int n = ps.executeUpdate();
             System.out.println("[SESSION-STORE] cleared " + n + " session(s) for agent=" + agentId);
         } catch (Exception e) {
             System.err.println("[SESSION-STORE] clear error: " + e.getMessage());

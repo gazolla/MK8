@@ -21,7 +21,8 @@ final class MarkdownAnsi {
 
     static String render(String md, ConsoleTheme theme, int termWidth) {
         if (md == null || md.isBlank()) return "";
-        String[] lines = md.replace("\r\n", "\n").split("\n", -1);
+        String cleanMd = ConsoleTheme.sanitize(md, true);
+        String[] lines = cleanMd.replace("\r\n", "\n").split("\n", -1);
         List<String> out = new ArrayList<>();
 
         boolean inCode = false;

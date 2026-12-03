@@ -2,6 +2,7 @@
 //SOURCES ../kernel/Jbang.java
 //SOURCES ../kernel/KernelSocket.java
 //SOURCES ../kernel/ProcessTree.java
+//SOURCES ../kernel/SafePath.java
 
 import java.io.*;
 import java.net.*;
@@ -28,6 +29,40 @@ class BootHelper {
     static final String ZIP_PREFIX = "MK8-main/";
     static final Path   CACHE_DIR  =
             Path.of(System.getProperty("user.home"), ".jbang", "mk8");
+    static final java.util.regex.Pattern ENV_KEY_PATTERN =
+            java.util.regex.Pattern.compile("^[A-Za-z_][A-Za-z0-9_]*$");
+    static final int  MAX_ZIP_ENTRIES = 5000;
+    static final long MAX_ZIP_BYTES   = 128L * 1024 * 1024;
+
+    static Map<String, String> parseDotEnv(Path envFile) throws IOException {
+        Map<String, String> parsed = new LinkedHashMap<>();
+        for (String raw : Files.readAllLines(envFile, java.nio.charset.StandardCharsets.UTF_8)) {
+            String line = raw.strip();
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            if (line.startsWith("export ")) line = line.substring(7).strip();
+            int eq = line.indexOf('=');
+            if (eq <= 0) continue;
+            String key = line.substring(0, eq).strip();
+            if (!ENV_KEY_PATTERN.matcher(key).matches()) {
+                System.err.println("[BOOT] WARNING: skipping invalid .env key '" + key + "' in " + envFile);
+                continue;
+            }
+            String val = line.substring(eq + 1).strip();
+            if (val.length() >= 2 && ((val.startsWith("\"") && val.endsWith("\""))
+                    || (val.startsWith("'") && val.endsWith("'")))) {
+                val = val.substring(1, val.length() - 1);
+            }
+            if (val.indexOf('\0') >= 0) continue;
+            parsed.put(key, val);
+        }
+        return parsed;
+    }
+
+    static Path safeCacheTarget(Path cacheDir, String name) throws IOException {
+        if (name == null || name.isBlank() || name.startsWith("/") || name.startsWith("\\"))
+            throw new SecurityException("Blocked absolute/blank zip entry: " + name);
+        return SafePath.resolveWithin(cacheDir, name);
+    }
 
     /**
      * Loads key=value pairs from {@code .env} files in the given directories (in order, so later
@@ -41,19 +76,9 @@ class BootHelper {
             Path envFile = dir.resolve(".env");
             if (!Files.isRegularFile(envFile)) continue;
             try {
-                for (String raw : Files.readAllLines(envFile, java.nio.charset.StandardCharsets.UTF_8)) {
-                    String line = raw.strip();
-                    if (line.isEmpty() || line.startsWith("#")) continue;
-                    if (line.startsWith("export ")) line = line.substring(7).strip();
-                    int eq = line.indexOf('=');
-                    if (eq <= 0) continue;
-                    String key = line.substring(0, eq).strip();
-                    String val = line.substring(eq + 1).strip();
-                    if (val.length() >= 2 && ((val.startsWith("\"") && val.endsWith("\""))
-                            || (val.startsWith("'") && val.endsWith("'")))) {
-                        val = val.substring(1, val.length() - 1);
-                    }
-                    if (key.isEmpty()) continue;
+                for (var entry : parseDotEnv(envFile).entrySet()) {
+                    String key = entry.getKey();
+                    String val = entry.getValue();
                     String os = System.getenv(key);
                     if (os == null) vars.put(key, val);
                     else if (!os.equals(val))       // silent shadowing hides a wrong key or token — say so, never the values
@@ -101,9 +126,27 @@ class BootHelper {
 
         Path tmp = Files.createTempFile("mk8-", ".zip");
         try {
-            // Download zip
-            try (InputStream in = URI.create(REPO_ZIP).toURL().openStream()) {
-                Files.copy(in, tmp, StandardCopyOption.REPLACE_EXISTING);
+            // Download zip (with optional SHA-256 verification and size cap)
+            try (InputStream in = URI.create(REPO_ZIP).toURL().openStream();
+                 OutputStream fos = Files.newOutputStream(tmp)) {
+                byte[] buf = new byte[8192];
+                long downloaded = 0;
+                int n;
+                while ((n = in.read(buf)) >= 0) {
+                    downloaded += n;
+                    if (downloaded > MAX_ZIP_BYTES) throw new IOException("Bootstrap zip exceeds byte limit");
+                    fos.write(buf, 0, n);
+                }
+            }
+            String expectedSha = System.getenv("MK8_BOOTSTRAP_SHA256");
+            if (expectedSha != null && !expectedSha.isBlank()) {
+                var md = java.security.MessageDigest.getInstance("SHA-256");
+                byte[] hash = md.digest(Files.readAllBytes(tmp));
+                StringBuilder hex = new StringBuilder();
+                for (byte b : hash) hex.append(String.format("%02x", b));
+                if (!hex.toString().equalsIgnoreCase(expectedSha.strip())) {
+                    throw new SecurityException("Bootstrap zip SHA-256 mismatch");
+                }
             }
             long sizeMb = Files.size(tmp) / 1024 / 1024;
             System.out.println("[BOOT] Download complete (" + sizeMb + " MB). Extracting...");
@@ -115,18 +158,29 @@ class BootHelper {
             // Extract — GitHub zips have a single root folder "MK8-main/"
             try (ZipInputStream zis = new ZipInputStream(Files.newInputStream(tmp))) {
                 ZipEntry entry;
+                int entries = 0;
+                long totalOut = 0;
+                byte[] buf = new byte[8192];
                 while ((entry = zis.getNextEntry()) != null) {
+                    if (++entries > MAX_ZIP_ENTRIES) throw new SecurityException("Bootstrap zip exceeds entry limit");
                     String name = entry.getName();
                     if (!name.startsWith(ZIP_PREFIX)) { zis.closeEntry(); continue; }
                     name = name.substring(ZIP_PREFIX.length());
                     if (name.isBlank()) { zis.closeEntry(); continue; }
 
-                    Path target = CACHE_DIR.resolve(name);
+                    Path target = safeCacheTarget(CACHE_DIR, name);
                     if (entry.isDirectory()) {
                         Files.createDirectories(target);
                     } else {
                         Files.createDirectories(target.getParent());
-                        Files.copy(zis, target, StandardCopyOption.REPLACE_EXISTING);
+                        try (OutputStream out = Files.newOutputStream(target)) {
+                            int r;
+                            while ((r = zis.read(buf)) >= 0) {
+                                totalOut += r;
+                                if (totalOut > MAX_ZIP_BYTES) throw new SecurityException("Bootstrap extraction exceeds byte limit");
+                                out.write(buf, 0, r);
+                            }
+                        }
                     }
                     zis.closeEntry();
                 }
