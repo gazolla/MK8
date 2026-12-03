@@ -116,6 +116,9 @@ public class Boot {
         Files.createDirectories(SOCKET.toAbsolutePath().getParent());
         Files.writeString(KernelSocket.pidFile(SOCKET), Long.toString(ProcessHandle.current().pid()));
 
+        Map<String, List<String>> missingKeys = missingLlmKeys(projectDir, dotEnv);
+        logMissingLlmKeys(logsDir.toPath(), missingKeys);       // before the kernel writes there: the triage reads it back
+
         // ── Kernel (hardcoded — receives the interceptor stack as args) ──────────
         List<String> kernelCmd = new ArrayList<>(List.of(
                 "jbang", "Kernel.java",
@@ -153,7 +156,7 @@ public class Boot {
             relaunchEarlyFailures(started, logsDir);
         }
 
-        warnMissingLlmKeys(projectDir, dotEnv);
+        warnMissingLlmKeys(missingKeys);
         showPluginErrors(logsDir, logSizesAtStart);
 
         // Interactive plugins (Console) last — only in interactive mode.
@@ -236,7 +239,7 @@ public class Boot {
      * agents only log it in their own files, and without a key they cannot answer at all.
      * Uses LlmEndpoints, the same rule the agents use to pick their key.
      */
-    static void warnMissingLlmKeys(Path projectDir, Map<String, String> extraEnv) {
+    static Map<String, List<String>> missingLlmKeys(Path projectDir, Map<String, String> extraEnv) {
         Map<String, List<String>> missing = new TreeMap<>();
         try (var walk = Files.walk(projectDir)) {
             for (Path pf : walk.filter(p -> p.getFileName().toString().equals("plugin.json"))
@@ -250,6 +253,27 @@ public class Boot {
         } catch (Exception e) {
             System.err.println("[BOOT] could not check LLM keys: " + e.getMessage());
         }
+        return missing;
+    }
+
+    /**
+     * The start and the same check as ERROR lines in logs/system.log (its format): the triage, once
+     * connected, reads back the errors logged before it and tells the owner the exact step at once —
+     * and closes the start-up problems of an earlier start that this one no longer has.
+     */
+    static void logMissingLlmKeys(Path logsDir, Map<String, List<String>> missing) {
+        String ts = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS"));
+        StringBuilder b = new StringBuilder("[" + ts + "] [INFO] [boot] Kiwi starting" + System.lineSeparator());   // a problem of the last start not seen now is gone
+        missing.forEach((key, ids) -> b.append("[").append(ts).append("] [ERROR] [boot] environment variable ").append(key)
+                .append(" is not set — ").append(String.join(", ", ids)).append(" cannot reach the LLM").append(System.lineSeparator()));
+        try {
+            Files.writeString(logsDir.resolve("system.log"), b, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        } catch (Exception e) {
+            System.err.println("[BOOT] could not write the missing keys to system.log: " + e.getMessage());
+        }
+    }
+
+    static void warnMissingLlmKeys(Map<String, List<String>> missing) {
         missing.forEach((key, ids) -> System.err.println("[BOOT] WARNING: " + key + " is not set — " + String.join(", ", ids)
                 + " cannot reach the LLM and will not answer. Set it in .env or in this terminal and start again:"
                 + "\n         PowerShell: $env:" + key + " = \"...\"    bash: export " + key + "=..."));

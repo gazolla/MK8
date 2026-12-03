@@ -228,3 +228,5 @@ answer arrives in the same conversation ([section 7 of the manual](USER_MANUAL.m
 | "Quais problemas estão abertos?" [Which problems are open?] | lists the `#N` incidents still open or waiting for you |
 | "Como está o #12?" [How is #12?] | the incident with each step: what failed, what was tried, how it ended |
 | "Só me avise quando precisar de mim" · "Quero saber de tudo dos problemas" · "Avisos normais" [Only when you need me · Tell me everything · Normal notices] | how much you hear about problems: minimal · detailed · normal |
+| "Como está o sistema?" [How is the system?] | a summary: plugins, today's incidents, stuck workflows, approvals waiting, budgets used up, blocks |
+| "Aprenda o #12" · "Ignore isso daqui pra frente" · "Esqueça o que aprendeu do #12" [Learn #12 · Ignore it from now on · Forget what you learned from #12] | the same system problem gets its answer at once · stays quiet · back to normal |

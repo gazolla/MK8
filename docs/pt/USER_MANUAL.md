@@ -211,6 +211,9 @@ rotina, um plugin, um erro do sistema), a **triagem** abre um incidente com núm
 | `⚠️ #13 Precisa de você: falta a variável X …` | um problema conhecido que só você resolve (chave ou programa faltando, outro Kiwi no mesmo bot, porta em uso): o passo exato, sem gastar LLM |
 | `🔧 #14 dashboard: is down … Estou cuidando.` | um plugin caiu de vez, ou um erro desconhecido: o troubleshooter lê o log, reinicia o plugin uma vez se for passageiro e confere |
 | `⏸️ #12 A rotina X foi suspensa` | três falhas seguidas |
+| `🔔 #15 Uma aprovação vence às 14:00: …` | uma aprovação pendente vence em menos de 12 h (lembra uma vez) |
+| `🛡️ #16 O kernel bloqueou X pedido por Y 3 vezes hoje …` | o mesmo bloqueio de segurança repetido; nunca é contornado |
+| `📊 #17 O orçamento de hoje de steward acabou …` | um limite diário atingido (só no nível detalhado) |
 
 Falhas passageiras (limite do provedor, rede, arquivo em uso) só viram aviso se repetirem 3 vezes
 no dia. O mesmo problema repetido não abre outro incidente: soma no mesmo #N. Com a triagem rodando, ela
@@ -219,6 +222,14 @@ substitui o aviso cru `⚠️ fonte: mensagem` de antes; se ela parar, o aviso c
 ouve é com você: **"quero saber de tudo dos problemas"** (detalhado, inclui cada etapa),
 **"avisos normais"** (padrão: abertura, fechamento e o que precisa de você) ou **"só me avise
 quando precisar de mim"** (mínimo).
+
+**Saúde.** Na partida a triagem confere o que o Boot achou (uma chave de LLM faltando vira `⚠️ #N
+Precisa de você` na hora, e fecha com ✅ quando some na partida seguinte) e, a cada 15 min, varre
+plugins parados, workflows rodando há mais de 1 h (vão ao troubleshooter), aprovações vencendo,
+orçamentos esgotados e bloqueios de segurança. Pergunte **"como está o sistema?"** para o resumo.
+Quando um problema do sistema terminou em "precisa de você", diga **"aprenda o #N"**: na próxima
+vez a resposta vem na hora, sem gastar LLM (**"ignore isso daqui pra frente"** silencia;
+**"esqueça o que aprendeu do #N"** desfaz).
 
 ## 8. Arquivos e o workspace
 

@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +24,7 @@ public class TriageTests {
     static int passed = 0, failed = 0;
     static final List<String> calls = new ArrayList<>();
     static final List<Object> solverInputs = new ArrayList<>();
+    static final Map<String, Object> canned = new java.util.HashMap<>();   // capability → its result (health)
     static ByteArrayOutputStream bus;
     static final LocalDateTime T0 = LocalDateTime.of(2026, 12, 3, 9, 0);
     static final java.nio.file.Path RUNBOOK = Files.exists(java.nio.file.Path.of("projects/Kiwi/system/triage/runbook.json"))
@@ -38,6 +40,11 @@ public class TriageTests {
         test("system.logs.tail: own log, system.log fallback, limits",    TriageTests::logsTail);
         test("system.triage.restart: the kernel's restart, rate limited", TriageTests::restartPlugin);
         test("catch-up: errors logged before it connected, once",        TriageTests::catchUp);
+        test("start-up check: a missing key told at once; gone at the next start → ✅", TriageTests::bootCheck);
+        test("system.health: plugins, workflows, approvals, budget, security, incidents", TriageTests::health);
+        test("sweep: plugin down, stuck workflow, approval expiring — each once", TriageTests::sweep);
+        test("sweep: budget used up (detalhado only), repeated security block", TriageTests::sweepGovernance);
+        test("learn: avisar answers at once, ignorar is quiet, esquecer undoes", TriageTests::learn);
         test("system.error: its own problems are left to the channel",    TriageTests::ownIgnored);
         test("routine failed: opened, solved, closed ✅ with the outcome",  TriageTests::routineResolved);
         test("outcomes: proposal 💡, needs_owner ⚠️, no answer ⚠️",          TriageTests::outcomes);
@@ -152,6 +159,126 @@ public class TriageTests {
         check(TriagePlugin.state.incidents.size() == 1 && notes().getFirst().startsWith("⚠️ #1 Precisa de você: o programa uvx"), notes().toString());
         TriagePlugin.catchUp(T0.minusMinutes(2), T0);                       // the triage restarted
         check(TriagePlugin.find(1).count == 1 && notes().size() == 1, "already counted: skipped");
+    }
+
+    static void bootCheck() throws Exception {
+        fresh("{\"allowed\":true}", "OUTCOME: resolved\nok");
+        Path log = TriagePlugin.logsDir.resolve("system.log");
+        String key = "[2026-12-03 08:58:00.000] [ERROR] [boot] environment variable OPENROUTER_API_KEY is not set — assistant cannot reach the LLM\n";
+        Files.writeString(log, "[2026-12-03 08:58:00.000] [INFO] [boot] Kiwi starting\n" + key);
+        TriagePlugin.catchUp(T0.minusMinutes(10), T0);
+        check(notes().equals(List.of("⚠️ #1 Precisa de você: falta a variável OPENROUTER_API_KEY. Defina OPENROUTER_API_KEY no .env "
+                + "(ou onde o Kiwi é iniciado) e reinicie o Kiwi. (boot)")), "at once: " + notes());
+        TriagePlugin.clock = () -> T0.plusMinutes(5);                          // the triage alone restarts: no new start
+        TriagePlugin.catchUp(T0.minusMinutes(5), T0.plusMinutes(5));
+        check(TriagePlugin.find(1).status.equals("precisa de você") && notes().size() == 1, "same start: still open");
+        Files.writeString(log, "[2026-12-03 09:06:00.000] [INFO] [boot] Kiwi starting\n", java.nio.file.StandardOpenOption.APPEND);
+        TriagePlugin.clock = () -> T0.plusMinutes(7);
+        TriagePlugin.catchUp(T0.minusMinutes(3), T0.plusMinutes(7));
+        check(TriagePlugin.find(1).status.equals("resolvido") && notes().getLast().startsWith("✅ #1 Resolvido: environment variable OPENROUTER_API_KEY"), notes().toString());
+        Files.writeString(log, "[2026-12-03 09:20:00.000] [INFO] [boot] Kiwi starting\n" + key.replace("08:58", "09:20"), java.nio.file.StandardOpenOption.APPEND);
+        TriagePlugin.clock = () -> T0.plusMinutes(21);
+        TriagePlugin.catchUp(T0.plusMinutes(11), T0.plusMinutes(21));
+        check(TriagePlugin.find(1).status.equals("precisa de você") && notes().getLast().startsWith("⚠️ #1 Precisa de você"), "back again: told again: " + notes());
+    }
+
+    /** Canned answers as the real plugins give them (the kernel and the workflow answer JSON text). */
+    static void systemAnswers(String workflows, String approvals) throws Exception {
+        canned.put("system.plugin.list", "[{\"pluginId\":\"assistant\",\"alive\":true},{\"pluginId\":\"tool-q\",\"alive\":false}]");
+        canned.put("system.workflow.status", workflows);
+        canned.put("budget.approval.list", json(approvals));
+        canned.put("budget.status", json("{\"date\":\"2026-12-03\",\"subjects\":{\"steward\":{\"daily\":{\"workflow\":3,\"tasks\":10},"
+                + "\"usedToday\":{\"workflow\":3,\"tasks\":4}}}}"));
+    }
+
+    static void health() throws Exception {
+        fresh("{\"allowed\":true}", "OUTCOME: resolved\nok");
+        systemAnswers("{\"workflows\":[{\"workflowId\":\"w1\",\"status\":\"RUNNING\"},{\"workflowId\":\"w2\",\"status\":\"DONE\"}]}",
+                "{\"approvals\":[{\"id\":\"a1\",\"subject\":\"steward\",\"status\":\"pending\",\"summary\":\"resumo\",\"expiresAt\":\"2026-12-03T14:00:00\"}]}");
+        Files.writeString(TriagePlugin.logsDir.resolve("Kernel.log"),
+                "[2026-12-03 08:10:00.000] [SECURITY] Blocked tool.x from=steward: caller type 'agent' is not allowed for tool.x\n"
+                + "[2026-12-02 08:10:00.000] [SECURITY] Blocked tool.x from=steward: yesterday\n");
+        routineError("r", "{\"t\":\"x\"}");
+        JsonNode h = KernelEventJson(TriagePlugin.health());
+        check(h.path("plugins").path("up").asInt() == 1 && h.path("plugins").path("down").get(0).asText().equals("tool-q"), "plugins: " + h.path("plugins"));
+        check(h.path("workflows").path("running").asInt() == 1 && h.path("workflows").path("stuck").isEmpty() && h.path("workflows").path("done").asInt() == 1, "workflows: " + h.path("workflows"));
+        check(h.path("approvals").path("pending").get(0).path("id").asText().equals("a1"), "approvals: " + h.path("approvals"));
+        check(h.path("budget").path("usedUp").get(0).asText().equals("steward workflow 3/3"), "budget: " + h.path("budget"));
+        check(h.path("security").path("blockedToday").size() == 1 && h.path("security").path("blockedToday").get(0).path("count").asInt() == 1, "security: " + h.path("security"));
+        check(h.path("incidents").path("today").asInt() == 1 && h.path("incidents").path("open").size() == 1 && h.path("level").asText().equals("normal"), "incidents: " + h.path("incidents"));
+        canned.clear();
+        JsonNode none = KernelEventJson(TriagePlugin.health());
+        check(none.path("plugins").asText().equals("unavailable") && none.path("incidents").path("today").asInt() == 1, "a plugin that does not answer: " + none);
+    }
+
+    static void sweep() throws Exception {
+        fresh("{\"allowed\":true}", "OUTCOME: resolved\nok");
+        systemAnswers("[{\"workflowId\":\"w1\",\"status\":\"RUNNING\"}]",
+                "{\"approvals\":[{\"id\":\"a1\",\"subject\":\"steward\",\"status\":\"pending\",\"summary\":\"organizar a pasta\",\"expiresAt\":\"2026-12-03T14:00:00\"},"
+                + "{\"id\":\"a2\",\"subject\":\"steward\",\"status\":\"pending\",\"summary\":\"longe\",\"expiresAt\":\"2026-12-05T14:00:00\"}]}");
+        TriagePlugin.sweep();
+        var down = TriagePlugin.state.incidents.stream().filter(i -> i.source.equals("tool-q")).findFirst().orElseThrow();
+        check(down.status.equals("na fila"), "the plugin that is not running goes to the troubleshooter: " + down.status);
+        check(notes().stream().anyMatch(n -> n.startsWith("🔔 #") && n.contains("14:00") && n.contains("organizar a pasta")), "reminded: " + notes());
+        check(notes().stream().noneMatch(n -> n.contains("longe")), "not yet: the far one");
+        check(TriagePlugin.state.incidents.stream().noneMatch(i -> i.source.startsWith("workflow")), "w1 just started");
+        int n = notes().size();
+        TriagePlugin.clock = () -> T0.plusMinutes(61);
+        TriagePlugin.sweep();
+        var stuck = TriagePlugin.state.incidents.stream().filter(i -> i.source.equals("workflow w1")).findFirst().orElseThrow();
+        check(stuck.status.equals("na fila") && notes().getLast().startsWith("🔧 #" + stuck.id + " O workflow w1"), "stuck → troubleshooter: " + notes());
+        check(notes().size() == n + 1, "the approval and the plugin are not told again: " + notes());
+        TriagePlugin.clock = () -> T0.plusMinutes(80);
+        TriagePlugin.sweep();
+        check(notes().size() == n + 1 && TriagePlugin.queue.size() == 2, "each once");
+    }
+
+    static void sweepGovernance() throws Exception {
+        fresh("{\"allowed\":true}", "OUTCOME: resolved\nok");
+        systemAnswers("[]", "{\"approvals\":[]}");
+        canned.put("system.plugin.list", "[]");
+        String line = "[2026-12-03 08:10:00.000] [SECURITY] Blocked tool.x from=steward: caller type 'agent' is not allowed for tool.x\n";
+        Files.writeString(TriagePlugin.logsDir.resolve("Kernel.log"), line + line);
+        TriagePlugin.sweep();
+        var budget = TriagePlugin.state.incidents.stream().filter(i -> i.source.equals("orçamento")).findFirst().orElseThrow();
+        check(budget.status.equals("informado") && notes().isEmpty(), "budget: noted, said only in detalhado: " + notes());
+        check(TriagePlugin.state.incidents.stream().noneMatch(i -> i.source.equals("segurança")), "two blocks: not yet");
+        Files.writeString(TriagePlugin.logsDir.resolve("Kernel.log"), line + line + line);
+        TriagePlugin.sweep();
+        TriagePlugin.sweep();
+        check(notes().size() == 1 && notes().getFirst().startsWith("🛡️ #") && notes().getFirst().contains("3 vezes") && notes().getFirst().contains("Não contornei"), notes().toString());
+        fresh("{\"allowed\":true}", "OUTCOME: resolved\nok");
+        TriagePlugin.level(json("{\"level\":\"detalhado\"}"));
+        systemAnswers("[]", "{\"approvals\":[]}");
+        TriagePlugin.sweep();
+        check(notes().stream().anyMatch(t -> t.startsWith("📊 #") && t.contains("steward") && t.contains("renova amanhã")), "detalhado: " + notes());
+    }
+
+    static void learn() throws Exception {
+        fresh("{\"allowed\":true}", "OUTCOME: needs_owner\nO servidor X precisa de login: rode 'x login'.");
+        sysError("tool-x", "session expired for account 42");
+        TriagePlugin.solve(TriagePlugin.queue.take());
+        check(notes().getLast().endsWith("(Para eu responder direto da próxima vez, diga \"aprenda o #1\".)"), notes().getLast());
+        JsonNode r = KernelEventJson(TriagePlugin.learn(json("{\"id\":\"#1\"}")));
+        check(r.path("action").asText().equals("avisar") && r.path("learned").asInt() == 1, "learned: " + r);
+        TriagePlugin.clock = () -> T0.plusDays(2);
+        sysError("tool-x", "session expired for account 43");
+        check(TriagePlugin.queue.isEmpty() && notes().getLast().equals("⚠️ #2 Precisa de você: O servidor X precisa de login: rode 'x login'. (tool-x)"), notes().getLast());
+        TriagePlugin.learn(json("{\"id\":\"#2\",\"action\":\"ignorar\"}"));
+        TriagePlugin.clock = () -> T0.plusDays(4);
+        int n = notes().size();
+        sysError("tool-x", "session expired for account 44");
+        check(notes().size() == n && TriagePlugin.queue.isEmpty() && TriagePlugin.find(3).status.equals("informado"), "ignorar: quiet");
+        TriagePlugin.learn(json("{\"id\":\"#3\",\"action\":\"esquecer\"}"));
+        TriagePlugin.clock = () -> T0.plusDays(6);
+        sysError("tool-x", "session expired for account 45");
+        check(TriagePlugin.queue.size() == 1 && TriagePlugin.state.learned.isEmpty(), "esquecer: the troubleshooter again");
+        routineError("r", "{\"t\":\"x\"}");
+        int routine = TriagePlugin.state.incidents.getLast().id;
+        try { TriagePlugin.learn(json("{\"id\":\"#" + routine + "\"}")); check(false, "a routine is not learned"); }
+        catch (IllegalArgumentException e) { check(e.getMessage().contains("fixed, not learned"), e.getMessage()); }
+        try { TriagePlugin.learn(json("{\"id\":\"#1\",\"action\":\"sempre\"}")); check(false, "bad action"); }
+        catch (IllegalArgumentException e) { check(e.getMessage().contains("avisar"), e.getMessage()); }
     }
 
     static void restartPlugin() throws Exception {
@@ -316,6 +443,8 @@ public class TriageTests {
     static void fresh(String authResult, String solverText) throws Exception {
         calls.clear();
         solverInputs.clear();
+        canned.clear();
+        TriagePlugin.running.clear();
         TriagePlugin.queue.clear();
         TriagePlugin.clock = () -> T0;
         TriagePlugin.stateFile = Files.createTempDirectory("mk8triage").resolve("triage.json");
@@ -328,6 +457,9 @@ public class TriageTests {
             calls.add(cap);
             if (cap.equals("budget.authorize")) return new KernelClient.Reply("capability.result", "{\"result\":" + authResult + "}");
             if (cap.equals("system.plugin.restart")) return new KernelClient.Reply("capability.result", "{\"result\":\"Restarted: tool-z\"}");
+            if (canned.containsKey(cap)) return new KernelClient.Reply("capability.result",
+                    KernelEvent.MAPPER.writeValueAsString(Map.of("result", canned.get(cap))));
+            if (!cap.equals("agent.troubleshoot")) return null;
             solverInputs.add(in);
             return solverText == null ? null : new KernelClient.Reply("capability.result",
                     KernelEvent.MAPPER.writeValueAsString(Map.of("result", solverText)));

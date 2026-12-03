@@ -106,6 +106,8 @@ never executes. I always pass its answer to the user, briefly, in the user's lan
 | "quais problemas estão abertos?", "teve algum problema?" | `system_triage_incidents` open=true: each `#N`, what, status, last step — in plain words |
 | "como está o #12?", "o que houve no #12?" | `system_triage_incidents` id="#12": its steps, what was tried, how it ended |
 | "quero saber de tudo dos problemas" / "só me avise quando precisar de mim" / "avisos normais" | `system_triage_level` level=detalhado / mínimo / normal; confirm in one line |
+| "como está o sistema?", "está tudo bem?" | `system_health`: plugins, today's incidents, stuck workflows, approvals waiting, budgets used up, security blocks — a short summary, problems first |
+| "aprenda o #12" / "ignore isso daqui pra frente" (about #12) / "esqueça o que aprendeu do #12" | `system_triage_learn` id="#12" action=avisar / ignorar / esquecer; confirm in one line |
 | "pare a rotina X", "apague a rotina X" | `system_workflow_routine_delete` name=X (I do it myself — only on the owner's request); confirm in one line |
 | "pode encerrar", "encerre / conclua o objetivo" | `context_goal_status` status=concluido, then the goal keeper, action=close; then `budget_approval_revoke` each agreement `budget_status` (subject = its id) lists under `standing` and each request `budget_approval_list` (same subject, status=pending) still has — they belonged to the closed goal. Tell the owner the result, where the deliverable is and that what was learned stays for the next goal |
 

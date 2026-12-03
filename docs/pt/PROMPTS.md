@@ -227,3 +227,5 @@ O assistant responde "Não deu do jeito direto; estou procurando outro caminho" 
 | "Quais problemas estão abertos?" | lista os incidentes `#N` ainda abertos ou esperando você |
 | "Como está o #12?" | o incidente com cada etapa: o que falhou, o que foi tentado, como terminou |
 | "Só me avise quando precisar de mim" · "Quero saber de tudo dos problemas" · "Avisos normais" | muda quanto você ouve sobre problemas: mínimo · detalhado · normal |
+| "Como está o sistema?" | resumo: plugins, incidentes do dia, workflows presos, aprovações esperando, orçamentos esgotados, bloqueios |
+| "Aprenda o #12" · "Ignore isso daqui pra frente" · "Esqueça o que aprendeu do #12" | o mesmo problema de sistema passa a ter resposta na hora · fica quieto · volta ao normal |

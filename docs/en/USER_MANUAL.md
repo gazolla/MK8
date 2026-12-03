@@ -206,6 +206,9 @@ routine, a plugin, a system error), the **triage** opens a numbered incident and
 | `⚠️ #13 Precisa de você: falta a variável X …` [needs you: variable X is missing] | a known problem only you can fix (a missing key or program, another Kiwi on the same bot, a port in use): the exact step, no LLM spent |
 | `🔧 #14 dashboard: is down … Estou cuidando.` | a plugin down for good, or an unknown error: the troubleshooter reads the log, restarts the plugin once if it is transient, and checks |
 | `⏸️ #12 A rotina X foi suspensa` | three failures in a row |
+| `🔔 #15 Uma aprovação vence às 14:00: …` [an approval expires at 14:00] | a pending approval expires within 12 h (reminded once) |
+| `🛡️ #16 O kernel bloqueou X pedido por Y 3 vezes hoje …` [the kernel blocked X asked by Y 3 times today] | the same security block repeated; never worked around |
+| `📊 #17 O orçamento de hoje de steward acabou …` [steward's budget for today is used up] | a daily limit reached (detailed level only) |
 
 Transient failures (a provider limit, the network, a file in use) become a note only if they
 repeat 3 times in a day. The same problem again does not open another incident: it counts on the same #N. While the
@@ -214,6 +217,14 @@ comes back. Ask **"quais problemas estão abertos?"** [which problems are open?]
 #12?"** [how is #12?] at any time. How much you hear is up to you: **"quero saber de tudo dos
 problemas"** (detailed, every step), **"avisos normais"** (default: opening, closing and what needs
 you) or **"só me avise quando precisar de mim"** (minimal).
+
+**Health.** At start the triage checks what Boot found (a missing LLM key becomes `⚠️ #N Precisa
+de você` at once, and closes with ✅ when the next start no longer has it) and, every 15 min, sweeps
+for plugins not running, workflows running over 1 h (they go to the troubleshooter), approvals
+expiring, budgets used up and security blocks. Ask **"como está o sistema?"** [how is the system?]
+for the summary. When a system problem ended in "needs you", say **"aprenda o #N"** [learn #N]: next
+time the answer comes at once, no LLM spent (**"ignore isso daqui pra frente"** [ignore it from now
+on] silences it; **"esqueça o que aprendeu do #N"** [forget what you learned from #N] undoes it).
 
 ## 8. Files and the workspace
 

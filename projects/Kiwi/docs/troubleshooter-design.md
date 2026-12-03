@@ -382,6 +382,33 @@ trabalhando" de hoje. O resultado chega na mesma conversa; etapas intermediária
 2. Runbook aprendido (com aprovação), relatórios de bug (G).
 3. Ao vivo: partida sem uma chave → 📌 imediata; "como está o sistema?".
 
+**Implementado (03/12/2026).**
+- `system.health` (na triagem, só leitura): plugins de pé/parados, incidentes do dia (resolvidos,
+  abertos, esperando o dono), workflows rodando e presos, aprovações pendentes com o vencimento,
+  orçamentos esgotados, bloqueios de segurança do dia (lidos do log do kernel, agrupados) e o nível.
+- Varredura (a primeira 2 min depois de conectar, depois a cada 15 min) sobre o mesmo
+  `system.health`: plugin parado sem incidente → incidente (runbook/troubleshooter); workflow
+  `RUNNING` há 60 min → troubleshooter (B4: status → cancelar e rodar de novo se for rotina);
+  aprovação vencendo em 12 h → `🔔` uma vez (E2); orçamento diário esgotado → `📊` só no detalhado
+  (E1); o mesmo bloqueio de segurança 3× no dia → `🛡️`, nunca contornado (E3).
+- Checagem na partida (F3): o Boot escreve no `system.log` "Kiwi starting" e cada chave de LLM
+  faltando como `[ERROR] [boot] environment variable X is not set`; a triagem os lê ao conectar
+  (runbook → `⚠️ #N Precisa de você` na hora) e fecha com ✅ o problema de partida que a partida
+  seguinte não repetiu. Um problema `owner` que volta depois de resolvido é dito de novo.
+- Runbook aprendido: `system.triage.learn {id, action: avisar|ignorar|esquecer}` — pedido pelo
+  dono ("aprenda o #N"), que é a aprovação; guarda a assinatura e a resposta do incidente no
+  estado da triagem; o fechamento "precisa de você"/"proposta" de um problema do sistema sugere a
+  frase. Rotinas não são aprendidas (são consertadas).
+- Relatórios de bug (G): a persona do troubleshooter escreve `incidentes/<data>-<fonte>.md` no
+  workspace (arquivo novo) quando o problema é do kernel, do runtime ou das ferramentas.
+- Diferenças do plano: F4 (pós-atualização) é a mesma checagem F3, que roda a cada partida — sem
+  chamar uma tool por plugin (custo e efeitos); A6 (lacuna recorrente de pedidos) fica para depois:
+  os pedidos passam pelo assistant e não chegam à triagem; o runbook aprendido fica em
+  `data/triage.json` (não em `mind/runbook.json`).
+- Teste ao vivo (kernel isolado): partida com `OPENROUTER_API_KEY` em branco → `#1 Precisa de você:
+  falta a variável OPENROUTER_API_KEY…` logo na partida; partida seguinte com a chave → `#1`
+  resolvido sozinho; "como está o sistema?" → o assistant resumiu pelo `system_health`.
+
 ---
 
 ## 9. Mudanças em componentes existentes

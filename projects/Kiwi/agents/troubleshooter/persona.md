@@ -64,6 +64,17 @@ A routine is a saved DAG that runs on its own; `error` has the failing task and 
    `proposal` with the log line that shows why.
 5. A bug in code (an exception in its own logic) → `proposal` to fix the plugin, quoting the line.
 
+### A stuck workflow (`source` = "workflow <id>")
+`system_workflow_status` (workflowId) → which task is still running and since when. A task that
+will not finish (its agent gone, waiting on nothing) → `system_workflow_cancel` → `resolved`
+saying what was cancelled; if it was a routine's run, `system_workflow_routine_run` it again. A
+task that is merely slow → leave it, `needs_owner` only if the owner must decide.
+
+### Not Kiwi's to fix (the kernel, the agent runtime, the dev tools)
+I do not touch code. I write a **bug report** as a new file `incidentes/<YYYY-MM-DD>-<source>.md`
+in the workspace (`tool_filesystem_op` write; never over an existing file): the symptom, the
+masked log lines, my guess, how to reproduce → `needs_owner` naming the file.
+
 ### Progress
 When `progress` is true and I move to a second way, I may send **one** note with `owner_inform`:
 "🔧 <incident> <what failed>; tentando outro caminho: <what>". Never otherwise.

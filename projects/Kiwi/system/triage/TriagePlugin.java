@@ -55,7 +55,15 @@ import java.util.function.Supplier;
  * Capabilities: system.triage.incidents {id?, open?} · system.triage.level {level?} ·
  * system.logs.tail {source, lines?} (the end of a plugin's log, secrets and ids masked) ·
  * system.triage.restart {plugin} (the kernel's system.plugin.restart, at most once per plugin
- * every restartMinutes — for the troubleshooter).
+ * every restartMinutes — for the troubleshooter) · system.health {} (plugins, incidents,
+ * workflows, approvals, budget and security blocks, in one answer) · system.triage.learn {id,
+ * action} (the owner teaches it: the same problem again is answered at once, or ignored).
+ *
+ * A sweep every sweepMinutes (the first one firstSweepSeconds after it connects — the start-up
+ * check) acts on what system.health finds: a plugin not alive with no incident → incident; a
+ * workflow RUNNING for stuckMinutes → the troubleshooter; a pending approval expiring within
+ * remindHours → reminded once; a daily budget used up → noted (detalhado); the same security
+ * block blockedRepeats times in a day → told (never worked around).
  */
 public class TriagePlugin {
 
@@ -75,7 +83,10 @@ public class TriagePlugin {
     static volatile int maxMessages = 4, triesPerDay = 2, keepDays = 7, aliveSeconds = 60, waitRepeats = 3, restartMinutes = 10;
     static volatile Path logsDir = logsDirDefault();
     static volatile List<Rule> rules = List.of();
+    static volatile int sweepMinutes = 15, firstSweepSeconds = 120, stuckMinutes = 60, remindHours = 12, blockedRepeats = 3;
     static final Map<String, LocalDateTime> restarted = new HashMap<>();
+    static final Map<String, LocalDateTime> running = new HashMap<>();       // workflowId → first seen RUNNING
+    static final Pattern BLOCKED = Pattern.compile("^\\[(\\d{4}-\\d\\d-\\d\\d)[^\\]]*\\].*\\[SECURITY\\] Blocked (\\S+) from=(\\S+): (.+)$");
     static final Pattern PLUGIN_STOPPED = Pattern.compile("is down|stopped unexpectedly|did not start within");
     static final Pattern NAME = Pattern.compile("[A-Za-z0-9._-]{1,80}");
 
@@ -93,17 +104,24 @@ public class TriagePlugin {
     /** One incident; public fields so it is stored as JSON as it is. */
     public static class Incident {
         public int id;
-        public String signature, source, title, kind, status, opened, updated, error = "", outcome = "";
+        public String signature, source, title, kind, status, opened, updated, error = "", outcome = "", answer = "";
         public int count = 1, messages = 0;
         public Map<String, Integer> tries = new TreeMap<>();               // day → tries that day
         public List<String> steps = new ArrayList<>();                      // "HH:MM text"
         @JsonIgnore public boolean open() { return !Set.of("resolvido", "precisa de você", "proposta", "informado").contains(status); }
     }
 
+    /** A rule the owner taught (system.triage.learn): this signature → tell them say, or stay quiet. */
+    public static class Learned {
+        public String signature, action, say, from;
+    }
+
     public static class State {
         public int next = 1;
         public String level = "normal";
         public List<Incident> incidents = new ArrayList<>();
+        public List<Learned> learned = new ArrayList<>();
+        public Set<String> reminded = new TreeSet<>();                      // approvals already reminded
     }
 
     public static void main(String[] args) throws Exception {
@@ -118,8 +136,9 @@ public class TriagePlugin {
         PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, TriagePlugin::handle, out -> {
             bus = out;
             catchUp(started.minusMinutes(10), clock.get());       // the kernel repeats an error after 10 min
-            Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().factory())
-                    .scheduleAtFixedRate(() -> publish(ALIVE, Map.of("seconds", aliveSeconds)), 0, aliveSeconds, TimeUnit.SECONDS);
+            var timer = Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().factory());
+            timer.scheduleAtFixedRate(() -> publish(ALIVE, Map.of("seconds", aliveSeconds)), 0, aliveSeconds, TimeUnit.SECONDS);
+            timer.scheduleAtFixedRate(TriagePlugin::sweepSafe, firstSweepSeconds, sweepMinutes * 60L, TimeUnit.SECONDS);
         });
     }
 
@@ -148,6 +167,12 @@ public class TriagePlugin {
         aliveSeconds = Math.max(5, cfg.path("aliveSeconds").asInt(aliveSeconds));
         waitRepeats  = cfg.path("waitRepeats").asInt(waitRepeats);
         restartMinutes = cfg.path("restartMinutes").asInt(restartMinutes);
+        JsonNode h = cfg.path("health");
+        sweepMinutes      = Math.max(1, h.path("sweepMinutes").asInt(sweepMinutes));
+        firstSweepSeconds = h.path("firstSweepSeconds").asInt(firstSweepSeconds);
+        stuckMinutes      = h.path("stuckMinutes").asInt(stuckMinutes);
+        remindHours       = h.path("remindHours").asInt(remindHours);
+        blockedRepeats    = h.path("blockedRepeats").asInt(blockedRepeats);
         JsonNode s = cfg.path("solver");
         if (s.has("capability"))     solver = s.get("capability").asText();
         if (s.has("subject"))        subject = s.get("subject").asText();
@@ -166,6 +191,10 @@ public class TriagePlugin {
             case "capability.system.triage.incidents" -> reply(ev, () -> incidents(input(p)), out);
             case "capability.system.triage.level"     -> reply(ev, () -> level(input(p)), out);
             case "capability.system.logs.tail"        -> reply(ev, () -> logsTail(input(p)), out);
+            case "capability.system.triage.learn"     -> reply(ev, () -> learn(input(p)), out);
+            case "capability.system.health"           -> Thread.ofVirtual().start(() -> {
+                try { reply(ev, TriagePlugin::health, out); } catch (Exception e) { Log.rawInfo("[TRIAGE] health reply failed: " + e.getMessage()); }
+            });
             case "capability.system.triage.restart"   -> Thread.ofVirtual().start(() -> {
                 try { reply(ev, () -> restart(input(p)), out); } catch (Exception e) { Log.rawInfo("[TRIAGE] restart reply failed: " + e.getMessage()); }
             });
@@ -188,14 +217,20 @@ public class TriagePlugin {
         String text = mask(message) + (tail.isEmpty() ? "" : "\n" + tail);
         Matcher m = null;
         Rule rule = null;
-        for (Rule r : rules) if ((m = r.match().matcher(text)).find()) { rule = r; break; }
+        Learned taught = taught(source, message);
+        if (taught != null) {
+            rule = new Rule("aprendido do " + taught.from, Pattern.compile("^"), "avisar".equals(taught.action) ? "owner" : "record", taught.say);
+            (m = rule.match().matcher(text)).find();
+        }
+        else for (Rule r : rules) if ((m = r.match().matcher(text)).find()) { rule = r; break; }
         Incident i = incident("aviso", source, message, source + ": " + mask(message));
         i.error = abbreviate(text, 3000);
         switch (rule == null ? "solve" : rule.action()) {
             case "owner" -> {
-                if (i.count == 1) {
+                if (!"precisa de você".equals(i.status)) {                       // new, or back after it was fixed
                     i.status = "precisa de você"; i.outcome = "needs_owner";
                     String say = rule.text(m);
+                    i.answer = say;
                     step(i, "runbook " + rule.id() + ": " + abbreviate(say, 160));
                     say(i, "owner", "⚠️ #" + i.id + " Precisa de você: " + say + " (" + source + ")");
                 }
@@ -222,7 +257,14 @@ public class TriagePlugin {
      */
     static void catchUp(LocalDateTime from, LocalDateTime to) {
         int n = 0;
+        LocalDateTime boot = null;
         for (String line : lastLines(logsDir.resolve("system.log"))) {
+            Matcher b = BOOT_LINE.matcher(line);
+            if (b.matches()) {
+                LocalDateTime t = LocalDateTime.parse(b.group(1).replace(' ', 'T'));
+                if (!t.isBefore(from) && t.isBefore(to)) boot = t;
+                continue;
+            }
             Matcher m = ERROR_LINE.matcher(line);
             if (!m.matches()) continue;
             LocalDateTime t = LocalDateTime.parse(m.group(1).replace(' ', 'T'));
@@ -230,7 +272,21 @@ public class TriagePlugin {
             try { systemError(m.group(2), m.group(3)); n++; } catch (Exception e) { Log.rawInfo("[TRIAGE] catch-up: " + e.getMessage()); }
         }
         if (n > 0) Log.rawInfo("[TRIAGE] caught up " + n + " error(s) logged before it connected");
+        if (boot != null) bootFixed(boot);
     }
+
+    /** A start-up problem (source boot) of an earlier start that this start did not log again is gone. */
+    static synchronized void bootFixed(LocalDateTime boot) {
+        for (Incident i : state.incidents)
+            if ("boot".equals(i.source) && "precisa de você".equals(i.status) && LocalDateTime.parse(i.updated).isBefore(boot.withNano(0))) {
+                i.status = "resolvido"; i.outcome = "resolved";
+                step(i, "resolvido: não apareceu na partida de " + boot.toLocalTime().withNano(0));
+                say(i, "closed", "✅ #" + i.id + " Resolvido: " + i.title.replaceFirst("^boot: ", "") + " — não aparece mais nesta partida.");
+            }
+        save();
+    }
+
+    static final Pattern BOOT_LINE = Pattern.compile("^\\[(\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d)[.\\d]*\\] \\[INFO\\] \\[boot\\] Kiwi starting$");
 
     static synchronized boolean counted(String source, String message, LocalDateTime at) {
         String sig = signature(source, message);
@@ -316,6 +372,9 @@ public class TriagePlugin {
 
     static synchronized void close(Incident i, String outcome, String text) throws Exception {
         i.outcome = outcome;
+        i.answer = text;
+        if ("aviso".equals(i.kind) && !"resolved".equals(outcome))
+            text += " (Para eu responder direto da próxima vez, diga \"aprenda o #" + i.id + "\".)";
         switch (outcome) {
             case "resolved" -> { i.status = "resolvido";       say(i, "closed", "✅ #" + i.id + " Resolvido: " + text); }
             case "proposal" -> { i.status = "proposta";        say(i, "owner",  "💡 #" + i.id + " Proposta: " + text); }
@@ -332,7 +391,11 @@ public class TriagePlugin {
      * again reopens it, so its tries per day still count) — counted once more; or a new one.
      */
     static Incident incident(String kind, String source, String message, String title) {
-        String sig = signature(source, message);
+        return incident(kind, source, message, title, signature(source, message));
+    }
+
+    /** With its own signature, for problems told apart by an id (a workflow, an approval). */
+    static Incident incident(String kind, String source, String message, String title, String sig) {
         for (Incident i : state.incidents)
             if (i.signature.equals(sig) && (i.open() || recent(i))) {
                 i.count++;
@@ -497,6 +560,217 @@ public class TriagePlugin {
         Log.rawInfo("[TRIAGE] restart " + plugin + ": " + result);
         if (!result.startsWith("Restarted")) throw new IllegalArgumentException(result);
         return Map.of("plugin", plugin, "result", result);
+    }
+
+    // ── Learned rules ─────────────────────────────────────────────────────────
+
+    static Learned taught(String source, String message) {
+        String sig = signature(source, message);
+        return state.learned.stream().filter(l -> l.signature.equals(sig)).findFirst().orElse(null);
+    }
+
+    /**
+     * {id, action}: avisar — the same problem again is answered at once with this incident's
+     * answer; ignorar — counted, nothing said; esquecer — back to the runbook and the troubleshooter.
+     * Only system problems (not routines: those are fixed one by one).
+     */
+    static synchronized Object learn(JsonNode in) throws Exception {
+        String id = in.path("id").asText("").replace("#", "").strip();
+        Incident i = id.matches("\\d+") ? find(Integer.parseInt(id)) : null;
+        if (i == null) throw new IllegalArgumentException("no incident #" + id);
+        if (!"aviso".equals(i.kind)) throw new IllegalArgumentException("#" + i.id + " is a routine or workflow failure: those are fixed, not learned");
+        String action = in.path("action").asText("avisar").strip().toLowerCase(Locale.ROOT);
+        if (!Set.of("avisar", "ignorar", "esquecer").contains(action)) throw new IllegalArgumentException("action must be avisar, ignorar or esquecer");
+        if ("avisar".equals(action) && i.answer.isBlank()) throw new IllegalArgumentException("#" + i.id + " has no answer yet to repeat");
+        state.learned.removeIf(l -> l.signature.equals(i.signature));
+        if (!"esquecer".equals(action)) {
+            Learned l = new Learned();
+            l.signature = i.signature; l.action = action; l.say = i.answer; l.from = "#" + i.id;
+            state.learned.add(l);
+        }
+        step(i, "aprendido: " + action);
+        save();
+        Log.rawInfo("[TRIAGE] learned from #" + i.id + ": " + action);
+        return Map.of("incident", "#" + i.id, "action", action, "learned", state.learned.size());
+    }
+
+    // ── Health and the sweep ──────────────────────────────────────────────────
+
+    /** One capability's result as JSON (some answer a JSON text), or null if it did not answer. */
+    static JsonNode call(String capability, Object input) {
+        try {
+            var r = invoker.invoke(capability, input, 30_000);
+            if (r == null || !r.ok()) return null;
+            JsonNode n = result(r);
+            String t = n.isTextual() ? n.asText().strip() : "";
+            return t.startsWith("[") || t.startsWith("{") ? KernelEvent.MAPPER.readTree(t) : n;
+        } catch (Exception e) { return null; }
+    }
+
+    /** {} → everything the owner may ask about "how is the system?", read-only. */
+    static Map<String, Object> health() {
+        LocalDateTime now = clock.get();
+        Map<String, Object> h = new LinkedHashMap<>();
+
+        JsonNode plugins = call("system.plugin.list", Map.of());
+        if (plugins == null) h.put("plugins", "unavailable");
+        else {
+            List<String> down = new ArrayList<>();
+            int up = 0;
+            for (JsonNode p : plugins.findParents("pluginId"))
+                if (p.path("alive").asBoolean(true)) up++; else down.add(p.path("pluginId").asText());
+            h.put("plugins", Map.of("up", up, "down", down));
+        }
+
+        JsonNode wfs = call("system.workflow.status", Map.of());
+        if (wfs == null) h.put("workflows", "unavailable");
+        else {
+            Set<String> now_running = new HashSet<>();
+            List<String> stuck = new ArrayList<>();
+            int done = 0, error = 0;
+            for (JsonNode w : wfs.findParents("workflowId")) {
+                String st = w.path("status").asText(""), wid = w.path("workflowId").asText();
+                if ("RUNNING".equals(st)) {
+                    now_running.add(wid);
+                    synchronized (running) {
+                        LocalDateTime first = running.computeIfAbsent(wid, k -> now);
+                        if (!first.isAfter(now.minusMinutes(stuckMinutes))) stuck.add(wid);
+                    }
+                }
+                else if ("DONE".equals(st)) done++;
+                else if ("ERROR".equals(st)) error++;
+            }
+            synchronized (running) { running.keySet().retainAll(now_running); }
+            h.put("workflows", Map.of("running", now_running.size(), "stuck", stuck, "done", done, "error", error));
+        }
+
+        JsonNode aps = call("budget.approval.list", Map.of("status", "pending"));
+        if (aps == null) h.put("approvals", "unavailable");
+        else {
+            List<Map<String, String>> pending = new ArrayList<>();
+            for (JsonNode a : aps.findParents("expiresAt"))
+                if ("pending".equals(a.path("status").asText()))
+                    pending.add(Map.of("id", a.path("id").asText(), "summary", abbreviate(a.path("summary").asText(""), 160),
+                            "subject", a.path("subject").asText(""), "expiresAt", a.path("expiresAt").asText("")));
+            h.put("approvals", Map.of("pending", pending));
+        }
+
+        JsonNode budget = call("budget.status", Map.of());
+        if (budget == null) h.put("budget", "unavailable");
+        else {
+            List<String> spent = new ArrayList<>();
+            budget.path("subjects").fields().forEachRemaining(e -> e.getValue().path("daily").fields().forEachRemaining(d -> {
+                int used = e.getValue().path("usedToday").path(d.getKey()).asInt(0);
+                if (d.getValue().asInt(Integer.MAX_VALUE) <= used) spent.add(e.getKey() + " " + d.getKey() + " " + used + "/" + d.getValue().asInt());
+            }));
+            h.put("budget", Map.of("usedUp", spent));
+        }
+
+        h.put("security", Map.of("blockedToday", blockedToday(now)));
+
+        String today = now.toLocalDate().toString();
+        List<Map<String, Object>> open = new ArrayList<>();
+        int todayCount = 0, resolvedToday = 0;
+        synchronized (TriagePlugin.class) {
+            for (Incident i : state.incidents) {
+                boolean isToday = i.updated.startsWith(today);
+                if (isToday) todayCount++;
+                if (isToday && "resolvido".equals(i.status)) resolvedToday++;
+                if (i.open() || "precisa de você".equals(i.status) || "proposta".equals(i.status))
+                    open.add(Map.of("id", "#" + i.id, "title", i.title, "status", i.status));
+            }
+            h.put("incidents", Map.of("today", todayCount, "resolvedToday", resolvedToday, "open", open, "learned", state.learned.size()));
+            h.put("level", state.level);
+        }
+        return h;
+    }
+
+    /** "[SECURITY] Blocked cap from=caller: why" lines of today in the kernel's log, grouped. */
+    static List<Map<String, Object>> blockedToday(LocalDateTime now) {
+        Path kernel = ownLog("kernel");
+        if (kernel == null) return List.of();
+        String today = now.toLocalDate().toString();
+        Map<String, Map<String, Object>> groups = new LinkedHashMap<>();
+        for (String line : lastLines(kernel)) {
+            Matcher m = BLOCKED.matcher(line);
+            if (!m.matches() || !m.group(1).equals(today)) continue;
+            var g = groups.computeIfAbsent(m.group(2) + "|" + m.group(3), k -> new LinkedHashMap<>(Map.of(
+                    "capability", m.group(2), "caller", m.group(3), "reason", mask(m.group(4)), "count", 0)));
+            g.put("count", (int) g.get("count") + 1);
+        }
+        return List.copyOf(groups.values());
+    }
+
+    static void sweepSafe() {
+        try { sweep(); } catch (Exception e) { Log.rawInfo("[TRIAGE] sweep failed: " + e.getMessage()); }
+    }
+
+    /** Acts on what health() finds; each problem once (incidents dedup by signature, approvals by id). */
+    @SuppressWarnings("unchecked")
+    static void sweep() throws Exception {
+        Map<String, Object> h = health();
+        LocalDateTime now = clock.get();
+        synchronized (TriagePlugin.class) {
+            if (h.get("plugins") instanceof Map<?, ?> p)
+                for (String id : (List<String>) p.get("down"))
+                    if (openBySource(id) == null && state.incidents.stream().noneMatch(i -> i.source.equals(id) && recent(i)))
+                        systemError(id, "is down: found not running by the health check");
+
+            if (h.get("workflows") instanceof Map<?, ?> w)
+                for (String wid : (List<String>) w.get("stuck")) {
+                    Incident i = incident("aviso", "workflow " + wid, "running for more than " + stuckMinutes + " minutes",
+                            "O workflow " + wid + " está rodando há mais de " + stuckMinutes + " min", "stuck|" + wid);
+                    if (i.count == 1) {
+                        i.error = "workflow " + wid + " still RUNNING after " + stuckMinutes + " minutes (see system.workflow.status)";
+                        enqueue(i, "🔧 #" + i.id + " " + i.title + ". Estou cuidando.");
+                    }
+                }
+
+            if (h.get("approvals") instanceof Map<?, ?> a) {
+                Set<String> pendingIds = new HashSet<>();
+                for (Map<String, String> ap : (List<Map<String, String>>) a.get("pending")) {
+                    pendingIds.add(ap.get("id"));
+                    LocalDateTime expires;
+                    try { expires = java.time.OffsetDateTime.parse(ap.get("expiresAt")).atZoneSameInstant(java.time.ZoneId.systemDefault()).toLocalDateTime(); }
+                    catch (Exception e) { try { expires = LocalDateTime.parse(ap.get("expiresAt").replace("Z", "")); } catch (Exception e2) { continue; } }
+                    if (expires.isAfter(now.plusHours(remindHours)) || !state.reminded.add(ap.get("id"))) continue;
+                    Incident i = incident("aviso", "aprovação", "approval " + ap.get("id") + " expiring", "Aprovação pendente vencendo: " + ap.get("summary"), "approval|" + ap.get("id"));
+                    i.status = "precisa de você";
+                    step(i, "lembrete: vence " + expires.toLocalTime().withSecond(0).withNano(0));
+                    say(i, "owner", "🔔 #" + i.id + " Uma aprovação vence às " + expires.toLocalTime().withSecond(0).withNano(0)
+                            + (expires.toLocalDate().equals(now.toLocalDate()) ? "" : " de " + expires.toLocalDate())
+                            + ": " + ap.get("summary") + " (" + ap.get("subject") + "). Diga \"aprovo\" ou \"não aprovo\".");
+                }
+                state.reminded.retainAll(pendingIds);
+            }
+
+            if (h.get("budget") instanceof Map<?, ?> b)
+                for (String spent : (List<String>) b.get("usedUp")) {
+                    String who = spent.split(" ")[0];
+                    Incident i = incident("aviso", "orçamento", "used up " + spent.replaceAll("\\d+/", "#/"), "O orçamento de hoje de " + who + " acabou (" + spent + ")");
+                    if (i.count == 1) {
+                        i.status = "informado";
+                        step(i, "limite diário atingido; renova amanhã");
+                        say(i, "progress", "📊 #" + i.id + " " + i.title + "; renova amanhã.");
+                    }
+                }
+
+            if (h.get("security") instanceof Map<?, ?> s)
+                for (Map<String, Object> g : (List<Map<String, Object>>) s.get("blockedToday")) {
+                    if ((int) g.get("count") < blockedRepeats) continue;
+                    String what = g.get("caller") + " → " + g.get("capability");
+                    Incident i = incident("aviso", "segurança", "blocked " + what, "O kernel bloqueou " + what);
+                    if (i.count == 1) {
+                        i.status = "informado";
+                        i.error = "blocked " + g.get("count") + "x today: " + g.get("reason");
+                        step(i, "bloqueado " + g.get("count") + " vezes hoje: " + g.get("reason"));
+                        say(i, "notice", "🛡️ #" + i.id + " O kernel bloqueou " + g.get("capability") + " pedido por " + g.get("caller") + " "
+                                + g.get("count") + " vezes hoje (" + abbreviate(String.valueOf(g.get("reason")), 160) + "). Não contornei; "
+                                + "se não reconhece, pode ser configuração — pergunte \"como está o #" + i.id + "?\".");
+                    }
+                }
+            save();
+        }
     }
 
     // ── State ─────────────────────────────────────────────────────────────────
