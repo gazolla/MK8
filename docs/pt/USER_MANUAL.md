@@ -208,10 +208,12 @@ rotina, um plugin, um erro do sistema), a **triagem** abre um incidente com núm
 |---|---|
 | `🔧 #12 A rotina X falhou: … Estou cuidando.` | uma rotina falhou; o troubleshooter vai tentar consertar (no máximo 2 vezes por dia) |
 | `✅ #12 Resolvido: …` · `💡 #12 Proposta: …` · `⚠️ #12 Precisa de você: …` | como o incidente terminou |
-| `⚠️ #13 MCP: …` | um problema do sistema (ainda sem conserto automático): só o aviso, numerado |
+| `⚠️ #13 Precisa de você: falta a variável X …` | um problema conhecido que só você resolve (chave ou programa faltando, outro Kiwi no mesmo bot, porta em uso): o passo exato, sem gastar LLM |
+| `🔧 #14 dashboard: is down … Estou cuidando.` | um plugin caiu de vez, ou um erro desconhecido: o troubleshooter lê o log, reinicia o plugin uma vez se for passageiro e confere |
 | `⏸️ #12 A rotina X foi suspensa` | três falhas seguidas |
 
-O mesmo problema repetido não abre outro incidente: soma no mesmo #N. Com a triagem rodando, ela
+Falhas passageiras (limite do provedor, rede, arquivo em uso) só viram aviso se repetirem 3 vezes
+no dia. O mesmo problema repetido não abre outro incidente: soma no mesmo #N. Com a triagem rodando, ela
 substitui o aviso cru `⚠️ fonte: mensagem` de antes; se ela parar, o aviso cru volta. Pergunte
 **"quais problemas estão abertos?"** ou **"como está o #12?"** a qualquer momento. Quanto você
 ouve é com você: **"quero saber de tudo dos problemas"** (detalhado, inclui cada etapa),
@@ -475,6 +477,7 @@ Faça backup de `mind/`, `data/` e `~/.kiwi/` para preservar a memória do Kiwi.
 | A partida mostra `[BOOT] Telegram: … ERROR: Telegram refused TELEGRAM_BOT_TOKEN` | O token do bot está errado ou foi revogado: pegue o atual no @BotFather |
 | A partida mostra `… another program is reading this bot (409 …)` | Outro Kiwi (`dev/Stop.java`) ou um webhook usa o mesmo bot |
 | O Kiwi inicia e fica em silêncio | Ele nunca fala primeiro: mande uma mensagem. Os problemas que um plugin registra como `ERROR:` aparecem na partida; no Telegram, confira o `TELEGRAM_ALLOWED_USERS` |
+| Uma nota `⚠️ #N Precisa de você: …` | A triagem reconheceu o problema (`system/triage/runbook.json`) e diz o passo; "como está o #N?" mostra o que aconteceu |
 | A primeira resposta de um especialista é lenta | Ele é compilado e iniciado no primeiro uso; as chamadas seguintes são rápidas |
 | Um plugin falha ao iniciar no Windows logo após o boot | Colisão no cache do JBang; o Boot tenta de novo duas vezes. Se persistir, rode de novo com `--clean` |
 | Telegram: "Access denied" | Acrescente o id mostrado a `TELEGRAM_ALLOWED_USERS` e reinicie |

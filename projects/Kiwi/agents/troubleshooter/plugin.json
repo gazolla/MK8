@@ -2,7 +2,7 @@
   "id": "troubleshooter",
   "type": "agent",
   "version": "1.0.0",
-  "description": "Problem solver. When a request could not be served the direct way, or a delegation, tool, workflow or routine failed, it finds another way with the capabilities that exist and carries it out (reversible steps only), or says exactly what is missing: a capability to create, or a step only the owner can take. It always answers with one outcome: resolved, proposal or needs_owner.",
+  "description": "Problem solver. When a request could not be served the direct way, a delegation, tool, workflow or routine failed, or a plugin is down, it finds another way with the capabilities that exist and carries it out (reversible steps only), or says exactly what is missing: a capability to create, or a step only the owner can take. It always answers with one outcome: resolved, proposal or needs_owner.",
   "lifecycle": {
     "mode": "on-demand",
     "idleTimeoutSeconds": 1800
@@ -33,7 +33,7 @@
         "required": ["kind", "goal"],
         "optional": ["tried", "error", "source", "sessionId", "incident", "progress"],
         "properties": {
-          "kind":      { "type": "string", "enum": ["request", "failure"], "description": "request: no capability serves it the direct way; failure: something that was tried errored" },
+          "kind":      { "type": "string", "enum": ["request", "failure", "incident"], "description": "request: no capability serves it the direct way; failure: something that was tried errored; incident: a system problem the triage opened (a plugin down, an error nobody handled)" },
           "goal":      { "type": "string", "description": "What the owner wanted, in their words (with times, places, names)" },
           "tried":     { "type": "string", "description": "What was tried: capability and input (omit if nothing)" },
           "error":     { "type": "string", "description": "The error as it came, or why nothing fits" },

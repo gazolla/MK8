@@ -597,6 +597,7 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
             String result;
             try {
                 JsonNode p = KernelEvent.MAPPER.readTree(event.payload());
+                if (p.path("input").isObject()) p = p.get("input");  // a capability.invoke: {name, input:{id}}
                 String id  = p.path("id").asText(p.path(F_PLUGIN_ID).asText(""));
                 Launchable l = launchables.get(id);
                 if (id.isBlank() || l == null) {

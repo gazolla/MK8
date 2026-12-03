@@ -14,8 +14,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -26,10 +30,16 @@ import java.util.function.Supplier;
  * TriagePlugin — the first line for problems (no LLM). Every problem becomes a numbered incident
  * (#N) the owner can follow; the ones someone can try to fix go to the troubleshooter.
  *
- *   system.error {source, message}  — a problem nobody resolved (kernel): opens or counts an
- *                                     incident and tells the owner "⚠️ #N source: message". With
- *                                     the triage alive (triage.alive), channels show this instead
- *                                     of the raw system.error.
+ *   system.error {source, message}  — a problem nobody resolved (kernel). The runbook
+ *                                     (runbook.json: pattern → action) is read first, against the
+ *                                     message and, when a plugin stopped, the end of its log:
+ *                                       owner  — only the owner can fix it: "⚠️ #N Precisa de você: …"
+ *                                       wait   — transient (429, network, a locked file): counted;
+ *                                                told once if it repeats waitRepeats times
+ *                                       record — counted, nothing said
+ *                                     No rule fits → the troubleshooter, as for a failed routine.
+ *                                     With the triage alive (triage.alive), channels show its
+ *                                     notes instead of the raw system.error.
  *   workflow.dag.error              — a routine run (or a DAG no agent owns) failed: opens an
  *                                     incident "🔧 #N …, estou cuidando", and hands it to the
  *                                     troubleshooter (agent.troubleshoot) — one at a time, budget
@@ -42,7 +52,10 @@ import java.util.function.Supplier;
  * detalhado (everything, the troubleshooter's progress too) · normal · mínimo (only what needs them).
  * Incidents survive restarts (data/triage.json, MK8_TRIAGE_FILE) for keepDays.
  *
- * Capabilities: system.triage.incidents {id?, open?} · system.triage.level {level?}.
+ * Capabilities: system.triage.incidents {id?, open?} · system.triage.level {level?} ·
+ * system.logs.tail {source, lines?} (the end of a plugin's log, secrets and ids masked) ·
+ * system.triage.restart {plugin} (the kernel's system.plugin.restart, at most once per plugin
+ * every restartMinutes — for the troubleshooter).
  */
 public class TriagePlugin {
 
@@ -59,7 +72,21 @@ public class TriagePlugin {
     static volatile Path stateFile = stateFileDefault();
     static volatile String solver = "agent.troubleshoot", subject = "troubleshooter";
     static volatile long solverTimeoutMs = 900_000;
-    static volatile int maxMessages = 4, triesPerDay = 2, keepDays = 7, aliveSeconds = 60;
+    static volatile int maxMessages = 4, triesPerDay = 2, keepDays = 7, aliveSeconds = 60, waitRepeats = 3, restartMinutes = 10;
+    static volatile Path logsDir = logsDirDefault();
+    static volatile List<Rule> rules = List.of();
+    static final Map<String, LocalDateTime> restarted = new HashMap<>();
+    static final Pattern PLUGIN_STOPPED = Pattern.compile("is down|stopped unexpectedly|did not start within");
+    static final Pattern NAME = Pattern.compile("[A-Za-z0-9._-]{1,80}");
+
+    /** A runbook rule: when match is found, do action; say is the text, $1 = the first group found. */
+    record Rule(String id, Pattern match, String action, String say) {
+        String text(Matcher m) {
+            String g = "";
+            for (int k = 1; k <= m.groupCount() && g.isEmpty(); k++) if (m.group(k) != null) g = m.group(k);
+            return say.replace("$1", g);
+        }
+    }
     static final BlockingQueue<Integer> queue = new LinkedBlockingQueue<>();
     static State state;
 
@@ -82,11 +109,15 @@ public class TriagePlugin {
     public static void main(String[] args) throws Exception {
         KernelEvent.initLogging();
         configure(KernelEvent.MAPPER.readTree(Path.of("plugin.json").toFile()).path("triage"));
+        rules = runbook(KernelEvent.MAPPER.readTree(Path.of("runbook.json").toFile()));
         load();
-        Log.rawInfo("[TRIAGE] Starting. " + state.incidents.size() + " incident(s), level " + state.level + ", state " + stateFile);
+        Log.rawInfo("[TRIAGE] Starting. " + state.incidents.size() + " incident(s), level " + state.level + ", "
+                + rules.size() + " runbook rule(s), state " + stateFile + ", logs " + logsDir);
         Thread.ofVirtual().start(TriagePlugin::work);
+        LocalDateTime started = clock.get();
         PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, TriagePlugin::handle, out -> {
             bus = out;
+            catchUp(started.minusMinutes(10), clock.get());       // the kernel repeats an error after 10 min
             Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().factory())
                     .scheduleAtFixedRate(() -> publish(ALIVE, Map.of("seconds", aliveSeconds)), 0, aliveSeconds, TimeUnit.SECONDS);
         });
@@ -97,11 +128,26 @@ public class TriagePlugin {
         return env != null && !env.isBlank() ? Path.of(env) : Workspace.PROJECT_ROOT.resolve("data/triage.json");
     }
 
+    static Path logsDirDefault() {
+        String env = System.getenv("MK8_LOGS_DIR");
+        return env != null && !env.isBlank() ? Path.of(env) : Workspace.PROJECT_ROOT.resolve("logs");
+    }
+
+    static List<Rule> runbook(JsonNode book) {
+        List<Rule> list = new ArrayList<>();
+        for (JsonNode r : book.path("rules"))
+            list.add(new Rule(r.path("id").asText(), Pattern.compile(r.path("match").asText(), Pattern.CASE_INSENSITIVE),
+                    r.path("action").asText("record"), r.path("say").asText("")));
+        return List.copyOf(list);
+    }
+
     static void configure(JsonNode cfg) {
         maxMessages  = cfg.path("maxMessages").asInt(maxMessages);
         triesPerDay  = cfg.path("triesPerDay").asInt(triesPerDay);
         keepDays     = cfg.path("keepDays").asInt(keepDays);
         aliveSeconds = Math.max(5, cfg.path("aliveSeconds").asInt(aliveSeconds));
+        waitRepeats  = cfg.path("waitRepeats").asInt(waitRepeats);
+        restartMinutes = cfg.path("restartMinutes").asInt(restartMinutes);
         JsonNode s = cfg.path("solver");
         if (s.has("capability"))     solver = s.get("capability").asText();
         if (s.has("subject"))        subject = s.get("subject").asText();
@@ -119,6 +165,10 @@ public class TriagePlugin {
             case "workflow.dag.error" -> workflowError(p);
             case "capability.system.triage.incidents" -> reply(ev, () -> incidents(input(p)), out);
             case "capability.system.triage.level"     -> reply(ev, () -> level(input(p)), out);
+            case "capability.system.logs.tail"        -> reply(ev, () -> logsTail(input(p)), out);
+            case "capability.system.triage.restart"   -> Thread.ofVirtual().start(() -> {
+                try { reply(ev, () -> restart(input(p)), out); } catch (Exception e) { Log.rawInfo("[TRIAGE] restart reply failed: " + e.getMessage()); }
+            });
             default -> { }
         }
     }
@@ -134,9 +184,57 @@ public class TriagePlugin {
             }
             return;                                                              // the failure itself: workflowError
         }
-        Incident i = incident("aviso", source, message, source + ": " + message);
-        if (i.count == 1) { i.status = "informado"; say(i, "notice", "⚠️ #" + i.id + " " + source + ": " + message); }
+        String tail = PLUGIN_STOPPED.matcher(message).find() ? String.join("\n", tail(source, 30)) : "";
+        String text = mask(message) + (tail.isEmpty() ? "" : "\n" + tail);
+        Matcher m = null;
+        Rule rule = null;
+        for (Rule r : rules) if ((m = r.match().matcher(text)).find()) { rule = r; break; }
+        Incident i = incident("aviso", source, message, source + ": " + mask(message));
+        i.error = abbreviate(text, 3000);
+        switch (rule == null ? "solve" : rule.action()) {
+            case "owner" -> {
+                if (i.count == 1) {
+                    i.status = "precisa de você"; i.outcome = "needs_owner";
+                    String say = rule.text(m);
+                    step(i, "runbook " + rule.id() + ": " + abbreviate(say, 160));
+                    say(i, "owner", "⚠️ #" + i.id + " Precisa de você: " + say + " (" + source + ")");
+                }
+            }
+            case "wait" -> {
+                if (i.count == 1) { i.status = "informado"; step(i, "runbook " + rule.id() + ": passageiro; aviso se repetir"); }
+                if (i.count == waitRepeats) {
+                    step(i, "repetiu " + i.count + " vezes");
+                    say(i, "notice", "⚠️ #" + i.id + " " + source + ": " + rule.text(m) + " (repetiu " + i.count + " vezes hoje)");
+                }
+            }
+            case "record" -> { if (i.count == 1) { i.status = "informado"; step(i, "runbook " + rule.id() + ": só registrado"); } }
+            default -> enqueue(i, "🔧 #" + i.id + " " + source + ": " + abbreviate(mask(message), 200) + ". Estou cuidando.");
+        }
         save();
+    }
+
+    static final Pattern ERROR_LINE = Pattern.compile("^\\[(\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d)[.\\d]*\\] \\[ERROR\\] \\[([^\\]]+)\\] (.+)$");
+
+    /**
+     * The errors logged while the triage was not yet connected (at boot plugins start together,
+     * and the kernel reports the same error only once in a while): read back from system.log.
+     * One already counted at or after its time (a restart of the triage) is skipped.
+     */
+    static void catchUp(LocalDateTime from, LocalDateTime to) {
+        int n = 0;
+        for (String line : lastLines(logsDir.resolve("system.log"))) {
+            Matcher m = ERROR_LINE.matcher(line);
+            if (!m.matches()) continue;
+            LocalDateTime t = LocalDateTime.parse(m.group(1).replace(' ', 'T'));
+            if (t.isBefore(from) || !t.isBefore(to) || counted(m.group(2), m.group(3), t)) continue;
+            try { systemError(m.group(2), m.group(3)); n++; } catch (Exception e) { Log.rawInfo("[TRIAGE] catch-up: " + e.getMessage()); }
+        }
+        if (n > 0) Log.rawInfo("[TRIAGE] caught up " + n + " error(s) logged before it connected");
+    }
+
+    static synchronized boolean counted(String source, String message, LocalDateTime at) {
+        String sig = signature(source, message);
+        return state.incidents.stream().anyMatch(i -> i.signature.equals(sig) && !LocalDateTime.parse(i.updated).isBefore(at.withNano(0)));
     }
 
     /** A routine run, or a DAG no agent will hear about, failed. */
@@ -144,21 +242,30 @@ public class TriagePlugin {
         String routine = p.path("routine").asText("");
         if (routine.isEmpty() && !p.path("originAgent").asText("").isEmpty()) return;   // its agent handles it
         String source = routine.isEmpty() ? "workflow " + p.path("workflowId").asText("?") : "rotina " + routine;
-        String errors = p.path("errors").isObject() && !p.path("errors").isEmpty() ? p.path("errors").toString() : p.path("summary").asText("");
+        String errors = mask(p.path("errors").isObject() && !p.path("errors").isEmpty() ? p.path("errors").toString() : p.path("summary").asText(""));
         Incident i = incident("falha", source, errors, (routine.isEmpty() ? "O workflow " : "A rotina ") + label(source) + " falhou");
         i.error = errors;
-        if (Set.of("tentando", "na fila").contains(i.status)) { save(); return; }            // already on it
-        if (i.count == 1 || !i.open()) say(i, "open", "🔧 #" + i.id + " " + i.title + ": " + abbreviate(errors, 200) + ". Estou cuidando.");
+        enqueue(i, "🔧 #" + i.id + " " + i.title + ": " + abbreviate(errors, 200) + ". Estou cuidando.");
+        save();
+    }
+
+    /**
+     * Hands an incident to the troubleshooter — unless it is already on it, or today's tries are
+     * spent (then the owner is told once, and later repetitions only count).
+     */
+    static void enqueue(Incident i, String opening) {
+        if (Set.of("tentando", "na fila").contains(i.status)) return;                     // already on it
         String day = clock.get().toLocalDate().toString();
         if (i.tries.getOrDefault(day, 0) >= triesPerDay) {
+            if ("precisa de você".equals(i.status)) return;                               // told already
             i.status = "precisa de você";
             step(i, "falhou de novo; tentativas de hoje esgotadas");
             say(i, "owner", "⚠️ #" + i.id + " " + i.title + " de novo. Já tentei " + triesPerDay + " vezes hoje; pergunte \"como está o #" + i.id + "?\".");
-        } else {
-            i.status = "na fila";
-            queue.add(i.id);
+            return;
         }
-        save();
+        if (i.count == 1 || !i.open()) say(i, "open", opening);
+        i.status = "na fila";
+        queue.add(i.id);
     }
 
     // ── The troubleshooter, one incident at a time ────────────────────────────
@@ -188,9 +295,11 @@ public class TriagePlugin {
             return;
         }
         Map<String, Object> in = new LinkedHashMap<>();
-        in.put("kind", "failure");
-        in.put("goal", i.title.replace(" falhou", "") + " deve rodar sem erro");
-        in.put("tried", i.source.startsWith("rotina ") ? "routine " + label(i.source) + " (see system.workflow.routine.list)" : i.source);
+        boolean failure = "falha".equals(i.kind);
+        in.put("kind", failure ? "failure" : "incident");
+        in.put("goal", failure ? i.title.replace(" falhou", "") + " deve rodar sem erro" : i.source + " deve funcionar sem erro");
+        in.put("tried", i.source.startsWith("rotina ") ? "routine " + label(i.source) + " (see system.workflow.routine.list)"
+                : failure ? i.source : "nothing yet (the system reported it; see system.logs.tail for " + i.source + ")");
         in.put("error", i.error);
         in.put("source", i.source);
         in.put("incident", "#" + i.id);
@@ -307,6 +416,87 @@ public class TriagePlugin {
             Log.rawInfo("[TRIAGE] level " + l);
         }
         return Map.of("level", state.level);
+    }
+
+    /** {source, lines?} → the last lines (≤ 200) of logs/<source>.log, or of system.log for that source; masked. */
+    static Object logsTail(JsonNode in) {
+        String source = in.path("source").asText("").strip();
+        if (!NAME.matcher(source).matches()) throw new IllegalArgumentException("source must be a plugin id, e.g. tool-weather");
+        int lines = Math.clamp(in.path("lines").asInt(50), 1, 200);
+        List<String> out = tail(source, lines);
+        if (out.isEmpty()) throw new IllegalArgumentException("no log for " + source);
+        return Map.of("source", source, "lines", out);
+    }
+
+    /** The end of a plugin's log, masked — its own file, else its lines in system.log. Empty if none. */
+    static List<String> tail(String source, int lines) {
+        if (!NAME.matcher(source).matches()) return List.of();
+        Path own = ownLog(source);
+        List<String> all = own != null ? lastLines(own) : lastLines(logsDir.resolve("system.log")).stream()
+                .filter(l -> l.toLowerCase(Locale.ROOT).contains("[" + source.toLowerCase(Locale.ROOT) + "]")).toList();
+        return all.subList(Math.max(0, all.size() - lines), all.size()).stream().map(TriagePlugin::mask).toList();
+    }
+
+    /** logs/<source>.log, any case (the kernel and Boot name the files by id or by launch name: mcp → MCP.log). */
+    static Path ownLog(String source) {
+        try (var files = Files.list(logsDir)) {
+            return files.filter(f -> f.getFileName().toString().equalsIgnoreCase(source + ".log") && Files.isRegularFile(f))
+                    .findFirst().orElse(null);
+        } catch (Exception e) { return null; }
+    }
+
+    /** The lines in the last 256 KB of a file (logs only grow). */
+    static List<String> lastLines(Path file) {
+        if (!Files.isRegularFile(file)) return List.of();
+        try (RandomAccessFile f = new RandomAccessFile(file.toFile(), "r")) {
+            long start = Math.max(0, f.length() - 262_144);
+            byte[] b = new byte[(int) (f.length() - start)];
+            f.seek(start);
+            f.readFully(b);
+            List<String> l = new ArrayList<>(new String(b, StandardCharsets.UTF_8).lines().toList());
+            if (start > 0 && !l.isEmpty()) l.removeFirst();                      // a cut line
+            return l;
+        } catch (Exception e) { return List.of(); }
+    }
+
+    static final List<String[]> MASKS = List.of(
+            new String[] {"(?i)(bot)\\d{6,}:[A-Za-z0-9_-]{20,}", "$1***"},                     // Telegram bot token
+            new String[] {"\\d{6,}:[A-Za-z0-9_-]{30,}", "***"},
+            new String[] {"\\b(sk|pk|rk|ghp|gho|xox[abp])[-_][A-Za-z0-9_-]{12,}", "***"},       // API keys
+            new String[] {"(?i)\\b(bearer)\\s+[A-Za-z0-9._~+/=-]{8,}", "$1 ***"},
+            new String[] {"(?i)([A-Za-z_]*(?:key|token|secret|password|passwd|authorization)[\"']?\\s*[=:]\\s*[\"']?)[^\\s\"',;}]+", "$1***"},
+            new String[] {"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "***@***"},      // e-mail
+            new String[] {"(?<![\\d.:-])-?\\d{7,}(?![\\d.:])", "#id"});                          // chat and account ids
+
+    /** A line with secrets, e-mails and long ids replaced (values of secret-named variables too). */
+    static String mask(String line) {
+        String s = line;
+        for (var e : System.getenv().entrySet())
+            if (e.getValue().length() >= 8 && e.getKey().toUpperCase(Locale.ROOT).matches(".*(KEY|TOKEN|SECRET|PASSWORD).*"))
+                s = s.replace(e.getValue(), "***");
+        for (String[] m : MASKS) s = s.replaceAll(m[0], m[1]);
+        return s;
+    }
+
+    /** {plugin} → the kernel restarts it; at most once per plugin every restartMinutes. */
+    static Object restart(JsonNode in) throws Exception {
+        String plugin = in.path("plugin").asText("").strip();
+        if (!NAME.matcher(plugin).matches()) throw new IllegalArgumentException("plugin must be a plugin id, e.g. tool-weather");
+        synchronized (TriagePlugin.class) {
+            LocalDateTime last = restarted.get(plugin);
+            if (last != null && last.isAfter(clock.get().minusMinutes(restartMinutes)))
+                throw new IllegalArgumentException(plugin + " was restarted at " + last.toLocalTime().withNano(0) + "; wait " + restartMinutes + " minutes");
+            restarted.put(plugin, clock.get());
+        }
+        var r = invoker.invoke("system.plugin.restart", Map.of("id", plugin), 60_000);
+        String result = r == null ? "no answer" : r.ok() ? result(r).asText(r.payload()) : reason(r);
+        synchronized (TriagePlugin.class) {
+            Incident i = openBySource(plugin);
+            if (i != null) { step(i, "reiniciado: " + result); save(); }
+        }
+        Log.rawInfo("[TRIAGE] restart " + plugin + ": " + result);
+        if (!result.startsWith("Restarted")) throw new IllegalArgumentException(result);
+        return Map.of("plugin", plugin, "result", result);
     }
 
     // ── State ─────────────────────────────────────────────────────────────────

@@ -100,6 +100,7 @@ public class McpBridge {
     /** On every (re)connection: remember the stream, re-announce what is known, start what is not. */
     static void connected(OutputStream out) {
         bus = out;
+        Log.configure(SOURCE_ID, out);              // a server failing at start is reported (system.error) at once
         boolean announced = false;
         for (Server s : servers.values()) {
             if (s.client == null && "starting".equals(s.state)) Thread.ofVirtual().start(() -> startServer(s));

@@ -203,10 +203,12 @@ routine, a plugin, a system error), the **triage** opens a numbered incident and
 |---|---|
 | `🔧 #12 A rotina X falhou: … Estou cuidando.` [routine X failed; I'm on it] | a routine failed; the troubleshooter will try to fix it (twice a day at most) |
 | `✅ #12 Resolvido: …` · `💡 #12 Proposta: …` · `⚠️ #12 Precisa de você: …` | how the incident ended: resolved · proposal · needs you |
-| `⚠️ #13 MCP: …` | a system problem (no automatic fix yet): the notice only, numbered |
+| `⚠️ #13 Precisa de você: falta a variável X …` [needs you: variable X is missing] | a known problem only you can fix (a missing key or program, another Kiwi on the same bot, a port in use): the exact step, no LLM spent |
+| `🔧 #14 dashboard: is down … Estou cuidando.` | a plugin down for good, or an unknown error: the troubleshooter reads the log, restarts the plugin once if it is transient, and checks |
 | `⏸️ #12 A rotina X foi suspensa` | three failures in a row |
 
-The same problem again does not open another incident: it counts on the same #N. While the
+Transient failures (a provider limit, the network, a file in use) become a note only if they
+repeat 3 times in a day. The same problem again does not open another incident: it counts on the same #N. While the
 triage runs it replaces the raw `⚠️ source: message` notice of before; if it stops, the raw notice
 comes back. Ask **"quais problemas estão abertos?"** [which problems are open?] or **"como está o
 #12?"** [how is #12?] at any time. How much you hear is up to you: **"quero saber de tudo dos
@@ -468,6 +470,7 @@ Back up `mind/`, `data/` and `~/.kiwi/` to keep Kiwi's memory.
 | Start shows `[BOOT] Telegram: … ERROR: Telegram refused TELEGRAM_BOT_TOKEN` | The bot token is wrong or was revoked: take the current one from @BotFather |
 | Start shows `… another program is reading this bot (409 …)` | Another Kiwi (`dev/Stop.java`) or a webhook uses the same bot |
 | Kiwi starts and stays silent | It never speaks first: send it a message. Problems a plugin logs as `ERROR:` are shown at start; on Telegram, check `TELEGRAM_ALLOWED_USERS` |
+| A note `⚠️ #N Precisa de você: …` | The triage recognized the problem (`system/triage/runbook.json`) and gives the step; "como está o #N?" shows what happened |
 | First answer from a specialist is slow | It is compiled and started on first use; later calls are fast |
 | A plugin fails to start on Windows right after boot | JBang cache collision; Boot retries twice. If it persists, run again with `--clean` |
 | Telegram: "Access denied" | Add the id it shows to `TELEGRAM_ALLOWED_USERS` and restart |

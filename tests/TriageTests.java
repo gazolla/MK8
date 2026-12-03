@@ -25,9 +25,19 @@ public class TriageTests {
     static final List<Object> solverInputs = new ArrayList<>();
     static ByteArrayOutputStream bus;
     static final LocalDateTime T0 = LocalDateTime.of(2026, 12, 3, 9, 0);
+    static final java.nio.file.Path RUNBOOK = Files.exists(java.nio.file.Path.of("projects/Kiwi/system/triage/runbook.json"))
+            ? java.nio.file.Path.of("projects/Kiwi/system/triage/runbook.json") : Workspace.PROJECT_ROOT.resolve("system/triage/runbook.json");
 
     public static void main(String[] args) throws Exception {
-        test("system.error: a numbered notice; repeats count, say nothing", TriageTests::notice);
+        test("system.error, unknown: the troubleshooter; a storm is one incident", TriageTests::notice);
+        test("runbook owner: the exact step, once; no troubleshooter",    TriageTests::runbookOwner);
+        test("runbook wait: silent until it repeats waitRepeats times",   TriageTests::runbookWait);
+        test("plugin down: the end of its log decides (runbook or solver)", TriageTests::pluginDown);
+        test("tries spent: the owner is told once, repeats only count",   TriageTests::triesSpentQuiet);
+        test("mask: tokens, keys, e-mails and long ids",                  TriageTests::masking);
+        test("system.logs.tail: own log, system.log fallback, limits",    TriageTests::logsTail);
+        test("system.triage.restart: the kernel's restart, rate limited", TriageTests::restartPlugin);
+        test("catch-up: errors logged before it connected, once",        TriageTests::catchUp);
         test("system.error: its own problems are left to the channel",    TriageTests::ownIgnored);
         test("routine failed: opened, solved, closed ✅ with the outcome",  TriageTests::routineResolved);
         test("outcomes: proposal 💡, needs_owner ⚠️, no answer ⚠️",          TriageTests::outcomes);
@@ -46,13 +56,117 @@ public class TriageTests {
     // ── Tests ─────────────────────────────────────────────────────────────────
 
     static void notice() throws Exception {
-        fresh("{\"allowed\":true}", "OUTCOME: resolved\nok");
+        fresh("{\"allowed\":true}", "OUTCOME: resolved\nReiniciei o MCP.");
         sysError("MCP", "notes failed to start");
-        check(notes().equals(List.of("⚠️ #1 MCP: notes failed to start")), "numbered: " + notes());
+        check(notes().equals(List.of("🔧 #1 MCP: notes failed to start. Estou cuidando.")), "numbered: " + notes());
         sysError("MCP", "notes failed to start");
         sysError("MCP", "notes failed to start");
         check(notes().size() == 1, "a storm is one note: " + notes());
-        check(TriagePlugin.find(1).count == 3 && TriagePlugin.queue.isEmpty(), "counted, not sent to the solver");
+        check(TriagePlugin.find(1).count == 3 && TriagePlugin.queue.size() == 1, "counted, sent to the solver once");
+        TriagePlugin.solve(TriagePlugin.queue.take());
+        @SuppressWarnings("unchecked") Map<String, Object> in = (Map<String, Object>) solverInputs.get(0);
+        check(in.get("kind").equals("incident") && in.get("source").equals("MCP") && in.get("goal").toString().contains("MCP"), "input: " + in);
+        check(notes().getLast().equals("✅ #1 Resolvido: Reiniciei o MCP."), notes().getLast());
+    }
+
+    static void runbookOwner() throws Exception {
+        fresh("{\"allowed\":true}", "OUTCOME: resolved\nok");
+        sysError("researcher", "Error: environment variable OPENROUTER_API_KEY is not set");
+        check(notes().equals(List.of("⚠️ #1 Precisa de você: falta a variável OPENROUTER_API_KEY. Defina OPENROUTER_API_KEY no .env "
+                + "(ou onde o Kiwi é iniciado) e reinicie o Kiwi. (researcher)")), "the step: " + notes());
+        check(TriagePlugin.queue.isEmpty() && TriagePlugin.find(1).status.equals("precisa de você"), "no solver");
+        sysError("researcher", "Error: environment variable OPENROUTER_API_KEY is not set");
+        check(notes().size() == 1 && TriagePlugin.find(1).count == 2, "told once a day");
+        sysError("telegram", "Telegram says another program is reading this bot (409 Conflict: terminated by other getUpdates request)");
+        check(notes().getLast().startsWith("⚠️ #2 Precisa de você: outro programa está usando o mesmo bot"), notes().getLast());
+    }
+
+    static void runbookWait() throws Exception {
+        fresh("{\"allowed\":true}", "OUTCOME: resolved\nok");
+        for (int k = 0; k < 2; k++) sysError("tool-rss", "fetch failed: java.net.ConnectException: Connection refused");
+        check(notes().isEmpty() && TriagePlugin.queue.isEmpty() && TriagePlugin.find(1).status.equals("informado"), "silent: " + notes());
+        sysError("tool-rss", "fetch failed: java.net.ConnectException: Connection refused");
+        check(notes().equals(List.of("⚠️ #1 tool-rss: falha de rede ao falar com um serviço externo (repetiu 3 vezes hoje)")), notes().toString());
+        sysError("tool-rss", "fetch failed: java.net.ConnectException: Connection refused");
+        check(notes().size() == 1, "once");
+    }
+
+    static void pluginDown() throws Exception {
+        fresh("{\"allowed\":true}", "OUTCOME: needs_owner\nx");
+        Files.writeString(TriagePlugin.logsDir.resolve("MCP.log"), "[MCP] starting notes\n[MCP] ERROR: Cannot run program \"uvx\": CreateProcess error=2\n");
+        sysError("MCP", "is down: restart limit reached — see logs/MCP.log");
+        check(notes().equals(List.of("⚠️ #1 Precisa de você: o programa uvx não está instalado. Instale-o, ou tire da configuração quem o usa "
+                + "(por exemplo um servidor em data/mcp.json). (MCP)")), notes().toString());
+        Files.writeString(TriagePlugin.logsDir.resolve("tool-x.log"), "boot\nException in thread main: boom token=abcdef123456 for 123456789\n");
+        sysError("tool-x", "is down: restart limit reached — see logs/tool-x.log");
+        check(notes().getLast().startsWith("🔧 #2 tool-x: is down") && TriagePlugin.queue.size() == 1, notes().toString());
+        String err = TriagePlugin.find(2).error;
+        check(err.contains("boom token=***") && err.contains("#id") && !err.contains("abcdef123456"), "the masked tail goes along: " + err);
+    }
+
+    static void triesSpentQuiet() throws Exception {
+        fresh("{\"allowed\":true}", "OUTCOME: resolved\nok");
+        for (int k = 0; k < 2; k++) { routineError("r", "{\"t\":\"x\"}"); TriagePlugin.solve(TriagePlugin.queue.take()); }
+        routineError("r", "{\"t\":\"x\"}");
+        int n = notes().size();
+        routineError("r", "{\"t\":\"x\"}");
+        routineError("r", "{\"t\":\"x\"}");
+        check(notes().size() == n && TriagePlugin.find(1).count == 5, "only counted: " + notes());
+    }
+
+    static void masking() {
+        String m = TriagePlugin.mask("GET https://api.telegram.org/bot123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw/send chat 1234567890 "
+                + "api_key=sk-or-v1-abcdefabcdef1234 \"apiKey\": \"zzzsecretzzz\" Bearer eyJhbGciOiJIUzI1 mail dono@example.com exit 409");
+        check(!m.contains("AAHdq") && !m.contains("1234567890") && !m.contains("abcdefabcdef") && !m.contains("zzzsecretzzz")
+                && !m.contains("eyJhbG") && !m.contains("dono@") && m.contains("409") && m.contains("#id"), m);
+    }
+
+    static void logsTail() throws Exception {
+        fresh("{\"allowed\":true}", "OUTCOME: resolved\nok");
+        StringBuilder b = new StringBuilder();
+        for (int k = 1; k <= 300; k++) b.append("line ").append(k).append(k == 300 ? " password=hunter2hunter" : "").append('\n');
+        Files.writeString(TriagePlugin.logsDir.resolve("tool-y.log"), b);
+        JsonNode r = KernelEventJson(TriagePlugin.logsTail(json("{\"source\":\"tool-y\",\"lines\":500}")));
+        check(r.path("lines").size() == 200 && r.path("lines").get(199).asText().equals("line 300 password=***"), "≤ 200, masked: " + r.path("lines").get(199));
+        check(KernelEventJson(TriagePlugin.logsTail(json("{\"source\":\"tool-y\"}"))).path("lines").size() == 50, "default 50");
+        check(KernelEventJson(TriagePlugin.logsTail(json("{\"source\":\"TOOL-Y\",\"lines\":1}"))).path("lines").size() == 1, "any case: Boot names files by launch name");
+        Files.writeString(TriagePlugin.logsDir.resolve("system.log"), "[x] [INFO] [budget] a\n[x] [ERROR] [Vault] b\n[x] [INFO] [budget] c\n");
+        r = KernelEventJson(TriagePlugin.logsTail(json("{\"source\":\"vault\"}")));
+        check(r.path("lines").size() == 1 && r.path("lines").get(0).asText().contains("] b"), "system.log lines of that source: " + r);
+        for (String bad : new String[] {"../.env", "", "a/b"}) {
+            try { TriagePlugin.logsTail(json("{\"source\":\"" + bad + "\"}")); check(false, "must refuse " + bad); }
+            catch (IllegalArgumentException e) { check(e.getMessage().contains("plugin id"), e.getMessage()); }
+        }
+        try { TriagePlugin.logsTail(json("{\"source\":\"nobody\"}")); check(false, "no log must fail"); }
+        catch (IllegalArgumentException e) { check(e.getMessage().contains("no log"), e.getMessage()); }
+    }
+
+    static void catchUp() throws Exception {
+        fresh("{\"allowed\":true}", "OUTCOME: resolved\nok");
+        Files.writeString(TriagePlugin.logsDir.resolve("system.log"), String.join("\n",
+                "[2026-12-03 08:50:00.000] [ERROR] [MCP] too old",
+                "[2026-12-03 08:59:01.192] [ERROR] [MCP] [MCP] notas failed to start: Cannot run program \"uvx\": CreateProcess error=2",
+                "[2026-12-03 08:59:02.000] [INFO] [MCP] not an error",
+                "[2026-12-03 09:00:05.000] [ERROR] [MCP] after it connected: arrives live")) ;
+        TriagePlugin.catchUp(T0.minusMinutes(2), T0);
+        check(TriagePlugin.state.incidents.size() == 1 && notes().getFirst().startsWith("⚠️ #1 Precisa de você: o programa uvx"), notes().toString());
+        TriagePlugin.catchUp(T0.minusMinutes(2), T0);                       // the triage restarted
+        check(TriagePlugin.find(1).count == 1 && notes().size() == 1, "already counted: skipped");
+    }
+
+    static void restartPlugin() throws Exception {
+        fresh("{\"allowed\":true}", "OUTCOME: resolved\nok");
+        TriagePlugin.restarted.clear();
+        sysError("tool-z", "is down: restart limit reached");
+        JsonNode r = KernelEventJson(TriagePlugin.restart(json("{\"plugin\":\"tool-z\"}")));
+        check(calls.getLast().equals("system.plugin.restart") && r.path("result").asText().equals("Restarted: tool-z"), "restarted: " + r);
+        check(TriagePlugin.find(1).steps.getLast().contains("reiniciado"), "a step on its incident");
+        try { TriagePlugin.restart(json("{\"plugin\":\"tool-z\"}")); check(false, "twice in 10 min must fail"); }
+        catch (IllegalArgumentException e) { check(e.getMessage().contains("wait"), e.getMessage()); }
+        TriagePlugin.clock = () -> T0.plusMinutes(11);
+        check(KernelEventJson(TriagePlugin.restart(json("{\"plugin\":\"tool-z\"}"))).path("plugin").asText().equals("tool-z"), "later: again");
+        try { TriagePlugin.restart(json("{\"plugin\":\"../x\"}")); check(false, "bad id"); }
+        catch (IllegalArgumentException e) { check(e.getMessage().contains("plugin id"), e.getMessage()); }
     }
 
     static void ownIgnored() throws Exception {
@@ -164,7 +278,7 @@ public class TriageTests {
         JsonNode all = KernelEventJson(TriagePlugin.incidents(json("{}")));
         check(all.path("incidents").size() == 2 && all.path("incidents").get(0).path("id").asText().equals("#2"), "newest first: " + all);
         JsonNode open = KernelEventJson(TriagePlugin.incidents(json("{\"open\":true}")));
-        check(open.path("incidents").size() == 1 && open.path("incidents").get(0).path("status").asText().equals("na fila"), "open: " + open);
+        check(open.path("incidents").size() == 2 && open.path("incidents").get(0).path("status").asText().equals("na fila"), "open: " + open);
         JsonNode one = KernelEventJson(TriagePlugin.incidents(json("{\"id\":\"#2\"}")));
         check(one.path("title").asText().equals("A rotina r falhou") && one.path("steps").size() == 1, "#2: " + one);
         try { TriagePlugin.incidents(json("{\"id\":\"#99\"}")); check(false, "unknown id must fail"); }
@@ -205,12 +319,15 @@ public class TriageTests {
         TriagePlugin.queue.clear();
         TriagePlugin.clock = () -> T0;
         TriagePlugin.stateFile = Files.createTempDirectory("mk8triage").resolve("triage.json");
+        TriagePlugin.logsDir = Files.createDirectories(TriagePlugin.stateFile.resolveSibling("logs"));
+        TriagePlugin.rules = TriagePlugin.runbook(KernelEvent.MAPPER.readTree(RUNBOOK.toFile()));
         TriagePlugin.load();
         bus = new ByteArrayOutputStream();
         TriagePlugin.bus = bus;
         TriagePlugin.invoker = (cap, in, t) -> {
             calls.add(cap);
             if (cap.equals("budget.authorize")) return new KernelClient.Reply("capability.result", "{\"result\":" + authResult + "}");
+            if (cap.equals("system.plugin.restart")) return new KernelClient.Reply("capability.result", "{\"result\":\"Restarted: tool-z\"}");
             solverInputs.add(in);
             return solverText == null ? null : new KernelClient.Reply("capability.result",
                     KernelEvent.MAPPER.writeValueAsString(Map.of("result", solverText)));

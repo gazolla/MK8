@@ -348,6 +348,35 @@ trabalhando" de hoje. O resultado chega na mesma conversa; etapas intermediária
 4. Ao vivo: matar um plugin 3×; tirar uma chave do ambiente isolado; 409 simulado; MCP com
    comando inexistente; install que quebra → rollback proposto.
 
+**Implementado (03/12/2026).**
+- Runbook versionado `system/triage/runbook.json` (11 regras, lido antes de qualquer LLM, contra a
+  mensagem e, quando um plugin parou, o fim do log dele): `owner` (D1 chave, D4 segredo, 401,
+  D3 Telegram 409, D5 programa faltando, porta em uso → `⚠️ #N Precisa de você` com o passo, uma
+  vez por dia), `wait` (D2 429/5xx, D6 rede, C6 arquivo em uso, C1 plugin on-demand que parou →
+  aviso só se repetir 3 vezes no dia), `record` (endereço bloqueado). Sem regra → troubleshooter
+  (`kind=incident`), inclusive C2/C3 (plugin caído de vez, não subiu).
+- Triagem: `system.logs.tail {source, lines≤200}` (arquivo do plugin em qualquer caixa, senão as
+  linhas dele no `system.log`; tokens, chaves, `chave=valor`, e-mails e ids longos mascarados,
+  inclusive os valores das variáveis de segredo do ambiente) e `system.triage.restart {plugin}`
+  (o `system.plugin.restart` do kernel, no máximo uma vez a cada 10 min por plugin). Ao conectar,
+  a triagem recupera do `system.log` os erros dos 10 min anteriores (na partida os plugins sobem
+  juntos e o kernel só repete um erro depois de 10 min) sem contar duas vezes. Tentativas do dia
+  esgotadas: o dono ouve uma vez, as repetições só contam.
+- Troubleshooter: seção "problema do sistema" (log → chave/programa → `needs_owner`; plugin
+  recém-instalado → `proposal` de voltar a versão de `data/proposals/<id>/previous/`; passageiro →
+  reinicia uma vez e confere; bug → `proposal`).
+- Correções genéricas achadas no teste ao vivo: o `system.plugin.restart` do kernel lia o `id` só no
+  topo do payload (quem chama pelo caminho padrão manda `{name, input:{id}}`); o MCP só ligava o
+  log ao barramento no primeiro evento, então um servidor que falhava na partida nunca virava
+  `system.error`.
+- Diferenças do plano: C4 (voltar versão) e C5 (falha repetida no código) ficam como `proposal` do
+  troubleshooter, sem capacidade nova de rollback; os itens 2 e 3 desta fase já tinham entrado na
+  Fase 2.
+- Teste ao vivo (kernel isolado): MCP com comando inexistente → recuperado na conexão →
+  `#1 Precisa de você: o programa … não está instalado` sem LLM; dashboard derrubado 4× → kernel
+  desiste → `#2` → o troubleshooter leu o log, reiniciou e conferiu → `✅ Resolvido`; o assistant
+  respondeu "teve algum problema hoje?" com os dois.
+
 ### Fase 4 — Governança e saúde (A6, B4, E1–E3, F2–F4)
 1. `system.health`, checagem na partida e pós-atualização, workflows presos, aprovações vencendo.
 2. Runbook aprendido (com aprovação), relatórios de bug (G).
