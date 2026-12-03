@@ -83,10 +83,10 @@ argumentos posicionais da linha de comando, sem registro nem configuração.
 
 **Métodos principais:**
 - `start(interceptors)`: reivindica o caminho do socket (`KernelSocket.claim`: recusa com `IllegalStateException` se um kernel vivo já escuta ali, remove um arquivo velho deixado por uma queda), faz o bind e entra no laço de accept. O `main` transforma a recusa em código de saída 1.
-- `handleClient(channel)`: uma virtual thread por plugin; lê frames e chama `route()`.
-- `register(event, channel)`: cria uma `Connection` e registra as rotas a partir do payload do `plugin.register`.
+- `handleClient(channel)`: uma virtual thread por plugin; lê frames, carimba `event.source()` com o `pluginId` autenticado da conexão e chama `route()`.
+- `register(event, channel)`: valida `pluginId` (recusando `"kernel"`, caracteres de caminho e ids vazios; opcionalmente `--strict-ids` / `MK8_KERNEL_TOKEN`), cria uma `Connection` e registra as rotas.
 - `unregister(connection)`: remove todas as rotas de uma conexão perdida e anuncia `system.plugin.disconnected` pelo caminho normal de roteamento (sem nomear ouvinte), deixando qualquer interceptor reagir à perda. Usa `byPluginId.remove(id, conn)`: se o plugin já reconectou com o mesmo id, a conexão nova continua roteável e a queda velha **não** é anunciada (senão dispararia um auto-reinício indevido).
-- `route(event, json, source)`: roda a cadeia de interceptors e, se ninguém consumiu, faz o broadcast.
+- `route(event, json, source)`: encaminha eventos não privados (`--private-prefixes`, padrão `secret.`) aos observers, roda a cadeia de interceptors (contendo exceções em eventos de comando) e, se ninguém consumiu, faz o broadcast.
 - `findProjectRoot()`: sobe a partir de `user.dir` procurando uma pasta `kernel` ou um arquivo `Start.java` para achar a raiz do projeto.
 
 #### `Connection`
@@ -95,7 +95,7 @@ cada cliente UDS aceito.
 
 - `pluginId`: o id declarado do plugin.
 - `channel`: o `SocketChannel` até o processo do plugin.
-- `writeQueue`: uma `LinkedBlockingQueue<byte[]>` que funciona como buffer FIFO de saída.
+- `writeQueue`: uma `ArrayBlockingQueue<byte[]>` limitada (`-Dmk8.maxWriteQueue`, padrão `4096`) que funciona como buffer FIFO de saída; consumidores lentos que estouram o limite são desconectados.
 - **Thread de escrita**: uma virtual thread dedicada que bloqueia em `writeQueue.take()` e escreve cada frame no socket. Iniciada no construtor; não é iniciada para a conexão sintética `KERNEL_SOURCE`.
 - **Sentinela `POISON`**: uma constante estática `byte[0]`. O `shutdown()` a enfileira; quando a thread de escrita a retira, ela termina de forma limpa. Chamado pelo `unregister()` depois que todos os frames enfileirados foram entregues.
 
@@ -177,11 +177,18 @@ interface InterceptorLifecycle {
 
 ## Camada 2 — Os interceptors
 
-Cinco interceptors executam em sequência para cada evento recebido (o launcher de cada projeto
-escolhe os que carrega; o Kiwi carrega os cinco). Cada um tem uma responsabilidade única:
+Seis interceptors existem no núcleo (o launcher de cada projeto escolhe os que carrega; o Kiwi carrega os seis, com `SecurityInterceptor` primeiro). Cada um tem uma responsabilidade única:
 
 ```
 Incoming event
+      │
+      ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│ SecurityInterceptor (opcional / ativo no Kiwi)                       │
+│ "O chamador autenticado pode invocar esta capability?"               │
+│   Negado / fora da ACL ou internal=true → capability.error STOP      │
+│   Permitido                             → CONTINUE (false)           │
+└──────────────────────────────────────────────────────────────────────┘
       │
       ▼
 ┌──────────────────────────────────────────────────────────────────────┐

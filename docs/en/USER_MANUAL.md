@@ -372,7 +372,9 @@ ignored.
 ## 16. Monitoring: dashboard, health, logs
 
 - **Dashboard** — <http://127.0.0.1:8080>: live plugins, capabilities, events, blackboard, logs
-  and request traces. It has no authentication: keep it on `127.0.0.1`.
+  and request traces. Localhost (`127.0.0.1`) validates `Host`/`Origin`; exposing it beyond
+  loopback (or setting `MK8_DASHBOARD_AUTH=required`) enforces an ephemeral per-boot token
+  (`/?token=…` or `Authorization: Bearer …`).
 - **Health check** — `jbang projects/Kiwi/dev/Health.java`: environment variables, kernel,
   registered capabilities, workspace.
 - **Command line** (with Kiwi running):
@@ -411,6 +413,8 @@ Back up `mind/`, `data/` and `~/.kiwi/` to keep Kiwi's memory.
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_ALLOWED_USERS` | Telegram channel / who may use it |
 | `MK8_SOCKET` | Kernel socket (default `/tmp/mk8/kernel.sock`; `C:\tmp\mk8\kernel.sock` on Windows) |
 | `MK8_DASHBOARD_HOST` / `MK8_DASHBOARD_PORT` | Dashboard address (default `127.0.0.1:8080`) |
+| `MK8_DASHBOARD_AUTH` / `MK8_DASHBOARD_CORS` | Dashboard auth mode (`required`\|`none`, auto-required when exposed beyond loopback) and explicit allowed CORS origin |
+| `MK8_KERNEL_TOKEN` / `MK8_BOOTSTRAP_SHA256` | Optional shared UDS registration token; optional SHA-256 checksum for remote repo bootstrap zip |
 | `MK8_HEARTBEAT_SECONDS` | How often the heartbeat checks whether a steward cycle is due (default 900, minimum 10) |
 | `MK8_NET_ALLOW_PRIVATE` | `true` lets the browser and RSS tools reach `localhost` and private networks (testing against a local server only) |
 | `MK8_MIND_DIR`, `MK8_WORKFLOW_DB`, `MK8_BUDGET_FILE`, `MK8_MCP_CONFIG`, `MK8_WORKSPACE_DIR`, `MK8_SCRATCH_DIR`, `MK8_SESSIONS_DIR`, `MK8_VAULT_DIR`, `MK8_LOGS_DIR` | Move Kiwi's files (useful for a test instance) |

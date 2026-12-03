@@ -380,7 +380,9 @@ está definida é ignorado.
 ## 16. Monitoramento: dashboard, health, logs
 
 - **Dashboard**: <http://127.0.0.1:8080>, com plugins, capacidades, eventos, blackboard, logs e
-  rastros de pedidos ao vivo. Não tem autenticação: mantenha-o em `127.0.0.1`.
+  rastros de pedidos ao vivo. Em loopback (`127.0.0.1`) valida `Host`/`Origin`; ao expor fora de
+  `127.0.0.1` (ou definir `MK8_DASHBOARD_AUTH=required`) exige token efêmero por boot (`/?token=…`
+  ou `Authorization: Bearer …`).
 - **Health check**: `jbang projects/Kiwi/dev/Health.java` verifica variáveis de ambiente,
   kernel, capacidades registradas e workspace.
 - **Linha de comando** (com o Kiwi no ar):
@@ -419,6 +421,8 @@ Faça backup de `mind/`, `data/` e `~/.kiwi/` para preservar a memória do Kiwi.
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_ALLOWED_USERS` | Canal do Telegram / quem pode usá-lo |
 | `MK8_SOCKET` | Socket do kernel (padrão `/tmp/mk8/kernel.sock`; `C:\tmp\mk8\kernel.sock` no Windows) |
 | `MK8_DASHBOARD_HOST` / `MK8_DASHBOARD_PORT` | Endereço do dashboard (padrão `127.0.0.1:8080`) |
+| `MK8_DASHBOARD_AUTH` / `MK8_DASHBOARD_CORS` | Modo de autenticação do dashboard (`required`\|`none`, automático se exposto além de loopback) e origem CORS permitida |
+| `MK8_KERNEL_TOKEN` / `MK8_BOOTSTRAP_SHA256` | Token opcional para registro UDS no Kernel; SHA-256 opcional para o zip de bootstrap |
 | `MK8_HEARTBEAT_SECONDS` | De quanto em quanto tempo o heartbeat confere se é hora de um ciclo do steward (padrão 900, mínimo 10) |
 | `MK8_NET_ALLOW_PRIVATE` | `true` deixa as tools de navegador e RSS acessarem `localhost` e redes privadas (só para testar contra um servidor local) |
 | `MK8_MIND_DIR`, `MK8_WORKFLOW_DB`, `MK8_BUDGET_FILE`, `MK8_MCP_CONFIG`, `MK8_WORKSPACE_DIR`, `MK8_SCRATCH_DIR`, `MK8_SESSIONS_DIR`, `MK8_VAULT_DIR`, `MK8_LOGS_DIR` | Mudam de lugar os arquivos do Kiwi (útil para uma instância de teste) |

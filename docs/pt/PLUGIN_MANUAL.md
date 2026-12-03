@@ -1100,7 +1100,8 @@ revisar e chama o installer com um smoke test.
 | `capabilities` | não | veja abaixo |
 | `subscribes` / `publishes` | sim | tipos de evento; `subscribes` decide o que você recebe |
 | `wildcardSubscribes` | não | prefixos terminados em `*`, por exemplo `blackboard.updated.session.*` |
-| `observe` | não | `true`: uma cópia de todo evento roteado, exceto `log.*`, antes que um interceptor o consuma (invocações, resultados, gravações no blackboard), nunca duas vezes e nunca os seus; para monitores como o dashboard |
+| `observe` | não | `true`: uma cópia de todo evento roteado não privado, exceto `log.*`, antes que um interceptor o consuma (nunca duas vezes e nunca os seus); para monitores como o dashboard |
+| `envFrom` | não | nomes de variáveis de ambiente herdadas quando o `PluginInterceptor` sobe este plugin (junto das variáveis base de SO, `MK8_*` e chaves de `llm`; passe `--inherit-env` para herdar tudo) |
 | `llm`, `agent`, `thinking`, `eventTriggers` | agentes (`llm` também tools com IA) | veja a Parte III |
 | qualquer outro bloco | não | configuração sua, lida com `PluginConfig.raw()` (por exemplo `mcp`, `budget`, `workspace`) |
 
@@ -1114,7 +1115,10 @@ revisar e chama o installer com um smoke test.
 | `replyEvent` | documentação (`capability.result`) |
 | `inputSchema` / `outputSchema` | `required[]`, `optional[]`, `properties{}`, mostrados à LLM |
 | `tags` | para o filtro `toolTags` |
-| `internal` | escondida dos agentes sem `seeInternalTools` |
+| `internal` | escondida dos agentes sem `seeInternalTools` (aplicado pelo `SecurityInterceptor` quando carregado) |
+| `sensitive` | `true`: excluída do cache e single-flight do `IdempotencyInterceptor` |
+| `cacheScope` | `"session"`: isola entradas de cache idempotente por `sessionId` |
+| `allowedCallers`, `allowedCallerTypes`, `deniedCallers` | listas opcionais de ACL de chamadores aplicadas pelo `SecurityInterceptor` (aceita sufixo `*`) |
 | `idempotent`, `idempotentTtlSeconds` | compartilha e guarda em cache pedidos iguais (padrão 300 s) |
 | `exclusive` | um provedor por vez |
 | `bidWeight` | pontuação no leilão quando vários plugins a oferecem (padrão 1.0) |
