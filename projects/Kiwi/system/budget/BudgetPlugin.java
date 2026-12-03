@@ -141,7 +141,7 @@ public class BudgetPlugin {
                 case "capability.budget.approval.list"    -> listApprovals(input(event));
                 case "capability.budget.approval.decide"  -> decideApproval(event.source(), input(event), out);
                 case "capability.budget.approval.revoke"  -> revokeApproval(event.source(), input(event), out);
-                case "capability.owner.inform"            -> inform(event.source(), input(event), out);
+                case "capability.owner.inform"            -> inform(informer(event), input(event), out);
                 default -> null;
             };
             if (result != null) reply("capability.result", event, Map.of("result", result), out);
@@ -659,6 +659,7 @@ public class BudgetPlugin {
     }
 
     static final int INFORM_MAX_CHARS = 500;
+    static final String WORKFLOW_ID = "workflow";
 
     /**
      * A short note from an agent to the owner (owner.notify, shown in every owner conversation).
@@ -676,6 +677,15 @@ public class BudgetPlugin {
         publish("owner.notify", Map.of("text", "📌 " + caller + ": " + text), out);
         Log.rawInfo("[BUDGET] " + caller + " informed the owner (" + text.length() + " chars)");
         return Map.of("sent", true);
+    }
+
+    /**
+     * Who a note is from: its sender, or — for a task the workflow engine runs (a routine, e.g. a
+     * reminder) — the agent it runs for (onBehalfOf), so the note is signed and counted as that agent's.
+     */
+    static String informer(KernelEvent e) throws Exception {
+        String by = KernelEvent.MAPPER.readTree(e.payload()).path("onBehalfOf").asText("");
+        return WORKFLOW_ID.equals(e.source()) && !by.isBlank() ? by : e.source();
     }
 
     static Map<String, Object> deny(String subject, String reason) {

@@ -52,7 +52,8 @@ import java.util.regex.*;
  *                   workflow.dag.{result,partial,error,cancelled}, blackboard.write, blackboard.purge
  *
  * Routines (Fase 15): system.workflow.routine.save/list/run/delete keep named DAGs that the
- * engine itself runs on a schedule ("at" HH:MM daily, or "everyHours") — no LLM per run. A run
+ * engine itself runs on a schedule ("at" HH:MM daily, "everyHours", or "onceAt" — one run at a
+ * date and time, e.g. a reminder; deleted once it ran DONE) — no LLM per run. A run
  * goes through the same gate as a submit, as the routine's owner (its budget, allow-list and
  * standing agreements; never an approvalId), and its outcome is kept on the routine. A run is
  * announced with "routine" and "owner" and an empty originAgent, so it wakes no agent; it never
@@ -1034,26 +1035,34 @@ public class WorkflowEngine {
     static void handleRoutineSave(KernelEvent event, OutputStream out) throws Exception {
         JsonNode in = inputOf(event);
         String name = in.path("name").asText("").strip(), at = in.path("at").asText("").strip();
+        String onceAt = in.path("onceAt").asText("").strip();
         int every = in.path("everyHours").asInt(0);
+        int schedules = (at.isEmpty() ? 0 : 1) + (every == 0 ? 0 : 1) + (onceAt.isEmpty() ? 0 : 1);
         JsonNode dag = in.path("dag");
         if (dag.isTextual()) dag = KernelEvent.MAPPER.readTree(dag.asText());
         String bad = !ROUTINE_NAME.matcher(name).matches() ? "name must be lowercase letters, digits and '-' (2-61 chars)"
                 : !dag.path("tasks").isArray() || dag.path("tasks").isEmpty() ? "dag must contain a 'tasks' array"
-                : at.isEmpty() == (every == 0) ? "give exactly one schedule: at (HH:MM, daily) or everyHours (1-168)"
+                : schedules != 1 ? "give exactly one schedule: at (HH:MM, daily), everyHours (1-168) or onceAt (YYYY-MM-DDTHH:MM, once)"
                 : every != 0 && (every < 1 || every > 168) ? "everyHours must be 1-168"
                 : !at.isEmpty() && !at.matches("\\d{2}:\\d{2}") ? "at must be HH:MM" : null;
         if (bad == null && !at.isEmpty()) try { LocalTime.parse(at); } catch (Exception e) { bad = "at must be HH:MM"; }
+        if (bad == null && !onceAt.isEmpty()) try {
+            LocalDateTime when = LocalDateTime.parse(onceAt);
+            if (when.isBefore(clock.get().minusMinutes(1))) bad = "onceAt " + onceAt + " is in the past";
+            else onceAt = when.withSecond(0).withNano(0).toString();
+        } catch (Exception e) { bad = "onceAt must be YYYY-MM-DDTHH:MM (local time)"; }
         if (bad == null) bad = detectCycle(parseTasks(dag)).map(c -> "cycle detected among tasks " + c).orElse(null);
         if (bad == null) bad = providers.apply(dag);
         var old = bad == null ? store.routine(name) : Optional.<WorkflowStore.Routine>empty();
         if (old.isPresent() && !old.get().owner().equals(event.source()))
             bad = "routine " + name + " belongs to " + old.get().owner() + "; choose another name";
         if (bad != null) { replyError(event, "routine: " + bad, out); return; }
-        store.saveRoutine(name, event.source(), dag.toString(), at.isEmpty() ? null : at, every,
+        // onceAt shares the "at" column: a full date-time there means "once" (no schema change).
+        store.saveRoutine(name, event.source(), dag.toString(), !onceAt.isEmpty() ? onceAt : at.isEmpty() ? null : at, every,
                 clock.get().withNano(0).toString());
         var saved = store.routine(name).orElseThrow();
         log("routine " + name + " saved by " + event.source() + " (" + schedule(saved) + ")");
-        replyResult(event, Map.of("saved", name, "schedule", schedule(saved), "nextRun", nextRun(saved).toString()), out);
+        replyResult(event, Map.of("saved", name, "schedule", schedule(saved), "nextRun", String.valueOf(nextRun(saved))), out);
     }
 
     static void handleRoutineList(KernelEvent event, OutputStream out) throws Exception {
@@ -1065,7 +1074,8 @@ public class WorkflowEngine {
             m.put("name", r.name());
             m.put("owner", r.owner());
             m.put("schedule", schedule(r));
-            m.put("nextRun", r.suspended() ? "suspended" : nextRun(r).toString());
+            LocalDateTime next = nextRun(r);
+            m.put("nextRun", r.suspended() ? "suspended" : next == null ? "never (ran once)" : next.toString());
             m.put("lastRun", r.lastRun() == null ? "" : r.lastRun());
             m.put("lastStatus", r.lastStatus() == null ? "" : r.lastStatus());
             m.put("lastWorkflowId", r.lastWorkflow() == null ? "" : r.lastWorkflow());
@@ -1130,7 +1140,8 @@ public class WorkflowEngine {
         List<String> started = new ArrayList<>();
         LocalDateTime now = clock.get();
         for (var r : store.routines()) {
-            if (r.suspended() || running(r) || now.isBefore(nextRun(r))) continue;
+            LocalDateTime next = nextRun(r);
+            if (r.suspended() || next == null || running(r) || now.isBefore(next)) continue;
             runRoutine(r, out);
             started.add(r.name());
         }
@@ -1155,8 +1166,18 @@ public class WorkflowEngine {
         });
     }
 
-    /** Next run: daily at HH:MM after the last run (or creation), or everyHours after the last run (first: at once). */
+    /** A routine that runs once, at a date and time (its "at" holds a full date-time). */
+    static boolean once(WorkflowStore.Routine r) { return r.at() != null && r.at().contains("T"); }
+
+    /**
+     * Next run: daily at HH:MM after the last run (or creation), everyHours after the last run (first:
+     * at once), or onceAt while it has not run since that time — null when a once routine already ran.
+     */
     static LocalDateTime nextRun(WorkflowStore.Routine r) {
+        if (once(r)) {
+            LocalDateTime when = LocalDateTime.parse(r.at());
+            return r.lastRun() == null || LocalDateTime.parse(r.lastRun()).isBefore(when) ? when : null;
+        }
         LocalDateTime base = LocalDateTime.parse(r.lastRun() != null ? r.lastRun() : r.createdAt());
         if (r.everyHours() > 0) return r.lastRun() == null ? base : base.plusHours(r.everyHours());
         LocalDateTime next = base.toLocalDate().atTime(LocalTime.parse(r.at()));
@@ -1164,7 +1185,7 @@ public class WorkflowEngine {
     }
 
     static String schedule(WorkflowStore.Routine r) {
-        return r.everyHours() > 0 ? "every " + r.everyHours() + "h" : "daily at " + r.at();
+        return r.everyHours() > 0 ? "every " + r.everyHours() + "h" : once(r) ? "once at " + r.at() : "daily at " + r.at();
     }
 
     /** Whether the routine's last run is still RUNNING or queued. */
@@ -1188,6 +1209,10 @@ public class WorkflowEngine {
         try {
             String s = summary == null ? "" : summary.length() > ROUTINE_SUMMARY_MAX ? summary.substring(0, ROUTINE_SUMMARY_MAX) + "…" : summary;
             store.routineEnded(name, status, s, !"ERROR".equals(status), maxFailures);
+            if ("DONE".equals(status) && store.routine(name).map(WorkflowEngine::once).orElse(false)) {
+                store.deleteRoutine(name);                    // a reminder that did its job; a failed one stays to be seen
+                log("routine " + name + " ran once and was deleted");
+            }
             // ERROR = the owner must know (system.error): nobody is waiting on a routine's result.
             if ("ERROR".equals(status)) Log.rawError("[WORKFLOW] routine " + name + " failed: " + taskErrors(wf));
             if (store.routine(name).map(WorkflowStore.Routine::suspended).orElse(false))

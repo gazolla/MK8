@@ -45,6 +45,7 @@ public class BudgetTests {
         test("standing: request rules (until, pins, never, no DAG run)", BudgetTests::standingRules);
         test("standing: expires after until; revoke ends it at once",  BudgetTests::standingEnds);
         test("inform: empty or long text refused, nothing spent",      BudgetTests::informRefused);
+        test("inform: a routine's note is signed by and counted for its owner", BudgetTests::informForRoutine);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -322,6 +323,22 @@ public class BudgetTests {
         int limit = BudgetPlugin.policies.get("steward").daily().get("notify");
         for (int i = 1; i <= limit; i++)
             check(ok(inform("steward", "ok", null)).path("sent").asBoolean(), "refusals spent nothing: note " + i + " still sent");
+    }
+
+    /** A reminder routine runs owner.inform through the workflow engine: the note is its owner's, not "workflow"'s. */
+    static void informForRoutine() throws Exception {
+        fresh();
+        var bus = new ByteArrayOutputStream();
+        BudgetPlugin.handle(KernelEvent.MAPPER.writeValueAsString(KernelEvent.withCorrelation("capability.owner.inform",
+                KernelEvent.MAPPER.writeValueAsString(Map.of("name", "owner.inform", "input", Map.of("text", "⏰ Lembrete: comprar pão"),
+                        "onBehalfOf", "steward")), "workflow", "c1", "s1")), bus);
+        check(published(bus, "owner.notify").contains("📌 steward: ⏰ Lembrete: comprar pão"), "signed by the owner: " + published(bus, "owner.notify"));
+        check(ok(call("status", "{\"subject\":\"steward\"}")).toString().contains("notify"), "counted for the owner");
+        var forged = new ByteArrayOutputStream();
+        BudgetPlugin.handle(KernelEvent.MAPPER.writeValueAsString(KernelEvent.withCorrelation("capability.owner.inform",
+                KernelEvent.MAPPER.writeValueAsString(Map.of("name", "owner.inform", "input", Map.of("text", "oi"),
+                        "onBehalfOf", "steward")), "researcher", "c2", "s1")), forged);
+        check(published(forged, "owner.notify").contains("📌 researcher: oi"), "only the workflow engine may speak for another");
     }
 
     static void creationKit() throws Exception {

@@ -7,6 +7,20 @@
 
   "budget": {
     "policies": {
+      "troubleshooter": {
+        "daily": { "workflow": 10, "tasks": 20, "notify": 10 },
+        "additiveOnly": true,
+        "capabilities": [
+          "owner.inform",
+          "tool.search.query",
+          "tool.wikipedia.lookup",
+          "tool.rss.fetch",
+          "tool.weather.get",
+          "tool.datetime.now",
+          "tool.crypto.quote",
+          "tool.filesystem.op"
+        ]
+      },
       "steward": {
         "daily": { "cycle": 12, "workflow": 4, "tasks": 16, "notify": 3 },
         "additiveOnly": true,

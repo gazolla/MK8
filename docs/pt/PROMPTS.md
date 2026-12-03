@@ -18,6 +18,7 @@ está no [Manual de Uso](USER_MANUAL.md).
 10. [Ferramentas externas (MCP)](#10-ferramentas-externas-mcp)
 11. [Objetivos de longo prazo: os degraus D0 a D4](#11-objetivos-de-longo-prazo-os-degraus-d0-a-d4)
 12. [Aprovações, combinados e orçamento](#12-aprovações-combinados-e-orçamento)
+13. [Quando o caminho direto não dá](#13-quando-o-caminho-direto-não-dá)
 
 ---
 
@@ -55,6 +56,7 @@ O próprio assistant responde, usando uma tool.
 | "Quanto está o Bitcoin em reais?" / "Cotação do ETH e do SOL" | cotação de cripto |
 | "O que é o efeito Dunning-Kruger?" | Wikipedia |
 | "Últimas notícias do g1" / "O que saiu hoje no blog do Martin Fowler?" | notícias por RSS |
+| "Me avise para comprar pão daqui a dois minutos" / "Me lembre amanhã às 8h de pagar a luz" | lembrete único: na hora chega "📌 assistant: ⏰ Lembrete: …", e ele se apaga |
 
 ## 4. Pesquisa
 
@@ -210,3 +212,15 @@ Para testar sem esperar o Ritmo do objetivo, edite a linha `Próximo ciclo:` em
 | "Quais combinados estão valendo?" | O que o steward pode fazer sozinho, onde e até quando |
 | "Cancele o combinado" | Encerra o combinado na hora |
 | "Qual o orçamento de hoje?" | Limites do dia, o que foi usado e o que resta |
+
+## 13. Quando o caminho direto não dá
+
+O assistant responde "Não deu do jeito direto; estou procurando outro caminho" e o
+**troubleshooter** trabalha em segundo plano; a resposta chega na mesma conversa
+([seção 7 do manual](USER_MANUAL.md#7-o-que-você-pode-pedir)).
+
+| Pedido | O que acontece |
+|---|---|
+| "Mande um SMS para 41 99999-0000 dizendo que vou me atrasar" | **proposta**: não há tool de SMS; ele diz a frase para pedir a criação e o que ela vai precisar (a chave de um provedor) |
+| "Previsão para amanhã em Ctba-PR" (a tool não reconhece) | **resolvido**: tenta de novo com "Curitiba" e traz a previsão |
+| "Pague minha conta de luz" | **precisa de você**: o Kiwi não paga contas; diz como pagar e oferece um lembrete |

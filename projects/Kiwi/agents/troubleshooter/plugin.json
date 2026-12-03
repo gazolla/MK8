@@ -1,0 +1,78 @@
+{
+  "id": "troubleshooter",
+  "type": "agent",
+  "version": "1.0.0",
+  "description": "Problem solver. When a request could not be served the direct way, or a delegation, tool, workflow or routine failed, it finds another way with the capabilities that exist and carries it out (reversible steps only), or says exactly what is missing: a capability to create, or a step only the owner can take. It always answers with one outcome: resolved, proposal or needs_owner.",
+  "lifecycle": {
+    "mode": "on-demand",
+    "idleTimeoutSeconds": 1800
+  },
+  "llm": {
+    "model": "anthropic/claude-haiku-5.5",
+    "fallbacks": [ { "model": "openai/gpt-6-luna" } ],
+    "provider": "openrouter",
+    "maxTokens": 4096,
+    "temperature": 0.1
+  },
+  "agent": {
+    "skillsDir": ".",
+    "maxRounds": 10,
+    "maxDelegations": 2,
+    "maxToolCalls": 12,
+    "maxConcurrentMissions": 2,
+    "seeInternalTools": false,
+    "catalogInPrompt": true
+  },
+  "capabilities": [
+    {
+      "name": "agent.troubleshoot",
+      "description": "Solve a problem the system hit: a request it could not serve the direct way (no fitting capability), or a failure (a delegation, tool, workflow or routine that errored). It looks for another way with the existing capabilities and carries it out when it is reversible; otherwise it says what to create or what only the owner can do. Give the goal, what was tried and the error. Slow (it may try a few things): submit it as a one-task background workflow, not as a direct call. Answers with OUTCOME: resolved | proposal | needs_owner and a short text for the owner.",
+      "version": "1.0.0",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "required": ["kind", "goal"],
+        "optional": ["tried", "error", "source", "sessionId"],
+        "properties": {
+          "kind":      { "type": "string", "enum": ["request", "failure"], "description": "request: no capability serves it the direct way; failure: something that was tried errored" },
+          "goal":      { "type": "string", "description": "What the owner wanted, in their words (with times, places, names)" },
+          "tried":     { "type": "string", "description": "What was tried: capability and input (omit if nothing)" },
+          "error":     { "type": "string", "description": "The error as it came, or why nothing fits" },
+          "source":    { "type": "string", "description": "Who failed: a plugin, capability, workflow id or routine" },
+          "sessionId": { "type": "string", "description": "The owner's conversation (session id), when there is one" }
+        }
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string",
+            "description": "First line OUTCOME: resolved | proposal | needs_owner; then one to three sentences for the owner"
+          }
+        }
+      },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": ["agent", "troubleshooting"]
+    }
+  ],
+  "subscribes": [
+    "message.troubleshooter",
+    "capability.bid.request",
+    "capability.result",
+    "system.catalog.ready"
+  ],
+  "publishes": [
+    "capability.register",
+    "capability.invoke",
+    "capability.result",
+    "capability.error",
+    "capability.bid.response",
+    "blackboard.read",
+    "blackboard.write"
+  ],
+  "launch": {
+    "name": "Troubleshooter",
+    "command": ["jbang", "../../../../agent/Agent.java", "."],
+    "order": 41,
+    "delayAfterMs": 300
+  }
+}

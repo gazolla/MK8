@@ -19,6 +19,7 @@ own routing examples, with the meaning in brackets; asking in English works the 
 10. [External tools (MCP)](#10-external-tools-mcp)
 11. [Long-term goals: autonomy levels D0 to D4](#11-long-term-goals-autonomy-levels-d0-to-d4)
 12. [Approvals, agreements and budget](#12-approvals-agreements-and-budget)
+13. [When the direct way does not work](#13-when-the-direct-way-does-not-work)
 
 ---
 
@@ -56,6 +57,7 @@ The assistant answers itself, with a tool.
 | "Quanto está o Bitcoin em reais?" [Bitcoin price in reais?] / "Cotação do ETH e do SOL" [ETH and SOL quotes] | crypto quote |
 | "O que é o efeito Dunning-Kruger?" [What is the Dunning-Kruger effect?] | Wikipedia |
 | "Últimas notícias do g1" [Latest news from g1] / "O que saiu hoje no blog do Martin Fowler?" [What is new on Martin Fowler's blog?] | news through RSS |
+| "Me avise para comprar pão daqui a dois minutos" [Remind me to buy bread in two minutes] / "Me lembre amanhã às 8h de pagar a luz" [Remind me tomorrow at 8 to pay the power bill] | one-time reminder: at that time "📌 assistant: ⏰ Lembrete: …" arrives, and it deletes itself |
 
 ## 4. Research
 
@@ -211,3 +213,15 @@ To test without waiting for the goal's Rhythm, edit the `Próximo ciclo:` line i
 | "Quais combinados estão valendo?" [Which agreements are active?] | What the steward may do on its own, where and until when |
 | "Cancele o combinado" [Cancel the agreement] | Ends the agreement at once |
 | "Qual o orçamento de hoje?" [What is today's budget?] | Today's limits, what was used and what is left |
+
+## 13. When the direct way does not work
+
+The assistant answers "Não deu do jeito direto; estou procurando outro caminho" [the direct way did
+not work; I'm looking for another one] and the **troubleshooter** works in the background; the
+answer arrives in the same conversation ([section 7 of the manual](USER_MANUAL.md#7-what-you-can-ask)).
+
+| Request | What happens |
+|---|---|
+| "Mande um SMS para 41 99999-0000 dizendo que vou me atrasar" [Text 41 99999-0000 that I'll be late] | **proposal**: there is no SMS tool; it gives the words to ask for one and what it will need (a provider key) |
+| "Previsão para amanhã em Ctba-PR" [Tomorrow's forecast for Ctba-PR] (the tool does not recognize it) | **resolved**: it tries again with "Curitiba" and brings the forecast |
+| "Pague minha conta de luz" [Pay my power bill] | **needs you**: Kiwi does not pay bills; it says how to pay and offers a reminder |

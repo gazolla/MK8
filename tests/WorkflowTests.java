@@ -56,6 +56,7 @@ public class WorkflowTests {
         test("routine: refused runs count, 3 in a row suspend it",            WorkflowTests::routineSuspended);
         test("routine: never twice at once, survives a restart, no pattern", WorkflowTests::routineRunning);
         test("routine: a failed run is told to the owner (log.error), with the reason", WorkflowTests::routineFailureTold);
+        test("routine: onceAt runs once at its time, then is deleted; validated", WorkflowTests::routineOnce);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -448,6 +449,33 @@ public class WorkflowTests {
         } finally {
             Log.configure("workflow", null);
         }
+    }
+
+    /** A reminder: one run at a date-time, deleted when it ran DONE; a failed one stays, never re-runs. */
+    static void routineOnce() throws Exception {
+        var bus = freshEngine();                                       // clock 07:00 on 2026-12-03
+        check(routineError("save", "assistant", "{\"name\":\"pao\",\"onceAt\":\"2026-12-03T06:00\",\"dag\":" + QUOTE + "}", bus).contains("in the past"), "past refused");
+        check(routineError("save", "assistant", "{\"name\":\"pao\",\"onceAt\":\"amanhã\",\"dag\":" + QUOTE + "}", bus).contains("YYYY-MM-DDTHH:MM"), "format");
+        check(routineError("save", "assistant", "{\"name\":\"pao\",\"at\":\"07:02\",\"onceAt\":\"2026-12-03T07:02\",\"dag\":" + QUOTE + "}", bus).contains("exactly one schedule"), "one schedule");
+        JsonNode saved = routineCall("save", "assistant", "{\"name\":\"pao\",\"onceAt\":\"2026-12-03T07:02\",\"dag\":" + QUOTE + "}", bus);
+        check(saved.path("schedule").asText().equals("once at 2026-12-03T07:02") && saved.path("nextRun").asText().equals("2026-12-03T07:02"), "saved: " + saved);
+        WorkflowEngine.clock = () -> NOON.minusHours(5).plusMinutes(1);
+        check(WorkflowEngine.runDue(bus).isEmpty(), "07:01: not yet");
+        WorkflowEngine.clock = () -> NOON.minusHours(5).plusMinutes(2);
+        check(WorkflowEngine.runDue(bus).equals(List.of("pao")), "07:02: runs");
+        answer(invokeOf(bus, "tool.crypto.quote"), "btc 1", bus);
+        answer(invokeOf(bus, "tool.filesystem.op"), "ok", bus);
+        check(routineCall("list", "x", "{}", bus).isEmpty(), "deleted after it ran DONE");
+
+        routineCall("save", "assistant", "{\"name\":\"pao\",\"onceAt\":\"2026-12-03T07:05\",\"dag\":" + QUOTE + "}", bus);
+        WorkflowEngine.clock = () -> NOON.minusHours(5).plusMinutes(5);
+        WorkflowEngine.runDue(bus);
+        WorkflowEngine.handle(json(KernelEvent.withCorrelation("capability.error", "{\"reason\":\"down\"}",
+                "tool", invokeOf(bus, "tool.crypto.quote").path("correlationId").asText(), "s1")), bus);
+        JsonNode r = routineCall("list", "x", "{}", bus).get(0);
+        check(r.path("lastStatus").asText().equals("ERROR") && r.path("nextRun").asText().equals("never (ran once)"), "a failed one stays, not re-run: " + r);
+        WorkflowEngine.clock = () -> NOON;
+        check(WorkflowEngine.runDue(bus).isEmpty(), "never runs again");
     }
 
     static void routineValidation() throws Exception {

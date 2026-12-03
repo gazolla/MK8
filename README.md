@@ -288,7 +288,7 @@ MK8/
 │   │
 │   ├── Kiwi/                            # Full multi-agent system
 │   │   ├── Start.java · Boot.java       # Interactive / headless boot
-│   │   ├── agents/                      # assistant, steward, researcher, planner, writer, coder, creator
+│   │   ├── agents/                      # assistant, steward, troubleshooter, researcher, planner, writer, coder, creator
 │   │   ├── tools/                       # search, wikipedia, weather, rss, browser, filesystem, email, …
 │   │   ├── system/                      # budget, console, context, dashboard, heartbeat, telegram, vault, workflow, plugin-installer
 │   │   ├── helpers/                     # Workspace, KernelClient, SecretClient (shared via //SOURCES)

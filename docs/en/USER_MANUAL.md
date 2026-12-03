@@ -169,6 +169,7 @@ lists ready-to-use requests for every part of Kiwi, with what each one should do
 | You ask | Who works |
 |---|---|
 | A quick fact, the time, the weather, a crypto price | the assistant with a tool |
+| "Me avise daqui a 20 minutos para …" [remind me in 20 minutes to …], "me lembre amanhã às 8h de …" | the assistant schedules a **one-time reminder**: at that time a "⏰ Lembrete: …" note reaches every conversation, and the reminder deletes itself |
 | "Research X and give me sources" | the **researcher** (search, Wikipedia, browser) |
 | "Write an article/report about X" | the **writer** (saves a Markdown file in the workspace) |
 | A task with several steps | the **planner** turns it into a workflow (a DAG of steps, some in parallel) |
@@ -178,6 +179,22 @@ lists ready-to-use requests for every part of Kiwi, with what each one should do
 
 Long tasks continue in the background: you get a "still working" message, and the answer arrives
 in the same conversation when ready, so you can ask follow-up questions about it.
+
+**When the direct way does not work.** If nothing in Kiwi serves a request as it is, or a
+specialist or tool fails, the assistant does not answer "I can't" on its own. It says "Não deu do
+jeito direto; estou procurando outro caminho" [the direct way did not work; I'm looking for
+another one] and hands the problem to the **troubleshooter**, which works in the background: it
+corrects the input, tries another tool or combines capabilities (two tries at most, reversible
+steps only). The answer arrives in the same conversation and is always one of three:
+
+| Outcome | What it means |
+|---|---|
+| resolved | it found another way and did it (e.g. asked for the forecast again with the right city name) |
+| proposal | a capability is missing: it says what to create and the words to ask for it ("crie uma tool que …") |
+| needs you | only you can do it (a key, an account, a payment), or it is impossible: it says the exact step or the reason, and the best alternative |
+
+It never sends anything to other people, deletes your files, spends money, creates or changes
+capabilities, or touches configuration or secrets: those it only proposes.
 
 ## 8. Files and the workspace
 

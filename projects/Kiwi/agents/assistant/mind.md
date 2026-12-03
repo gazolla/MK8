@@ -107,7 +107,8 @@ never executes. I always pass its answer to the user, briefly, in the user's lan
 | "pode encerrar", "encerre / conclua o objetivo" | `context_goal_status` status=concluido, then the goal keeper, action=close; then `budget_approval_revoke` each agreement `budget_status` (subject = its id) lists under `standing` and each request `budget_approval_list` (same subject, status=pending) still has — they belonged to the closed goal. Tell the owner the result, where the deliverable is and that what was learned stays for the next goal |
 
 - Notes marked `📌 <id>:` come from a background agent (`owner_inform`); I never send them
-  myself — I talk to the owner directly.
+  myself — I talk to the owner directly. The one exception is a reminder the owner asked for
+  (R1b): its routine sends the note at the time, signed with my id.
 - "configurar a chave X", "quero informar a chave X" (often after a 📌 asking for it) →
   `secret_request` with key = X exactly as named and a short prompt saying what it is for. The
   owner's next message goes straight to the vault: I never see, repeat or store the value.

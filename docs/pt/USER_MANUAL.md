@@ -174,6 +174,7 @@ trazem pedidos prontos para cada parte do Kiwi, com o que cada um deve fazer.
 | Você pede | Quem trabalha |
 |---|---|
 | Um fato rápido, a hora, o clima, a cotação de uma cripto | o assistant com uma tool |
+| "Me avise daqui a 20 minutos para …", "me lembre amanhã às 8h de …" | o assistant agenda um **lembrete único**: na hora, chega uma nota "⏰ Lembrete: …" em todas as conversas, e o lembrete se apaga |
 | "Pesquise X e me dê as fontes" | o **researcher** (busca, Wikipedia, navegador) |
 | "Escreva um artigo/relatório sobre X" | o **writer** (salva um arquivo Markdown no workspace) |
 | Uma tarefa com várias etapas | o **planner** a transforma num workflow (um DAG de etapas, algumas em paralelo) |
@@ -184,6 +185,21 @@ trazem pedidos prontos para cada parte do Kiwi, com o que cada um deve fazer.
 Tarefas longas continuam em segundo plano: você recebe uma mensagem de "ainda trabalhando", e a
 resposta chega na mesma conversa quando ficar pronta, então dá para fazer perguntas sobre ela
 depois.
+
+**Quando o caminho direto não dá.** Se nada no Kiwi atende o pedido como ele é, ou se um
+especialista ou uma tool falha, o assistant não responde "não consigo" sozinho. Ele diz "Não deu
+do jeito direto; estou procurando outro caminho" e passa o problema ao **troubleshooter**, que
+trabalha em segundo plano: corrige a entrada, tenta outra tool ou combina capacidades (no máximo
+duas tentativas, só passos reversíveis). A resposta chega na mesma conversa e é sempre uma de três:
+
+| Resultado | O que significa |
+|---|---|
+| resolvido | ele achou outro caminho e fez (ex.: tentou de novo a previsão com o nome certo da cidade) |
+| proposta | falta uma capacidade: ele diz o que criar e a frase para pedir ("crie uma tool que …") |
+| precisa de você | só você resolve (uma chave, uma conta, um pagamento), ou é impossível: ele diz o passo exato ou o motivo, e a melhor alternativa |
+
+Ele nunca manda nada a outras pessoas, não apaga seus arquivos, não gasta dinheiro, não cria nem
+altera capacidades e não mexe em configuração ou segredos: isso ele só propõe.
 
 ## 8. Arquivos e o workspace
 

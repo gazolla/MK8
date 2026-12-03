@@ -295,6 +295,24 @@ trabalhando" de hoje. O resultado chega na mesma conversa; etapas intermediária
 4. Testes: AgentPluginsTests (manifesto, ferramentas, contrato); WorkflowTests (`onceAt`).
    Ao vivo: lembrete; pedido sem capacidade; tool com erro de entrada; pedido impossível.
 
+**Implementado (03/12/2026).**
+- `agents/troubleshooter/` (persona + `plugin.json`): vê o catálogo inteiro (sem `toolTags`),
+  `agent.troubleshoot {kind, goal, tried, error, source, sessionId}` → `OUTCOME: resolved |
+  proposal | needs_owner` + texto. No máximo duas tentativas reversíveis; **só faz o que cumpre o
+  objetivo** — o que apenas ajuda (ex.: lembrete de pagar) é oferecido, não feito.
+- Assistant: rotas **R1b Lembrete** e **R6 Problema** (workflow de uma tarefa em segundo plano,
+  resposta imediata "Não deu do jeito direto; estou procurando outro caminho"); nunca "não
+  consigo" sozinho; R4 não pergunta mais sobre lacunas (vai para R6).
+- Rotinas: `onceAt` (mesma coluna `at`, sem mudança de schema), apagada depois de rodar DONE; tique
+  de 15 s. `owner.inform` executado pelo workflow sai assinado e contado como o dono da rotina.
+- Orçamento: política `troubleshooter` (workflow 10, tarefas 20, notas 10 por dia; lista de
+  capacidades das rotinas dele).
+- Diferenças do plano: **sem `#N`** nesta fase (a numeração nasce com a triagem, Fase 2); a
+  `proposal` traz a frase que o dono diz para começar (sem DAG de aprovação próprio).
+- Teste ao vivo (kernel isolado): lembrete de 2 min entregue e apagado; SMS → `proposal`; cidade
+  inválida → `resolved` com a previsão; pagar conta → `needs_owner` (o primeiro teste agendou um
+  lembrete não pedido e marcou `resolved` — a persona foi corrigida e o teste repetido).
+
 ### Fase 2 — Workflows e rotinas (B1–B3, E4, F1)
 1. `system/triage/` com fila, assinaturas, histórico e **incidentes numerados** (abertura e
    fechamento, limite de mensagens, nível do dono — §4); assina `workflow.dag.error` (sem
