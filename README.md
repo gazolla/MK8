@@ -293,7 +293,7 @@ MK8/
 │   │   ├── system/                      # budget, console, context, dashboard, heartbeat, telegram, triage, vault, workflow, plugin-installer
 │   │   ├── helpers/                     # Workspace, KernelClient, SecretClient (shared via //SOURCES)
 │   │   ├── dev/                         # Dev, Stop, Health, DevClient
-│   │   └── docs/                        # steward-design.md (Phases 0–6 done), troubleshooter-design.md (problem solving, incidents)
+│   │   └── docs/                        # steward-design.md (Phases 0–6 done), troubleshooter-design.md (problem solving, incidents), family-design.md (family mode, planned)
 │   │
 │   ├── Agents/ · BlackboardProject/ · SupervisorProject/   # Smaller demos
 │   │
