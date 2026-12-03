@@ -64,6 +64,7 @@ public class BudgetPlugin {
 
     // Set from plugin.json at start; tests set them directly.
     static volatile Map<String, Policy> policies = Map.of();
+    static volatile Policy defaultPolicy = null;
     static volatile Path stateFile = stateFileDefault();
     static volatile java.util.function.Supplier<LocalDate> today = LocalDate::now;
     static volatile java.util.function.Supplier<java.time.Instant> now = java.time.Instant::now;
@@ -92,20 +93,23 @@ public class BudgetPlugin {
         return env != null && !env.isBlank() ? Path.of(env) : Workspace.PROJECT_ROOT.resolve("data/budget.json");
     }
 
+    static Policy parsePolicy(JsonNode n) {
+        Map<String, Integer> daily = new HashMap<>();
+        n.path("daily").fields().forEachRemaining(d -> daily.put(d.getKey(), d.getValue().asInt()));
+        List<String> caps = null;
+        if (n.has("capabilities") && !n.get("capabilities").isNull()) {
+            caps = new ArrayList<>();
+            for (JsonNode c : n.get("capabilities")) caps.add(c.asText());
+        }
+        return new Policy(Map.copyOf(daily), caps == null ? null : List.copyOf(caps),
+                n.path("additiveOnly").asBoolean(false));
+    }
+
     static void configure(JsonNode cfg) {
         Map<String, Policy> p = new HashMap<>();
-        cfg.path("policies").fields().forEachRemaining(e -> {
-            Map<String, Integer> daily = new HashMap<>();
-            e.getValue().path("daily").fields().forEachRemaining(d -> daily.put(d.getKey(), d.getValue().asInt()));
-            List<String> caps = null;
-            if (e.getValue().has("capabilities")) {
-                caps = new ArrayList<>();
-                for (JsonNode c : e.getValue().get("capabilities")) caps.add(c.asText());
-            }
-            p.put(e.getKey(), new Policy(Map.copyOf(daily), caps == null ? null : List.copyOf(caps),
-                    e.getValue().path("additiveOnly").asBoolean(false)));
-        });
+        cfg.path("policies").fields().forEachRemaining(e -> p.put(e.getKey(), parsePolicy(e.getValue())));
         policies = Map.copyOf(p);
+        defaultPolicy = cfg.hasNonNull("defaultPolicy") ? parsePolicy(cfg.get("defaultPolicy")) : null;
         JsonNode a = cfg.path("approvals");
         Set<String> g = new HashSet<>();
         a.path("grantors").forEach(v -> g.add(v.asText()));
@@ -148,12 +152,16 @@ public class BudgetPlugin {
 
     // ── Capabilities ──────────────────────────────────────────────────────────
 
+    static Policy policyFor(String subject) {
+        return policies.getOrDefault(subject, defaultPolicy);
+    }
+
     static Map<String, Object> authorize(JsonNode in) throws Exception {
         String subject = in.path("subject").asText("").strip();
         if (subject.isEmpty()) throw new IllegalArgumentException("subject is required");
         String owned = awaitingOther(subject, in.path("dag"));
         if (owned != null) return deny(subject, owned);
-        Policy policy = policies.get(subject);
+        Policy policy = policyFor(subject);
         if (policy == null) return Map.of("allowed", true, "unlimited", true);
 
         String overwrite = policy.additiveOnly() ? overwriting(in.path("dag")) : null;
@@ -195,7 +203,12 @@ public class BudgetPlugin {
             for (var item : items) {
                 Integer limit = policy.daily().get(item.getKey());
                 if (limit == null) continue;                            // resource not limited
-                int after = used.path(item.getKey()).asInt(0) + Math.max(0, item.getValue().asInt(0));
+                int after;
+                try {
+                    after = Math.addExact(used.path(item.getKey()).asInt(0), Math.max(0, item.getValue().asInt(0)));
+                } catch (ArithmeticException ae) {
+                    return deny(subject, "spend overflow on " + item.getKey());
+                }
                 if (after > limit)
                     return deny(subject, "daily " + item.getKey() + " limit reached for " + subject + " ("
                             + used.path(item.getKey()).asInt(0) + "/" + limit + " used today, "
@@ -203,7 +216,7 @@ public class BudgetPlugin {
                 remaining.put(item.getKey(), limit - after);
             }
             for (var item : items)
-                used.put(item.getKey(), used.path(item.getKey()).asInt(0) + Math.max(0, item.getValue().asInt(0)));
+                used.put(item.getKey(), Math.addExact(used.path(item.getKey()).asInt(0), Math.max(0, item.getValue().asInt(0))));
             save(state);
             if (approval != null) {                                     // one approval, one execution
                 ObjectNode approvals = loadApprovals();
@@ -236,7 +249,7 @@ public class BudgetPlugin {
         if (!dag.path("tasks").isArray() || dag.path("tasks").isEmpty()) throw new IllegalArgumentException("dag with tasks is required");
         String summary = in.path("summary").asText("").strip();
         if (summary.isEmpty()) throw new IllegalArgumentException("summary is required: what will be done, in the owner's language");
-        Policy policy = policies.get(caller);
+        Policy policy = policyFor(caller);
         String overwrite = policy != null && policy.additiveOnly() ? overwriting(dag) : null;
         if (overwrite != null) throw new IllegalArgumentException(overwrite);
         List<String> grants = grants(dag, in.path("grants"));
@@ -348,7 +361,8 @@ public class BudgetPlugin {
         for (JsonNode t : dag.path("tasks")) {
             if (!capability.equals(t.path("capability").asText())) continue;
             any = true;
-            if (t.path("input").path("overwrite").asText("false").equalsIgnoreCase("true")) return false;
+            String ov = t.path("input").path("overwrite").asText("false");
+            if (ov.equalsIgnoreCase("true") || ov.contains("{{")) return false;
             boolean ok = false;
             for (JsonNode a : agreements)
                 for (JsonNode item : a.path("standing"))
@@ -358,12 +372,13 @@ public class BudgetPlugin {
         return any;
     }
 
-    /** Each pinned field equal to the task's input, or a prefix when the pin ends in "*" (no ".."). */
+    /** Each pinned field equal to the task's input, or a prefix when the pin ends in "*" (no "..", no template binding). */
     static boolean pinsMatch(JsonNode pins, JsonNode input) {
         var it = pins.fields();
         while (it.hasNext()) {
             var p = it.next();
             String want = p.getValue().asText(), got = input.path(p.getKey()).asText("").replace('\\', '/');
+            if (got.contains("{{")) return false;
             boolean match = want.endsWith("*")
                     ? got.startsWith(want.substring(0, want.length() - 1)) && !got.contains("..")
                     : got.equals(want);
@@ -497,9 +512,11 @@ public class BudgetPlugin {
     static String overwriting(JsonNode dag) throws Exception {
         if (dag != null && dag.isTextual()) dag = KernelEvent.MAPPER.readTree(dag.asText());
         if (dag == null) return null;
-        for (JsonNode t : dag.path("tasks"))
-            if (t.path("input").path("overwrite").asText("false").equalsIgnoreCase("true"))
+        for (JsonNode t : dag.path("tasks")) {
+            String ov = t.path("input").path("overwrite").asText("false");
+            if (ov.equalsIgnoreCase("true") || ov.contains("{{"))
                 return "task " + t.path("id").asText() + " would replace an existing plugin (overwrite): creation is additive only";
+        }
         return null;
     }
 

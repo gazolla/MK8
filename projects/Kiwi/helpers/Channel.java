@@ -71,6 +71,13 @@ public final class Channel {
     final Map<String, Set<Path>> pendingFiles = new ConcurrentHashMap<>();  // conversation → files
     final Map<String, String> awaitingSecret = new ConcurrentHashMap<>();   // conversation → key
     volatile Path allowedFileRoot = null;
+    volatile java.util.function.Predicate<String> privateConversationFilter = c -> c != null && !c.startsWith("-");
+
+    /** Configures which conversation ids count as private owner DMs (excluded: group chats starting with '-'). */
+    public Channel privateConversations(java.util.function.Predicate<String> filter) {
+        if (filter != null) this.privateConversationFilter = filter;
+        return this;
+    }
 
     /** Restricts workspace.file.updated deliveries strictly inside {@code root}. */
     public Channel restrictFilesTo(Path root) {
@@ -218,6 +225,10 @@ public final class Channel {
         if ("secret.elicit".equals(ev.type())) {
             String c = conversation(p.path("sessionId").asText(ev.sessionId()));
             if (c == null) return false;
+            if (!privateConversationFilter.test(c)) {
+                surface.text(c, "🔐 O segredo só pode ser configurado em conversa privada (DM), nunca em grupo.");
+                return true;
+            }
             awaitingSecret.put(c, p.path("key").asText());
             surface.text(c, "🔐 " + p.path("prompt").asText("Envie o segredo:")
                     + "\n(será apagado após salvar e não será enviado ao modelo; /cancel para desistir)");
@@ -251,10 +262,11 @@ public final class Channel {
         return true;
     }
 
-    /** Allowed users' private conversations (their id) plus every conversation seen since start. */
+    /** Allowed users' private conversations (their id) plus every private DM conversation seen since start. */
     public Set<String> ownerConversations() {
-        Set<String> all = new LinkedHashSet<>(allowedUsers);
-        all.addAll(sessionOf.keySet());
+        Set<String> all = new LinkedHashSet<>();
+        for (String u : allowedUsers) if (privateConversationFilter.test(u)) all.add(u);
+        for (String c : sessionOf.keySet()) if (privateConversationFilter.test(c)) all.add(c);
         return all;
     }
 

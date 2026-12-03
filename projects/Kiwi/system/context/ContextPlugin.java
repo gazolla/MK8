@@ -196,7 +196,7 @@ public class ContextPlugin {
         Map<String, Object> e = new LinkedHashMap<>();
         e.put("exists", true);
         e.put("pasta", pasta);
-        e.put("active", ACTIVE_GOAL.matcher(g).find());
+        e.put("active", "ativo".equals(statusLine(g)));
         e.put("status", statusLine(g));
         var next = nextCycle(g);
         if (next != null) e.put("nextCycle", next.toString());   // absent or invalid: no field

@@ -221,7 +221,14 @@ final class McpClient implements AutoCloseable {
         return command;
     }
 
+    private static final java.util.regex.Pattern CMD_UNSAFE =
+            java.util.regex.Pattern.compile("[&|;<>^%\\r\\n\\x00]");
+
     private static List<String> withCmd(List<String> command) {
+        for (String arg : command) {
+            if (arg == null || CMD_UNSAFE.matcher(arg).find())
+                throw new SecurityException("disallowed shell metacharacter in Windows MCP command arg: " + arg);
+        }
         List<String> c = new ArrayList<>(List.of("cmd", "/c"));
         c.addAll(command);
         return c;

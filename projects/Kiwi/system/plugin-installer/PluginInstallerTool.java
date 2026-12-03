@@ -192,9 +192,7 @@ public class PluginInstallerTool {
         Path   srcFile   = null;
         String javaCode  = req.javaCode();
         if (!req.javaFilePath().isBlank()) {   // code handed over as a workspace file (preserves newlines)
-            srcFile = workspace.resolve(req.javaFilePath()).normalize();
-            if (!srcFile.startsWith(workspace))
-                throw new SecurityException("javaFilePath must stay inside workspace/: " + req.javaFilePath());
+            srcFile = SafePath.resolveWithin(workspace, req.javaFilePath());
             if (!Files.isRegularFile(srcFile))
                 throw new IllegalArgumentException("javaFilePath not found: workspace/" + req.javaFilePath());
             javaCode = Files.readString(srcFile);
@@ -576,7 +574,33 @@ public class PluginInstallerTool {
         }
         if (!node.has("launch") || !node.get("launch").has("command"))
             throw new IllegalArgumentException("plugin.json missing 'launch.command'");
+        validateLaunchCommand(node.get("launch").get("command"), node.get("type").asText(""));
         return node;
+    }
+
+    static void validateLaunchCommand(JsonNode cmdNode, String pluginType) {
+        if (cmdNode == null || !cmdNode.isArray() || cmdNode.size() < 2)
+            throw new IllegalArgumentException("launch.command must be an array like [\"jbang\", \"File.java\"]");
+        String exe = cmdNode.get(0).asText("");
+        if (!"jbang".equals(exe) && !"java".equals(exe))
+            throw new SecurityException("launch.command executable must be 'jbang' or 'java', got '" + exe + "'");
+        String target = cmdNode.get(1).asText("");
+        if (target.isBlank() || target.startsWith("-") || target.contains("://") || !target.endsWith(".java"))
+            throw new SecurityException("launch.command target must be a local .java file: " + target);
+        if ("agent".equals(pluginType)) {
+            if (!target.endsWith("/Agent.java") && !"Agent.java".equals(target) && !target.endsWith("\\Agent.java"))
+                throw new SecurityException("agent launch.command must target Agent.java: " + target);
+        } else {
+            if (target.contains("/") || target.contains("\\") || target.contains(".."))
+                throw new SecurityException("launch.command script must reside in plugin directory: " + target);
+            SafePath.requireSafeId(target);
+        }
+        for (int i = 2; i < cmdNode.size(); i++) {
+            String arg = cmdNode.get(i).asText("");
+            if (arg.indexOf('\0') >= 0 || arg.contains("\n") || arg.contains("\r")
+                    || "--code".equals(arg) || "-c".equals(arg))
+                throw new SecurityException("disallowed launch.command argument: " + arg);
+        }
     }
 
     static String extractClassName(String javaCode) {
@@ -644,7 +668,7 @@ public class PluginInstallerTool {
             var pb = new ProcessBuilder(Jbang.cmd(toArray(pjNode.path("launch").path("command"))))
                     .directory(staging.toFile())
                     .redirectErrorStream(true).redirectOutput(logs.resolve("plugin.log").toFile());
-            pb.environment().put("MK8_SOCKET", socket.toString());
+            cleanSmokeEnv(pb.environment(), socket.toString());
             plugin = pb.start();
 
             long deadline = System.currentTimeMillis() + timeoutSec * 1000L;
@@ -690,6 +714,26 @@ public class PluginInstallerTool {
             ProcessTree.stopAll(procs, 3_000);   // frees the staging dir before it is moved (Windows)
             deleteDirectory(logs);
         }
+    }
+
+    static final Set<String> SMOKE_BASE_ENV = Set.of(
+            "PATH", "Path", "HOME", "USERPROFILE", "HOMEPATH", "HOMEDRIVE", "TEMP", "TMP",
+            "SystemRoot", "ComSpec", "WINDIR", "OS", "PATHEXT", "SYSTEMDRIVE",
+            "JAVA_HOME", "JBANG_HOME", "JBANG_DIR", "APPDATA", "LOCALAPPDATA",
+            "XDG_RUNTIME_DIR", "LANG", "LC_ALL", "USER", "USERNAME", "SHELL"
+    );
+
+    static void cleanSmokeEnv(Map<String, String> env, String socketPath) {
+        Map<String, String> clean = new LinkedHashMap<>();
+        for (var e : env.entrySet()) {
+            String k = e.getKey();
+            if (SMOKE_BASE_ENV.contains(k) || k.equals("MK8_WORKSPACE_DIR") || k.equals("MK8_LOGS_DIR")) {
+                clean.put(k, e.getValue());
+            }
+        }
+        clean.put("MK8_SOCKET", socketPath);
+        env.clear();
+        env.putAll(clean);
     }
 
     /** true when the isolated kernel lists {@code capName} as live. */

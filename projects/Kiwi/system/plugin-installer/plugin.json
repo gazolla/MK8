@@ -14,6 +14,7 @@
       "triggerEvent": "capability.tool.plugin.install",
       "replyEvent": "capability.result",
       "internal": true,
+      "allowedCallerTypes": ["system", "agent"],
       "inputSchema": {
         "required": [
           "type",
@@ -99,6 +100,7 @@
       "triggerEvent": "capability.tool.plugin.propose",
       "replyEvent": "capability.result",
       "internal": true,
+      "allowedCallerTypes": ["system", "agent"],
       "inputSchema": {
         "required": [
           "type",
@@ -180,6 +182,7 @@
       "triggerEvent": "capability.tool.plugin.apply",
       "replyEvent": "capability.result",
       "internal": true,
+      "allowedCallerTypes": ["system", "agent"],
       "inputSchema": {
         "required": [
           "proposalId"

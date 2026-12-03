@@ -218,8 +218,22 @@ public class WorkflowEngine {
             JsonNode dag   = input.has("dag")     ? input.get("dag")     : input;
             if (dag.isTextual()) dag = KernelEvent.MAPPER.readTree(dag.asText());
 
-            if (!dag.has("tasks") || !dag.get("tasks").isArray()) {
-                replyError(event, "DAG must contain a 'tasks' array", out);
+            if (!dag.has("tasks") || !dag.get("tasks").isArray() || dag.get("tasks").isEmpty()) {
+                replyError(event, "DAG must contain a non-empty 'tasks' array", out);
+                return;
+            }
+            SequencedMap<String, TaskState> parsed = parseTasks(dag);
+            for (TaskState ts : parsed.values()) {
+                for (String dep : ts.dependsOn) {
+                    if (!parsed.containsKey(dep)) {
+                        replyError(event, "task '" + ts.id + "' depends on unknown task '" + dep + "'", out);
+                        return;
+                    }
+                }
+            }
+            var preCycle = detectCycle(parsed);
+            if (preCycle.isPresent()) {
+                replyError(event, "cycle detected among tasks " + preCycle.get(), out);
                 return;
             }
             String approvalId = input.hasNonNull("approvalId") ? input.get("approvalId").asText() : null;
@@ -546,7 +560,7 @@ public class WorkflowEngine {
 
     static void handleCancel(KernelEvent event, OutputStream out) throws Exception {
         JsonNode p = KernelEvent.MAPPER.readTree(event.payload());
-        cancel(p.path("workflowId").asText(""), out);
+        cancel(p.path("workflowId").asText(""), event.source(), out);
     }
 
     /** system.workflow.cancel — the same cancel as the workflow.cancel event, answered to the caller. */
@@ -554,8 +568,8 @@ public class WorkflowEngine {
         JsonNode p = KernelEvent.MAPPER.readTree(event.payload());
         if (p.has("input")) p = p.get("input");
         String workflowId = p.path("workflowId").asText("");
-        if (!cancel(workflowId, out)) {
-            replyError(event, "no running workflow with id " + workflowId, out);
+        if (!cancel(workflowId, event.source(), out)) {
+            replyError(event, "no running workflow with id " + workflowId + " (or caller not authorized)", out);
             return;
         }
         PluginBase.publish(KernelEvent.withCorrelation("capability.result",
@@ -563,9 +577,19 @@ public class WorkflowEngine {
                 SOURCE_ID, event.correlationId(), event.sessionId()), out);
     }
 
-    /** Cancels a running workflow: pending/awaiting tasks are skipped. False if it is not running. */
     static boolean cancel(String workflowId, OutputStream out) throws Exception {
-        WorkflowState wf = workflows.remove(workflowId);
+        return cancel(workflowId, null, out);
+    }
+
+    /** Cancels a running workflow when {@code caller} owns it (or is a manager). */
+    static boolean cancel(String workflowId, String caller, OutputStream out) throws Exception {
+        WorkflowState wf = workflows.get(workflowId);
+        if (wf != null && caller != null && wf.originAgent != null
+                && !caller.equals(wf.originAgent) && !routineManagers.contains(caller)) {
+            log("cancel refused for workflowId=" + workflowId + " caller=" + caller + " owner=" + wf.originAgent);
+            return false;
+        }
+        wf = workflows.remove(workflowId);
         if (wf == null) {                                   // a queued one never started: just drop it
             if (!store.status(workflowId).map("WAITING"::equals).orElse(false)) return false;
             store.setWorkflowStatus(workflowId, "CANCELLED");

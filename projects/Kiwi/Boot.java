@@ -50,8 +50,8 @@ public class Boot {
 
     /** The Kiwi interceptor stack, passed to the Kernel as launch args. */
     static final String[] INTERCEPTORS = {
-        "IdempotencyInterceptor", "CapabilityInterceptor", "PluginInterceptor",
-        "BlackboardInterceptor", "LogInterceptor"
+        "SecurityInterceptor", "IdempotencyInterceptor", "CapabilityInterceptor",
+        "PluginInterceptor", "BlackboardInterceptor", "LogInterceptor"
     };
 
     /**

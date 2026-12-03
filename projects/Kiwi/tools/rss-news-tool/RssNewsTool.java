@@ -53,6 +53,7 @@ public class RssNewsTool {
     static final String SOURCE = "rss-news-tool";
     static final int MAX_ITEMS = 20;
     static final int DESC_MAX  = 200;   // 20 items stay within what an agent reads of one tool result
+    static final int MAX_FEED_BYTES = 4 * 1024 * 1024;
     static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
     /** The whole discovery must fit well inside the caller's tool timeout (90 s). */
     static final Duration DEADLINE = Duration.ofSeconds(60);
@@ -166,13 +167,24 @@ public class RssNewsTool {
             HttpResponse<byte[]> response = Net.get(URI.create(url), u -> HttpRequest.newBuilder(u)
                     .header("User-Agent", USER_AGENT)
                     .header("Accept", accept)
-                    .timeout(REQUEST_TIMEOUT), HttpResponse.BodyHandlers.ofByteArray());
+                    .timeout(REQUEST_TIMEOUT), Net.limitedBytes(MAX_FEED_BYTES));
             if (response.statusCode() != 200) return null;
             byte[] body = response.body();
             boolean gzipped = response.headers().firstValue("Content-Encoding")
                     .map(e -> e.toLowerCase().contains("gzip")).orElse(false);
-            if (gzipped)
-                try (GZIPInputStream gz = new GZIPInputStream(new ByteArrayInputStream(body))) { body = gz.readAllBytes(); }
+            if (gzipped) {
+                try (GZIPInputStream gz = new GZIPInputStream(new ByteArrayInputStream(body))) {
+                    var baos = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[16 * 1024];
+                    int total = 0, n;
+                    while ((n = gz.read(buf)) >= 0) {
+                        total += n;
+                        if (total > MAX_FEED_BYTES) return null;
+                        baos.write(buf, 0, n);
+                    }
+                    body = baos.toByteArray();
+                }
+            }
             return decode(body, response.headers().firstValue("Content-Type").orElse(""));
         } catch (Exception e) {
             return null;

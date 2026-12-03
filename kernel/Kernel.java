@@ -12,6 +12,7 @@
 //SOURCES interceptors/idempotency/IdempotencyInterceptor.java
 //SOURCES interceptors/blackboard/BlackboardInterceptor.java
 //SOURCES interceptors/log/LogInterceptor.java
+//SOURCES interceptors/security/SecurityInterceptor.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
@@ -162,6 +163,46 @@ public class Kernel {
     // Synthetic source Connection used when bus.route() re-enters the kernel pipeline.
     // channel=null — writer thread is NOT started (guarded in Connection constructor).
     final Connection KERNEL_SOURCE = new Connection("kernel", null);
+
+    static class Connection {
+        final String pluginId;
+        final SocketChannel channel;
+        final BlockingQueue<byte[]> writeQueue = new ArrayBlockingQueue<>(MAX_WRITE_QUEUE);
+        final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+        static final byte[] POISON = new byte[0];
+
+        Connection(String pluginId, SocketChannel channel) {
+            this.pluginId = pluginId;
+            this.channel  = channel;
+            if (channel != null) Thread.ofVirtual().start(this::runWriter);
+        }
+
+        private void runWriter() {
+            try {
+                OutputStream out = Channels.newOutputStream(channel);
+                while (true) {
+                    byte[] frame = writeQueue.take();
+                    if (frame == POISON) break;
+                    out.write(frame);
+                    out.flush();
+                }
+            } catch (IOException e) {
+                // expected on disconnect — channel closed by handleClient
+            } catch (Exception e) {
+                System.err.println("[KERNEL] Writer error for " + pluginId + ": " + e.getMessage());
+            }
+        }
+
+        void shutdown() {
+            if (!closed.compareAndSet(false, true)) return;
+            writeQueue.clear();
+            writeQueue.offer(POISON);
+            try { if (channel != null) channel.close(); } catch (IOException ignored) {}
+        }
+    }
+
+    record PrefixRoute(String prefix, Connection conn) {}
 
     // ── Entry point ───────────────────────────────────────────────────────────
 
@@ -544,49 +585,6 @@ interface InterceptorLifecycle {
     void onStart();
 }
 
-
-// ── Connection (pluginId + channel + dedicated writer thread) ─────────────────
-
-class Connection {
-    final String pluginId;
-    final SocketChannel channel;
-    final BlockingQueue<byte[]> writeQueue = new ArrayBlockingQueue<>(Kernel.MAX_WRITE_QUEUE);
-    final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean(false);
-
-    static final byte[] POISON = new byte[0];
-
-    Connection(String pluginId, SocketChannel channel) {
-        this.pluginId = pluginId;
-        this.channel  = channel;
-        if (channel != null) Thread.ofVirtual().start(this::runWriter);
-    }
-
-    private void runWriter() {
-        try {
-            OutputStream out = Channels.newOutputStream(channel);
-            while (true) {
-                byte[] frame = writeQueue.take();
-                if (frame == POISON) break;
-                out.write(frame);
-                out.flush();
-            }
-        } catch (IOException e) {
-            // expected on disconnect — channel closed by handleClient
-        } catch (Exception e) {
-            System.err.println("[KERNEL] Writer error for " + pluginId + ": " + e.getMessage());
-        }
-    }
-
-    void shutdown() {
-        if (!closed.compareAndSet(false, true)) return;
-        writeQueue.clear();
-        writeQueue.offer(POISON);
-        try { if (channel != null) channel.close(); } catch (IOException ignored) {}
-    }
-}
-
-record PrefixRoute(String prefix, Connection conn) {}
-
 // ── Kernel extension interfaces ───────────────────────────────────────────────
 
 /**
@@ -631,7 +629,7 @@ class KernelBusImpl implements KernelBus {
 
     @Override
     public void sendTo(String pluginId, String json) {
-        Connection c = kernel.findConnection(pluginId);
+        Kernel.Connection c = kernel.findConnection(pluginId);
         if (c != null) kernel.enqueue(c, json);
         else System.err.println("[KERNEL-BUS] No connection for direct send: " + pluginId);
     }

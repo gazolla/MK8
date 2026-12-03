@@ -35,6 +35,7 @@ public class BrowserTool {
 
     static final int     DEFAULT_MAX_CHARS = 8000;
     static final int     MAX_CHARS_LIMIT   = 100_000;
+    static final long    MAX_TEXT_BYTES    = 4L * 1024 * 1024;
     static final long    MAX_DOWNLOAD_BYTES = 100L * 1024 * 1024;
     static final String  JINA_PREFIX       = "https://r.jina.ai/";
     static final String  USER_AGENT        =
@@ -98,15 +99,15 @@ public class BrowserTool {
     static String opRead(String url, int maxChars) throws Exception {
         Net.requirePublic(URI.create(url));                  // Jina would fetch it, but refuse internal targets here
         String jinaUrl = JINA_PREFIX + url;
-        var resp = Net.get(URI.create(jinaUrl), u -> request(u, 45), HttpResponse.BodyHandlers.ofString());
+        var resp = Net.get(URI.create(jinaUrl), u -> request(u, 45), Net.limitedBytes(MAX_TEXT_BYTES));
         assertOk(resp.statusCode(), jinaUrl);
-        return truncate(resp.body(), maxChars);
+        return truncate(new String(resp.body(), java.nio.charset.StandardCharsets.UTF_8), maxChars);
     }
 
     // ── op: fetch (raw HTTP, no JS) ───────────────────────────────────────────
 
     static String opFetch(String url, int maxChars) throws Exception {
-        var resp = Net.get(URI.create(url), u -> request(u, 30), HttpResponse.BodyHandlers.ofString());
+        var resp = Net.get(URI.create(url), u -> request(u, 30), Net.limitedBytes(MAX_TEXT_BYTES));
         assertOk(resp.statusCode(), url);
 
         String ct = contentType(resp);
@@ -114,7 +115,7 @@ public class BrowserTool {
             throw new IllegalStateException(
                     "URL returns binary content (" + ct + "). Use op:download to save it to workspace/.");
 
-        return truncate(resp.body(), maxChars);
+        return truncate(new String(resp.body(), java.nio.charset.StandardCharsets.UTF_8), maxChars);
     }
 
     static String truncate(String body, int maxChars) {
@@ -127,9 +128,7 @@ public class BrowserTool {
     static String opDownload(String url, String dest,
                              java.util.function.Consumer<Path> onSaved) throws Exception {
         String filename = dest.isBlank() ? filenameFromUrl(url) : stripWorkspacePrefix(dest);
-        Path target = WORKSPACE.resolve(filename).normalize();
-        if (!target.startsWith(WORKSPACE))
-            throw new SecurityException("Path traversal blocked: " + dest);
+        Path target = SafePath.resolveWithin(WORKSPACE, filename);
         Files.createDirectories(target.getParent());
 
         Path temp = Files.createTempFile(WORKSPACE, ".dl-", ".tmp");
@@ -143,11 +142,11 @@ public class BrowserTool {
             if (dest.isBlank()) {
                 String better = resolveFilename(url, resp);
                 if (!better.equals(filename)) {
-                    Path candidate = WORKSPACE.resolve(better).normalize();
-                    if (candidate.startsWith(WORKSPACE)) {
+                    try {
+                        Path candidate = SafePath.resolveWithin(WORKSPACE, better);
                         target   = candidate;
                         filename = better;
-                    }
+                    } catch (SecurityException ignored) {}
                 }
             }
 

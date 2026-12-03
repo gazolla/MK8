@@ -240,10 +240,10 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
                         capIndex.computeIfAbsent(capName, k -> new CopyOnWriteArrayList<>()).add(entry);
                         pluginIndex.computeIfAbsent(pluginId, k -> new CopyOnWriteArrayList<>()).add(entry);
 
-                        // Publish catalog entry so CapabilityInterceptor builds its local copy
+                        // Publish catalog entry so CapabilityInterceptor and SecurityInterceptor build local views
                         boolean sensitive = cap.path("sensitive").asBoolean(false);
                         String cacheScope = cap.path("cacheScope").asText(null);
-                        publishCatalogEntry(entry, sensitive, cacheScope);
+                        publishCatalogEntry(entry, cap, sensitive, cacheScope);
                         capCount++;
                     }
                 } catch (Exception e) {
@@ -448,7 +448,7 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
 
     // ── Publish helpers ───────────────────────────────────────────────────────
 
-    private void publishCatalogEntry(CatalogEntry e, boolean sensitive, String cacheScope) {
+    private void publishCatalogEntry(CatalogEntry e, JsonNode rawCap, boolean sensitive, String cacheScope) {
         try {
             var m = new LinkedHashMap<String, Object>();
             m.put(F_PLUGIN_ID,    e.pluginId());
@@ -468,6 +468,11 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
             if (e.internal())            m.put("internal",    true);
             if (sensitive)               m.put("sensitive",   true);
             if (cacheScope != null && !cacheScope.isBlank()) m.put("cacheScope", cacheScope);
+            if (rawCap != null) {
+                for (String aclField : List.of("allowedCallers", "allowedCallerTypes", "deniedCallers")) {
+                    if (rawCap.hasNonNull(aclField)) m.put(aclField, rawCap.get(aclField));
+                }
+            }
             if (e.idempotent()) {
                 m.put("idempotent",           true);
                 m.put("idempotentTtlSeconds", e.idempotentTtlSeconds());
