@@ -24,6 +24,10 @@
 //              the allowed users' private conversations plus those seen since start.
 //              system.error {source, message} (a problem nobody resolved, reported by the kernel):
 //              shown the same way, as "⚠️ source: message" — except one this channel itself raised.
+//   Send       system.<channel>.send {message, sessionId?}: to one conversation, or to every owner
+//              conversation. sessionId may also name an owner conversation directly ("123456789") or
+//              a session of it that no longer lives (after a restart or /reset), so a routine's
+//              saved target keeps working.
 //
 // Approvals need no channel code: the owner answers in any channel's conversation and the
 // assistant records the decision; every channel inherits the same gate.
@@ -274,7 +278,7 @@ public final class Channel {
     public String send(String message, String sessionId) {
         if (message == null || message.isBlank()) throw new IllegalArgumentException("message is blank");
         if (sessionId != null && !sessionId.isBlank()) {
-            String c = conversation(sessionId);
+            String c = target(sessionId);
             if (c == null) throw new IllegalArgumentException("no conversation for session " + sessionId + " in " + id);
             surface.text(c, message);
             return "sent";
@@ -282,6 +286,22 @@ public final class Channel {
         Set<String> all = ownerConversations();
         all.forEach(c -> surface.text(c, message));
         return "sent to " + all.size() + " conversation(s)";
+    }
+
+    /**
+     * Where a send addressed to {@code ref} goes: a live session's conversation, or — for targets saved
+     * to outlive a session (a routine runs after restarts and /reset) — an owner conversation named
+     * directly ("123456789") or through any session of it ("tg-123456789", "tg-123456789-1a2b3c4d").
+     */
+    String target(String ref) {
+        String c = conversation(ref);
+        if (c != null) return c;
+        Set<String> owners = ownerConversations();
+        if (owners.contains(ref)) return ref;
+        if (!ref.startsWith(prefix + "-")) return null;
+        String rest = ref.substring(prefix.length() + 1);
+        for (String o : owners) if (rest.equals(o) || rest.startsWith(o + "-")) return o;
+        return null;
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────

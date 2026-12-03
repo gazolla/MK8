@@ -37,6 +37,7 @@ public class ChannelTests {
         test("owner.notify: allowed users' and seen conversations",     ChannelTests::ownerNotify);
         test("system.error: shown to the owner, except its own",         ChannelTests::systemError);
         test("send: to one session or to every conversation",           ChannelTests::send);
+        test("send: a routine's saved chat id / dead session still reaches the owner", ChannelTests::sendDurableTarget);
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -178,6 +179,18 @@ public class ChannelTests {
         check(ch.send("todos", null).equals("sent to 2 conversation(s)"), "every conversation");
         try { ch.send("x", "tg-1"); check(false, "unknown session must fail"); }
         catch (IllegalArgumentException e) { check(e.getMessage().contains("tg-1"), e.getMessage()); }
+    }
+
+    /** A routine saves its target once and runs after restarts and /reset, when no session is live. */
+    static void sendDurableTarget() throws Exception {
+        var ch = channel("123456789");                              // fresh start: no session seen yet
+        check(ch.send("a", "123456789").equals("sent") && rec.last().equals("text:123456789:a"), "chat id: " + rec.last());
+        check(ch.send("b", "cx-123456789").equals("sent") && rec.last().equals("text:123456789:b"), "stable session");
+        check(ch.send("c", "cx-123456789-1a2b3c4d").equals("sent") && rec.last().equals("text:123456789:c"), "old /reset session");
+        for (String other : List.of("999", "cx-999", "cx-1234567891", "tg-123456789", "-100123")) {
+            try { ch.send("x", other); check(false, "not an owner conversation must fail: " + other); }
+            catch (IllegalArgumentException e) { check(e.getMessage().contains(other), e.getMessage()); }
+        }
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────

@@ -132,7 +132,7 @@ Any other text starting with `/` goes to the assistant as a normal message.
 2. Start Kiwi with the token and **your** Telegram user id:
    ```bash
    export TELEGRAM_BOT_TOKEN=123456:ABC...
-   export TELEGRAM_ALLOWED_USERS=219345020        # comma-separated ids
+   export TELEGRAM_ALLOWED_USERS=123456789        # comma-separated ids
    ```
    Don't know your id? Start without `TELEGRAM_ALLOWED_USERS`, send the bot any message: it
    answers *Access denied* with your id. Add it and restart.
@@ -246,8 +246,11 @@ period: a quote, a price, the weather), the steward turns it into a **routine**:
 engine runs it on its own on schedule (daily at HH:MM or every N hours), **with no LLM**, and
 appends the line to `<folder>/observacoes.csv`. The cycle then only **evaluates** what the
 routine collected. Each run goes through the steward's own budget and capability list (never
-an approval). Three failures in a row suspend a routine, and the steward fixes it or gives up
-and tells you. Closing the goal deletes its routines.
+an approval). Every failed run reaches you as a ⚠️ notice (`workflow: routine X failed: …`, with
+the reason). Three failures in a row suspend a routine (another notice), and the steward fixes it
+or gives up and tells you; saving the routine again resumes it. A routine that sends a message
+keeps the chat id (e.g. `123456789`) as its target, which keeps working after a Kiwi restart or a
+`/reset`. Closing the goal deletes its routines.
 
 **Closing.** When every milestone is done and the criterion met, or the Prazo has passed, the
 steward asks "posso encerrar?" in a note; it never closes on its own. Say **"pode encerrar"**:

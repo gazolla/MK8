@@ -55,6 +55,7 @@ public class WorkflowTests {
         test("routine: save is validated and owned",                          WorkflowTests::routineValidation);
         test("routine: refused runs count, 3 in a row suspend it",            WorkflowTests::routineSuspended);
         test("routine: never twice at once, survives a restart, no pattern", WorkflowTests::routineRunning);
+        test("routine: a failed run is told to the owner (log.error), with the reason", WorkflowTests::routineFailureTold);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -427,6 +428,26 @@ public class WorkflowTests {
         check(WorkflowEngine.runDue(bus).isEmpty(), "once a day");
         WorkflowEngine.clock = () -> NOON.plusHours(20);
         check(WorkflowEngine.runDue(bus).equals(List.of("blog-btc")), "next day 08:00 runs again");
+    }
+
+    /** Nobody waits on a routine's result, so a failed run must reach the owner (log.error → system.error). */
+    static void routineFailureTold() throws Exception {
+        var bus = freshEngine();
+        Log.configure("workflow", bus);
+        try {
+            routineCall("save", "steward", "{\"name\":\"blog-btc\",\"at\":\"08:00\",\"dag\":" + QUOTE + "}", bus);
+            WorkflowEngine.clock = () -> NOON.minusHours(4);
+            WorkflowEngine.runDue(bus);
+            JsonNode inv = invokeOf(bus, "tool.crypto.quote");
+            WorkflowEngine.handle(json(KernelEvent.withCorrelation("capability.error",
+                    "{\"reason\":\"no conversation for session 123456789\"}", "tool", inv.path("correlationId").asText(), "s1")), bus);
+            List<String> errors = events(bus).stream().filter(e -> e.path("type").asText().equals("log.error"))
+                    .map(e -> e.path("payload").asText()).toList();
+            check(errors.size() == 1 && errors.get(0).contains("routine blog-btc failed") && errors.get(0).contains("no conversation for session 123456789"),
+                    "one error with the reason: " + errors);
+        } finally {
+            Log.configure("workflow", null);
+        }
     }
 
     static void routineValidation() throws Exception {

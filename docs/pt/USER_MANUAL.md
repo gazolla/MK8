@@ -135,7 +135,7 @@ Qualquer outro texto que comece com `/` vai para o assistant como mensagem norma
 2. Inicie o Kiwi com o token e o **seu** id de usuário do Telegram:
    ```bash
    export TELEGRAM_BOT_TOKEN=123456:ABC...
-   export TELEGRAM_ALLOWED_USERS=219345020        # ids separados por vírgula
+   export TELEGRAM_ALLOWED_USERS=123456789        # ids separados por vírgula
    ```
    Não sabe o seu id? Inicie sem `TELEGRAM_ALLOWED_USERS` e mande qualquer mensagem ao bot: ele
    responde *Access denied* com o seu id. Acrescente-o e reinicie.
@@ -253,8 +253,11 @@ período: uma cotação, um preço, o clima), o steward a transforma numa **roti
 workflows a roda sozinho no horário (diário às HH:MM ou a cada N horas), **sem LLM**, e anota a
 linha em `<pasta>/observacoes.csv`. O ciclo passa a só **avaliar** o que a rotina coletou. Cada
 execução passa pelo mesmo orçamento e pela mesma lista de capacidades do steward (nunca por uma
-aprovação). Três falhas seguidas suspendem a rotina, e o steward a corrige ou desiste e avisa. Ao
-encerrar o objetivo, as rotinas dele são apagadas.
+aprovação). Toda execução que falha chega a você como aviso ⚠️ (`workflow: routine X failed: …`,
+com o motivo). Três falhas seguidas suspendem a rotina (outro aviso), e o steward a corrige ou
+desiste e avisa; salvar a rotina de novo a retoma. Uma rotina que manda mensagem guarda o id do
+chat (ex. `123456789`) como destino, que continua valendo depois de reiniciar o Kiwi ou de
+`/reset`. Ao encerrar o objetivo, as rotinas dele são apagadas.
 
 **Encerrar.** Quando todos os marcos estão feitos e o critério foi atingido, ou o Prazo passou,
 o steward pergunta "posso encerrar?" num aviso; ele nunca encerra sozinho. Diga **"pode

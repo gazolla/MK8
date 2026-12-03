@@ -1188,8 +1188,10 @@ public class WorkflowEngine {
         try {
             String s = summary == null ? "" : summary.length() > ROUTINE_SUMMARY_MAX ? summary.substring(0, ROUTINE_SUMMARY_MAX) + "…" : summary;
             store.routineEnded(name, status, s, !"ERROR".equals(status), maxFailures);
+            // ERROR = the owner must know (system.error): nobody is waiting on a routine's result.
+            if ("ERROR".equals(status)) Log.rawError("[WORKFLOW] routine " + name + " failed: " + taskErrors(wf));
             if (store.routine(name).map(WorkflowStore.Routine::suspended).orElse(false))
-                log("routine " + name + " suspended after " + maxFailures + " failed runs");
+                Log.rawError("[WORKFLOW] routine " + name + " suspended after " + maxFailures + " failed runs — save it again to resume");
         } catch (Exception e) {
             Log.rawError("[WORKFLOW] routine " + name + " outcome not saved: " + e.getMessage());
         }

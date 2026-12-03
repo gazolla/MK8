@@ -9,7 +9,7 @@
   "capabilities": [
     {
       "name": "system.telegram.send",
-      "description": "Send a Telegram message. Provide 'message' (required) and optionally 'sessionId' to target a specific user session (omit to broadcast to all active chats).",
+      "description": "Send a Telegram message. Provide 'message' (required) and optionally 'sessionId' to target one owner chat: a session id ('tg-<chatId>...') or the chat id itself, which keeps working after restarts (omit to broadcast to all owner chats).",
       "version": "1.0.0",
       "triggerEvent": "capability.system.telegram.send",
       "tags": ["notification", "messaging"],
