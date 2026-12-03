@@ -46,7 +46,7 @@ export MK8_SOCKET=/tmp/kiwi-test.sock MK8_MIND_DIR=/tmp/kiwi-test/mind \
        MK8_WORKFLOW_DB=/tmp/kiwi-test/workflows.db MK8_BUDGET_FILE=/tmp/kiwi-test/budget.json \
        MK8_WORKSPACE_DIR=/tmp/kiwi-test/workspace MK8_SCRATCH_DIR=/tmp/kiwi-test/scratch \
        MK8_SESSIONS_DIR=/tmp/kiwi-test/sessions MK8_VAULT_DIR=/tmp/kiwi-test/vault \
-       MK8_DASHBOARD_PORT=18080
+       MK8_LOGS_DIR=/tmp/kiwi-test/logs MK8_DASHBOARD_PORT=18080
 jbang Boot.java --dev
 ```
 

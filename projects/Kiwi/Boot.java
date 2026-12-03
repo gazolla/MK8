@@ -74,7 +74,8 @@ public class Boot {
         Path projectDir = root.resolve("projects/Kiwi");
         dotEnv          = BootHelper.loadDotEnv(root, projectDir);
         File kernelDir  = root.resolve("kernel").toFile();
-        File logsDir    = projectDir.resolve("logs").toFile();
+        String logsEnv  = System.getenv("MK8_LOGS_DIR");            // an isolated instance keeps its logs apart
+        File logsDir    = (logsEnv != null && !logsEnv.isBlank() ? Path.of(logsEnv) : projectDir.resolve("logs")).toFile();
         logsDir.mkdirs();
         Files.createDirectories(projectDir.resolve("data"));
         Files.createDirectories(projectDir.resolve("workspace")); // agent file-output sandbox
