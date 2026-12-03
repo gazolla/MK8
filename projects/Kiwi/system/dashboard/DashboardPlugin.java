@@ -248,6 +248,7 @@ public class DashboardPlugin {
         try {
             JsonNode p  = KernelEvent.MAPPER.readTree(ev.payload());
             String id   = p.has("id")   ? p.get("id").asText()   : (ev.source() != null ? ev.source() : "?");
+            if (!id.equals(owner(id))) return;   // a helper connection, not a plugin
             String type = p.has("type") ? p.get("type").asText() : "system";
             ObjectNode ps = KernelEvent.MAPPER.createObjectNode();
             ps.put("id", id).put("type", type).put("status", "registered")
@@ -309,7 +310,7 @@ public class DashboardPlugin {
             });
             cap.put("invocations", cap.path("invocations").asLong() + 1)
                .put("lastInvokedTs", ts)
-               .put("invokedBy", ev.source() != null ? ev.source() : "?")
+               .put("invokedBy", ev.source() != null ? owner(ev.source()) : "?")
                .put("lastSession", ev.sessionId() != null ? ev.sessionId().substring(0, Math.min(8, ev.sessionId().length())) : "");
             broadcastMsg("capUpdate", cap);
 
@@ -657,7 +658,7 @@ public class DashboardPlugin {
     // ── Plugin activity ───────────────────────────────────────────────────────
 
     private void trackPlugin(KernelEvent ev) {
-        String src = ev.source();
+        String src = owner(ev.source());
         if (src == null || src.isBlank()) return;
         ObjectNode ps = pluginStates.computeIfAbsent(src, k -> {
             ObjectNode n = KernelEvent.MAPPER.createObjectNode();
@@ -1135,12 +1136,22 @@ public class DashboardPlugin {
         } catch (Exception ignored) {}
     }
 
+    /** Separator of a plugin's short-lived helper connection (KernelClient: "<pluginId>.client-<suffix>"). */
+    static final String CLIENT_SEP = ".client-";
+
+    /** The plugin a connection belongs to: a helper connection counts as its owning plugin, not a node of its own. */
+    static String owner(String id) {
+        if (id == null) return null;
+        int i = id.lastIndexOf(CLIENT_SEP);
+        return i > 0 ? id.substring(0, i) : id;
+    }
+
     private void broadcastParticle(String src, String dst, String color, String label) {
         try {
             ObjectNode msg = KernelEvent.MAPPER.createObjectNode();
             msg.put("kind", "particle")
-               .put("src",   src   != null ? src   : "?")
-               .put("dst",   dst   != null ? dst   : "kernel")
+               .put("src",   src   != null ? owner(src) : "?")
+               .put("dst",   dst   != null ? owner(dst) : "kernel")
                .put("color", color != null ? color : "#94a3b8")
                .put("label", trunc(label != null ? label : "", 25));
             broadcast(KernelEvent.MAPPER.writeValueAsString(msg));
