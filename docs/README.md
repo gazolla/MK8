@@ -8,6 +8,7 @@ mesmos nomes de arquivo: para trocar de idioma, troque a pasta.
 | I want to… · Eu quero… | English | Português |
 |---|---|---|
 | Install, run and use Kiwi day to day · Instalar, rodar e usar o Kiwi no dia a dia | [User Manual](en/USER_MANUAL.md) | [Manual de Uso](pt/USER_MANUAL.md) |
+| Try ready-made requests for every part of Kiwi · Testar pedidos prontos para cada parte do Kiwi | [Request Examples](en/PROMPTS.md) | [Exemplos de Pedidos](pt/PROMPTS.md) |
 | Build plugins: tools, system plugins, channels, agents, AI tools · Construir plugins: tools, plugins de sistema, canais, agentes, tools com IA | [Plugin Manual](en/PLUGIN_MANUAL.md) | [Manual de Plugins](pt/PLUGIN_MANUAL.md) |
 | Understand the core ideas · Entender as ideias centrais | [Concepts](en/CONCEPTS.md) | [Conceitos](pt/CONCEPTS.md) |
 | Know every component and the event flow · Conhecer cada componente e o fluxo de eventos | [Architecture](en/ARCHITECTURE.md) | [Arquitetura](pt/ARCHITECTURE.md) |

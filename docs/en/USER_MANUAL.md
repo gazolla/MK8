@@ -163,7 +163,8 @@ them; one-off requests are not recorded.
 
 ## 7. What you can ask
 
-Just ask in your own words. The assistant decides whom to involve:
+Just ask in your own words. The assistant decides whom to involve. [Request Examples](PROMPTS.md)
+lists ready-to-use requests for every part of Kiwi, with what each one should do.
 
 | You ask | Who works |
 |---|---|

@@ -2,7 +2,7 @@
 
 A modular, asynchronous, and event-driven MicroKernel implemented in Java 21+. Independent OS processes (plugins) discover and invoke each other's capabilities over Unix Domain Sockets (UDS) using JSON event frames — no compile-time dependencies, no shared memory, no service registry.
 
-Documentation, in English and Portuguese ([index](docs/README.md)): the **User Manual** ([en](docs/en/USER_MANUAL.md) · [pt](docs/pt/USER_MANUAL.md)) shows how to install, run and use Kiwi; the **Plugin Manual** ([en](docs/en/PLUGIN_MANUAL.md) · [pt](docs/pt/PLUGIN_MANUAL.md)) builds tools, system plugins, channels, agents and AI tools step by step, with tested examples. **Concepts** ([en](docs/en/CONCEPTS.md) · [pt](docs/pt/CONCEPTS.md)), **Architecture** ([en](docs/en/ARCHITECTURE.md) · [pt](docs/pt/ARCHITECTURE.md)) and **Creating an Interceptor** ([en](docs/en/CREATE_INTERCEPTOR.md) · [pt](docs/pt/CREATE_INTERCEPTOR.md)) cover the kernel itself.
+Documentation, in English and Portuguese ([index](docs/README.md)): the **User Manual** ([en](docs/en/USER_MANUAL.md) · [pt](docs/pt/USER_MANUAL.md)) shows how to install, run and use Kiwi, and **Request Examples** ([en](docs/en/PROMPTS.md) · [pt](docs/pt/PROMPTS.md)) lists ready-made requests to try; the **Plugin Manual** ([en](docs/en/PLUGIN_MANUAL.md) · [pt](docs/pt/PLUGIN_MANUAL.md)) builds tools, system plugins, channels, agents and AI tools step by step, with tested examples. **Concepts** ([en](docs/en/CONCEPTS.md) · [pt](docs/pt/CONCEPTS.md)), **Architecture** ([en](docs/en/ARCHITECTURE.md) · [pt](docs/pt/ARCHITECTURE.md)) and **Creating an Interceptor** ([en](docs/en/CREATE_INTERCEPTOR.md) · [pt](docs/pt/CREATE_INTERCEPTOR.md)) cover the kernel itself.
 
 ---
 
@@ -321,7 +321,7 @@ MK8/
 │   └── Smoke.java                       # Builds every entry point + runs all demo projects end-to-end
 │
 └── docs/                                # Documentation (index: docs/README.md)
-    ├── en/                              # English: USER_MANUAL, PLUGIN_MANUAL, CONCEPTS, ARCHITECTURE, CREATE_INTERCEPTOR
+    ├── en/                              # English: USER_MANUAL, PROMPTS, PLUGIN_MANUAL, CONCEPTS, ARCHITECTURE, CREATE_INTERCEPTOR
     ├── pt/                              # Português: the same files
     └── examples/                        # Tested example plugins (tools, system, agents)
 ```
@@ -355,6 +355,7 @@ All exit with code `0` on success, on Linux, macOS and Windows. The [decoupling 
 | Document | Contents |
 |---|---|
 | User Manual ([en](docs/en/USER_MANUAL.md) · [pt](docs/pt/USER_MANUAL.md)) | Install, run and use Kiwi: channels, goals, approvals, budget, MCP, providers, monitoring, troubleshooting |
+| Request Examples ([en](docs/en/PROMPTS.md) · [pt](docs/pt/PROMPTS.md)) | Ready-made requests for every part of Kiwi, steward levels D0–D4 included, with what each should do |
 | Plugin Manual ([en](docs/en/PLUGIN_MANUAL.md) · [pt](docs/pt/PLUGIN_MANUAL.md)) | Tools, system plugins, channels, agents, AI tools — tutorials, patterns, testing, installing, full `plugin.json` and events reference |
 | Concepts ([en](docs/en/CONCEPTS.md) · [pt](docs/pt/CONCEPTS.md)) | Event envelope, UDS framing, pub/sub, capabilities, auctions, idempotency, on-demand lifecycle, virtual threads |
 | Architecture ([en](docs/en/ARCHITECTURE.md) · [pt](docs/pt/ARCHITECTURE.md)) | Three-layer design, all class responsibilities, end-to-end invocation flow, decoupling rules |

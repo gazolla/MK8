@@ -168,7 +168,8 @@ registra; pedidos pontuais não são registrados.
 
 ## 7. O que você pode pedir
 
-Peça com as suas palavras. O assistant decide quem envolver:
+Peça com as suas palavras. O assistant decide quem envolver. Os [Exemplos de Pedidos](PROMPTS.md)
+trazem pedidos prontos para cada parte do Kiwi, com o que cada um deve fazer.
 
 | Você pede | Quem trabalha |
 |---|---|
