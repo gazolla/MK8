@@ -26,7 +26,7 @@
   "capabilities": [
     {
       "name": "agent.steward",
-      "description": "The owner's long-term goal keeper. action=set_goal: record a new or changed goal (goal = what the owner wants, criteria = how success is measured, optional). action=status: how the goal is going, with the next proposed step. action=propose: a concrete step-by-step plan for the goal. action=reflect: condense the journal into the summary (durable learnings). action=cycle: one autonomous step (called by the heartbeat). action=incident: a problem the system could not resolve (notes = source: message; from the heartbeat) — journal it and, if it can be fixed within the rules, propose the fix for approval. Asked by the user it only proposes; it never executes the plan.",
+      "description": "The owner's long-term goal keeper. action=set_goal: record a new or changed goal (goal = what the owner wants, criteria = how success is measured, optional). action=status: how the goal is going, with the next proposed step. action=propose: a concrete step-by-step plan for the goal. action=reflect: condense the journal into the summary (durable learnings). action=cycle: one autonomous step (called by the heartbeat). action=close: the owner concluded the goal (context.goal.status concluido) — final deliverable, final reflection, archive. action=incident: a problem the system could not resolve (notes = source: message; from the heartbeat) — journal it and, if it can be fixed within the rules, propose the fix for approval. Asked by the user it only proposes; it never executes the plan.",
       "version": "1.1.0",
       "replyEvent": "capability.result",
       "inputSchema": {
@@ -35,7 +35,7 @@
         "properties": {
           "action": {
             "type": "string",
-            "enum": ["set_goal", "status", "propose", "reflect", "cycle", "incident"]
+            "enum": ["set_goal", "status", "propose", "reflect", "cycle", "incident", "close"]
           },
           "goal": {
             "type": "string",

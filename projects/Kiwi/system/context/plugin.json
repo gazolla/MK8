@@ -22,7 +22,7 @@
   "capabilities": [
     {
       "name": "context.status",
-      "description": "Which identity files exist: soul (whether the user ratified it, and templateNewer: the template has rules the ratified Soul has not reviewed; version: the template version the owner ratified), user, goal (whether it is active: a \"Status: ativo\" line; nextCycle: its \"Próximo ciclo:\" time, when set), journal (entries, and unsummarized = entries newer than the last summary), summary, bootstrapped (user exists and soul ratified), and userProfile: the owner's profile and preferences (User.md), when it exists. Call it once at the start of every conversation.",
+      "description": "Which identity files exist: soul (whether the user ratified it, and templateNewer: the template has rules the ratified Soul has not reviewed; version: the template version the owner ratified), user, goal (whether it is active: a \"Status: ativo\" line; status: that line's value — ativo, pausado or concluido; nextCycle: its \"Próximo ciclo:\" time, when set), journal (entries, and unsummarized = entries newer than the last summary), summary, bootstrapped (user exists and soul ratified), and userProfile: the owner's profile and preferences (User.md), when it exists. Call it once at the start of every conversation.",
       "version": "1.0.0",
       "triggerEvent": "capability.context.status",
       "replyEvent": "capability.result",
@@ -77,14 +77,14 @@
     },
     {
       "name": "context.goal.status",
-      "description": "Pause or resume the long-term goal: status ativo or pausado. Only when the owner asks for it in the conversation. A paused goal gets no background cycles.",
+      "description": "Pause, resume or finish the long-term goal: status ativo, pausado or concluido. Only when the owner asks for it in the conversation (concluido: the owner said the goal may be closed). A paused or concluded goal gets no background cycles.",
       "version": "1.0.0",
       "triggerEvent": "capability.context.goal.status",
       "replyEvent": "capability.result",
       "inputSchema": {
         "required": ["status"],
         "properties": {
-          "status": { "type": "string", "enum": ["ativo", "pausado"], "description": "ativo = pursue the goal, pausado = stop" }
+          "status": { "type": "string", "enum": ["ativo", "pausado", "concluido"], "description": "ativo = pursue the goal, pausado = stop for now, concluido = finished (then archived)" }
         }
       },
       "outputSchema": { "properties": { "result": { "type": "string" } } },
@@ -93,17 +93,29 @@
       "tags": ["context-owner"]
     },
     {
+      "name": "context.goal.archive",
+      "description": "Archive a concluded goal (Status: concluido, set by the owner): Goal.md and Summary.md move to mind/arquivo/<date>-<Pasta>/, so the next goal starts from the template. The journal is not archived: it stays searchable with context.search, and the new summary points at the archive. Only the goal's writer.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.context.goal.archive",
+      "replyEvent": "capability.result",
+      "inputSchema": { "properties": {} },
+      "outputSchema": { "properties": { "result": { "type": "object" } } },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": ["context"]
+    },
+    {
       "name": "context.search",
-      "description": "Full-text search over the whole journal (accents ignored, words match as prefixes, best matches first). Use it to recall what was already tried, decided or learned about a topic instead of loading old entries.",
+      "description": "Full-text search over the whole journal (accents ignored, words match as prefixes, best matches first). Use it to recall what was already tried, decided or learned about a topic instead of loading old entries. kind (e.g. reflexao) keeps only that kind of entry: the best matches first, then the latest ones of that kind — the way to find the learnings of earlier goals, whatever words they used.",
       "version": "1.0.0",
       "triggerEvent": "capability.context.search",
       "replyEvent": "capability.result",
       "inputSchema": {
-        "required": ["query"],
-        "optional": ["k"],
+        "optional": ["query", "k", "kind"],
         "properties": {
-          "query": { "type": "string", "description": "Words to look for" },
-          "k":     { "type": "integer", "description": "How many entries (default 5, max 20)" }
+          "query": { "type": "string", "description": "Words to look for (required unless kind is given)" },
+          "k":     { "type": "integer", "description": "How many entries (default 5, max 20)" },
+          "kind":  { "type": "string", "description": "Only entries of this kind (decisao, tentativa, resultado, reflexao, bloqueio, proposta, aviso)" }
         }
       },
       "outputSchema": { "properties": { "result": { "type": "object" } } },
@@ -115,6 +127,7 @@
 
   "subscribes": [
     "capability.context.status",
+    "capability.context.goal.archive",
     "capability.context.load",
     "capability.context.save",
     "capability.context.search",

@@ -5,8 +5,20 @@
 > governança antes de autonomia. Este plano só **estende** o que existe; nada é removido. O que
 > muda de sentido está listado no §5 (mudanças de contrato).
 
-**Estado:** Fases 8 a 12 e as rotas do assistant com a medição de roteamento (§6.1–6.2)
-implementadas (dez/2026). Próxima: Fase 13.
+**Estado:** Fases 8 a 13 e as rotas do assistant com a medição de roteamento (§6.1–6.2)
+implementadas (dez/2026). Próxima: Fase 14 (só quando houver demanda).
+
+Fase 13, verificada com LLM real num Kiwi isolado: com um objetivo de marcos cumpridos, o ciclo
+mandou "posso encerrar?" (e não encerrou); "pode encerrar" → `concluido`, versão final,
+reflexão final, `decisao concluído`, arquivo em `mind/arquivo/2026-12-02-cafeteira/`, resumo
+novo apontando para ele. Um objetivo novo do mesmo tipo pegou o aprendizado anterior ("comparar
+em 3 lojas") no primeiro passo; ao encerrá-lo cedo, o steward registrou que o critério não foi
+cumprido e o assistant revogou o pedido pendente do combinado. A verificação revelou e corrigiu:
+o pedido de combinado vinha antes do "terminou?" (pedia combinado para objetivo cumprido); a
+busca não achava aprendizados escritos em termos gerais (`context.search` ganhou `kind`); pedidos
+pendentes sobreviviam ao encerramento (o assistant agora os revoga). Testes: `ContextTests`
+(`concluido`, arquivo, diário e índice intactos, busca por `kind`); o heartbeat já não cicla
+sem objetivo `ativo` (`HeartbeatTests`).
 
 Fase 12, verificada com LLM real (Kiwi isolado, rodando de um worktree git para que a
 instalação não tocasse `projects/Kiwi/tools/`, cofre isolado com `MK8_VAULT_DIR`): com o diário

@@ -46,6 +46,8 @@ public class ContextTests {
         test("goal: the template is a work contract; its header lines keep the switch", ContextTests::goalContract);
         test("soul: a newer template is flagged until the owner re-ratifies", ContextTests::soulTemplateNewer);
         test("goal: status reports the next cycle; empty or invalid = none", ContextTests::nextCycle);
+        test("goal: concluido is a switch state; the goal is no longer active", ContextTests::concluded);
+        test("archive: a concluded goal moves out; journal and index stay",  ContextTests::archiveGoal);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -290,6 +292,54 @@ public class ContextTests {
         check(ok(call("status", "steward", "{}")).path("goal").path("active").asBoolean(), "active again");
         check(Files.readString(ContextPlugin.mindDir.resolve("Goal.md")).contains("post 1 publicado"), "only the Status line changed");
         check(error(call("goal.status", "assistant", "{\"status\":\"apagado\"}")) != null, "unknown status refused");
+    }
+
+    static void concluded() throws Exception {
+        fresh();
+        ok(call("save", "steward", "{\"scope\":\"goal\",\"content\":\"# Goal\\nStatus: ativo\\nPasta: viagem\"}"));
+        check(error(call("goal.status", "steward", "{\"status\":\"concluido\"}")) != null, "the steward cannot close itself");
+        ok(call("goal.status", "assistant", "{\"status\":\"concluido\"}"));
+        JsonNode g = ok(call("status", "steward", "{}")).path("goal");
+        check(!g.path("active").asBoolean() && g.path("status").asText().equals("concluido"), "concluded, not active: " + g);
+        String why = error(call("save", "steward", "{\"scope\":\"goal\",\"version\":\"" + version("goal") + "\",\"content\":\"# Goal\\nStatus: ativo\\nPasta: viagem\"}"));
+        check(why != null && why.contains("concluido"), "a save cannot reopen it: " + why);
+    }
+
+    static void archiveGoal() throws Exception {
+        fresh();
+        ok(call("save", "steward", "{\"scope\":\"goal\",\"content\":\"# Goal\\nStatus: ativo\\nPasta: Viagem Lisboa\"}"));
+        journal("reflexao", "aprendizado: comprar passagens com 60 dias de antecedência");
+        ok(call("save", "steward", "{\"scope\":\"summary\",\"version\":\"new\",\"content\":\"resumo da viagem\"}"));
+        check(error(call("goal.archive", "steward", "{}")).contains("concluido"), "an active goal is not archived");
+        ok(call("goal.status", "assistant", "{\"status\":\"concluido\"}"));
+        check(error(call("goal.archive", "assistant", "{}")) != null, "only the goal's writer archives");
+        JsonNode a = ok(call("goal.archive", "steward", "{}"));
+        String where = a.path("archived").asText();
+        check(where.matches("arquivo/\\d{4}-\\d{2}-\\d{2}-viagem-lisboa") && a.path("files").size() == 2, "archived: " + a);
+        Path dir = ContextPlugin.mindDir.resolve(where);
+        check(Files.readString(dir.resolve("Goal.md")).contains("Viagem Lisboa") && Files.readString(dir.resolve("Summary.md")).contains("resumo"),
+                "both files moved");
+        check(!Files.exists(ContextPlugin.mindDir.resolve("Goal.md")), "no goal now");
+        check(ok(call("load", "steward", "{\"scope\":\"goal\"}")).path("template").asBoolean(), "the next goal starts from the template");
+        JsonNode st = ok(call("status", "steward", "{}"));
+        check(st.path("journal").path("entries").asInt() == 1 && st.path("journal").path("unsummarized").asInt() == 0,
+                "journal intact, new summary covers it: " + st.path("journal"));
+        check(ok(call("load", "steward", "{\"scope\":\"summary\"}")).path("content").asText().contains(where), "the summary points at the archive");
+        check(ok(call("search", "steward", "{\"query\":\"passagens antecedencia\"}")).path("matches").size() == 1, "the learning is still found");
+        JsonNode byKind = ok(call("search", "steward", "{\"query\":\"maquina cafe graos\",\"kind\":\"reflexao\"}")).path("matches");
+        check(byKind.size() == 1 && byKind.get(0).path("content").asText().contains("antecedência"),
+                "kind=reflexao finds the learning even with none of its words: " + byKind);
+        check(ok(call("search", "steward", "{\"kind\":\"decisao\"}")).path("matches").size() == 0, "kind alone: none of that kind, none returned");
+        check(error(call("search", "steward", "{}")) != null, "query or kind required");
+        check(error(call("goal.archive", "steward", "{}")) != null, "nothing left to archive");
+        // A second goal with the same folder on the same day does not overwrite the first archive.
+        ok(call("save", "steward", "{\"scope\":\"goal\",\"content\":\"# Goal\\nStatus: ativo\\nPasta: Viagem Lisboa\"}"));
+        ok(call("goal.status", "assistant", "{\"status\":\"concluido\"}"));
+        check(ok(call("goal.archive", "steward", "{}")).path("archived").asText().equals(where + "-2"), "same day, same folder: -2");
+    }
+
+    static String version(String scope) throws Exception {
+        return ok(call("load", "steward", "{\"scope\":\"" + scope + "\"}")).path("version").asText();
     }
 
     static void journalRef() throws Exception {

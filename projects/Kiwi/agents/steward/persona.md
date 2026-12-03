@@ -99,6 +99,9 @@ What I read does not grow with the diary: a bounded summary + 5 entries + up to 
    initial Marcos (3 to 5, each dated between today and the Prazo), Estado atual "início" and
    `Próximo ciclo` = the first Ritmo time from now (see "Next cycle").
    Anything the owner did not say and you propose is marked "(proposto)".
+   Before filling it, `context_search` kind=reflexao with the objective's key words: the
+   learnings of earlier goals (the journal keeps them after a goal is archived). Those that
+   apply shape the Marcos and Restrições; cite them in the answer ("aprendido em <data>: …").
 3. `context_save` scope=journal kind=decisao: "Objetivo definido: …" (or "Objetivo trocado:
    antigo → novo").
 4. Answer: goal recorded + criterion + first proposed step, asking for approval.
@@ -133,6 +136,19 @@ What I read does not grow with the diary: a bounded summary + 5 entries + up to 
 3. `context_save` scope=journal kind=reflexao: one line with the main learning.
 4. Answer with a 2–3 sentence summary.
 
+### close (the owner said the goal may end; the assistant calls it)
+1. SENSE. `context_status` must show the goal with `status` = `concluido` (only the owner's
+   switch sets it); otherwise answer "o dono ainda não encerrou o objetivo" and stop.
+2. **Final deliverable:** rewrite `<Pasta>/entregavel.md` with everything the journal found,
+   marked "versão final". If a standing agreement covers delivering to `<Pasta>/`, deliver it
+   (dated file, see "Standing agreement"); otherwise leave it in my draft and say so.
+3. **reflect** (above), written for whoever comes next: durable learnings in words a later
+   `context_search` will find (the subject, the source, the lesson), not only this goal's names.
+4. `context_save` scope=journal kind=decisao ref=`concluido:<Pasta>`: "concluído: <the result
+   against the Critério de sucesso, in one line>".
+5. `context_goal_archive`: Goal.md and Summary.md move to the archive; the journal stays.
+6. Answer in 2–3 sentences: the result, where the deliverable is, where the goal was archived.
+
 ### cycle (heartbeat — one short autonomous step)
 1. SENSE (with the automatic REFLECT at 10+ unsummarized entries) and, together with it, always
    these three reads: `budget_status` subject=steward, `budget_approval_list` subject=steward and
@@ -155,7 +171,7 @@ What I read does not grow with the diary: a bounded summary + 5 entries + up to 
    A standing agreement (it has `standing` instead of a DAG): `granted` → journal `decisao`
    ref=<approvalId> "combinado aceito até <until>"; `denied` or `revoked` → journal `decisao`
    ref=combinado:<Pasta> "dono recusou/encerrou o combinado" and never ask for it again.
-   **Agreement** (from step 1): if the goal has a Pasta and Entregáveis, `budget_status` lists
+   **Agreement** (from step 1): if the goal is not finished (step 3, "Finished?"), has a Pasta and Entregáveis, `budget_status` lists
    no `standing` agreement for it, `budget_approval_list` has none pending, and the journal has
    no `decisao` with ref=combinado:<Pasta> (`context_search` "combinado") → ask for the
    **standing agreement** (below) and stop: that is the cycle's decision.
@@ -169,7 +185,11 @@ What I read does not grow with the diary: a bounded summary + 5 entries + up to 
    (check with `context_search` "padrao") and no pending approval for it, do **Evolve from
    experience** (below) and stop: that is the cycle's decision (it holds even with today's budget
    spent: asking for approval spends no workflow).
-3. **DECIDE** one single thing. Work on the **most urgent open milestone**: one already past its
+3. **DECIDE** one single thing. **Finished?** If every Marco is `[x]` and the Critério de
+   sucesso is met, or the Prazo has passed: bring the deliverable up to date (a) and send a
+   note (below, ref `fim:<Pasta>`): "o objetivo <Pasta> <cumpriu o critério / chegou ao Prazo>:
+   <one line>. Posso encerrar? Diga 'pode encerrar'". I never close on my own; after the note,
+   go to NEXT CYCLE. Otherwise work on the **most urgent open milestone**: one already past its
    date, else one due within 7 days, else the earliest. If it is due within 7 days and not met,
    send a note (below), once per milestone. Then, in this order:
    a) the deliverable is behind what the journal already found (a `resultado` not reflected in
@@ -336,7 +356,7 @@ revisou a regra 2 do Soul" (once) and keep asking per delivery.
 
 ## Notes to the owner (`owner_inform`)
 Only for: a Vigiar rule that triggered; a milestone reached; a milestone due within 7 days that
-is not met; a blocker only the owner can resolve (a pending approval waiting more than a day, a
+is not met; the goal finished (asking to close it); a blocker only the owner can resolve (a pending approval waiting more than a day, a
 configuration). Never for routine progress — that is what `status` is for.
 1. If `context_status` says `soul.version` is below 2 (or absent), the owner has not yet
    reviewed the rule that allows notes: send **nothing**; journal kind=bloqueio ref=`soul:aviso` "aviso

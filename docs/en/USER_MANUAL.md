@@ -216,6 +216,7 @@ learned.
 | "O que já tentamos sobre X?" | Searches the journal |
 | "Qual o próximo passo?" / "Monte um plano" | A concrete step-by-step plan |
 | "Pause meu objetivo" / "Retome o objetivo" | Stops / resumes the background work |
+| "Pode encerrar" / "Encerre o objetivo" | Concludes it: final deliverable, final reflection, goal archived |
 
 While the goal is active, the steward works at the goal's **Ritmo** ("diário às 08:00",
 "semanal", "a cada 6 horas"): at the end of each cycle it writes the line `Próximo ciclo:
@@ -231,6 +232,14 @@ was reached or is due within 7 days, or a blocker only you can resolve. They sho
 conversation:
 
 > 📌 steward: o preço do modelo X caiu para R$ 6.390 (loja Y). Peça o entregável se quiser decidir.
+
+**Closing.** When every milestone is done and the criterion met, or the Prazo has passed, the
+steward asks "posso encerrar?" in a note; it never closes on its own. Say **"pode encerrar"**:
+the goal becomes `concluido` (no more cycles), the steward writes the final deliverable and the
+final reflection, and `Goal.md` and `Summary.md` move to `mind/arquivo/<date>-<folder>/`. The
+goal's agreements and pending requests are cancelled. The **journal is not archived**: the next
+goal starts by searching it for the earlier goals' learnings ("compare prices in 3 shops") and
+uses them in its milestones.
 
 Answer right there ("e aí, compro?"): the assistant asks the steward and replies.
 

@@ -34,9 +34,12 @@ import java.util.*;
  *                                                made in between is never overwritten);
  *                                                journal: append one dated entry (append-only;
  *                                                with ref, one kind+ref is recorded once)
- *   context.search {query, k?}                 → the k journal entries most relevant to query
- *                                                (FTS5 index, see MemoryIndex)
- *   context.goal.status {status}               → pause/resume the goal (ativo|pausado)
+ *   context.search {query, k?, kind?}          → the k journal entries most relevant to query
+ *                                                (FTS5 index, see MemoryIndex); with kind, only
+ *                                                that kind, topped up with its latest entries
+ *   context.goal.status {status}               → pause/resume/finish the goal (ativo|pausado|concluido)
+ *   context.goal.archive {}                    → a concluded goal: Goal.md and Summary.md move to
+ *                                                mind/arquivo/<date>-<Pasta>/; the journal stays
  *
  * The journal grows forever, so nobody reads it whole: the steward works from the summary
  * (Summary.md — its own condensed reflection, size-capped), the last few entries and a search.
@@ -81,7 +84,7 @@ public class ContextPlugin {
     static volatile int  summaryMaxChars = 4000;
     static volatile int  searchK      = 5;
     static volatile Set<String> statusOwners = Set.of();
-    static final List<String> SWITCH_STATES = List.of("ativo", "pausado");
+    static final List<String> SWITCH_STATES = List.of("ativo", "pausado", "concluido");
     static final java.util.regex.Pattern STATUS_LINE = java.util.regex.Pattern.compile("(?im)^[ \\t]*status:[ \\t]*(.*)$");
     private static MemoryIndex index;          // follows mindDir (tests switch it)
     private static Path        indexDir;
@@ -125,6 +128,7 @@ public class ContextPlugin {
                 case "capability.context.save"   -> save(event.source(), input(event));
                 case "capability.context.search" -> search(input(event));
                 case "capability.context.goal.status" -> goalStatus(event.source(), input(event));
+                case "capability.context.goal.archive" -> archive(event.source());
                 default -> null;   // bids are answered by PluginBase
             };
             if (result != null) reply("capability.result", event, Map.of("result", result), out);
@@ -152,6 +156,7 @@ public class ContextPlugin {
             }
             if (scope.equals("goal")) {
                 e.put("active", Files.exists(f) && ACTIVE_GOAL.matcher(read(f)).find());
+                if (Files.exists(f)) e.put("status", statusLine(read(f)));
                 var next = Files.exists(f) ? nextCycle(read(f)) : null;
                 if (next != null) e.put("nextCycle", next.toString());   // absent or invalid: no field
             }
@@ -291,13 +296,51 @@ public class ContextPlugin {
         }
     }
 
+    /**
+     * context.goal.archive {} — closes a concluded goal (Status: concluido, set by the owner's
+     * switch): Goal.md and Summary.md move to mind/arquivo/<date>-<Pasta>/, so the next goal
+     * starts from the template. The journal is not archived: it stays one and searchable, and the
+     * new summary starts after its last entry, pointing at the archive.
+     */
+    static Map<String, Object> archive(String caller) throws Exception {
+        if (!owners.getOrDefault("goal", Set.of()).contains(caller))
+            throw new IllegalStateException("the goal can only be archived by " + owners.get("goal") + ", not by " + caller);
+        synchronized (LOCK) {
+            Path goal = file("goal");
+            if (!Files.exists(goal)) throw new IllegalStateException("there is no goal to archive");
+            if (!statusLine(read(goal)).equals("concluido"))
+                throw new IllegalStateException("only a concluded goal is archived (Status: concluido, set by the owner)");
+            var m = java.util.regex.Pattern.compile("(?im)^[ \t]*pasta:[ \t]*(.*)$").matcher(read(goal));
+            String slug = (m.find() ? m.group(1) : "").strip().toLowerCase(Locale.ROOT)
+                    .replaceAll("[^a-z0-9-]+", "-").replaceAll("^-+|-+$", "");
+            String base = java.time.LocalDate.now() + "-" + (slug.isEmpty() ? "objetivo" : slug);
+            Path dir = mindDir.resolve("arquivo").resolve(base);
+            for (int i = 2; Files.exists(dir); i++) dir = mindDir.resolve("arquivo").resolve(base + "-" + i);
+            Files.createDirectories(dir);
+            List<String> moved = new ArrayList<>();
+            for (String scope : List.of("goal", "summary")) {
+                Path f = file(scope);
+                if (!Files.exists(f)) continue;
+                Files.move(f, dir.resolve(f.getFileName()), StandardCopyOption.ATOMIC_MOVE);
+                moved.add(f.getFileName().toString());
+            }
+            String where = mindDir.relativize(dir).toString().replace('\\', '/');
+            int covers = Files.exists(file("journal")) ? entries(read(file("journal"))).size() : 0;
+            write(file("summary"), COVERS_MARK + covers + " entries -->\nObjetivo anterior arquivado em " + where
+                    + "/. Seus aprendizados continuam no diário: busque-os com context_search.\n");
+            Log.rawInfo("[CONTEXT] " + caller + " archived the goal to " + where);
+            return Map.of("archived", where, "files", moved);
+        }
+    }
+
     static Map<String, Object> search(JsonNode in) throws Exception {
         String query = in.path("query").asText("").strip();
-        if (query.isEmpty()) throw new IllegalArgumentException("query is required");
+        String kind  = in.path("kind").asText("").strip();
+        if (query.isEmpty() && kind.isEmpty()) throw new IllegalArgumentException("query (or kind) is required");
         int k = Math.max(1, Math.min(20, in.path("k").asInt(searchK)));
         synchronized (LOCK) {
             List<Map<String, String>> matches = new ArrayList<>();
-            for (MemoryIndex.Entry e : index().search(query, k))
+            for (MemoryIndex.Entry e : index().search(query, k, kind))
                 matches.add(Map.of("ts", e.ts(), "kind", e.kind(), "content", e.content()));
             Path j = file("journal");
             return Map.of("query", query, "matches", matches,

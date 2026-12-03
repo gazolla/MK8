@@ -75,18 +75,38 @@ final class MemoryIndex implements AutoCloseable {
 
     /** The {@code k} entries most relevant to {@code query} (any word, as prefix), best first. */
     synchronized List<Entry> search(String query, int k) throws SQLException {
+        return search(query, k, null);
+    }
+
+    /**
+     * With {@code kind}, only entries of that kind: the most relevant first, then — when fewer
+     * than k match the words — the most recent ones of that kind. A learning written in general
+     * words ("prices vary between shops") is found by a goal that never uses them.
+     */
+    synchronized List<Entry> search(String query, int k, String kind) throws SQLException {
+        boolean byKind = kind != null && !kind.isBlank();
         String match = matchExpression(query);
-        if (match.isEmpty()) return List.of();
         List<Entry> found = new ArrayList<>();
-        try (PreparedStatement ps = conn.prepareStatement(
-                "SELECT ts, kind, content FROM memory WHERE memory MATCH ? ORDER BY bm25(memory) LIMIT ?")) {
-            ps.setString(1, match);
-            ps.setInt(2, k);
+        if (!match.isEmpty())
+            collect(found, "SELECT ts, kind, content FROM memory WHERE memory MATCH ?" + (byKind ? " AND kind = ?" : "")
+                    + " ORDER BY bm25(memory) LIMIT ?", k, byKind ? List.of(match, kind) : List.of(match));
+        if (byKind && found.size() < k)
+            collect(found, "SELECT ts, kind, content FROM memory WHERE kind = ? ORDER BY rowid DESC LIMIT ?", k, List.of(kind));
+        return found;
+    }
+
+    /** Runs a query whose last parameter is the limit, adding the entries not yet in {@code found}. */
+    private void collect(List<Entry> found, String sql, int k, List<String> params) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (int i = 0; i < params.size(); i++) ps.setString(i + 1, params.get(i));
+            ps.setInt(params.size() + 1, k);
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) found.add(new Entry(rs.getString(1), rs.getString(2), rs.getString(3)));
+                while (rs.next() && found.size() < k) {
+                    Entry e = new Entry(rs.getString(1), rs.getString(2), rs.getString(3));
+                    if (!found.contains(e)) found.add(e);
+                }
             }
         }
-        return found;
     }
 
     /**

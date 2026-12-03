@@ -223,6 +223,7 @@ aprendido.
 | "O que já tentamos sobre X?" | Busca no diário |
 | "Qual o próximo passo?" / "Monte um plano" | Um plano concreto, passo a passo |
 | "Pause meu objetivo" / "Retome o objetivo" | Para / retoma o trabalho em segundo plano |
+| "Pode encerrar" / "Encerre o objetivo" | Conclui: versão final do entregável, reflexão final, objetivo arquivado |
 
 Enquanto o objetivo está ativo, o steward trabalha no **Ritmo** do objetivo ("diário às 08:00",
 "semanal", "a cada 6 horas"): no fim de cada ciclo ele anota em `Goal.md` a linha `Próximo ciclo:
@@ -238,6 +239,14 @@ atingido ou vence em até 7 dias, ou há um bloqueio que só você resolve. Eles
 as conversas:
 
 > 📌 steward: o preço do modelo X caiu para R$ 6.390 (loja Y). Peça o entregável se quiser decidir.
+
+**Encerrar.** Quando todos os marcos estão feitos e o critério foi atingido, ou o Prazo passou,
+o steward pergunta "posso encerrar?" num aviso; ele nunca encerra sozinho. Diga **"pode
+encerrar"**: o objetivo fica `concluido` (sem mais ciclos), o steward escreve a versão final do
+entregável e a reflexão final, e `Goal.md` e `Summary.md` vão para
+`mind/arquivo/<data>-<pasta>/`. Combinados e pedidos pendentes do objetivo são cancelados. O
+**diário não é arquivado**: o próximo objetivo começa buscando nele os aprendizados dos
+anteriores ("comparar preços em 3 lojas") e os usa nos marcos.
 
 Responda ali mesmo ("e aí, compro?"): o assistant consulta o steward e responde.
 
