@@ -33,7 +33,7 @@ public class AgentPluginsTests {
     static int passed = 0, failed = 0;
 
     static final Set<String> AGENT_KEYS = Set.of("skillsDir", "maxRounds", "maxDelegations", "maxToolCalls",
-            "maxConcurrentMissions", "seeInternalTools", "toolTags", "catalogInPrompt");
+            "maxConcurrentMissions", "seeInternalTools", "toolTags", "catalogInPrompt", "toolResultMax");
     static final List<String> SUBSCRIBES = List.of("capability.bid.request", "capability.result",
             "system.catalog.ready");
     static final List<String> PUBLISHES = List.of("capability.register", "capability.invoke", "capability.result",

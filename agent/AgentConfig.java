@@ -110,6 +110,10 @@ public final class AgentConfig {
         public int          maxToolCallsOrDefault()    { return pc.agentMaxToolCalls(); }
         public int          maxDelegationsOrDefault()  { return pc.agentMaxDelegations(); }
         public int          maxConcurrentOrDefault()   { return pc.agentMaxConcurrent(); }
+        /** Default cap on one plain tool output kept in the conversation (a full payload, e.g. 20 feed items). */
+        public static final int DEFAULT_TOOL_RESULT_MAX = 12_000;
+        /** agent.toolResultMax: raise it for an agent that must see whole files (the creator). */
+        public int          toolResultMaxOrDefault()   { return pc.raw().path("agent").path("toolResultMax").asInt(DEFAULT_TOOL_RESULT_MAX); }
         public boolean      seeInternalToolsOrDefault()          { return pc.agentSeeInternalTools(); }
         /** The whole kernel catalog as text in the system prompt (a planner names capabilities it does not call). */
         public boolean      catalogInPromptOrDefault()           { return pc.agentCatalogInPrompt(); }

@@ -24,8 +24,6 @@ public class MissionRunner {
     static final String PREFIX_AGENT_TOOL      = "agent_";   // delegations vs. plain tools
     static final String SCOPE_SESSION          = "session";
     static final int    DEDUP_THRESHOLD        = 3;           // identical call count that triggers a stop
-    static final int    DEDUP_ARGS_MAX         = 200;         // args prefix length used as dedup key
-    static final int    TOOL_RESULT_MAX        = 12_000;      // truncate plain tool outputs (a full payload, e.g. 20 feed items)
     static final int    DELEGATION_RESULT_MAX  = 64_000;      // truncate sub-agent outputs
     static final long   RESEARCH_CACHE_TTL_SECONDS = 1_800;   // cache a successful researched answer
     static final String EMPTY_RESPONSE         = "[Empty response]";
@@ -61,6 +59,7 @@ public class MissionRunner {
         int maxRounds      = core.config.agent() != null ? core.config.agent().maxRoundsOrDefault()      : DEFAULT_MAX_ROUNDS;
         int maxToolCalls   = core.config.agent() != null ? core.config.agent().maxToolCallsOrDefault()   : DEFAULT_MAX_TOOL_CALLS;
         int maxDelegations = core.config.agent() != null ? core.config.agent().maxDelegationsOrDefault() : DEFAULT_MAX_DELEGATIONS;
+        int toolResultMax  = core.config.agent() != null ? core.config.agent().toolResultMaxOrDefault()  : AgentConfig.AgentView.DEFAULT_TOOL_RESULT_MAX;
 
         // Use cached prompt and tools from SkillLoader instance (refreshed on system.catalog.ready)
         String staticSystemPrompt = core.skillLoader.systemPrompt();
@@ -181,8 +180,9 @@ public class MissionRunner {
                 boolean isDelegation = name.startsWith(PREFIX_AGENT_TOOL);
 
                 // Fix 6: dedup check BEFORE budget — dedup'd calls must not consume the tool budget
+                // The whole arguments are the key: a call that only adds or fixes a field near the
+                // end (e.g. a missing "summary" after a long "dag") is a different call, not a repeat.
                 String argsKey = req.arguments() != null ? req.arguments() : "";
-                if (argsKey.length() > DEDUP_ARGS_MAX) argsKey = argsKey.substring(0, DEDUP_ARGS_MAX);
                 int callCount = toolCallCounts.merge(name + ":" + argsKey, 1, Integer::sum);
                 if (callCount >= DEDUP_THRESHOLD) {
                     memory.add(ToolExecutionResultMessage.from(req,
@@ -229,7 +229,7 @@ public class MissionRunner {
                 if (processedResult.isBlank()) {
                     processedResult = EMPTY_RESPONSE;
                 }
-                int maxLength = isDelegation ? DELEGATION_RESULT_MAX : TOOL_RESULT_MAX;
+                int maxLength = isDelegation ? DELEGATION_RESULT_MAX : toolResultMax;
                 if (processedResult.length() > maxLength) {
                     int originalLength = processedResult.length();
                     processedResult = processedResult.substring(0, maxLength)

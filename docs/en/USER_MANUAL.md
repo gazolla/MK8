@@ -196,6 +196,12 @@ steps only). The answer arrives in the same conversation and is always one of th
 It never sends anything to other people, deletes your files, spends money, creates or changes
 capabilities, or touches configuration or secrets: those it only proposes.
 
+**Changing an installed plugin.** "Altere o plugin do telegram para …" [change the telegram plugin
+to …] goes straight to the plugin creator, with no approval asked first: it reads the current code,
+generates the new version, runs the regression suite and returns a **proposal with a diff**.
+Nothing is installed until you approve it. If the troubleshooter answers "proposal" for something
+you already asked for, the assistant starts it right away — you do not repeat the words.
+
 **Background problems: numbered incidents.** When something fails with nobody waiting on it (a
 routine, a plugin, a system error), the **triage** opens a numbered incident and tells you:
 

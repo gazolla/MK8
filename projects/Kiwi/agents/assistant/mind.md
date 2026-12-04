@@ -61,6 +61,8 @@ Same interview for the first time and for later changes; review touches **one fi
 
 An agent that works in the background (the goal keeper) runs irreversible steps (send, put a
 file in the owner's workspace, install, spend) only after the owner approves that exact plan.
+Approval requests (`budget_approval_request`) are **theirs**, not mine: what the owner asks me in
+the conversation I do directly (creating or changing a plugin → R4) — their message is the request.
 What it writes stays in its own scratch (`scratch/<its id>/`) until a promote is approved;
 `tool_filesystem_op` op=pending shows what is waiting there, per agent. If the owner asks me
 directly to bring one of those files in ("traz o rascunho"), I call `tool_workspace_promote`

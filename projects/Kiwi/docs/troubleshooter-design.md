@@ -409,6 +409,20 @@ trabalhando" de hoje. O resultado chega na mesma conversa; etapas intermediária
   falta a variável OPENROUTER_API_KEY…` logo na partida; partida seguinte com a chave → `#1`
   resolvido sozinho; "como está o sistema?" → o assistant resumiu pelo `system_health`.
 
+### Correções após o uso real (03/12: "altere o plugin do telegram para rich text")
+
+O pedido de evolução do plugin Telegram rodou em círculo: assistant → aprovação → troubleshooter
+→ creator → troubleshooter, sem nunca produzir a proposta. Causas e correções (kernel intocado):
+
+| Falha | Causa | Correção |
+|---|---|---|
+| A chamada certa (com `summary`) bloqueada como repetição | `agent/MissionRunner`: a chave de repetição era só os 200 primeiros caracteres dos argumentos | a chave é o argumento inteiro |
+| Creator abortou no Step M ("leitura truncada") | toda saída de tool era cortada em 12 000 caracteres; `TelegramPlugin.java` tem 16 000 | `agent.toolResultMax` por agente (padrão 12 000); creator 80 000; creator e coder com `maxTokens` 16 384 |
+| Assistant pediu aprovação para o que o dono pediu | o prompt não separava aprovações (agentes em segundo plano) do pedido direto | R4 cobre "altere o plugin X": creator com `modify=true`, sem aprovação antes |
+| Assistant disse "a autorização falhou" | contou o próprio erro de entrada como falha da tool | regra "erro de tool, contado como veio" |
+| Troubleshooter pediu a mesma frase três vezes | sem caminho para evolução nem para falha do próprio creator | seção nova: evolução → `proposal` que o assistant inicia na hora; creator quebrado → relatório de bug e `needs_owner` |
+| `system.triage.restart` falhou com `TELEGRAM` | o log nomeia o plugin em maiúsculas; o id é minúsculo | a triagem normaliza o id e acha o incidente em qualquer caixa |
+
 ---
 
 ## 9. Mudanças em componentes existentes

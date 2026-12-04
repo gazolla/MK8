@@ -1111,6 +1111,7 @@ by the coder and calls the installer with a smoke test.
 | `maxToolCalls` | 20 |
 | `maxDelegations` | 3 |
 | `maxConcurrentMissions` | 1 |
+| `toolResultMax` | 12000 (characters of one plain tool output kept in the conversation; longer ones are cut — raise it for an agent that must see whole files, like the creator) |
 | `toolTags` | all |
 | `seeInternalTools` | false |
 | `catalogInPrompt` | false (`true`: the whole kernel catalog as text in the prompt — for an agent that names capabilities it does not call, like the planner) |

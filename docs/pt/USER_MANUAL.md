@@ -201,6 +201,12 @@ duas tentativas, só passos reversíveis). A resposta chega na mesma conversa e 
 Ele nunca manda nada a outras pessoas, não apaga seus arquivos, não gasta dinheiro, não cria nem
 altera capacidades e não mexe em configuração ou segredos: isso ele só propõe.
 
+**Mudar um plugin instalado.** "Altere o plugin do telegram para …" vai direto ao criador de
+plugins, sem pedir aprovação antes: ele lê o código atual, gera a versão nova, roda a suíte de
+regressão e devolve uma **proposta com diff**. Nada é instalado até você aprovar. Se o
+troubleshooter responder "proposta" para algo que você já pediu, o assistente a inicia na hora —
+você não precisa repetir a frase.
+
 **Problemas em segundo plano: incidentes numerados.** Quando algo falha sem ninguém esperando (uma
 rotina, um plugin, um erro do sistema), a **triagem** abre um incidente com número e avisa:
 

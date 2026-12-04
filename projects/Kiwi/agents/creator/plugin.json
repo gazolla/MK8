@@ -11,7 +11,7 @@
     "model": "openai/gpt-6.1-terra",
     "fallbacks": [ { "model": "anthropic/claude-sonnet-5.5" } ],
     "provider": "openrouter",
-    "maxTokens": 8192,
+    "maxTokens": 16384,
     "temperature": 0.2
   },
   "agent": {
@@ -19,6 +19,7 @@
     "maxRounds": 20,
     "maxDelegations": 7,
     "maxToolCalls": 20,
+    "toolResultMax": 80000,
     "maxConcurrentMissions": 1,
     "seeInternalTools": true,
     "toolTags": ["filesystem", "install", "code", "research"]

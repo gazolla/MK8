@@ -417,7 +417,7 @@ public class TriagePlugin {
 
     static Incident openBySource(String source) {
         for (int k = state.incidents.size() - 1; k >= 0; k--)
-            if (state.incidents.get(k).source.equals(source) && state.incidents.get(k).open()) return state.incidents.get(k);
+            if (state.incidents.get(k).source.equalsIgnoreCase(source) && state.incidents.get(k).open()) return state.incidents.get(k);
         return null;
     }
 
@@ -543,7 +543,8 @@ public class TriagePlugin {
 
     /** {plugin} → the kernel restarts it; at most once per plugin every restartMinutes. */
     static Object restart(JsonNode in) throws Exception {
-        String plugin = in.path("plugin").asText("").strip();
+        // Plugin ids are lower case; a log names its plugin in upper case (TELEGRAM = telegram).
+        String plugin = in.path("plugin").asText("").strip().toLowerCase(java.util.Locale.ROOT);
         if (!NAME.matcher(plugin).matches()) throw new IllegalArgumentException("plugin must be a plugin id, e.g. tool-weather");
         synchronized (TriagePlugin.class) {
             LocalDateTime last = restarted.get(plugin);

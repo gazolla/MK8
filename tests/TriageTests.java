@@ -292,6 +292,11 @@ public class TriageTests {
         catch (IllegalArgumentException e) { check(e.getMessage().contains("wait"), e.getMessage()); }
         TriagePlugin.clock = () -> T0.plusMinutes(11);
         check(KernelEventJson(TriagePlugin.restart(json("{\"plugin\":\"tool-z\"}"))).path("plugin").asText().equals("tool-z"), "later: again");
+        TriagePlugin.restarted.clear();
+        sysError("TOOL-Y", "is down: restart limit reached");                         // a log names it in upper case
+        check(KernelEventJson(TriagePlugin.restart(json("{\"plugin\":\"TOOL-Y\"}"))).path("plugin").asText().equals("tool-y")
+                && calls.getLast().equals("system.plugin.restart"), "the id from an upper-case log source");
+        check(TriagePlugin.openBySource("tool-y").steps.getLast().contains("reiniciado"), "a step on its upper-case incident");
         try { TriagePlugin.restart(json("{\"plugin\":\"../x\"}")); check(false, "bad id"); }
         catch (IllegalArgumentException e) { check(e.getMessage().contains("plugin id"), e.getMessage()); }
     }

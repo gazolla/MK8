@@ -46,6 +46,7 @@ public class AgentTests {
         test("query: fields beside 'query' reach the model",              AgentTests::queryKeepsOtherFields);
         test("cache: long requests sharing a prefix get different keys",   AgentTests::cacheKeyWholeQuery);
         test("rounds: the last round asks for the final answer",           AgentTests::finalRound);
+        test("results: toolResultMax per agent, 12000 by default",       AgentTests::toolResultMaxConfig);
         test("results: a bare result is unwrapped, a richer payload kept", AgentTests::resultPayloadReachesModel);
         test("triggers: $self, filter field and event type",              AgentTests::triggerMatching);
         test("triggers: template fields, missing ones empty",             AgentTests::triggerRendering);
@@ -299,6 +300,12 @@ public class AgentTests {
         AgentConfig c = config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{\"maxRounds\":4}}");
         check(SkillLoader.getDynamicInstruction(c, 4, 6).contains("Final round"), "round 4 of 4 is final");
         check(!SkillLoader.getDynamicInstruction(c, 3, 1).contains("Final round"), "round 3 of 4 is not");
+    }
+
+    static void toolResultMaxConfig() throws Exception {
+        check(config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{}}").agent().toolResultMaxOrDefault() == AgentConfig.AgentView.DEFAULT_TOOL_RESULT_MAX, "default");
+        check(config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{\"toolResultMax\":80000}}").agent().toolResultMaxOrDefault() == 80_000,
+                "a creator must see a whole plugin source");
     }
 
     static void cacheKeyWholeQuery() {
