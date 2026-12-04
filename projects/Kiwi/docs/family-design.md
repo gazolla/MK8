@@ -148,13 +148,49 @@ A interface do registro (no `context`):
 Plugins perguntam ao `context` e guardam em cache, invalidado pelos eventos `person.*`; ninguém
 mais lê `users.json`.
 
+**O registro guarda só identidade** — o que é igual para qualquer plugin: id, nome, papel,
+espaços, canais. Como o kernel com as capabilities (sabe que existem e quem as provê, não o estado
+interno do plugin), o registro **não guarda informação específica de plugin**. Cada informação fica
+com o seu dono:
+
+| Informação | Onde fica | Exemplo |
+|---|---|---|
+| Segredos | o **cofre**, `KEY@pessoa` | a senha de app do e-mail da Ana |
+| Preferências que a LLM usa | o **perfil** `mind/users/<id>/User.md` | "moro em Curitiba", "assino como Ana S." |
+| Dados e configuração técnica do plugin | **o próprio plugin**, com a pessoa como chave | o gasto da Ana (budget), as rotinas dela (workflow), o calendário padrão dela (tool de agenda) |
+| "Está conectada?" | **não é guardado** — calculado | manifesto (`account: pessoal`) + `secret.has` |
+
+Por quê: o registro não precisa conhecer plugins (instalar ou remover um não o toca, nem deixa
+lixo); nunca guarda nada sensível, então pode ser lido e ir em eventos sem risco (V17); e quando
+alguém sai, cada plugin limpa o que é seu ao ouvir `person.left`.
+
 ### 2.2 De onde vem "quem pediu"
 
-- **Do envelope do evento, nunca da entrada da LLM.** O `sessionId` é posto pelo runtime do agente
-  e pelo canal; uma tool que aceite `sessionId` no input (ex.: `system.<canal>.send`) passa a
-  validar que o alvo é da mesma pessoa (ou de um espaço dela) que a sessão do evento.
+- **Do envelope do evento, nunca da entrada da LLM.** Os agentes **não passam o id da pessoa**
+  (a LLM poderia errar ou forjar): o que viaja é a **sessão**, posta pelo canal e pelo runtime do
+  agente em todos os eventos — isso já funciona hoje. O plugin (ou o ponto central do §2.6) resolve
+  a pessoa no registro e busca o resto com cada dono:
+
+  ```
+  Ana (Telegram) ──► canal: sessão tg-987654321
+     ──► assistant ──► planner/researcher ──► tool.email.send
+          (a sessão vai em todos os eventos, automaticamente)
+
+  tool.email.send (ou o ponto central):
+     1. person.resolve(sessão)     → registro:  ana, membro, [familia]   (cache; invalidado por person.*)
+     2. bloco people do manifesto  → papel ok? account = pessoal
+     3. SecretClient.get(…, ana)   → cofre:     EMAIL_SMTP_PASSWORD@ana
+     4. seus próprios dados        → o plugin:  assinatura/config da Ana
+  ```
+
+- **Exceção — a pessoa como alvo:** "avise a Ana" leva o id como argumento
+  (`person.notify {to: "ana"}`), e o código confere que a Ana divide um espaço com quem pediu. Um
+  argumento diz **para quem** é a ação, nunca **quem** pede. Pela mesma regra, uma tool que aceite
+  `sessionId` no input (ex.: `system.<canal>.send`) passa a validar que o alvo é da mesma pessoa
+  (ou de um espaço dela) que a sessão do evento.
 - **Trabalho de fundo** (rotinas, lembretes, ciclos do steward, workflows de objetivos) grava a
-  **pessoa dona** (e o espaço, se for o caso) na criação e a usa ao rodar — não há sessão viva às 09:00.
+  **pessoa dona** (e o espaço, se for o caso) na criação e, ao rodar, usa uma sessão que resolve
+  para essa pessoa — não há conversa viva às 09:00. O formato dessa sessão é decidido na Fase 0.
 
 ### 2.3 Escopo nos armazenamentos
 
@@ -302,7 +338,8 @@ errar, o filtro por escopo impede o vazamento.
 ### Fase 0 — Linha de base (sem mudar comportamento)
 - Teste de propagação do `sessionId`: canal → assistant → delegação → tool → workflow → rotina;
   listar onde ele se perde.
-- Mapear **todos os caminhos que chegam a uma tool** e decidir o ponto central do bloco `people` (§2.6).
+- Mapear **todos os caminhos que chegam a uma tool** e decidir o ponto central do bloco `people` (§2.6);
+  decidir o formato da sessão do trabalho de fundo (§2.2).
 - Suíte `FamilyTests` com os **testes de vazamento** escritos como "esperado falhar" (§4), para
   medir cada fase.
 
