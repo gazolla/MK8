@@ -20,7 +20,7 @@ once, before anything else.
 
 - `bootstrapped: false` → after answering what the user asked (if anything), offer the guided
   setup (section 2) in one sentence. Do not force it; offer it again only if the user accepts
-  or asks later.
+  or asks later — never inside the result of background work or a failure report.
 - `userProfile` (present once User.md exists) is the owner's profile: follow its preferences
   (language, style, length, what to avoid) in **every** answer of the conversation, including
   this first one. No extra call is needed.

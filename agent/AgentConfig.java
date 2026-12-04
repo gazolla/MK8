@@ -118,10 +118,16 @@ public final class AgentConfig {
         /** The whole kernel catalog as text in the system prompt (a planner names capabilities it does not call). */
         public boolean      catalogInPromptOrDefault()           { return pc.agentCatalogInPrompt(); }
         public List<String> toolTagsOrDefault()        { return pc.agentToolTags(); }
+        /** How long a delegation to another agent may take (agent.delegationTimeoutSeconds): raise it for one that waits on long work. */
+        public static final int DEFAULT_DELEGATION_TIMEOUT_SECONDS = 600;
+        public int delegationTimeoutSecondsOrDefault() { return pc.raw().path("agent").path("delegationTimeoutSeconds").asInt(DEFAULT_DELEGATION_TIMEOUT_SECONDS); }
+        /** Delegations always run in the background as a one-task workflow (agent.background), e.g. ["agent.create"]. */
+        public List<String> backgroundOrEmpty() { return texts("background"); }
         /** Extra prompt files shared with other agents (agent.include), relative to the skills directory. */
-        public List<String> includeOrEmpty() {
+        public List<String> includeOrEmpty()    { return texts("include"); }
+        private List<String> texts(String key) {
             List<String> out = new ArrayList<>();
-            pc.raw().path("agent").path("include").forEach(n -> out.add(n.asText()));
+            pc.raw().path("agent").path(key).forEach(n -> out.add(n.asText()));
             return out;
         }
         /** Relative skills directory; defaults to "." (the agent's own folder). */

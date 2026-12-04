@@ -202,10 +202,14 @@ It never sends anything to other people, deletes your files, spends money, creat
 capabilities, or touches configuration or secrets: those it only proposes.
 
 **Changing an installed plugin.** "Altere o plugin do telegram para …" [change the telegram plugin
-to …] goes straight to the plugin creator, with no approval asked first: it reads the current code,
-generates the new version, runs the regression suite and returns a **proposal with a diff**.
-Nothing is installed until you approve it. If the troubleshooter answers "proposal" for something
-you already asked for, the assistant starts it right away — you do not repeat the words.
+to …] goes straight to the plugin creator, with no approval asked first, **in the background**: the
+assistant answers "Estou cuidando disso" [I'm on it], the chat stays free, the status line shows
+each step and the result arrives in the same conversation. The creator reads the current code,
+generates the new version (researching what is missing, up to three approaches), runs the
+regression suite and returns a **proposal with a diff** and the assumptions it made. Nothing is
+installed until you say "aplique a proposta p-…" [apply proposal p-…]. If the attempt fails, the
+troubleshooter corrects the request and asks the creator for a new proposal (once); you are only
+asked for what depends on you.
 
 **Background problems: numbered incidents.** When something fails with nobody waiting on it (a
 routine, a plugin, a system error), the **triage** opens a numbered incident and tells you:

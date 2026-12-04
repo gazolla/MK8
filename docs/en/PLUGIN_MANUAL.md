@@ -796,6 +796,7 @@ Keep `persona.md` focused (it is sent on every round); move long reference mater
 | `baseUrl`, `apiKeyEnv` | Explicit endpoint and key variable (win over `provider`); `apiKeyEnv: ""` = no key |
 | `model` | The provider's model id |
 | `maxTokens`, `temperature` | Generation limits |
+| `timeoutSeconds` | Limit of one LLM call (default 120); raise it for an agent that writes long answers — Kiwi's coder uses 360 to generate a whole source file |
 | `fallbacks` | Entries tried in order when the previous fails; each inherits what it does not set. A failed entry is skipped for 60 s; one whose key is not set is dropped |
 
 Never write a key in a file: `apiKeyEnv` names the environment variable that holds it.
@@ -1121,6 +1122,8 @@ by the coder and calls the installer with a smoke test.
 | `maxToolCalls` | 20 |
 | `maxDelegations` | 3 |
 | `maxConcurrentMissions` | 1 |
+| `background` | none (agent capabilities that, delegated for an owner's request, run as a one-task workflow: the agent is free at once and the result comes back through its `workflow.dag.*` triggers — Kiwi's assistant uses `["agent.create"]`) |
+| `delegationTimeoutSeconds` | 600 (how long a delegation to another agent may take; raise it for an agent that waits on long work — the troubleshooter uses 1800 when it asks the creator for a proposal) |
 | `toolResultMax` | 12000 (characters of one plain tool output kept in the conversation; longer ones are cut — raise it for an agent that must see whole files, like the creator) |
 | `toolTags` | all |
 | `seeInternalTools` | false |

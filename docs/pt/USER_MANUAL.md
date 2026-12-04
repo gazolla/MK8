@@ -207,10 +207,13 @@ Ele nunca manda nada a outras pessoas, não apaga seus arquivos, não gasta dinh
 altera capacidades e não mexe em configuração ou segredos: isso ele só propõe.
 
 **Mudar um plugin instalado.** "Altere o plugin do telegram para …" vai direto ao criador de
-plugins, sem pedir aprovação antes: ele lê o código atual, gera a versão nova, roda a suíte de
-regressão e devolve uma **proposta com diff**. Nada é instalado até você aprovar. Se o
-troubleshooter responder "proposta" para algo que você já pediu, o assistente a inicia na hora —
-você não precisa repetir a frase.
+plugins, sem pedir aprovação antes, **em segundo plano**: o assistente responde "Estou cuidando
+disso", a conversa fica livre, a linha de status mostra cada passo e o resultado chega na mesma
+conversa. O criador lê o código atual, gera a versão nova (pesquisando o que faltar, até três
+abordagens), roda a suíte de regressão e devolve uma **proposta com diff** e as suposições que
+fez. Nada é instalado até você dizer "aplique a proposta p-…". Se a tentativa falhar, o
+troubleshooter corrige o pedido e pede ao criador uma nova proposta (uma vez); você só é chamado
+para o que depende de você.
 
 **Problemas em segundo plano: incidentes numerados.** Quando algo falha sem ninguém esperando (uma
 rotina, um plugin, um erro do sistema), a **triagem** abre um incidente com número e avisa:

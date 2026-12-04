@@ -59,7 +59,10 @@ public class AgentCore {
     // ── Tuning ──────────────────────────────────────────────────────────────────
     static final int    MAX_HISTORY                = 40;
     static final int    LLM_MAX_RETRIES            = 3;
-    static final int    LLM_TIMEOUT_SECONDS        = 120;
+    static final int    LLM_TIMEOUT_SECONDS        = 120;   // default; llm.timeoutSeconds for an agent with long answers
+
+    /** One LLM call's limit: llm.timeoutSeconds, else 120 s (a whole plugin source as output needs more). */
+    static int llmTimeoutSeconds(com.fasterxml.jackson.databind.JsonNode llm) { return llm.path("timeoutSeconds").asInt(LLM_TIMEOUT_SECONDS); }
     static final int    SESSION_TTL_DAYS           = 90;
     static final int    MAX_SESSIONS               = 1000;
     static final long   RESEARCH_CACHE_TTL_SECONDS = 1800;
@@ -111,7 +114,7 @@ public class AgentCore {
             int retries = llmChain.size() > 1 ? 1 : LLM_MAX_RETRIES;
             model = LlmProviders.build(llmChain, System::getenv,
                     e -> LlmProviders.openAi(e, e.apiKeyEnv().isEmpty() ? null
-                            : Optional.ofNullable(System.getenv(e.apiKeyEnv())).orElse(MISSING_API_KEY), retries, LLM_TIMEOUT_SECONDS),
+                            : Optional.ofNullable(System.getenv(e.apiKeyEnv())).orElse(MISSING_API_KEY), retries, llmTimeoutSeconds(config.raw().path("llm"))),
                     this::log);
             if (model instanceof LlmProviders.Failover f)
                 log("LLM chain: " + f.endpoints.stream().map(LlmProviders.Endpoint::label).toList());

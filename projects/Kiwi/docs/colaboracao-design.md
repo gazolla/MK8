@@ -304,6 +304,34 @@ e o chat livre.
   "estou procurando outro caminho" sem fazer nada. **Os dois são itens da fase 3** (trabalho longo
   em segundo plano; assistant age no SBAR / não promete o que não fará).
 
+### Fase 3 — implementada (04/12)
+
+- `agent/`: chave genérica `agent.background` — delegações listadas ali viram **workflow de uma
+  tarefa** (`CapabilityRouter.invokeInBackground`): o chamador fica livre na hora, a linha de
+  status continua mostrando cada passo (o workflow passa a sessão adiante) e o resultado volta
+  pelos gatilhos `workflow.dag.*` do chamador. O assistant usa `["agent.create"]`. Decidido no
+  runtime, não no LLM: no primeiro teste o gpt-6-luna ignorou a R4 escrita e delegou direto.
+- `agent/`: chave genérica `agent.delegationTimeoutSeconds` (padrão 600); o troubleshooter usa 1800
+  para esperar uma proposta do creator.
+- assistant: R4 em segundo plano ("Estou cuidando disso…"); gatilho de resultado age no SBAR do
+  creator (R6 com o relatório inteiro) e anuncia a proposta (id, o que muda, suposições,
+  "aplique a proposta <id>"); "aplique a proposta p-…" do dono → workflow `tool.plugin.apply`
+  (antes não havia caminho do dono até aplicar); só promete o que já está rodando.
+- troubleshooter: pede ao creator **uma** proposta por caso, com spec corrigida (é reversível);
+  sonnet-5.5 (haiku e gpt-6-luna de reserva); delegações 2 → 4, tools 12 → 20.
+- Achados dos testes ao vivo, corrigidos: o coder lia o `TelegramPlugin.java` **cortado** (limite
+  de 12 mil caracteres por resultado de tool) e por isso perguntava o resto — `toolResultMax`
+  80000; o creator mandava ao researcher uma dúvida sobre arquivo local — agora lê ele mesmo; o
+  coder não conseguia **escrever** o arquivo inteiro em 120 s por chamada ao LLM (repetia e
+  travava) — chave genérica `llm.timeoutSeconds`, coder 360; o kernel desligava coder/creator por
+  ociosidade (600 s) no meio do trabalho — `idleTimeoutSeconds` 1800; a oferta de configurar o
+  perfil aparecia dentro de relatórios de falha — só em respostas diretas.
+- Teste ao vivo (Kiwi isolado, "rich text no Telegram"): resposta ao dono em **8 s** ("Estou
+  cuidando… o resultado chega nesta conversa"), `agent.create` como workflow, status do creator e
+  dos colegas chegando na conversa. Numa rodada anterior, com o creator síncrono estourando 600 s,
+  o assistant levou o caso ao troubleshooter em segundo plano e o troubleshooter pediu ao creator
+  uma proposta com o pedido corrigido — o caminho completo da fase 3.
+
 ## 7. Como medir
 
 - % de pedidos que terminam em resultado (resolvido ou proposta pronta) sem o dono repetir nada.

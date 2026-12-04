@@ -16,6 +16,7 @@
   "agent": {
     "skillsDir": ".",
     "include": ["../team.md"],
+    "background": ["agent.create"],
     "maxRounds": 10,
     "maxDelegations": 3,
     "maxToolCalls": 10,
@@ -58,7 +59,7 @@
       "filterEquals": "$self",
       "sessionField": "sessionId",
       "respondToChat": true,
-      "promptTemplate": "A background workflow you started for the user has finished with status {{status}} (id {{workflowId}}). Tell the user the outcome now, in the language of the conversation: summarize the results clearly. Do not start a new workflow for this."
+      "promptTemplate": "A background workflow you started for the user has finished with status {{status}} (id {{workflowId}}). Tell the user the outcome now, in the language of the conversation: summarize the results clearly. If the result is from the plugin creation specialist: a proposal → its proposalId, what changes, the assumptions, and that it is applied only when the owner says 'aplique a proposta <id>'; a failure report (SBAR) → this is R6: submit the problem solver once (kind=failure, goal = what the user wanted, error = the report verbatim, sessionId = this conversation) and tell the user in one sentence that the first attempt failed and why. Otherwise do not start a new workflow for this."
     },
     {
       "event": "workflow.dag.partial",

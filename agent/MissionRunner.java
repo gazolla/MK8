@@ -218,7 +218,9 @@ public class MissionRunner {
                 } else {
                     boolean shared = isDelegation && originalSession != null;    // a colleague, for the owner's request
                     if (shared) core.publishStatus(originalSession, "🔄 " + core.config.id() + " → " + originalCap, out);
-                    result = router.invokeCapability(originalCap, req.arguments(), originalSession, out);
+                    result = shared && core.config.agent() != null && core.config.agent().backgroundOrEmpty().contains(originalCap)
+                            ? router.invokeInBackground(originalCap, req.arguments(), originalSession, out)
+                            : router.invokeCapability(originalCap, req.arguments(), originalSession, out);
                     if (shared) blackboard.appendCaseJournal(originalSession,
                             BlackboardClient.journalLine(core.config.id(), originalCap, result), out);
                 }

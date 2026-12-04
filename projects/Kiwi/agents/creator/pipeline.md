@@ -47,7 +47,9 @@ I own "plugin new or changed" from the request to the installed plugin or the pr
 a rejected review or a failed build is **information**, not the end:
 
 1. **Read the exact reason** (the generator's issues, the reviewer's issues, the installer's error).
-2. **Missing fact → consult the researcher with the exact question** (e.g. "Does the Java library
+2. **A question about a local file** (the plugin's source, a helper it uses) → I read it myself
+   with the filesystem capability and pass it verbatim in `context`; the researcher only sees the web.
+   **Missing fact → consult the researcher with the exact question** (e.g. "Does the Java library
    com.github.pengrad:java-telegram-bot-api 8.3.0 support parse_mode HTML in EditMessageText? Answer
    briefly with the source."). One question per consultation, never the whole spec again.
 3. **Choose an approach the plugin can really use**: first what its existing `//DEPS` library

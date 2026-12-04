@@ -46,8 +46,9 @@ public class AgentTests {
         test("query: fields beside 'query' reach the model",              AgentTests::queryKeepsOtherFields);
         test("cache: long requests sharing a prefix get different keys",   AgentTests::cacheKeyWholeQuery);
         test("rounds: the last round asks for the final answer",           AgentTests::finalRound);
-        test("results: toolResultMax per agent, 12000 by default",       AgentTests::toolResultMaxConfig);
+        test("limits: toolResultMax and delegationTimeoutSeconds per agent",AgentTests::toolResultMaxConfig);
         test("prompt: agent.include files shared by agents are appended", AgentTests::promptInclude);
+        test("background: a delegation becomes a one-task workflow",      AgentTests::backgroundDag);
         test("case journal: one flat line per delegation, last N kept",    AgentTests::caseJournal);
         test("blackboard: a stored text comes back unquoted",             AgentTests::blackboardValue);
         test("results: a bare result is unwrapped, a richer payload kept", AgentTests::resultPayloadReachesModel);
@@ -326,6 +327,22 @@ public class AgentTests {
         check(config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{}}").agent().toolResultMaxOrDefault() == AgentConfig.AgentView.DEFAULT_TOOL_RESULT_MAX, "default");
         check(config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{\"toolResultMax\":80000}}").agent().toolResultMaxOrDefault() == 80_000,
                 "a creator must see a whole plugin source");
+        check(config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{}}").agent().delegationTimeoutSecondsOrDefault() == 600, "delegation timeout default");
+        check(AgentCore.llmTimeoutSeconds(KernelEvent.MAPPER.readTree("{}")) == 120
+                && AgentCore.llmTimeoutSeconds(KernelEvent.MAPPER.readTree("{\"timeoutSeconds\":360}")) == 360, "a coder writing a whole file needs a longer LLM call");
+        check(config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{\"delegationTimeoutSeconds\":1800}}").agent().delegationTimeoutSecondsOrDefault() == 1800,
+                "a troubleshooter waits for the creator");
+    }
+
+    static void backgroundDag() throws Exception {
+        var dag = KernelEvent.MAPPER.readTree(CapabilityRouter.backgroundDag("agent.create", "{\"spec\":\"rich text\",\"modify\":true}"));
+        var task = dag.path("dag").path("tasks").get(0);
+        check(dag.path("dag").path("tasks").size() == 1 && task.path("id").asText().equals("create")
+                && task.path("capability").asText().equals("agent.create"), "one task, named after the capability");
+        check(task.path("input").path("modify").asBoolean() && task.path("input").path("spec").asText().equals("rich text"), "the delegation's input, unchanged");
+        check(KernelEvent.MAPPER.readTree(CapabilityRouter.backgroundDag("agent.create", "{\"input\":{\"spec\":\"x\"}}"))
+                .path("dag").path("tasks").get(0).path("input").path("spec").asText().equals("x"), "an {input:…} wrapper is unwrapped, as in a delegation");
+        check(config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{\"background\":[\"agent.create\"]}}").agent().backgroundOrEmpty().equals(List.of("agent.create")), "config");
     }
 
     static void promptInclude() throws Exception {

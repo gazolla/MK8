@@ -23,7 +23,6 @@ public class CapabilityRouter {
     // ── Tuning ──────────────────────────────────────────────────────────────────
     static final String PREFIX_AGENT_CAPABILITY = "agent.";   // sub-agent capabilities (long missions)
     static final long   TOOL_TIMEOUT_SECONDS    = 90;
-    static final long   AGENT_TIMEOUT_SECONDS   = 600;
 
     private final AgentConfig config;
     private final AgentCore core;
@@ -81,9 +80,36 @@ public class CapabilityRouter {
 
         // Agents may run long missions; tools are quicker. The timeout also absorbs
         // on-demand spawn latency, since the kernel queues the invoke until ready.
-        long timeoutSec = capabilityName.startsWith(PREFIX_AGENT_CAPABILITY)
-                ? AGENT_TIMEOUT_SECONDS : TOOL_TIMEOUT_SECONDS;
+        long timeoutSec = !capabilityName.startsWith(PREFIX_AGENT_CAPABILITY) ? TOOL_TIMEOUT_SECONDS
+                : config != null && config.agent() != null ? config.agent().delegationTimeoutSecondsOrDefault()
+                : AgentConfig.AgentView.DEFAULT_DELEGATION_TIMEOUT_SECONDS;
         return trySingleInvoke(capabilityName, argsJson, sessionId, out, timeoutSec);
+    }
+
+    static final String WORKFLOW_SUBMIT = "system.workflow.submit";
+    static final String BACKGROUND_NOTE = "\nStarted in the background: the result arrives in this conversation as a new"
+            + " message. Tell the owner in one sentence that you are on it, and stop.";
+
+    /**
+     * Long work (agent.background) as a one-task workflow: the caller is free at once, the status line
+     * still shows each step, and the workflow's result comes back to the caller's triggers.
+     */
+    String invokeInBackground(String capabilityName, String argsJson, String sessionId, OutputStream out) {
+        String dag;
+        try { dag = backgroundDag(capabilityName, argsJson); } catch (Exception e) { return "Error: " + e.getMessage(); }
+        String r = invokeCapability(WORKFLOW_SUBMIT, dag, sessionId, out);
+        return r.startsWith("Error") ? r : r + BACKGROUND_NOTE;
+    }
+
+    /** {"dag":{"tasks":[{"id":<last word>,"capability":…,"input":…}]}} — the input as the delegation would send it. */
+    static String backgroundDag(String capabilityName, String argsJson) throws Exception {
+        JsonNode args  = KernelEvent.MAPPER.readTree(argsJson);
+        JsonNode input = args.has("input") ? args.get("input") : args;
+        Map<String, Object> task = new LinkedHashMap<>();
+        task.put("id", capabilityName.substring(capabilityName.lastIndexOf('.') + 1));
+        task.put("capability", capabilityName);
+        task.put("input", input);
+        return KernelEvent.MAPPER.writeValueAsString(Map.of("dag", Map.of("tasks", List.of(task))));
     }
 
     private String trySingleInvoke(String capabilityName, String argsJson,

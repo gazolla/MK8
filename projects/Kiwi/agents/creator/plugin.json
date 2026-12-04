@@ -5,7 +5,7 @@
   "description": "On-demand plugin creation agent. Orchestrates the full pipeline: code generation → code review → installation → spawn. Creates new MK8 plugins (tool, agent, or system) from a natural language spec.",
   "lifecycle": {
     "mode": "on-demand",
-    "idleTimeoutSeconds": 600
+    "idleTimeoutSeconds": 1800
   },
   "llm": {
     "model": "openai/gpt-6.1-terra",

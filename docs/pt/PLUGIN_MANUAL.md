@@ -811,6 +811,7 @@ vai em todas as rodadas).
 | `baseUrl`, `apiKeyEnv` | Endpoint e variável da chave explícitos (prevalecem sobre `provider`); `apiKeyEnv: ""` = sem chave |
 | `model` | O id do modelo no provedor |
 | `maxTokens`, `temperature` | Limites de geração |
+| `timeoutSeconds` | Limite de uma chamada ao LLM (padrão 120); aumente para um agente que escreve respostas longas — o coder do Kiwi usa 360 para gerar um arquivo-fonte inteiro |
 | `fallbacks` | Entradas tentadas na ordem quando a anterior falha; cada uma herda o que não define. Uma entrada que falhou é pulada por 60 s; uma cuja chave não está definida é descartada |
 
 Nunca escreva uma chave num arquivo: `apiKeyEnv` dá o nome da variável de ambiente que a guarda.
@@ -1142,6 +1143,8 @@ revisar e chama o installer com um smoke test.
 | `maxToolCalls` | 20 |
 | `maxDelegations` | 3 |
 | `maxConcurrentMissions` | 1 |
+| `background` | nenhum (capacidades de agente que, delegadas para um pedido do dono, rodam como workflow de uma tarefa: o agente fica livre na hora e o resultado volta pelos seus gatilhos `workflow.dag.*` — o assistant do Kiwi usa `["agent.create"]`) |
+| `delegationTimeoutSeconds` | 600 (quanto uma delegação a outro agente pode levar; aumente para um agente que espera trabalho longo — o troubleshooter usa 1800 ao pedir uma proposta ao creator) |
 | `toolResultMax` | 12000 (caracteres de uma saída de tool guardados na conversa; o resto é cortado — aumente para um agente que precisa ver arquivos inteiros, como o creator) |
 | `toolTags` | todas |
 | `seeInternalTools` | false |
