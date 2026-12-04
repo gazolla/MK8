@@ -33,7 +33,7 @@ public class AgentPluginsTests {
     static int passed = 0, failed = 0;
 
     static final Set<String> AGENT_KEYS = Set.of("skillsDir", "maxRounds", "maxDelegations", "maxToolCalls",
-            "maxConcurrentMissions", "seeInternalTools", "toolTags", "catalogInPrompt", "toolResultMax");
+            "maxConcurrentMissions", "seeInternalTools", "toolTags", "catalogInPrompt", "toolResultMax", "include");
     static final List<String> SUBSCRIBES = List.of("capability.bid.request", "capability.result",
             "system.catalog.ready");
     static final List<String> PUBLISHES = List.of("capability.register", "capability.invoke", "capability.result",
@@ -79,6 +79,9 @@ public class AgentPluginsTests {
         if (!subs.contains("message." + id)) problems.add("does not subscribe message." + id);
         for (String s : SUBSCRIBES) if (!subs.contains(s)) problems.add("does not subscribe " + s);
         for (String p : PUBLISHES)  if (!pubs.contains(p)) problems.add("does not publish " + p);
+        for (JsonNode inc : pj.path("agent").path("include"))
+            if (!Files.isRegularFile(dir.resolve(inc.asText()).normalize())) problems.add("agent.include not found: " + inc.asText());
+        if (!pj.path("agent").path("include").toString().contains("team.md")) problems.add("does not include the team rules (../team.md)");
         if (pj.path("agent").path("maxDelegations").asInt(3) > 0 && !pubs.contains("chat.thinking"))
             problems.add("delegates but does not publish chat.thinking (the owner's status line)");
         for (JsonNode cap : pj.path("capabilities")) {
@@ -152,9 +155,15 @@ public class AgentPluginsTests {
         return out.toString();
     }
 
-    /** The prompt files of an agent: its top-level *.md (what the runtime loads). */
+    /** The prompt files of an agent: its top-level *.md and its agent.include files (what the runtime loads). */
     static List<Path> prompts(Path dir) throws Exception {
-        try (Stream<Path> s = Files.list(dir)) { return s.filter(p -> p.toString().endsWith(".md")).sorted().toList(); }
+        List<Path> out = new ArrayList<>();
+        try (Stream<Path> s = Files.list(dir)) { s.filter(p -> p.toString().endsWith(".md")).sorted().forEach(out::add); }
+        for (JsonNode inc : KernelEvent.MAPPER.readTree(Files.readString(dir.resolve("plugin.json"))).path("agent").path("include")) {
+            Path f = dir.resolve(inc.asText()).normalize();
+            if (Files.isRegularFile(f)) out.add(f);
+        }
+        return out;
     }
 
     static Set<String> texts(JsonNode a) { Set<String> s = new HashSet<>(); a.forEach(n -> s.add(n.asText())); return s; }

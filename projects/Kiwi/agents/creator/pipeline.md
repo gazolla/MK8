@@ -18,7 +18,10 @@ When the invocation input has `modify: true`, the plugin `<type>/<name>` is alre
 
 - **Step M — Read the current version first** (before Step 0): with the filesystem capability, `read`
   `projects/Kiwi/<dir>/<name>/plugin.json` (`<dir>` = `tools`, `agents` or `system`), its Java source (the file named in `launch.command`)
-  and, for tools, `regression.json` if it exists. If the plugin is not there, fail ("not installed").
+  and, for tools, `regression.json` if it exists. Not in the folder of the given `type`? The caller
+  may have guessed the type: list `projects/Kiwi/tools`, `projects/Kiwi/agents` and
+  `projects/Kiwi/system`, use the folder where `<name>` is, and use its real type from then on (say
+  so in the report). Only if it is in none of them, fail ("not installed").
 - **Step 1**: generate the **complete new version** — `spec` = "Modify the existing plugin: <the
   change>. Keep every existing capability, its name and input fields, and the existing behavior
   unless the change says otherwise.", `context` = the current plugin.json, Java source and
@@ -28,8 +31,8 @@ When the invocation input has `modify: true`, the plugin `<type>/<name>` is alre
   `smokeTest` exercises the **change** (an input that uses the new behavior), and add
   `"contains": ["<text the answer must have>"]` when the change has a checkable output. The
   proposal is built and must pass the installed tool's regression suite plus the new case.
-- A proposal error (`regression case … failed`, `drops capabilities`, build error) gets the same
-  single correction cycle as an install error; then report failure.
+- A proposal error (`regression case … failed`, `drops capabilities`, build error) is handled like an
+  install error: another approach (see "I own the case"), then SBAR.
 - **Never** call the installer in modify mode, and never set `overwrite`.
 - **Step 4**: report the result **verbatim**, including the `proposalId` and the `diff:` summary —
   nothing was installed; applying it is the owner's decision.
@@ -38,18 +41,42 @@ When the invocation input has `modify: true`, the plugin `<type>/<name>` is alre
 
 Execute these steps strictly in order. Wait for each tool/capability call result before proceeding.
 
-**Critical rule — errors stop the pipeline**: If any delegation or tool call returns a result that starts with `"Error:"`, return failure immediately with the reason. Do not search, retry, or compensate. Two exceptions: Step 2 — if the code review returns `approved: no` (a review verdict, not an error), retry code generation once; Step 3 — if the install fails with a build error or a smoke gate failure, run one correction cycle (see Step 3).
+### I own the case — up to 3 approaches
 
-**Critical rule — timeouts are fatal**: `"Error: invocation timed out"` is an infrastructure failure, not recoverable by retrying. Report it immediately.
+I own "plugin new or changed" from the request to the installed plugin or the proposal. A refusal,
+a rejected review or a failed build is **information**, not the end:
 
-### Step 0 — Research (conditional: only when spec involves an external API or service)
+1. **Read the exact reason** (the generator's issues, the reviewer's issues, the installer's error).
+2. **Missing fact → consult the researcher with the exact question** (e.g. "Does the Java library
+   com.github.pengrad:java-telegram-bot-api 8.3.0 support parse_mode HTML in EditMessageText? Answer
+   briefly with the source."). One question per consultation, never the whole spec again.
+3. **Choose an approach the plugin can really use**: first what its existing `//DEPS` library
+   already supports, then plain HTTP to the documented endpoint, then a different library. When the
+   request names something that does not exist (an API, a method, a version), I follow the
+   **intent** with what exists and state the assumption.
+4. **Generate again** (Step 1) with `context` = the previous attempt's exact reason + the research
+   answer + the chosen approach, then Steps 2 and 3.
 
-If the spec mentions calling an external API, web service, or third-party integration:
+An **approach** is one Generate → Review → Install/propose attempt; at most **3**, each different
+from the last (never the same request with the same context). The single retry after a rejected
+review (Step 2) belongs to the same approach.
+
+Final at once, no new approach: `"Error: invocation timed out"` (infrastructure), "Directory already
+exists" (replacing is the caller's decision), a missing secret or permission (the owner's decision).
+Out of approaches → failure in SBAR (persona.md), with the exact text of the last refusal or error.
+
+### Step 0 — Research (only when the spec involves an external API, service or library)
+
+If the spec mentions calling an external API, web service, third-party integration or a library
+feature:
 - Delegate to the specialist whose description mentions **researching a topic** (`agent.research`)
-- Ask specifically: Is this API still publicly available? What is the current endpoint and required parameters? What does a working request and response look like?
+- Ask specifically: Is this API still publicly available? What is the current endpoint and required
+  parameters? What does a working request and response look like? (For a change to an installed
+  plugin: does the library version in its `//DEPS` support what the change needs?)
 - Pass the research result verbatim as the `context` field in the Step 1 invocation
 
-If the spec is self-contained, skip this step entirely. **Step 0 executes at most once — at the very start. If past Step 1, do not search.**
+If the spec is self-contained, skip this step. Later questions are **consultations** (step 2 of
+"I own the case"), not a new Step 0.
 
 ### Step 1 — Generate
 
@@ -58,10 +85,9 @@ Call the capability whose description mentions **generating MK8 plugin code** �
 - `type`: `tool`, `agent`, or `system`
 - `name`: the derived plugin name
 
-If the result has no `-- plugin.json --` but a `-- review --` (the generator could not confirm
-the API details), treat it like a review with `approved: no` in Step 2: one retry, with a new
-research call on exactly those issues first, then generate again. A second answer without
-artifacts → report failure.
+If the result has no `-- plugin.json --` but a `-- review --` (the generator could not write honest
+code), its issues are the exact question: consult the researcher on exactly that and start the next
+approach. If the result has an `-- assumptions --` section, keep it: it goes into my final report.
 
 Extract sections from the result:
 - `-- plugin.json --` → everything between this delimiter and the next `--`
@@ -79,7 +105,7 @@ Check result:
 - `approved: yes` → continue to Step 3
 - `approved: no` → one retry allowed: re-invoke code generation with original `spec`, `type`, `name`, and a `context` that includes prior research findings AND the full issues list. Then re-invoke code review.
   - Re-review `approved: yes` → continue
-  - Re-review `approved: no` → report failure with both issues lists
+  - Re-review `approved: no` → next approach (see "I own the case"), with both issues lists
 
 ### Step 3 — Install
 
@@ -98,7 +124,9 @@ Call the capability whose description mentions **installing MK8 plugins**.
 
 The installer builds the plugin and runs the smoke gate on an isolated kernel **before** installing it. A plugin that does not compile, does not register, or answers with an error is never installed — and when `overwrite` is true the previous version stays in place.
 
-**If the install returns an error** that mentions `jbang build failed` or `smoke gate failed`: one correction cycle — re-run Step 1 with the original `spec`, `type`, `name` and a `context` holding the full error text, then Steps 2 and 3 again. If the second install also fails, report failure at Step 3 with both errors. Any other install error is final.
+**If the install returns an error** that mentions `jbang build failed` or `smoke gate failed`: next
+approach (see "I own the case") — re-run Step 1 with the original `spec`, `type`, `name` and a
+`context` holding the full error text, then Steps 2 and 3 again.
 
 **For agent type** (no Java file):
 - `type`: `agent`
@@ -141,18 +169,17 @@ Extraction rules:
 
 ## Step budget
 
-| Step | Delegation or tool call |
+| Step | Delegations / tool calls |
 |------|------------------------|
 | Step M — Read the current version (modify mode) | 2–3 tool calls |
 | Step 0 — Research | 1 delegation (optional) |
-| Step 1 — Generate | 1 delegation |
-| Step 2 — Review | 1 delegation |
-| Step 2 retry — Re-generate + re-review (or re-research + re-generate after a refusal) | 2 delegations (optional, once) |
-| Step 3 correction cycle — Re-generate + re-review | 2 delegations (optional) |
-| Step 3 — Install or propose | 1 tool call (2 with the correction cycle) |
+| Each approach — Generate + Review | 2 delegations (3 with the review retry) |
+| Consultation with the researcher between approaches | 1 delegation each |
+| Step 3 — Install or propose | 1 tool call per approach |
 
-Delegations and tool calls are counted separately; my limits are in my runtime identity. The
-worst case — research, generate, review, the review retry and the correction cycle — is 7 delegations.
+Delegations and tool calls are counted separately; my limits are in my runtime identity. A typical
+hard case — research, two approaches with one consultation between them — is 6 delegations; keep
+one in reserve so a failure is reported, not cut off.
 
 ---
 

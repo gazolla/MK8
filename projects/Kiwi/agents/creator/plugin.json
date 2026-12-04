@@ -16,8 +16,9 @@
   },
   "agent": {
     "skillsDir": ".",
+    "include": ["../team.md"],
     "maxRounds": 20,
-    "maxDelegations": 7,
+    "maxDelegations": 10,
     "maxToolCalls": 20,
     "toolResultMax": 80000,
     "maxConcurrentMissions": 1,

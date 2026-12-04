@@ -277,6 +277,33 @@ e o chat livre.
 - Teste ao vivo (Kiwi isolado): duas pesquisas na mesma sessão → status "🔄 assistant →
   agent.research" a cada uma, diário com 2 linhas limpas, respostas normais.
 
+### Fase 2 — implementada (03/12)
+
+- `agent/`: chave genérica `agent.include` — arquivos `.md` compartilhados, anexados ao prompt
+  depois dos do agente (`SkillLoader`). Nenhum nome de agente no código.
+- `agents/team.md` (≈ 30 linhas, incluído pelos 8 agentes): duas vias, um dono por caso,
+  **contrato de passagem** (intenção + definição de pronto), **desempate** pelo dono do caso
+  segundo a intenção, alçadas, diário do caso, freios, SBAR.
+- creator: dono do caso com **até 3 abordagens** diferentes; recusa/revisão negada/build quebrado
+  → lê o motivo exato, consulta o researcher com a pergunta exata, escolhe o que a biblioteca do
+  plugin suporta (depois HTTP, depois outra biblioteca) e gera de novo. Saíram "do not search /
+  do not compensate" e "if past Step 1, do not search". Finais na hora: timeout, "já existe",
+  segredo/permissão. `maxDelegations` 7 → 10. Relatório de sucesso traz as **suposições**.
+- coder: decide a abordagem técnica pela intenção e declara em `-- assumptions --`; recusa só
+  quando não há implementação honesta, devolvendo **a pergunta exata** (S6).
+- researcher: modo **consulta** (pergunta exata → Answer/Source/Confidence, sem relatório).
+- Testes: `AgentTests` (include anexado depois, ausente não quebra); `AgentPluginsTests` exige
+  que todo agente inclua `team.md` e confere arquivos e tools citados também nos incluídos.
+- creator, Step M: se o plugin não está na pasta do `type` recebido, procura em tools/agents/system
+  e usa o tipo real (o assistant tinha pedido `tool/telegram`; o Telegram é `system`).
+- Teste ao vivo (Kiwi isolado, o pedido de 03/12 "rich text no Telegram"): o creator achou o
+  plugin em `system/`, consultou o researcher (resposta: `parse_mode=HTML`), o coder **gerou** a
+  versão com HTML (antes recusava), a revisão negou com problemas reais (status sem HTML, parser
+  frágil) e o creator começou a 2ª tentativa com esses problemas — tudo visível na linha de status
+  e no diário. Foi cortado pelo limite de 600 s da delegação síncrona, e o assistant respondeu
+  "estou procurando outro caminho" sem fazer nada. **Os dois são itens da fase 3** (trabalho longo
+  em segundo plano; assistant age no SBAR / não promete o que não fará).
+
 ## 7. Como medir
 
 - % de pedidos que terminam em resultado (resolvido ou proposta pronta) sem o dono repetir nada.

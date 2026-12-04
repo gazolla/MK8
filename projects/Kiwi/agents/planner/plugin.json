@@ -16,6 +16,7 @@
   },
   "agent": {
     "skillsDir": ".",
+    "include": ["../team.md"],
     "maxRounds": 5,
     "maxDelegations": 0,
     "maxToolCalls": 2,

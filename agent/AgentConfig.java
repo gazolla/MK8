@@ -118,6 +118,12 @@ public final class AgentConfig {
         /** The whole kernel catalog as text in the system prompt (a planner names capabilities it does not call). */
         public boolean      catalogInPromptOrDefault()           { return pc.agentCatalogInPrompt(); }
         public List<String> toolTagsOrDefault()        { return pc.agentToolTags(); }
+        /** Extra prompt files shared with other agents (agent.include), relative to the skills directory. */
+        public List<String> includeOrEmpty() {
+            List<String> out = new ArrayList<>();
+            pc.raw().path("agent").path("include").forEach(n -> out.add(n.asText()));
+            return out;
+        }
         /** Relative skills directory; defaults to "." (the agent's own folder). */
         public String       skillsDir()                { return pc.raw().path("agent").path("skillsDir").asText("."); }
     }

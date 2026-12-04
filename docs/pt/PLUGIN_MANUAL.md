@@ -753,6 +753,9 @@ jbang projects/Kiwi/dev/Dev.java --invoke agent.summarize '{"text":"…"}'
    uma linha ao **diário do caso** da sessão (blackboard `case.journal`: quem pediu o quê e o
    começo do resultado exato, últimas 12 linhas, 1 h). Todo especialista chamado depois para esse
    pedido recebe o diário no topo da tarefa, e assim uma recusa ou um erro nunca se perde num resumo.
+7. Regras de equipe escritas uma vez: o que vale para todos (dono do caso, contrato de passagem
+   com intenção e definição de pronto, desempate, alçadas, SBAR) fica num arquivo comum que cada
+   agente inclui com `agent.include` — no Kiwi, `agents/team.md`. A persona traz só o que é dela.
 
 ## 14. Escrever a persona
 
@@ -1134,6 +1137,7 @@ revisar e chama o installer com um smoke test.
 | Campo | Padrão |
 |---|---|
 | `skillsDir` | `.` |
+| `include` | nenhum (arquivos `.md` compartilhados, relativos ao `skillsDir`, anexados depois dos do agente — ex.: `["../team.md"]`, as regras de equipe comuns a todos os agentes do Kiwi) |
 | `maxRounds` | 5 |
 | `maxToolCalls` | 20 |
 | `maxDelegations` | 3 |

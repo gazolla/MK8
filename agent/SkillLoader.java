@@ -22,7 +22,7 @@ public class SkillLoader {
     static final int       DEFAULT_MAX_TOOL_CALLS = 10;           // fallback when config.agent() is absent
     static final String    PERSONA_FILE           = "persona.md"; // loaded first
 
-    /** persona.md, then every other *.md of skillsDir (subfolders are read on demand), then the runtime identity. */
+    /** persona.md, every other *.md of skillsDir (subfolders are read on demand), the shared files of agent.include, then the runtime identity. */
     static String loadSystemPrompt(String skillsDir, AgentConfig config) throws Exception {
         Path dir = Path.of(skillsDir);
         if (!Files.isDirectory(dir)) {
@@ -42,6 +42,12 @@ public class SkillLoader {
         for (Path file : mdFiles) {
             sb.append(Files.readString(file)).append("\n\n");
         }
+        if (config != null && config.agent() != null)          // shared with other agents: written once (DRY)
+            for (String inc : config.agent().includeOrEmpty()) {
+                Path f = dir.resolve(inc).normalize();
+                if (Files.isRegularFile(f)) sb.append(Files.readString(f)).append("\n\n");
+                else System.err.println("[SKILLLOADER] agent.include not found: " + f);
+            }
 
         sb.append(buildIdentitySection(config, dir.toAbsolutePath().normalize()));
 

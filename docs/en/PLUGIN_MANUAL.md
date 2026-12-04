@@ -739,6 +739,9 @@ jbang projects/Kiwi/dev/Dev.java --invoke agent.summarize '{"text":"…"}'
    session's **case journal** (blackboard `case.journal`: who asked what, and the head of the
    exact result, last 12 lines, 1 h). Every specialist called afterwards for that request gets the
    journal at the top of its task, so a refusal or an error is never lost in a summary.
+7. Team rules are written once: what holds for everyone (case owner, hand-off contract with intent
+   and definition of done, tie-breaks, authority levels, SBAR) lives in one shared file each agent
+   includes with `agent.include` — in Kiwi, `agents/team.md`. The persona keeps only its own.
 
 ## 14. Writing the persona
 
@@ -1113,6 +1116,7 @@ by the coder and calls the installer with a smoke test.
 | Field | Default |
 |---|---|
 | `skillsDir` | `.` |
+| `include` | none (shared `.md` files, relative to `skillsDir`, appended after the agent's own — e.g. `["../team.md"]`, the team rules every Kiwi agent shares) |
 | `maxRounds` | 5 |
 | `maxToolCalls` | 20 |
 | `maxDelegations` | 3 |

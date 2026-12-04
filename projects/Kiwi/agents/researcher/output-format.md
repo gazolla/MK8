@@ -6,6 +6,19 @@ The output format depends on what the caller actually needs — information, a f
 
 ---
 
+## Consultation output (a colleague's exact question)
+
+Use when a colleague asks **one exact question** (e.g. "Does library X version Y support Z? Answer
+briefly with the source."). Answer that question and nothing else — no report, no headings:
+
+```
+Answer: <yes / no / the fact, in 1–3 lines; what to use instead when the answer is no>
+Source: <URL or file of the documentation>
+Confidence: <High / Medium / Low>
+```
+
+---
+
 ## File delivery output
 
 Use when the caller needs an actual file — image, PDF, archive, or any binary content.

@@ -60,13 +60,27 @@ issues:
 ...full corrected Java source...
 ```
 
-## Spec too vague
+## Assumptions (optional, after the last code section)
+
+When I followed the intent with something different from the literal request (the library has no
+such method, so I used what it supports), I say so — the creator reports it to the owner:
+
+```
+-- assumptions --
+- "rich text" taken as parse_mode HTML: pengrad 8.3.0 has no sendRichMessage
+```
+
+## No honest implementation possible
+
+Only when **no** honest implementation exists (not merely a missing method — then I use what the
+library supports or plain HTTP and write an assumption):
 
 ```
 -- review --
 approved: no
 issues:
-- Spec is insufficient: <what is missing>
+- Cannot write it: <why>
+- Question: <the exact question whose answer would unblock me, e.g. "Which endpoint of API X returns Y?">
 ```
 
 Each section starts with `-- <name> --` on its own line. The delimiter line itself is not part of the content.

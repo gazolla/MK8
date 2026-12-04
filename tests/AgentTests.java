@@ -47,6 +47,7 @@ public class AgentTests {
         test("cache: long requests sharing a prefix get different keys",   AgentTests::cacheKeyWholeQuery);
         test("rounds: the last round asks for the final answer",           AgentTests::finalRound);
         test("results: toolResultMax per agent, 12000 by default",       AgentTests::toolResultMaxConfig);
+        test("prompt: agent.include files shared by agents are appended", AgentTests::promptInclude);
         test("case journal: one flat line per delegation, last N kept",    AgentTests::caseJournal);
         test("blackboard: a stored text comes back unquoted",             AgentTests::blackboardValue);
         test("results: a bare result is unwrapped, a richer payload kept", AgentTests::resultPayloadReachesModel);
@@ -325,6 +326,16 @@ public class AgentTests {
         check(config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{}}").agent().toolResultMaxOrDefault() == AgentConfig.AgentView.DEFAULT_TOOL_RESULT_MAX, "default");
         check(config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{\"toolResultMax\":80000}}").agent().toolResultMaxOrDefault() == 80_000,
                 "a creator must see a whole plugin source");
+    }
+
+    static void promptInclude() throws Exception {
+        Path root = Files.createTempDirectory("include-"), dir = Files.createDirectories(root.resolve("a"));
+        Files.writeString(dir.resolve("persona.md"), "PERSONA");
+        Files.writeString(root.resolve("team.md"), "TEAM RULES");
+        String prompt = SkillLoader.loadSystemPrompt(dir.toString(),
+                config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{\"include\":[\"../team.md\",\"../missing.md\"]}}"));
+        check(prompt.indexOf("PERSONA") >= 0 && prompt.indexOf("TEAM RULES") > prompt.indexOf("PERSONA"), "team rules after the agent's own files");
+        check(!SkillLoader.loadSystemPrompt(dir.toString(), config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{}}")).contains("TEAM"), "no include, nothing extra");
     }
 
     static void cacheKeyWholeQuery() {
