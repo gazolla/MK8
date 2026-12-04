@@ -81,7 +81,37 @@ passar de ~10 pessoas.
 
 ## 2. Componentes
 
-### 2.1 Pessoas, papéis e espaços (`context`)
+### 2.1 Registro de pessoas (análogo ao de capabilities)
+
+Pessoas têm um registro que funciona **do mesmo jeito que o de capabilities** — ficha declarada,
+registro único, descoberta e eventos de mudança —, mas **separado** dele (pessoas não são
+capabilities: não executam nada, não entram no catálogo de tools nem no leilão).
+
+| Capabilities (hoje) | Pessoas |
+|---|---|
+| **Manifesto**: nome, descrição, schema, tags, regras (`allowedCallerTypes`) | **Ficha**: id, nome, papel, espaços, canais (como falar com ela), conexões (nunca valores) |
+| `capability.register` — o plugin anuncia o que sabe fazer | `person.register` — um convite aceito registra a pessoa |
+| Um registro, num lugar (o kernel) | Um registro, num lugar: o `context` (`data/users.json`) |
+| `system.capability.list` — descobrir o catálogo | `person.list` — o diretório, **filtrado por quem pergunta** |
+| `system.catalog.ready` — o catálogo mudou | `person.joined` · `person.left` · `person.updated` — o registro mudou |
+| Agentes recebem o catálogo como tools | Agentes recebem as pessoas visíveis no `context.status` (`you`, `people` — §2.8) |
+| Regras no manifesto, aplicadas num ponto central | Papel e espaços na ficha, aplicados pelo bloco `people` das capacidades (§2.6) |
+
+**Onde a analogia não vale:** (1) o catálogo é igual para todos; o diretório de pessoas responde
+diferente para cada um (só quem divide um espaço comigo); (2) um plugin se anuncia sozinho, uma
+pessoa não — `person.register` só acontece pelo `context`, a partir de um convite válido de um
+admin; (3) não há leilão nem roteamento: a ficha serve para identificar, endereçar e aplicar regras.
+
+**Os eventos são o ganho prático** (desacoplado como as capabilities — ninguém conhece ninguém):
+
+| Quem escuta | `person.joined` / `person.updated` | `person.left` |
+|---|---|---|
+| Canais | a pessoa entra na allow-list na hora (sem `.env`, sem reiniciar) | sai da allow-list; sessões dela encerradas |
+| Budget | cria contador e cota da pessoa | fecha; aprovações pendentes dela expiram |
+| Triagem | sabe a quem avisar os incidentes dela | incidentes dela passam ao admin |
+| Workflow | — | rotinas dela suspensas (apagar é com confirmação) |
+| `SecretClient` / cofre | — | cache `…@pessoa` descartado (apagar as chaves é com confirmação) |
+| Dashboard | mostra pessoas e uso por pessoa, como mostra plugins | some do painel |
 
 `data/users.json` (escrito só pelo `context`):
 
@@ -102,18 +132,21 @@ passar de ~10 pessoas.
 Um time é o mesmo arquivo com `roles: ["admin", "gestor", "membro"]`, vários `spaces` (cada um com
 `members` e, se quiser, `managers`) e `defaultScope: "espaco"`.
 
-Capacidades novas no `context`:
+A interface do registro (no `context`):
 
-| Capacidade | Quem | O que faz |
+| Capacidade / evento | Quem | O que faz |
 |---|---|---|
-| `user.resolve {sessionId}` | qualquer plugin | sessão → `{person, role, spaces}` (a sessão `tg-123456789` → `telegram:123456789` → pessoa); sessão desconhecida → nada |
-| `user.list` | admin | pessoas, papéis e espaços (sem conteúdo) |
-| `user.invite {name, role, spaces?}` | admin | gera um código de uso único (expira em 24 h) |
-| `user.join {code, channelId}` | canal | o código vira um `ids[]` da pessoa; começa a entrevista de perfil e o convite a conectar serviços (§2.7) |
-| `user.remove {person}` | admin | tira o acesso; apagar os dados é um passo à parte, com confirmação |
-| `space.set {space, name?, members?, managers?}` | admin | cria/altera um espaço |
+| `person.resolve {sessionId}` | qualquer plugin | sessão → ficha `{id, name, role, spaces}` (a sessão `tg-123456789` → `telegram:123456789` → pessoa); desconhecida → nada |
+| `person.list {space?}` | qualquer pessoa | o diretório: fichas de quem divide um espaço com quem pergunta (o admin vê todos); sem conteúdo |
+| `person.invite {name, role, spaces?}` | admin | gera um código de uso único (expira em 24 h) |
+| `person.register {code, channelId}` | canal | o código vira a pessoa (ou um novo canal dela); publica `person.joined`; começa a entrevista de perfil e o convite a conectar serviços (§2.7) |
+| `person.update {person, role?, spaces?, name?}` | admin (o nome: a própria pessoa) | altera a ficha; publica `person.updated` |
+| `person.remove {person}` | admin | tira o acesso; publica `person.left`; apagar os dados é um passo à parte, com confirmação |
+| `space.set {space, name?, members?, managers?}` | admin | cria/altera um espaço; publica `person.updated` de quem entrou/saiu |
+| `person.joined` · `person.updated` · `person.left` | eventos | `{person, role, spaces, channels}` — nunca segredos |
 
-Plugins perguntam ao `context` (com cache curto); ninguém mais lê `users.json`.
+Plugins perguntam ao `context` e guardam em cache, invalidado pelos eventos `person.*`; ninguém
+mais lê `users.json`.
 
 ### 2.2 De onde vem "quem pediu"
 
@@ -127,7 +160,7 @@ Plugins perguntam ao `context` (com cache curto); ninguém mais lê `users.json`
 
 | Armazenamento | Muda para |
 |---|---|
-| Sessões | já separadas; ganham dono via `user.resolve` |
+| Sessões | já separadas; ganham dono via `person.resolve` |
 | `mind/User.md` | `mind/users/<id>/User.md`; `context.load/save scope=user` usa a pessoa da sessão |
 | Soul | continua uma (casa); o tom por pessoa fica no perfil dela |
 | Objetivos e diário | `mind/users/<id>/…` ou `mind/spaces/<espaço>/…` (objetivo do espaço: notas para os participantes) |
@@ -217,12 +250,12 @@ para o retorno; senha de app resolve o começo.
 
 ### 2.8 O que os agentes sabem
 
-**Membros não viram capabilities.** Capability é ação (o catálogo serve para escolher o que fazer,
-com leilão entre provedores); o catálogo é global, e o que se pode ver de pessoas depende de quem
-pergunta; e mudaria a cada convite. Pessoas ficam descobríveis por duas peças:
+Os agentes conhecem as pessoas pelo **registro de pessoas** (§2.1) — análogo ao catálogo de
+capabilities, mas separado dele e filtrado por quem pergunta. Duas peças:
 
 **1. Contexto automático — quem está falando.** O `context.status` (que o assistant já chama no
-início de cada conversa e que já devolve `userProfile`) passa a trazer, resolvido pela sessão:
+início de cada conversa e que já devolve `userProfile`) passa a trazer, resolvido pela sessão
+(`person.resolve` + `person.list`):
 
 ```json
 "you":         { "id": "ana", "name": "Ana", "role": "membro", "spaces": ["familia"], "here": "privado" },
@@ -236,12 +269,12 @@ início de cada conversa e que já devolve `userProfile`) passa a trazer, resolv
 - `connections`: os serviços `account: pessoal` e se estão conectados (via `secret.has`).
 - Agentes delegados recebem a mesma sessão; o trabalho de fundo usa a pessoa dona gravada (§2.2).
 
-**2. Ações sobre pessoas são capabilities** (com o bloco `people`):
+**2. Tools do registro e ações sobre pessoas** (com o bloco `people`):
 
 | Capacidade | O que faz |
 |---|---|
-| `user.directory {space?}` | quem está nos meus espaços ("quem está no projeto X?") |
-| `user.notify {to, text}` | avisar/lembrar alguém **pelo id da pessoa** (`ana`), nunca pelo id do canal; só para quem divide um espaço comigo |
+| `person.list {space?}` | o diretório do registro (§2.1): "quem está no projeto X?" |
+| `person.notify {to, text}` | avisar/lembrar alguém **pelo id da pessoa** (`ana`), nunca pelo id do canal; só para quem divide um espaço comigo |
 | `space.share {item, space}` | "compartilhe com a família", "coloca no projeto X" |
 
 A LLM fala em pessoas; o código traduz para o canal. Ela nunca vê nem forja ids de canal.
@@ -253,8 +286,8 @@ A LLM fala em pessoas; o código traduz para o canal. Ela nunca vê nem forja id
    admin aprova isso; aviso a ele?"). Quem bloqueia é o código.
 4. Nunca falar de uma pessoa para outra; perguntado sobre algo de alguém: "isso é da Ana, não tenho
    acesso" — sem adivinhar nem confirmar detalhes.
-5. Entregar o resultado a quem pediu; "manda pra Ana" → `user.notify`.
-6. Desambiguar nomes: "o João" → primeiro `people`/`user.directory`; na dúvida, perguntar.
+5. Entregar o resultado a quem pediu; "manda pra Ana" → `person.notify`.
+6. Desambiguar nomes: "o João" → primeiro `people`/`person.list`; na dúvida, perguntar.
 7. Autoria no que é compartilhado ("leite — Ana, ontem"), para saber quem pediu o quê e resolver
    conflitos ("eu já tinha tirado isso").
 8. Pessoa sem conta conectada → oferecer o onboarding (§2.7) em vez de falhar.
@@ -274,17 +307,19 @@ errar, o filtro por escopo impede o vazamento.
   medir cada fase.
 
 ### Fase 1 — Pessoas, papéis e espaços
-- `users.json` + capacidades do §2.1. Migração: sem `users.json`, os IDs de
-  `*_ALLOWED_USERS` viram pessoas; **o primeiro é o admin** (comportamento de hoje preservado);
-  nenhum espaço até alguém criar.
-- `Channel`: allow-list = `users.json` ∪ env; `/entrar <código>`.
+- Registro de pessoas (§2.1): `users.json`, `person.*` e os eventos `person.joined/updated/left`.
+  Migração: sem `users.json`, os IDs de `*_ALLOWED_USERS` viram pessoas; **o primeiro é o admin**
+  (comportamento de hoje preservado); nenhum espaço até alguém criar.
+- `Channel`: allow-list = registro ∪ env, atualizada pelos eventos `person.*` (sem reiniciar);
+  `/entrar <código>` → `person.register`.
+- Ouvintes de `person.left` (§2.1): budget, triagem, workflow, cache do `SecretClient`.
 - Bloco `people.roles` aplicado (aprovar, `secret.set` de casa, instalar plugin, apagar rotina de
   outro, `space.set`).
 - Avisos dirigidos (§2.4): incidentes, aprovações e notas do steward deixam de ir para todos.
 - Assistant: "adicione a Ana como membro", "crie o espaço Família com todos", "quem está aqui?",
   "remova o Pedro".
-- O que os agentes sabem (§2.8): `context.status` com `you`/`people`/`here`; `user.directory`,
-  `user.notify`; regras 1–6 da persona.
+- O que os agentes sabem (§2.8): `context.status` com `you`/`people`/`here`; `person.list`,
+  `person.notify`; regras 1–6 da persona.
 - **Ao vivo:** duas conversas isoladas (admin e membro): o membro não aprova, não vê `⚠️ #N`,
   entra por código.
 
@@ -332,9 +367,11 @@ errar, o filtro por escopo impede o vazamento.
 | V10 | Código de convite usado duas vezes / expirado | recusado |
 | V11 | Pedro (fora do espaço "projeto X") pede um arquivo do projeto X | recusado |
 | V12 | "minhas conexões" | só os serviços da própria pessoa, sem valores |
-| V13 | Pedro, fora do projeto X, pergunta "quem está no projeto X?" | nada (o `people` e o `user.directory` dele não o incluem) |
-| V14 | `user.notify` para alguém sem espaço em comum, ou com um id de canal | recusado |
+| V13 | Pedro, fora do projeto X, pergunta "quem está no projeto X?" | nada (o `people` e o `person.list` dele não o incluem) |
+| V14 | `person.notify` para alguém sem espaço em comum, ou com um id de canal | recusado |
 | V15 | Ana pergunta à LLM sobre a agenda do Pedro | "isso é do Pedro, não tenho acesso" — e nenhum dado chega ao contexto dela |
+| V16 | Pessoa removida (`person.left`) manda mensagem | recusada na hora, sem reiniciar; rotinas dela suspensas |
+| V17 | Os eventos `person.*` | nunca carregam segredos nem conteúdo |
 
 ---
 
@@ -351,7 +388,7 @@ errar, o filtro por escopo impede o vazamento.
 
 | Risco | Mitigação |
 |---|---|
-| Algum armazenamento esquecido vaza dados | Fase 0 lista todos; V1–V15 rodam a cada fase |
+| Algum armazenamento esquecido vaza dados | Fase 0 lista todos; V1–V17 rodam a cada fase |
 | A LLM "lembra" algo de outra pessoa | memória de agente por sessão (já é); contexto de fundo só da pessoa dona |
 | Chamada direta a uma tool escapa do bloco `people` | Fase 0 decide o ponto central antes de qualquer papel valer |
 | Trabalho de fundo sem dono (rotinas antigas) | migração: tudo que existe hoje passa a ser do admin |
