@@ -765,11 +765,11 @@ public class WorkflowEngine {
         PluginBase.publish(KernelEvent.withCorrelation("capability.invoke",
                 KernelEvent.MAPPER.writeValueAsString(invoke), SOURCE_ID, taskCorrId, wf.sessionId), out);
 
-        PluginBase.publishSafe(KernelEvent.of("workflow.dag.task.start",
-                KernelEvent.MAPPER.writeValueAsString(Map.of(
+        PluginBase.publishSafe(KernelEvent.withSession("workflow.dag.task.start",      // the session: the dashboard
+                KernelEvent.MAPPER.writeValueAsString(Map.of(                           // ties the case to its status line
                         "workflowId", wf.workflowId,
                         "taskId",     task.id,
-                        "capability", task.capability)), SOURCE_ID), out);
+                        "capability", task.capability)), SOURCE_ID, wf.sessionId), out);
     }
 
     // ── Data binding — walk JsonNode tree ─────────────────────────────────────

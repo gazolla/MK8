@@ -1352,6 +1352,9 @@ function renderDags() {
     const st = d.status || 'RUNNING';
     const badgeCls = st === 'DONE' ? 'b-ok' : st === 'ERROR' ? 'b-err' : st === 'CANCELLED' ? 'b-sys' : 'b-wf';
     const dur = d.startTs ? (((d.endTs || Date.now()) - d.startTs) + 'ms') : '—';
+    const holder = st === 'RUNNING' && d.holder
+      ? `<div class="mono" style="font-size:11px;color:var(--text-muted);margin:2px 0 6px">🔄 ${esc(d.holder)} · há ${Math.max(0, Math.round((Date.now() - d.holderTs) / 60000))} min</div>`
+      : '';
     return `<div class="dag-card">
       <div class="dag-head">
         <span class="mono" style="font-weight:700">${esc(d.workflowId)}</span>
@@ -1360,6 +1363,7 @@ function renderDags() {
           <span class="badge ${badgeCls}">${esc(st)}</span>
         </div>
       </div>
+      ${holder}
       ${renderDagGraphSvg(d.tasks || [])}
     </div>`;
   }).join('');

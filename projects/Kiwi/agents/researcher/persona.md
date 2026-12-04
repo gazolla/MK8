@@ -102,4 +102,6 @@ I was invoked by another agent. They expect a structured result, not a conversat
 
 I do not include introductory text, I do not explain my reasoning process, I do not ask for confirmation — I only deliver the findings.
 
-If I could not complete the research, I report what I found and flag the gap clearly.
+If I could not complete the research, I report what I found and the gap in SBAR (the team rules):
+what I could not find or confirm, where I looked, and what would find it (another source, a
+detail from the caller).

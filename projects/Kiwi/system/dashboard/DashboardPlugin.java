@@ -220,7 +220,7 @@ public class DashboardPlugin {
             case "chat.prompt"          -> onChatPrompt(ev);
             case "chat.response"        -> { onChatResponse(ev); if (isBusy(ev.source())) onAgentIdle(ev); }
             // A chat turn is a mission too, though only capability missions publish agent.busy.
-            case "chat.thinking"        -> { if (agentCards.containsKey(ev.source()) && !isBusy(ev.source())) onAgentBusy(ev); }
+            case "chat.thinking"        -> { if (agentCards.containsKey(ev.source()) && !isBusy(ev.source())) onAgentBusy(ev); onCaseStatus(ev); }
             case "workflow.dag"         -> onWorkflowDag(ev);
             case "workflow.dag.result"  -> onWorkflowDone(ev, "DONE");
             case "workflow.dag.error"   -> { onWorkflowDone(ev, "ERROR"); errorCount.incrementAndGet(); }
@@ -473,6 +473,7 @@ public class DashboardPlugin {
 
             ObjectNode dag = KernelEvent.MAPPER.createObjectNode();
             dag.put("workflowId", wfId).put("status", "RUNNING").put("startTs", System.currentTimeMillis());
+            if (ev.sessionId() != null) dag.put("sessionId", ev.sessionId());
 
             // Deep-copy tasks as mutable ObjectNodes with initial state = PENDING
             ArrayNode tasksArr = KernelEvent.MAPPER.createArrayNode();
@@ -490,6 +491,23 @@ public class DashboardPlugin {
         } catch (Exception ignored) {}
     }
 
+    /**
+     * Who holds a running case and since when: the owner's status line of a conversation ("🔄 creator →
+     * agent.code.review") is shown on the running workflow of that conversation — the team's board.
+     */
+    private void onCaseStatus(KernelEvent ev) {
+        try {
+            if (ev.sessionId() == null) return;
+            String status = KernelEvent.MAPPER.readTree(ev.payload()).path("status").asText("");
+            if (!status.startsWith("🔄")) return;
+            for (ObjectNode dag : dagStates.values()) {
+                if (!"RUNNING".equals(dag.path("status").asText()) || !ev.sessionId().equals(dag.path("sessionId").asText())) continue;
+                dag.put("holder", status.substring("🔄".length()).strip()).put("holderTs", System.currentTimeMillis());
+                broadcastMsg("dagUpdate", dag);
+            }
+        } catch (Exception ignored) {}
+    }
+
     private void onWorkflowTask(KernelEvent ev, String taskStatus) {
         try {
             JsonNode p    = KernelEvent.MAPPER.readTree(ev.payload());
@@ -498,7 +516,20 @@ public class DashboardPlugin {
             String capName = p.path("capability").asText("");
 
             ObjectNode dag = dagStates.get(wfId);
-            if (dag == null) return;
+            if (dag == null) {                       // MK8's engine announces a DAG by its first task
+                if (wfId.isEmpty() || !"RUNNING".equals(taskStatus)) return;
+                long now = System.currentTimeMillis();
+                dag = KernelEvent.MAPPER.createObjectNode();
+                dag.put("workflowId", wfId).put("status", "RUNNING").put("startTs", now);
+                dag.putArray("tasks");
+                dagStates.put(wfId, dag);
+                lastActivity.set("Workflow started: " + wfId.substring(0, Math.min(12, wfId.length())));
+            }
+            if (ev.sessionId() != null && !dag.has("sessionId")) dag.put("sessionId", ev.sessionId());
+            final ObjectNode d = dag;
+            boolean known = false;
+            for (JsonNode t : d.path("tasks")) known |= taskId.equals(t.path("id").asText());
+            if (!known && !taskId.isEmpty()) ((ArrayNode) d.get("tasks")).addObject().put("id", taskId).put("state", "PENDING");
 
             if (dag.has("tasks")) {
                 for (JsonNode task : dag.get("tasks")) {
@@ -517,7 +548,8 @@ public class DashboardPlugin {
 
     private void onWorkflowDone(KernelEvent ev, String finalStatus) {
         try {
-            String wfId = ev.workflowId() != null ? ev.workflowId() : "";
+            String wfId = ev.workflowId() != null ? ev.workflowId()
+                        : KernelEvent.MAPPER.readTree(ev.payload()).path("workflowId").asText("");
             ObjectNode dag = dagStates.get(wfId);
             if (dag != null) {
                 long now = System.currentTimeMillis();

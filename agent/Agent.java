@@ -58,7 +58,13 @@ public class Agent {
         });
     }
 
+    /** One event. Nothing that escapes it may vanish: the executor's Future would swallow it unseen. */
     static void handle(String json, OutputStream out) {
-        core.dispatch(json, out);
+        try {
+            core.dispatch(json, out);
+        } catch (Throwable t) {
+            core.logError("event dropped by " + t + " — event: " + core.truncate(json, 200));
+            t.printStackTrace();
+        }
     }
 }

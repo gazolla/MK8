@@ -1,6 +1,7 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
 //SOURCES ../projects/Kiwi/dev/Dev.java
+//SOURCES ../projects/Kiwi/dev/TeamReport.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.file.*;
@@ -35,6 +36,7 @@ public class RoutingEval {
 
     public static void main(String[] args) throws Exception {
         Path tmp = Files.createTempDirectory("kiwi-routing-");
+        Set<Path> before = plugins();                           // the cases create plugins: removed at the end
         Path sock = tmp.resolve("kernel.sock");
         System.setProperty("mk8.socket", sock.toString());     // before anything reads KernelEvent
 
@@ -65,22 +67,26 @@ public class RoutingEval {
                     Set<String> want = new HashSet<>();
                     tc.path("routes").forEach(r -> want.add(r.asText()));
                     long t0 = System.currentTimeMillis();
+                    lastAnswer = "(none)";
                     String got = route(c, msg, "eval-" + total + "-" + UUID.randomUUID().toString().substring(0, 6), waitSec);
                     long sec = (System.currentTimeMillis() - t0) / 1000;
                     int maxSec = tc.path("maxSeconds").asInt(0);           // collaboration cases: the chat stays free
                     boolean ok = want.contains(got.split(" ")[0]) && (maxSec == 0 || sec <= maxSec);
                     if (maxSec > 0 && sec > maxSec) got += " (answered after " + sec + "s, limit " + maxSec + "s)";
-                    if (ok) pass++; else misses.add(msg + " → " + got + " (expected " + want + ")");
+                    if (ok) pass++; else misses.add(msg + " → " + got + " (expected " + want + ")" + System.lineSeparator() + "      answer: " + lastAnswer);
                     System.out.printf("%s %-4s %s%n", ok ? "✓" : "✗", got.split(" ")[0], msg);
                 }
             }
         } finally {
             ProcessTree.stop(kiwi, 10_000);
+            for (Path p : plugins()) if (!before.contains(p)) deleteTree(p);
         }
         System.out.println();
         misses.forEach(m -> System.out.println("  ✗ " + m));
         double rate = total == 0 ? 0 : pass * 100.0 / total;
         System.out.printf("Routing: %d/%d (%.0f%%)%n", pass, total, rate);
+        System.out.println();                                  // each agent's feedback for this run
+        System.out.print(TeamReport.report(TeamReport.read(tmp.resolve("logs"), "")));
         System.exit(rate >= 90 ? 0 : 1);
     }
 
@@ -88,8 +94,21 @@ public class RoutingEval {
     static String route(DevClient c, String message, String session, int waitSec) throws Exception {
         c.send(KernelEvent.withSession("chat.prompt",
                 KernelEvent.MAPPER.writeValueAsString(Map.of("message", message)), "routing-eval", session));
-        String route = null;
         long deadline = System.currentTimeMillis() + waitSec * 1000L;
+        Thread alarm = Thread.ofVirtual().start(() -> {       // receive() blocks: at the deadline one
+            try {                                              // reply of our own wakes the loop up,
+                Thread.sleep(waitSec * 1000L + 500);           // so a silent Kiwi is a "timeout", not a hang
+                c.send(KernelEvent.withCorrelation("capability.invoke", "{\"name\":\"system.capability.list\"}",
+                        "routing-eval", UUID.randomUUID().toString(), null));
+            } catch (Exception ignored) {}
+        });
+        try { return awaitRoute(c, session, deadline); } finally { alarm.interrupt(); }
+    }
+
+    static String lastAnswer = "";                           // shown with a miss: what the owner saw
+
+    static String awaitRoute(DevClient c, String session, long deadline) throws Exception {
+        String route = null;
         KernelEvent ev;
         while (System.currentTimeMillis() < deadline && (ev = c.receive()) != null) {
             if (!session.equals(ev.sessionId())) continue;
@@ -97,9 +116,12 @@ public class RoutingEval {
                 String r = routeOf(KernelEvent.MAPPER.readTree(ev.payload()));
                 if (r != null && (route == null || rank(r) > rank(route))) route = r;
             }
-            if ("chat.response".equals(ev.type())) return route == null ? "R0" : route;
+            if ("chat.response".equals(ev.type())) {
+                lastAnswer = ev.payload().length() > 300 ? ev.payload().substring(0, 300) + "…" : ev.payload();
+                return route == null ? "R0" : route;
+            }
         }
-        return route == null ? "timeout" : route;
+        return route == null ? "timeout" : "timeout(" + route + ")";   // no answer = the owner was left waiting
     }
 
     /**
@@ -109,7 +131,11 @@ public class RoutingEval {
      */
     static String routeOf(JsonNode invoke) {
         String cap = invoke.path("name").asText();
-        JsonNode tasks = invoke.path("input").path("dag").path("tasks");
+        JsonNode dag = invoke.path("input").path("dag");
+        if (dag.isTextual()) {                                 // the engine also takes the DAG as JSON text
+            try { dag = KernelEvent.MAPPER.readTree(dag.asText()); } catch (Exception e) { dag = KernelEvent.MAPPER.createObjectNode(); }
+        }
+        JsonNode tasks = dag.path("tasks");
         if (cap.equals("system.workflow.submit") && tasks.size() == 1) {
             String r = routeOf(tasks.get(0).path("capability").asText());
             if (r != null) return r;
@@ -150,12 +176,26 @@ public class RoutingEval {
         if (t.contains("troubleshooting"))                                         return "R6 " + cap;
         if (t.contains("goal") || t.contains("context-owner"))                       return "R5 " + cap;
         if (t.contains("context") || t.contains("budget") || t.contains("approval")
-                || t.contains("approval-owner") || cap.startsWith("system.capability")) return null;
+                || t.contains("approval-owner") || cap.startsWith("system.capability")
+                || cap.equals("system.workflow.routine.list"))                         return null;   // a lookup, not work
         if (t.contains("research") || t.contains("writing") || t.contains("document")) return "R2 " + cap;
         if (t.contains("planning") || t.contains("workflow"))                        return "R3 " + cap;
         if (t.contains("plugin") || t.contains("code") || t.contains("install"))     return "R4 " + cap;
         if ("tool".equals(TYPES.get(cap)) || t.contains("mcp"))                      return "R1 " + cap;
         return "other " + cap;
+    }
+
+    /** Plugin folders of the project (tools/, agents/): the eval leaves the repository as it found it. */
+    static Set<Path> plugins() throws Exception {
+        Set<Path> out = new HashSet<>();
+        for (String dir : List.of("projects/Kiwi/tools", "projects/Kiwi/agents"))
+            try (var s = Files.list(ROOT.resolve(dir))) { s.filter(Files::isDirectory).forEach(out::add); }
+        return out;
+    }
+
+    static void deleteTree(Path p) throws Exception {
+        try (var s = Files.walk(p)) { for (Path f : s.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(f); }
+        System.out.println("[EVAL] removed plugin created by the run: " + p);
     }
 
     /** Boot.java --dev on the private socket, everything stateful in tmp. */

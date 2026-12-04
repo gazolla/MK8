@@ -444,7 +444,9 @@ está definida é ignorado.
 ## 16. Monitoramento: dashboard, health, logs
 
 - **Dashboard**: <http://127.0.0.1:8080>, com plugins, capacidades, eventos, blackboard, logs e
-  rastros de pedidos ao vivo. Em loopback (`127.0.0.1`) valida `Host`/`Origin`; ao expor fora de
+  rastros de pedidos ao vivo. **Workflows** é o quadro da equipe: cada trabalho em segundo plano
+  (criar ou alterar um plugin, um problema com o troubleshooter, uma tarefa de várias etapas) com
+  suas tarefas e **quem está com ele agora e há quanto tempo** ("🔄 creator → agent.code.review · há 3 min"). Em loopback (`127.0.0.1`) valida `Host`/`Origin`; ao expor fora de
   `127.0.0.1` (ou definir `MK8_DASHBOARD_AUTH=required`) exige token efêmero por boot (`/?token=…`
   ou `Authorization: Bearer …`).
 - **Health check**: `jbang projects/Kiwi/dev/Health.java` verifica variáveis de ambiente,

@@ -12,7 +12,7 @@
   "capabilities": [
     {
       "name": "tool.filesystem.op",
-      "description": "File operations. Writes, appends, touches and deletes stay inside workspace/; read, ls and exists also cover the MK8 repository (kernel/, docs/, projects/), except runtime state (mind/, data/ other than data/proposals/, logs/, scratch/, .git, .env). op:touch updates a file's modification time so the Telegram interface automatically sends it to the user. op:pending lists the files each agent keeps in its own scratch, waiting to be promoted. For an isolated agent (e.g. the steward) writes go to its own scratch and reads see its scratch over the owner's workspace.",
+      "description": "File operations. Writes, appends, touches and deletes stay inside workspace/; read, ls and exists also cover the MK8 repository (kernel/, docs/, projects/), except runtime state (mind/, data/ other than data/proposals/, logs/, scratch/, .git, .env). op:append adds to the end of a file, creating it when missing. op:touch updates a file's modification time so the Telegram interface automatically sends it to the user. op:pending lists the files each agent keeps in its own scratch, waiting to be promoted. For an isolated agent (e.g. the steward) writes go to its own scratch and reads see its scratch over the owner's workspace.",
       "version": "1.1.0",
       "triggerEvent": "capability.tool.filesystem.op",
       "replyEvent": "capability.result",

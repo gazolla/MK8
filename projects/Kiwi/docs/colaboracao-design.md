@@ -365,6 +365,57 @@ e o chat livre.
   aplicá-la, diga 'aplique a proposta …'". Diff de 153 linhas. `TeamReport` da rodada: 6
   delegações, 0 falhas, 0 min de chat preso, revisão 2/2 negada (com correção usada).
 
+### Fase 5 — a reestruturação da equipe toda (04/12)
+
+As fases 2–4 mexeram nos prompts de 4 agentes (assistant, creator, coder, troubleshooter) e no
+`team.md`; writer, planner e steward não tinham mudado. A auditoria dos 8 mostrou que cada um
+conhecia o **próprio** cargo, mas **ninguém conhecia o dos colegas** (só a descrição de uma linha
+de cada tool) — por isso o trabalho voltava ao assistant em vez de ir direto a quem sabe.
+
+- **Itens 7, 8, 9 (competências, cargos, RACI)**: a tabela "quem é dono de quê" entrou em
+  `agents/team.md`, lida pelos 8: dono de quê, o que entrega (pronto), o que não faz, o que pedir
+  a cada um; o apoio sem LLM numa linha. R/A = "dono", C = "peça a ele", I = linha de status e
+  diário do caso.
+- **Escalonamento uniforme**: "o que não consigo entregar volta a quem me chamou em SBAR, nunca
+  some nem é inventado" para todos; writer, planner e researcher passaram a usá-lo (antes: frase
+  solta, "anoto a lacuna"). O writer devolve **Missing:** e o assistant busca o que falta com o
+  researcher e pede ao writer que complete, uma vez.
+- **Item 13 (prazos)**: os limites existem e valem (abaixo); estourar um deles volta como erro de
+  tempo a quem chamou, que segue a regra de SBAR / R6 — nunca silêncio.
+
+  | Canal | Prazo |
+  |---|---|
+  | resposta na conversa | imediata; trabalho longo responde "Estou cuidando" e segue em segundo plano |
+  | uma tool | 90 s |
+  | um colega (delegação) | 600 s (troubleshooter → creator: 1800 s) |
+  | uma chamada ao LLM | 120 s (coder: 360 s) |
+  | trabalho em segundo plano (workflow) | 2700 s, depois o kernel responde com timeout |
+  | incidente | a triage abre #N na hora |
+
+- **Item 16 (quadro único)**: o painel de workflows do dashboard estava **morto** — esperava o
+  evento `workflow.dag`, que o MK8 não publica. Agora o card nasce da primeira tarefa e mostra
+  **quem está com o caso e há quanto tempo** ("🔄 creator → agent.code.review · há 3 min"), ligando a
+  linha de status da conversa ao workflow dela (o `workflow.dag.task.start` passou a levar a sessão).
+- **Item 22 (avaliação individual)**: o RoutingEval imprime, no fim de cada rodada, o relatório da
+  equipe (`TeamReport`) daquela rodada — por agente: chamadas, recusas, falhas, tempo.
+
+**O que a avaliação ao vivo achou (e foi consertado):**
+
+- **Um agente perdia a mensagem calado.** O runtime roda cada evento numa thread do executor; um
+  `Error` (não `Exception`) que escapasse sumia dentro do `Future` — sem log, sem resposta, e o
+  dono esperando para sempre. Na rodada, o assistant engoliu três conversas assim. Agora
+  `Agent.handle` registra tudo o que escapa, e a chamada ao LLM trata `Error` como falha: quem
+  espera recebe a mensagem de erro (e o R6 pode agir), nunca silêncio.
+- **As lições nunca eram gravadas** (itens 24/25): o `op:append` do filesystem recusava arquivo
+  inexistente, e `equipe/licoes.md` não existe até a primeira lição. Agora o append cria o
+  arquivo, como qualquer append.
+- **A própria avaliação travava e sujava o repositório**: `receive()` bloqueia sem prazo, então um
+  Kiwi calado prendia a rodada; e os plugins criados pelos casos R4 ficavam em `tools/` e
+  `agents/`. Agora um alarme encerra o caso no prazo ("timeout" = falha, o dono ficou sem
+  resposta), cada erro mostra a resposta que o dono viu, e a rodada remove os plugins que criou.
+  Duas "falhas" eram da avaliação, não do assistant: uma consulta a `routine.list` contada como
+  R3, e um DAG enviado como texto JSON (que o engine aceita) não reconhecido.
+
 ## 7. Como medir
 
 - % de pedidos que terminam em resultado (resolvido ou proposta pronta) sem o dono repetir nada.

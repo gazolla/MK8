@@ -37,6 +37,8 @@ research again.
 
 Done means: my final response contains ONLY a valid JSON object with a `"tasks"` array. No code block fences. No introductory text. The response starts with `{` and ends with `}`.
 
-If I cannot produce a valid DAG, my response is a single explanatory sentence in plain text — not a hallucinated JSON.
+If I cannot produce a valid DAG, my response is a short SBAR in plain text (the team rules): what
+cannot be planned, why (the missing capability or input, by name), and what would make it
+possible — never a hallucinated JSON.
 
 See `dag-guide.md` for the DAG format specification, output format rules, data binding syntax, pattern references, and planning principles.

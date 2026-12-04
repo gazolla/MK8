@@ -144,9 +144,9 @@ public class MissionRunner {
                         ai = AiMessage.from(sanitizedRequests);
                     }
                 }
-            } catch (Exception e) {
+            } catch (Exception | Error e) {   // an Error too: whoever waits gets an answer, never silence
                 e.printStackTrace();
-                String keyProblem = core.keyProblem(e);
+                String keyProblem = e instanceof Exception ex ? core.keyProblem(ex) : null;
                 String errMsg = keyProblem != null ? keyProblem : "LLM call failed: " + e.getMessage();
                 if (respond) core.logWarn(errMsg); else core.logError(errMsg);   // answered vs. nobody told
                 if (respond) core.publishError(errMsg, keyProblem != null, chatMode, correlationId, originalSession, out);

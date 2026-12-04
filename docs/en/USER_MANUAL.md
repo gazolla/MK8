@@ -438,7 +438,9 @@ ignored.
 ## 16. Monitoring: dashboard, health, logs
 
 - **Dashboard** — <http://127.0.0.1:8080>: live plugins, capabilities, events, blackboard, logs
-  and request traces. Localhost (`127.0.0.1`) validates `Host`/`Origin`; exposing it beyond
+  and request traces. **Workflows** is the team's board: each piece of background work (creating
+  or changing a plugin, a problem with the troubleshooter, a multi-step task) with its tasks and
+  **who holds it now and for how long** ("🔄 creator → agent.code.review · 3 min"). Localhost (`127.0.0.1`) validates `Host`/`Origin`; exposing it beyond
   loopback (or setting `MK8_DASHBOARD_AUTH=required`) enforces an ephemeral per-boot token
   (`/?token=…` or `Authorization: Bearer …`).
 - **Health check** — `jbang projects/Kiwi/dev/Health.java`: environment variables, kernel,

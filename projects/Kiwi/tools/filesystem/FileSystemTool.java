@@ -316,9 +316,8 @@ public class FileSystemTool {
 
     static String opAppend(String pathStr, String content) throws IOException {
         Path target = resolve(pathStr);
-        if (!Files.exists(target)) throw new IOException("File not found (use op:write to create): " + pathStr);
-        Files.createDirectories(target.getParent());
-        Files.writeString(target, content, java.nio.file.StandardOpenOption.APPEND);
+        Files.createDirectories(target.getParent());          // a missing file is created, like any append
+        Files.writeString(target, content, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
         return "appended " + content.length() + " chars to " + pathStr;
     }
 
