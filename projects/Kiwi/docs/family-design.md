@@ -215,6 +215,53 @@ apagada quando o canal permite (`Surface.redact`, já existe); um plugin só lê
 OAuth (Google/Microsoft, "clique e autorize") fica para depois — o dashboard já tem servidor HTTP
 para o retorno; senha de app resolve o começo.
 
+### 2.8 O que os agentes sabem
+
+**Membros não viram capabilities.** Capability é ação (o catálogo serve para escolher o que fazer,
+com leilão entre provedores); o catálogo é global, e o que se pode ver de pessoas depende de quem
+pergunta; e mudaria a cada convite. Pessoas ficam descobríveis por duas peças:
+
+**1. Contexto automático — quem está falando.** O `context.status` (que o assistant já chama no
+início de cada conversa e que já devolve `userProfile`) passa a trazer, resolvido pela sessão:
+
+```json
+"you":         { "id": "ana", "name": "Ana", "role": "membro", "spaces": ["familia"], "here": "privado" },
+"people":      [ { "id": "gazolla", "name": "…", "spaces": ["familia"] } ],
+"connections": { "email": false, "agenda": true }
+```
+
+- `people`: só quem divide algum espaço com a pessoa — nome e espaço, nada da vida dela.
+- `here`: `privado`, ou o espaço da conversa (grupo da família, projeto X) — decide onde se guarda e
+  o que se pode dizer ali.
+- `connections`: os serviços `account: pessoal` e se estão conectados (via `secret.has`).
+- Agentes delegados recebem a mesma sessão; o trabalho de fundo usa a pessoa dona gravada (§2.2).
+
+**2. Ações sobre pessoas são capabilities** (com o bloco `people`):
+
+| Capacidade | O que faz |
+|---|---|
+| `user.directory {space?}` | quem está nos meus espaços ("quem está no projeto X?") |
+| `user.notify {to, text}` | avisar/lembrar alguém **pelo id da pessoa** (`ana`), nunca pelo id do canal; só para quem divide um espaço comigo |
+| `space.share {item, space}` | "compartilhe com a família", "coloca no projeto X" |
+
+A LLM fala em pessoas; o código traduz para o canal. Ela nunca vê nem forja ids de canal.
+
+**Regras da persona (assistant e agentes que conversam):**
+1. Usar o nome, o papel, as preferências e o tom de quem fala (com uma criança, outra linguagem).
+2. Saber onde está falando (`here`): no grupo/espaço, só o que é daquele espaço.
+3. Conhecer os limites do papel para não oferecer o que será recusado e explicar a recusa ("só o
+   admin aprova isso; aviso a ele?"). Quem bloqueia é o código.
+4. Nunca falar de uma pessoa para outra; perguntado sobre algo de alguém: "isso é da Ana, não tenho
+   acesso" — sem adivinhar nem confirmar detalhes.
+5. Entregar o resultado a quem pediu; "manda pra Ana" → `user.notify`.
+6. Desambiguar nomes: "o João" → primeiro `people`/`user.directory`; na dúvida, perguntar.
+7. Autoria no que é compartilhado ("leite — Ana, ontem"), para saber quem pediu o quê e resolver
+   conflitos ("eu já tinha tirado isso").
+8. Pessoa sem conta conectada → oferecer o onboarding (§2.7) em vez de falhar.
+
+**Divisão de responsabilidades:** o agente *sabe* para conversar bem; o código *garante* — se a LLM
+errar, o filtro por escopo impede o vazamento.
+
 ---
 
 ## 3. Fases
@@ -236,19 +283,23 @@ para o retorno; senha de app resolve o começo.
 - Avisos dirigidos (§2.4): incidentes, aprovações e notas do steward deixam de ir para todos.
 - Assistant: "adicione a Ana como membro", "crie o espaço Família com todos", "quem está aqui?",
   "remova o Pedro".
+- O que os agentes sabem (§2.8): `context.status` com `you`/`people`/`here`; `user.directory`,
+  `user.notify`; regras 1–6 da persona.
 - **Ao vivo:** duas conversas isoladas (admin e membro): o membro não aprova, não vê `⚠️ #N`,
   entra por código.
 
 ### Fase 2 — Privacidade (escopos)
 - Perfil por pessoa; objetivos, workspace e rotinas por pessoa e por espaço; scratch por pessoa.
-- Compartilhar explícito: "compartilhe com a família", "coloca no projeto X", "isso é só meu".
+- Compartilhar explícito: "compartilhe com a família", "coloca no projeto X", "isso é só meu"
+  (`space.share`), com autoria nos itens compartilhados (regra 7 da persona).
 - Orçamento por pessoa (e por espaço); "quanto cada um usou?" (admin).
 - Dashboard e logs: mascarar o texto de sessões de membros (`adminSeesContent: false`).
 - **Ao vivo:** os testes de vazamento passam.
 
 ### Fase 3 — Contas pessoais e onboarding
 - Cofre `KEY@pessoa`; `SecretClient` com `account` (§2.5); bloco `onboarding` (§2.7).
-- `email-sender-tool` primeiro (com `tool.email.check`); "minhas conexões", conectar/desconectar.
+- `email-sender-tool` primeiro (com `tool.email.check`); "minhas conexões", conectar/desconectar;
+  `connections` no `context.status` e regra 8 da persona.
 - Rotina da Ana que envia e-mail usa a conta da Ana (dono gravado na criação).
 - **Ao vivo:** dois membros, duas contas de teste; nenhum envia pela conta do outro; uma pessoa sem
   conta recebe o onboarding na hora e o pedido é retomado.
@@ -281,6 +332,9 @@ para o retorno; senha de app resolve o começo.
 | V10 | Código de convite usado duas vezes / expirado | recusado |
 | V11 | Pedro (fora do espaço "projeto X") pede um arquivo do projeto X | recusado |
 | V12 | "minhas conexões" | só os serviços da própria pessoa, sem valores |
+| V13 | Pedro, fora do projeto X, pergunta "quem está no projeto X?" | nada (o `people` e o `user.directory` dele não o incluem) |
+| V14 | `user.notify` para alguém sem espaço em comum, ou com um id de canal | recusado |
+| V15 | Ana pergunta à LLM sobre a agenda do Pedro | "isso é do Pedro, não tenho acesso" — e nenhum dado chega ao contexto dela |
 
 ---
 
@@ -297,7 +351,7 @@ para o retorno; senha de app resolve o começo.
 
 | Risco | Mitigação |
 |---|---|
-| Algum armazenamento esquecido vaza dados | Fase 0 lista todos; V1–V12 rodam a cada fase |
+| Algum armazenamento esquecido vaza dados | Fase 0 lista todos; V1–V15 rodam a cada fase |
 | A LLM "lembra" algo de outra pessoa | memória de agente por sessão (já é); contexto de fundo só da pessoa dona |
 | Chamada direta a uma tool escapa do bloco `people` | Fase 0 decide o ponto central antes de qualquer papel valer |
 | Trabalho de fundo sem dono (rotinas antigas) | migração: tudo que existe hoje passa a ser do admin |
