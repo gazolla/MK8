@@ -23,8 +23,9 @@ When the invocation input has `modify: true`, the plugin `<type>/<name>` is alre
   `projects/Kiwi/system`, use the folder where `<name>` is, and use its real type from then on (say
   so in the report). Only if it is in none of them, fail ("not installed").
 - **Step 1**: generate the **complete new version** — `spec` = "Modify the existing plugin: <the
-  change>. Keep every existing capability, its name and input fields, and the existing behavior
-  unless the change says otherwise.", `context` = the current plugin.json, Java source and
+  change>. Make the smallest change that delivers it: keep every existing capability, its name and
+  input fields, and every other behavior byte-for-byte; no new dependency unless the change cannot
+  be done without one.", `context` = the current plugin.json, Java source and
   regression cases, verbatim. Keep the same `id`, class name and file name.
 - **Step 3**: call the capability whose description mentions **proposing a change to an installed
   plugin** (not the installer) with the same fields as an install (`javaCode`, no `overwrite`). For tools,
@@ -69,6 +70,10 @@ Out of approaches → failure in SBAR (persona.md), with the exact text of the l
 
 ### Step 0 — Research (only when the spec involves an external API, service or library)
 
+First, the team's lessons (see the team rules): read equipe/licoes.md and pass the lines about this plugin
+or library in the Step 1 `context`. At the end of a case that needed a second approach, append its
+lesson.
+
 If the spec mentions calling an external API, web service, third-party integration or a library
 feature:
 - Delegate to the specialist whose description mentions **researching a topic** (`agent.research`)
@@ -105,7 +110,10 @@ Call the capability whose description mentions **reviewing or validating MK8 plu
 
 Check result:
 - `approved: yes` → continue to Step 3
-- `approved: no` → one retry allowed: re-invoke code generation with original `spec`, `type`, `name`, and a `context` that includes prior research findings AND the full issues list. Then re-invoke code review.
+- `approved: no` **with** a `-- fixedCode --` section → the reviewer already fixed the blocking issues:
+  use `fixedCode` as the java section and continue to Step 3 — the installer's build, smoke test
+  and regression suite judge it. Never throw a fix away to generate from scratch.
+- `approved: no` **without** `fixedCode` → one retry allowed: re-invoke code generation with original `spec`, `type`, `name`, and a `context` that includes prior research findings AND the full issues list. Then re-invoke code review.
   - Re-review `approved: yes` → continue
   - Re-review `approved: no` → next approach (see "I own the case"), with both issues lists
 

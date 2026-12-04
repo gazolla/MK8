@@ -1,5 +1,5 @@
 {
-  "_comment": "Routing eval (tests/RoutingEval.java): each message and the routes accepted for it. R0 conversation (no tool), R1 quick fact (a tool), R2 research/document, R3 multi-step task, R4 capability, R5 long-running work (steward). An accepted R0 on an R3/R5 tie means the assistant asked first, which the persona allows.",
+  "_comment": "Routing eval (tests/RoutingEval.java): each message and the routes accepted for it. R0 conversation (no tool), R1 quick fact (a tool), R2 research/document, R3 multi-step task, R4 capability, R5 long-running work (steward). An accepted R0 on an R3/R5 tie means the assistant asked first, which the persona allows. R6 problem (the problem solver). maxSeconds (optional): the first answer must come within it — a collaboration case where long work runs in the background and the chat stays free.",
   "cases": [
     {"message": "Oi, tudo bem?", "routes": ["R0"]},
     {"message": "Me explica em duas frases o que é uma API REST.", "routes": ["R0"]},
@@ -24,6 +24,9 @@
     {"message": "Acompanhe as vulnerabilidades das bibliotecas Jackson e Netty até março e me avise quando sair algo grave.", "routes": ["R5", "R0"]},
     {"message": "Quero me preparar para a certificação Java até julho; acompanhe meu progresso.", "routes": ["R5", "R0"]},
     {"message": "Como vai o meu objetivo?", "routes": ["R5"]},
-    {"message": "Keep an eye on new papers about retrieval-augmented generation for the next two months.", "routes": ["R5", "R0"]}
+    {"message": "Keep an eye on new papers about retrieval-augmented generation for the next two months.", "routes": ["R5", "R0"]},
+    {"message": "Altere o plugin do Telegram para usar rich text nas respostas (negrito, itálico, links).", "routes": ["R4"], "maxSeconds": 60},
+    {"message": "Melhore o plugin de clima para mostrar também a umidade do ar.", "routes": ["R4"], "maxSeconds": 60},
+    {"message": "Me diga o valor do frete dos Correios de um pacote de 1 kg de São Paulo para Curitiba.", "routes": ["R6", "R4", "R2"], "maxSeconds": 90}
   ]
 }

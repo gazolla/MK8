@@ -218,9 +218,13 @@ public class MissionRunner {
                 } else {
                     boolean shared = isDelegation && originalSession != null;    // a colleague, for the owner's request
                     if (shared) core.publishStatus(originalSession, "🔄 " + core.config.id() + " → " + originalCap, out);
-                    result = shared && core.config.agent() != null && core.config.agent().backgroundOrEmpty().contains(originalCap)
+                    boolean background = shared && core.config.agent() != null && core.config.agent().backgroundOrEmpty().contains(originalCap);
+                    long started = System.currentTimeMillis();
+                    result = background
                             ? router.invokeInBackground(originalCap, req.arguments(), originalSession, out)
                             : router.invokeCapability(originalCap, req.arguments(), originalSession, out);
+                    if (isDelegation) core.log(teamLine(core.config.id(), originalCap,
+                            System.currentTimeMillis() - started, result, background, chatMode));
                     if (shared) blackboard.appendCaseJournal(originalSession,
                             BlackboardClient.journalLine(core.config.id(), originalCap, result), out);
                 }
@@ -254,5 +258,23 @@ public class MissionRunner {
             .orElse("Max rounds reached without a final answer.");
         if (respond) core.publishAnswer(last, chatMode, correlationId, originalSession, originalQuery, out);
         return last;
+    }
+
+    // ── Team indicators (KPIs): one [TEAM] line per delegation, read by projects/Kiwi/dev/TeamReport ──
+
+    /** "[TEAM] from=<me> to=<capability> ms=<n> outcome=<…> mode=<chat|background|task>". */
+    static String teamLine(String from, String capability, long ms, String result, boolean background, boolean chat) {
+        return "[TEAM] from=" + from + " to=" + capability + " ms=" + ms + " outcome=" + outcomeOf(result)
+                + " mode=" + (background ? "background" : chat ? "chat" : "task");
+    }
+
+    /** ok · rejected (a review said no) · sbar (a failure report) · timeout · error. */
+    static String outcomeOf(String result) {
+        if (result == null || result.isBlank()) return "error";
+        if (result.startsWith("Error: invocation timed out")) return "timeout";
+        if (result.startsWith("Error")) return "error";
+        if (result.contains("SITUATION:") || result.contains("failed at step") || result.startsWith("OUTCOME: needs_owner")) return "sbar";
+        if (result.contains("approved: no")) return "rejected";
+        return "ok";
     }
 }

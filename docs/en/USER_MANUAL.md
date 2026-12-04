@@ -452,6 +452,15 @@ ignored.
 - **Logs** — `projects/Kiwi/logs/`: one file per component (`Assistant.log`, `Kernel.log`, …)
   holds everything it printed, errors and stack traces included; `system.log` puts the components
   that use the `Log` API (agents and system plugins) in one timeline.
+- **How the team is doing** — `jbang projects/Kiwi/dev/TeamReport.java [--since YYYY-MM-DD]` reads
+  one line per delegation from the logs and shows, per agent, how many requests it got, how many
+  worked, were rejected in review, became a failure report, an error or a timeout, and how long
+  they take; for the team, how long the chat was held waiting and the share of failures. An agent
+  with half of its calls failing is flagged — changing its model or rewriting its prompt is your
+  decision.
+- **Lessons learned** — `equipe/licoes.md` in your workspace. When a case needed more than one try,
+  the plugin creator or the troubleshooter append one line ("telegram: … → …"), and both read it
+  before acting — the same mistake is not repeated. You can read and edit it.
 - **Problems reach you** — anything Kiwi could not resolve (a refused key or token, an MCP server
   that does not start, a plugin that keeps crashing) is shown as **⚠️ source: message** in every
   conversation (console and Telegram), at start in the terminal, and handed to the steward, which

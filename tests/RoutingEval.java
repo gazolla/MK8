@@ -8,12 +8,13 @@ import java.util.*;
 import java.util.concurrent.*;
 
 /**
- * RoutingEval — LIVE check of where the assistant sends each message (the routes R0–R5 of
+ * RoutingEval — LIVE check of where the assistant sends each message (the routes R0–R6 of
  * agents/assistant/persona.md). Not part of the fast suite: it uses the real LLM and search keys
  * (.env) and takes several minutes.
  *
  *   jbang tests/RoutingEval.java                 all cases of tests/fixtures/routing-cases.json
  *   jbang tests/RoutingEval.java --only 5        the first 5 cases
+ *   jbang tests/RoutingEval.java --from 25       from case 25 on (the collaboration cases)
  *   jbang tests/RoutingEval.java --wait 120      seconds to wait for each answer (default 180)
  *
  * It boots its OWN Kiwi on a private socket, with mind/, workspace, scratch, workflows, budget,
@@ -37,10 +38,11 @@ public class RoutingEval {
         Path sock = tmp.resolve("kernel.sock");
         System.setProperty("mk8.socket", sock.toString());     // before anything reads KernelEvent
 
-        int only = Integer.MAX_VALUE, waitSec = 180;
+        int only = Integer.MAX_VALUE, waitSec = 180, from = 1;
         for (int i = 0; i < args.length; i++) {
             if (args[i].equals("--only")) only = Integer.parseInt(args[++i]);
             if (args[i].equals("--wait")) waitSec = Integer.parseInt(args[++i]);
+            if (args[i].equals("--from")) from = Integer.parseInt(args[++i]);
         }
         JsonNode cases = KernelEvent.MAPPER.readTree(CASES.toFile()).path("cases");
 
@@ -54,14 +56,20 @@ public class RoutingEval {
             try (DevClient c = DevClient.connect("routing-eval", List.of("chat.response"), true)) {
                 c.send(KernelEvent.of("system.plugin.stop",
                         KernelEvent.MAPPER.writeValueAsString(Map.of("pluginId", "plugin-installer")), "routing-eval"));
+                int index = 0;
                 for (JsonNode tc : cases) {
+                    if (++index < from) continue;
                     if (total >= only) break;
                     total++;
                     String msg = tc.path("message").asText();
                     Set<String> want = new HashSet<>();
                     tc.path("routes").forEach(r -> want.add(r.asText()));
+                    long t0 = System.currentTimeMillis();
                     String got = route(c, msg, "eval-" + total + "-" + UUID.randomUUID().toString().substring(0, 6), waitSec);
-                    boolean ok = want.contains(got.split(" ")[0]);
+                    long sec = (System.currentTimeMillis() - t0) / 1000;
+                    int maxSec = tc.path("maxSeconds").asInt(0);           // collaboration cases: the chat stays free
+                    boolean ok = want.contains(got.split(" ")[0]) && (maxSec == 0 || sec <= maxSec);
+                    if (maxSec > 0 && sec > maxSec) got += " (answered after " + sec + "s, limit " + maxSec + "s)";
                     if (ok) pass++; else misses.add(msg + " → " + got + " (expected " + want + ")");
                     System.out.printf("%s %-4s %s%n", ok ? "✓" : "✗", got.split(" ")[0], msg);
                 }
@@ -86,7 +94,7 @@ public class RoutingEval {
         while (System.currentTimeMillis() < deadline && (ev = c.receive()) != null) {
             if (!session.equals(ev.sessionId())) continue;
             if ("capability.invoke".equals(ev.type()) && "assistant".equals(ev.source())) {
-                String r = routeOf(KernelEvent.MAPPER.readTree(ev.payload()).path("name").asText());
+                String r = routeOf(KernelEvent.MAPPER.readTree(ev.payload()));
                 if (r != null && (route == null || rank(r) > rank(route))) route = r;
             }
             if ("chat.response".equals(ev.type())) return route == null ? "R0" : route;
@@ -94,7 +102,22 @@ public class RoutingEval {
         return route == null ? "timeout" : route;
     }
 
-    /** R1 < R2 < … < R5; anything else (an unknown capability) ranks lowest. */
+    /**
+     * The route of one invoke. A one-task workflow is the work of its task (a plugin creation the
+     * runtime runs in the background is R4, a problem handed to the problem solver is R6); a
+     * workflow of several tasks is R3.
+     */
+    static String routeOf(JsonNode invoke) {
+        String cap = invoke.path("name").asText();
+        JsonNode tasks = invoke.path("input").path("dag").path("tasks");
+        if (cap.equals("system.workflow.submit") && tasks.size() == 1) {
+            String r = routeOf(tasks.get(0).path("capability").asText());
+            if (r != null) return r;
+        }
+        return routeOf(cap);
+    }
+
+    /** R1 < R2 < … < R6; anything else (an unknown capability) ranks lowest. */
     static int rank(String route) {
         char c = route.charAt(0) == 'R' && route.length() > 1 ? route.charAt(1) : '0';
         return Character.isDigit(c) ? c - '0' : 0;
@@ -124,6 +147,7 @@ public class RoutingEval {
     /** The route a capability stands for, from its tags and type; null for bookkeeping (keep waiting). */
     static String routeOf(String cap) {
         Set<String> t = TAGS.getOrDefault(cap, Set.of());
+        if (t.contains("troubleshooting"))                                         return "R6 " + cap;
         if (t.contains("goal") || t.contains("context-owner"))                       return "R5 " + cap;
         if (t.contains("context") || t.contains("budget") || t.contains("approval")
                 || t.contains("approval-owner") || cap.startsWith("system.capability")) return null;
@@ -146,6 +170,7 @@ public class RoutingEval {
         env.put("MK8_WORKSPACE_DIR", tmp.resolve("workspace").toString());
         env.put("MK8_SCRATCH_DIR", tmp.resolve("scratch").toString());
         env.put("MK8_WORKFLOW_DB", tmp.resolve("workflows.db").toString());
+        env.put("MK8_LOGS_DIR", tmp.resolve("logs").toString());            // its [TEAM] lines stay apart from the owner's
         env.put("MK8_SESSIONS_DIR", tmp.resolve("sessions").toString());
         env.put("MK8_BUDGET_FILE", tmp.resolve("budget.json").toString());
         env.put("MK8_MCP_CONFIG", tmp.resolve("mcp.json").toString());

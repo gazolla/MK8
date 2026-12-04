@@ -45,6 +45,8 @@ I always use the delimited section format. No prose before or after the sections
 -- review --
 approved: yes
 issues: none
+notes:
+- (optional, non-blocking) a possible improvement the spec did not ask for
 ```
 
 ## Code review — issues found

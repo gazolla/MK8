@@ -458,6 +458,15 @@ está definida é ignorado.
 - **Logs**: `projects/Kiwi/logs/` tem um arquivo por componente (`Assistant.log`,
   `Kernel.log`, …) com tudo o que ele imprimiu, inclusive erros e stack traces; o `system.log` põe
   numa linha do tempo só os componentes que usam a API `Log` (agentes e plugins de sistema).
+- **Como a equipe está indo**: `jbang projects/Kiwi/dev/TeamReport.java [--since AAAA-MM-DD]` lê
+  dos logs uma linha por delegação e mostra, por agente, quantos pedidos recebeu, quantos deram
+  certo, foram negados na revisão, viraram relatório de falha, erro ou estouro de tempo, e quanto
+  demoram; para a equipe, quanto tempo a conversa ficou presa esperando e a parcela de falhas. Um
+  agente com metade das chamadas falhando é sinalizado — trocar o modelo ou reescrever o prompt é
+  decisão sua.
+- **Lições aprendidas**: `equipe/licoes.md` no seu workspace. Quando um caso precisou de mais de
+  uma tentativa, o criador de plugins ou o troubleshooter acrescentam uma linha ("telegram: …
+  → …"), e os dois a leem antes de agir — o mesmo erro não se repete. Você pode ler e editar.
 - **Os problemas chegam até você**: o que o Kiwi não conseguiu resolver (uma chave ou um token
   recusado, um servidor MCP que não sobe, um plugin que cai seguidamente) aparece como
   **⚠️ origem: mensagem** em todas as conversas (console e Telegram), no terminal na partida, e vai

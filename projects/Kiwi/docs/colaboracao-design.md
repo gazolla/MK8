@@ -332,6 +332,39 @@ e o chat livre.
   o assistant levou o caso ao troubleshooter em segundo plano e o troubleshooter pediu ao creator
   uma proposta com o pedido corrigido — o caminho completo da fase 3.
 
+### Fase 4 — implementada (04/12)
+
+- **Indicadores (§9 itens 6, 27)**: o runtime escreve uma linha `[TEAM]` por delegação (quem → qual
+  capacidade, duração, resultado ok · negado · SBAR · erro · estouro, modo conversa · segundo
+  plano · tarefa — `MissionRunner.teamLine`). `projects/Kiwi/dev/TeamReport.java` soma por
+  capacidade e por agente e mede os coletivos de §7 (conversa presa > 60 s, parcela de falhas);
+  sinaliza quem falha em metade de 3+ chamadas — trocar modelo ou prompt é decisão do dono.
+- **Lições aprendidas (itens 24, 25)**: `equipe/licoes.md` no workspace do dono, uma linha por caso
+  que precisou de mais de uma tentativa ("telegram: … → …"); o creator e o troubleshooter leem
+  antes de agir e escrevem ao fechar. Formato e regra uma vez só, em `agents/team.md`.
+- **Avaliação (item 22)**: o RoutingEval classifica um workflow de uma tarefa pela tarefa (o
+  `agent.create` em segundo plano continua R4), ganhou a R6 e casos de colaboração com
+  `maxSeconds` (a primeira resposta tem de vir em até N s: a conversa fica livre); `--from N`
+  roda só a partir do caso N. Cada avaliação e teste ao vivo grava seus logs à parte
+  (`MK8_LOGS_DIR`), para não misturar indicadores com os do dono.
+- **Achado no caminho**: o **kernel** responde com timeout toda chamada sem resposta em 600 s
+  (`mk8.idempotency.inFlightSeconds`, do `IdempotencyInterceptor`) — era o limite escondido que
+  cortava o creator mesmo dentro do workflow. Sem mudar o kernel: o `Boot` do Kiwi o inicia com
+  2700 s.
+- **Achado no caminho — por que toda primeira tentativa falhava**: o ciclo gerar → revisar girava
+  sem fim. O coder reescrevia o canal inteiro (parser novo, divisão de mensagens, UTF-16) e
+  errava; a revisão negava até por perfeição; e o creator **descartava o `fixedCode`** que a
+  revisão já trazia, gerando tudo de novo. Corrigido nos prompts: numa alteração, a **menor
+  mudança** que entrega o pedido; a revisão nega só o que **bloqueia** (não compila, quebra o
+  contrato, regride), o resto vira `notes`; revisão negada **com** `fixedCode` → o creator o usa e
+  segue para a proposta (o instalador e o diff do dono são o juiz — S1).
+- **Teste de aceitação (o pedido de 03/12), passou**: Kiwi isolado, "Altere o plugin do Telegram
+  para usar rich text…". Resposta ao dono em 7 s, chat livre; creator → researcher → coder (gerar,
+  revisar, gerar, revisar com `fixedCode`) → proposta; em 920 s a conversa recebe "A proposta
+  **p-telegram-…** adiciona negrito, itálico e links… com fallback para texto simples… para
+  aplicá-la, diga 'aplique a proposta …'". Diff de 153 linhas. `TeamReport` da rodada: 6
+  delegações, 0 falhas, 0 min de chat preso, revisão 2/2 negada (com correção usada).
+
 ## 7. Como medir
 
 - % de pedidos que terminam em resultado (resolvido ou proposta pronta) sem o dono repetir nada.

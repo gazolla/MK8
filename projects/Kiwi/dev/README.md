@@ -11,6 +11,7 @@ from `projects/Kiwi/` or from this folder, and act on the system of the current 
 | `Dev.java` | Boots Kiwi headless when no kernel is up (and tears it down when it exits), or connects to the running one; sends prompts and invokes capabilities |
 | `Health.java` | Environment variables, kernel socket, live capabilities (`system.capability.list`), workspace contents |
 | `Stop.java` | Stops the system on this socket — Boot's recorded pid with its whole process tree; if Boot is gone, every process running a Kiwi entry point (on Windows found through WMI) — and removes the socket |
+| `TeamReport.java` | The team's indicators from the logs: per capability (calls, ok, rejected, failure reports, errors, timeouts, average and longest time), per agent (who delegates, in the chat, in the background), and for the team (time the owner's chat was held, share of failed delegations). Flags a capability with half of 3+ calls failed — changing its model or prompt is the owner's decision. `--since YYYY-MM-DD`, `--logs <dir>` |
 | `InspectSchemas.java` | Static report of every `plugin.json`: the capability table and the publish/subscribe matrix |
 | `DevClient.java` | The small kernel client the tools share (not an entry point) |
 

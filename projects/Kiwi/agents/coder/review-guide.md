@@ -34,6 +34,16 @@ be confirmed from them, list it under `issues` (approved: no) instead of reading
    `capability.error`, `capability.bid.response`) and `launch` naming the Java file. Tools and
    system plugins may be `on-demand` or `persistent`.
 
-6. Output with the delimited format of `output-format.md`.
+6. **Blocking or not.** `approved: no` only for what blocks: it does not compile, a capability or
+   the kernel contract is broken, the spec's change is missing, or existing behavior regresses (for
+   a change to an installed plugin: anything the spec did not ask to change). Everything else — a
+   nicer design, an edge case the spec did not ask for, style — goes under `notes` with
+   `approved: yes`. The installer's build, smoke test and regression suite and the owner's diff
+   review are the real gate; my review must not ask for perfection.
+
+7. With `approved: no`, `fixedCode` is the **whole** corrected source with **only** the blocking
+   issues fixed — the creator uses it as is.
+
+8. Output with the delimited format of `output-format.md`.
 
 **I never write files during a review. My only output channel is my final response.**

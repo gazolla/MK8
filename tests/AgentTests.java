@@ -1,6 +1,7 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
 //SOURCES ../agent/Agent.java
+//SOURCES ../projects/Kiwi/dev/TeamReport.java
 
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.model.chat.request.json.*;
@@ -49,6 +50,7 @@ public class AgentTests {
         test("limits: toolResultMax and delegationTimeoutSeconds per agent",AgentTests::toolResultMaxConfig);
         test("prompt: agent.include files shared by agents are appended", AgentTests::promptInclude);
         test("background: a delegation becomes a one-task workflow",      AgentTests::backgroundDag);
+        test("team: one [TEAM] line per delegation, outcome classified",  AgentTests::teamLine);
         test("case journal: one flat line per delegation, last N kept",    AgentTests::caseJournal);
         test("blackboard: a stored text comes back unquoted",             AgentTests::blackboardValue);
         test("results: a bare result is unwrapped, a richer payload kept", AgentTests::resultPayloadReachesModel);
@@ -332,6 +334,22 @@ public class AgentTests {
                 && AgentCore.llmTimeoutSeconds(KernelEvent.MAPPER.readTree("{\"timeoutSeconds\":360}")) == 360, "a coder writing a whole file needs a longer LLM call");
         check(config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{\"delegationTimeoutSeconds\":1800}}").agent().delegationTimeoutSecondsOrDefault() == 1800,
                 "a troubleshooter waits for the creator");
+    }
+
+    static void teamLine() {
+        check(MissionRunner.teamLine("assistant", "agent.create", 8123, "proposal p-1 …", true, true)
+                .equals("[TEAM] from=assistant to=agent.create ms=8123 outcome=ok mode=background"), "line format");
+        check(MissionRunner.teamLine("creator", "agent.code.review", 5, "-- review --\napproved: no", false, false).endsWith("outcome=rejected mode=task"), "a review said no");
+        check(MissionRunner.outcomeOf("Plugin creation failed at step 2.\nSITUATION: x").equals("sbar"), "failure report");
+        check(MissionRunner.outcomeOf("Error: invocation timed out after 600 seconds").equals("timeout"), "timeout");
+        check(MissionRunner.outcomeOf("Error: boom").equals("error") && MissionRunner.outcomeOf("").equals("error"), "error");
+        String logged = "[2026-12-04 00:40:40.264] [ASSISTANT] " + MissionRunner.teamLine("assistant", "agent.create", 70_000, "ok", false, true);
+        TeamReport.Call c = TeamReport.parse(logged);
+        check(c != null && c.from().equals("assistant") && c.to().equals("agent.create") && c.ms() == 70_000
+                && c.mode().equals("chat"), "TeamReport reads what the runtime writes");
+        String r = TeamReport.report(List.of(c, TeamReport.parse(logged.replace("outcome=ok", "outcome=sbar")),
+                TeamReport.parse(logged.replace("outcome=ok", "outcome=timeout"))));
+        check(r.contains("chat held over 60s: 3 time(s)") && r.contains("⚠ agent.create: 2 of 3 failed"), "held chat and a capability to review");
     }
 
     static void backgroundDag() throws Exception {

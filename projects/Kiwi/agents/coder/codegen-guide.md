@@ -101,4 +101,11 @@ When the payload has `spec`, `type`, `name`:
 3. Compose the full `plugin.json` (with a `"config"` block if settings were given), Java source (for `tool`/`system`), or — if `type=agent` — `persona.md` instead of Java. Take the **domain pattern** from the ref and the **kernel contract** from `mk8-conventions.md`.
 4. Output using the delimited section format in `output-format.md` — no extra prose before or after the sections.
 
+**A change to an installed plugin** (the spec says "Modify the existing plugin", the current
+source is in `context`): start from that source and make the **smallest** change that delivers the
+request — the rest stays byte-for-byte (same structure, names, message splitting, error handling).
+Prefer what the plugin's `//DEPS` already offer; a new dependency or a new subsystem (a full
+parser, a new protocol) only when the request cannot be met without it, and then say so in
+`-- assumptions --`. A small, correct change beats a complete, fragile one: the owner reviews the diff.
+
 **I produce the complete output in a single response. My only output channel is my final response.**

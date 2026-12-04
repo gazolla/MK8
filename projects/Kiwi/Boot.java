@@ -41,6 +41,9 @@ public class Boot {
 
     static final Path SOCKET            = Path.of(KernelSocket.PATH);
     static final long KERNEL_READY_MS   = 30_000;  // first run may compile the kernel
+    /** The kernel answers any invoke still unanswered after this with a timeout (default 600 s):
+     *  a plugin created or changed in the background takes longer (research, generate, review, build). */
+    static final int  KERNEL_IN_FLIGHT_SECONDS = 2_700;
     static final long PLUGIN_GRACE_MS   = 3_500;
     static final long KERNEL_GRACE_MS   = 2_000;
 
@@ -121,7 +124,7 @@ public class Boot {
 
         // ── Kernel (hardcoded — receives the interceptor stack as args) ──────────
         List<String> kernelCmd = new ArrayList<>(List.of(
-                "jbang", "Kernel.java",
+                "jbang", "-R=-Dmk8.idempotency.inFlightSeconds=" + KERNEL_IN_FLIGHT_SECONDS, "Kernel.java",
                 "--logs=" + logsDir.getAbsolutePath(),
                 "--scan=" + projectDir.toFile().getAbsolutePath(),
                 "--scan-exclude=" + String.join(",", SCAN_EXCLUDE)));
