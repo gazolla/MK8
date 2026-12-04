@@ -186,6 +186,11 @@ Tarefas longas continuam em segundo plano: você recebe uma mensagem de "ainda t
 resposta chega na mesma conversa quando ficar pronta, então dá para fazer perguntas sobre ela
 depois.
 
+Enquanto um pedido roda, a linha de status mostra quem está trabalhando nele — "🔄 assistant →
+agent.research", "🔄 creator → agent.code.generate" — uma linha por passagem entre agentes, editada
+no lugar (sem mensagens a mais). Quando algo falha, a resposta diz o que falhou e por quê, nas
+palavras do agente que recusou, e o que ele recomenda.
+
 **Quando o caminho direto não dá.** Se nada no Kiwi atende o pedido como ele é, ou se um
 especialista ou uma tool falha, o assistant não responde "não consigo" sozinho. Ele diz "Não deu
 do jeito direto; estou procurando outro caminho" e passa o problema ao **troubleshooter**, que

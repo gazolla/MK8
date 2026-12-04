@@ -747,6 +747,12 @@ jbang projects/Kiwi/dev/Dev.java --invoke agent.summarize '{"text":"…"}'
    especialista como "Conversation context" no topo da tarefa, e a resposta de um especialista
    fica em cache na sessão (a mesma consulta não roda duas vezes). A persona não gerencia o
    blackboard; o plugin declara `blackboard.read` / `blackboard.write` em `publishes`.
+6. O trabalho em equipe fica visível e registrado, sem custo de LLM: cada delegação feita para um
+   pedido do dono aparece na linha de status da conversa dele (`chat.thinking` "🔄 creator →
+   agent.code.generate" — um agente que delega declara `chat.thinking` em `publishes`) e acrescenta
+   uma linha ao **diário do caso** da sessão (blackboard `case.journal`: quem pediu o quê e o
+   começo do resultado exato, últimas 12 linhas, 1 h). Todo especialista chamado depois para esse
+   pedido recebe o diário no topo da tarefa, e assim uma recusa ou um erro nunca se perde num resumo.
 
 ## 14. Escrever a persona
 

@@ -29,6 +29,15 @@ public class BlackboardClient {
     static final long   TASK_CONTEXT_TTL_SECONDS  = 600;
     static final int    CONTEXT_LINE_MAX          = 300;   // truncate each captured line
     static final int    CONTEXT_RECENT_LINES      = 6;     // keep only the last N lines
+    // Case journal: one line per delegation in the owner's session, so whoever is called next
+    // knows what colleagues already did and why it failed (the exact text, never a summary).
+    static final String BB_KEY_CASE_JOURNAL       = "case.journal";
+    static final long   CASE_JOURNAL_TTL_SECONDS  = 3_600;
+    static final int    CASE_LINE_MAX             = 500;
+    static final int    CASE_RECENT_LINES         = 12;
+    static final int    CASE_WRITE_TRIES          = 3;
+    static final String CASE_JOURNAL_INTRO        = "Case journal (what colleagues already did for this request, "
+            + "with their exact results — read it before acting; do not repeat a step that failed the same way):\n";
 
     private final AgentConfig config;
     private final AgentCore core;
@@ -79,9 +88,21 @@ public class BlackboardClient {
                     Map.of("key", key, "scope", scope, "scopeId", scopeId), out);
             JsonNode result = KernelEvent.MAPPER.readTree(reply.payload());
             if (result.has("found") && !result.get("found").asBoolean(true)) return null;
-            return result.has("value") ? result.get("value").asText() : null;
+            return value(result);
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /** The stored value as written: the blackboard keeps it as JSON, so a text comes back quoted. */
+    static String value(JsonNode result) {
+        if (!result.has("value") || result.get("value").isNull()) return null;
+        String raw = result.get("value").asText();
+        try {
+            JsonNode v = KernelEvent.MAPPER.readTree(raw);
+            return v != null && v.isTextual() ? v.asText() : raw;
+        } catch (Exception e) {
+            return raw;
         }
     }
 
@@ -94,7 +115,7 @@ public class BlackboardClient {
                 return new ReadResult(null, 0, null, false);
             }
             return new ReadResult(
-                    result.has("value") ? result.get("value").asText() : null,
+                    value(result),
                     result.path("version").asLong(0),
                     result.path("author").asText("unknown"),
                     true
@@ -134,6 +155,35 @@ public class BlackboardClient {
         } catch (Exception e) {
             return new WriteResult(false, 0, e.getMessage());
         }
+    }
+
+    // ── Case journal ──────────────────────────────────────────────────────────
+
+    /** One journal line: who asked which capability, and the head of its result on one line. */
+    static String journalLine(String who, String capability, String result) {
+        String flat = (result == null || result.isBlank() ? "(empty)" : result).replaceAll("\\s+", " ").strip();
+        if (flat.length() > CASE_LINE_MAX) flat = flat.substring(0, CASE_LINE_MAX) + "…";
+        return who + " → " + capability + ": " + flat;
+    }
+
+    /** The journal with {@code line} appended, keeping the last {@code keep} lines. */
+    static String appendLine(String journal, String line, int keep) {
+        List<String> lines = new ArrayList<>();
+        if (journal != null && !journal.isBlank()) lines.addAll(List.of(journal.split("\n")));
+        lines.add(line);
+        return String.join("\n", lines.size() > keep ? lines.subList(lines.size() - keep, lines.size()) : lines);
+    }
+
+    /** Appends a line to the session's case journal; optimistic lock, a few tries (parallel tasks). */
+    void appendCaseJournal(String sessionId, String line, OutputStream out) {
+        for (int i = 0; i < CASE_WRITE_TRIES; i++) {
+            ReadResult r = readWithMetadata(BB_KEY_CASE_JOURNAL, SCOPE_SESSION, sessionId, out);
+            WriteResult w = writeConditional(BB_KEY_CASE_JOURNAL, SCOPE_SESSION, sessionId,
+                    appendLine(r.value(), line, CASE_RECENT_LINES), r.found() ? r.version() : 0,
+                    CASE_JOURNAL_TTL_SECONDS, out);
+            if (w.success()) return;
+        }
+        core.logWarn("case journal line lost for session " + sessionId);
     }
 
     // ── Write conversation context snapshot ───────────────────────────────────

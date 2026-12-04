@@ -43,6 +43,7 @@ public class AgentCore {
     static final String EVT_CATALOG_READY           = "system.catalog.ready";
     static final String CAP_CATALOG_LIST            = "system.capability.list";
     static final String EVT_BLACKBOARD_READ_RESULT  = "blackboard.read.result";
+    static final String EVT_BLACKBOARD_WRITE_OK     = "blackboard.write.ok";
     static final String EVT_AGENT_BUSY              = "agent.busy";
     static final String EVT_AGENT_IDLE             = "agent.idle";
     static final String EVT_AGENT_READY            = "agent.ready";
@@ -218,7 +219,8 @@ public class AgentCore {
                     case EVT_CAPABILITY_ERROR       -> router.resolveInvocationError(event);
                     case EVT_CAPABILITY_BID_REQUEST -> handleCapabilityBidRequest(event, out);
                     case EVT_CATALOG_READY          -> refreshTools(out);
-                    case EVT_BLACKBOARD_READ_RESULT -> blackboard.resolve(event);
+                    case EVT_BLACKBOARD_READ_RESULT, EVT_BLACKBOARD_WRITE_OK,
+                         BlackboardClient.EVT_BLACKBOARD_WRITE_CONFLICT -> blackboard.resolve(event);
                     default -> {
                         if (!handleTrigger(event, out) && !type.startsWith(PREFIX_BLACKBOARD_UPDATED)) {
                             log("← unhandled event type: " + type);
@@ -248,12 +250,19 @@ public class AgentCore {
                 KernelEvent.MAPPER.writeValueAsString(Map.of("text", "⏳")), config.id(), sessionId), out);
 
         String status = config.thinkingStatus();
-        if (status != null) {
-            PluginBase.publishSafe(KernelEvent.withSession(EVT_CHAT_THINKING,
-                    KernelEvent.MAPPER.writeValueAsString(Map.of("status", status)), config.id(), sessionId), out);
-        }
+        if (status != null) publishStatus(sessionId, status, out);
 
         conversationTurn(sessionId, userText, true, out);
+    }
+
+    /** The status line of the owner's conversation (the channel edits it in place). */
+    void publishStatus(String sessionId, String status, OutputStream out) {
+        try {
+            PluginBase.publishSafe(KernelEvent.withSession(EVT_CHAT_THINKING,
+                    KernelEvent.MAPPER.writeValueAsString(Map.of("status", status)), config.id(), sessionId), out);
+        } catch (Exception e) {
+            logWarn("status not published: " + e.getMessage());
+        }
     }
 
     /**
@@ -365,6 +374,11 @@ public class AgentCore {
                 missionQuery = "Conversation context (recent discussion — use this to resolve pronouns "
                         + "and avoid re-researching facts already known):\n"
                         + context + "\n\nResearch query: " + userMsg;
+            }
+            String journal = blackboard.read(BlackboardClient.BB_KEY_CASE_JOURNAL, SCOPE_SESSION, sessionId, out);
+            if (journal != null) {
+                log("← case journal loaded for session " + sessionId);
+                missionQuery = BlackboardClient.CASE_JOURNAL_INTRO + journal + "\n\n" + missionQuery;
             }
         }
         memory.add(UserMessage.from(missionQuery));

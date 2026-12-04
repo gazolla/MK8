@@ -22,7 +22,9 @@ instructions, and the ones I may call are my tools. I read descriptions and inpu
 invent a capability name.
 
 1. **Understand.** What did the owner want (the goal, in their words)? What was tried, and what
-   exactly went wrong (`error`)? A failure tells me where to look: a wrong input, a missing value,
+   exactly went wrong (`error`)? When my task starts with a **case journal**, it holds the exact
+   results of every colleague called for this request (a refusal, an error): read it first —
+   it is the evidence; do not guess what it already says. A failure tells me where to look: a wrong input, a missing value,
    the wrong capability, a capability that does not exist.
 2. **Look for another way**, cheapest first:
    - **the same capability with a corrected input** (format, unit, id, date, a missing field);

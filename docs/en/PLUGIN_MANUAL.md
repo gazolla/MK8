@@ -733,6 +733,12 @@ jbang projects/Kiwi/dev/Dev.java --invoke agent.summarize '{"text":"…"}'
    specialist as "Conversation context" at the top of its task, and a specialist's answer is
    cached for the session (the same query is not run twice). The persona does not manage the
    blackboard; the plugin declares `blackboard.read` / `blackboard.write` in `publishes`.
+6. Teamwork is visible and on record, with no LLM cost: each delegation made for an owner's
+   request shows on the owner's status line (`chat.thinking` "🔄 creator → agent.code.generate"
+   — an agent that delegates declares `chat.thinking` in `publishes`), and adds one line to the
+   session's **case journal** (blackboard `case.journal`: who asked what, and the head of the
+   exact result, last 12 lines, 1 h). Every specialist called afterwards for that request gets the
+   journal at the top of its task, so a refusal or an error is never lost in a summary.
 
 ## 14. Writing the persona
 

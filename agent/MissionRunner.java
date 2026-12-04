@@ -216,7 +216,11 @@ public class MissionRunner {
                 if (originalCap == null) {
                     result = "Error: tool `" + name + "` is not available. Only call tools from the provided list.";
                 } else {
+                    boolean shared = isDelegation && originalSession != null;    // a colleague, for the owner's request
+                    if (shared) core.publishStatus(originalSession, "🔄 " + core.config.id() + " → " + originalCap, out);
                     result = router.invokeCapability(originalCap, req.arguments(), originalSession, out);
+                    if (shared) blackboard.appendCaseJournal(originalSession,
+                            BlackboardClient.journalLine(core.config.id(), originalCap, result), out);
                 }
 
                 core.log("← " + (isDelegation ? "delegation" : "tool")

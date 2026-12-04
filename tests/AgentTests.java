@@ -47,6 +47,8 @@ public class AgentTests {
         test("cache: long requests sharing a prefix get different keys",   AgentTests::cacheKeyWholeQuery);
         test("rounds: the last round asks for the final answer",           AgentTests::finalRound);
         test("results: toolResultMax per agent, 12000 by default",       AgentTests::toolResultMaxConfig);
+        test("case journal: one flat line per delegation, last N kept",    AgentTests::caseJournal);
+        test("blackboard: a stored text comes back unquoted",             AgentTests::blackboardValue);
         test("results: a bare result is unwrapped, a richer payload kept", AgentTests::resultPayloadReachesModel);
         test("triggers: $self, filter field and event type",              AgentTests::triggerMatching);
         test("triggers: template fields, missing ones empty",             AgentTests::triggerRendering);
@@ -300,6 +302,23 @@ public class AgentTests {
         AgentConfig c = config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{\"maxRounds\":4}}");
         check(SkillLoader.getDynamicInstruction(c, 4, 6).contains("Final round"), "round 4 of 4 is final");
         check(!SkillLoader.getDynamicInstruction(c, 3, 1).contains("Final round"), "round 3 of 4 is not");
+    }
+
+    static void blackboardValue() throws Exception {
+        var stored = KernelEvent.MAPPER.readTree("{\"value\":\"\\\"a\\\\nb\\\"\"}");     // how the blackboard answers a text
+        check("a\nb".equals(BlackboardClient.value(stored)), "unquoted: " + BlackboardClient.value(stored));
+        check("{\"x\":1}".equals(BlackboardClient.value(KernelEvent.MAPPER.readTree("{\"value\":\"{\\\"x\\\":1}\"}"))), "an object stays as JSON");
+        check(BlackboardClient.value(KernelEvent.MAPPER.readTree("{}")) == null, "absent");
+    }
+
+    static void caseJournal() {
+        String line = BlackboardClient.journalLine("creator", "agent.code.generate", "-- review --\napproved: no\nissues:\n- no sendRichMessage");
+        check(line.equals("creator → agent.code.generate: -- review -- approved: no issues: - no sendRichMessage"), "one flat line: " + line);
+        check(BlackboardClient.journalLine("a", "b", "x".repeat(900)).endsWith("…"), "a long result is cut");
+        check(BlackboardClient.journalLine("a", "b", null).endsWith("(empty)"), "no result");
+        String j = null;
+        for (int i = 1; i <= 5; i++) j = BlackboardClient.appendLine(j, "l" + i, 3);
+        check(j.equals("l3\nl4\nl5"), "keeps the last 3: " + j);
     }
 
     static void toolResultMaxConfig() throws Exception {

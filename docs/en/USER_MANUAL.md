@@ -180,6 +180,11 @@ lists ready-to-use requests for every part of Kiwi, with what each one should do
 Long tasks continue in the background: you get a "still working" message, and the answer arrives
 in the same conversation when ready, so you can ask follow-up questions about it.
 
+While a request runs, its status line shows who is working on it — "🔄 assistant →
+agent.research", "🔄 creator → agent.code.generate" — one line per hand-off between agents, edited
+in place (no extra messages). When something fails, the answer says what failed and why, in the
+words of the agent that refused, and what it recommends.
+
 **When the direct way does not work.** If nothing in Kiwi serves a request as it is, or a
 specialist or tool fails, the assistant does not answer "I can't" on its own. It says "Não deu do
 jeito direto; estou procurando outro caminho" [the direct way did not work; I'm looking for

@@ -55,10 +55,15 @@ If the smoke gate passed but the answer is semantically wrong (e.g. a price of 0
 Warning: {what looks wrong} — re-invoke with the same spec, overwrite:true, and this warning as context.
 ```
 
-Required final response format on failure:
+Required final response format on failure — SBAR, so whoever reads it can act without asking:
 ```markdown
 Plugin creation failed at step {N} ({step name}).
-Reason: {error message}
+SITUATION: {what could not be delivered, one line}
+BACKGROUND: {what was asked and its intent, one line}
+ASSESSMENT: {the exact text of the refusal or error — the generator's issues list, the installer's
+error — copied, never summarized; then what I already tried}
+RECOMMENDATION: {what I would do next and who should do it, e.g. "generate again using parse_mode
+HTML, which the plugin's library supports"}
 ```
 
 **Not included**: progress updates, intermediate results, explanations of my process. Only the final outcome.

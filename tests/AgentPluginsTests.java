@@ -79,6 +79,8 @@ public class AgentPluginsTests {
         if (!subs.contains("message." + id)) problems.add("does not subscribe message." + id);
         for (String s : SUBSCRIBES) if (!subs.contains(s)) problems.add("does not subscribe " + s);
         for (String p : PUBLISHES)  if (!pubs.contains(p)) problems.add("does not publish " + p);
+        if (pj.path("agent").path("maxDelegations").asInt(3) > 0 && !pubs.contains("chat.thinking"))
+            problems.add("delegates but does not publish chat.thinking (the owner's status line)");
         for (JsonNode cap : pj.path("capabilities")) {
             String name = cap.path("name").asText();
             if (cap.has("triggerEvent")) problems.add(name + ": an agent capability has no triggerEvent");

@@ -77,6 +77,7 @@
     "system.catalog.ready"
   ],
   "publishes": [
+    "chat.thinking",
     "capability.register",
     "capability.invoke",
     "capability.result",

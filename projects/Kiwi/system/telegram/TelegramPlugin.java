@@ -62,6 +62,11 @@ public class TelegramPlugin {
         @Override public void thinking(String c, String status) {
             long chatId = Long.parseLong(c);
             stopTypingLoop(chatId);
+            Integer msgId = thinkingMsg.get(chatId);       // one status line per request: edit it in place
+            if (msgId != null) {
+                var edit = bot.execute(new EditMessageText(chatId, msgId, status));
+                if (edit.isOk() || String.valueOf(edit.description()).contains("not modified")) return;
+            }
             var resp = bot.execute(new SendMessage(chatId, status));
             if (resp.isOk()) thinkingMsg.put(chatId, resp.message().messageId());
         }
