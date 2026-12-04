@@ -9,7 +9,7 @@
   "capabilities": [
     {
       "name": "system.telegram.send",
-      "description": "Send a rich Telegram message (Markdown is rendered as Telegram HTML with bold, italic, code, quotes and custom emojis). Provide 'message' (required) and optional 'sessionId', 'effect' (confetti|fire|heart|thumbs_up), 'silent', or 'protect'.",
+      "description": "Send a rich Telegram message (Markdown is rendered as Telegram HTML with bold, italic, code, quotes and custom emojis). Provide 'message' (required) and optionally 'sessionId' to target one owner chat: a session id ('tg-<chatId>...') or the chat id itself, which keeps working after restarts (omit to broadcast to all owner chats); also optional 'effect' (confetti|fire|heart|thumbs_up), 'silent', or 'protect'.",
       "version": "1.1.0",
       "triggerEvent": "capability.system.telegram.send",
       "tags": ["notification", "messaging"],
@@ -18,7 +18,7 @@
         "optional": ["sessionId", "effect", "silent", "protect"],
         "properties": {
           "message":   { "type": "string", "description": "Text to send (Markdown supported and rendered richly)" },
-          "sessionId": { "type": "string", "description": "Target session (omit to broadcast)" },
+          "sessionId": { "type": "string", "description": "Target chat: a session id or the chat id itself (stable across restarts); omit to broadcast" },
           "effect":    { "type": "string", "description": "Optional animated message effect in private chats: confetti, fire, heart, thumbs_up" },
           "silent":    { "type": "boolean", "description": "Send without notification sound" },
           "protect":   { "type": "boolean", "description": "Protect message content from forwarding/saving" }
