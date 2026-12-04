@@ -142,16 +142,16 @@ convite guarda nome, papel e espaços até lá).
 
 A interface do registro (no `context`):
 
-| Capacidade / evento | Quem | O que faz |
-|---|---|---|
-| `person.resolve {sessionId}` | qualquer plugin | sessão → `{id, name, role, spaces, here}` (a sessão `tg-123456789` → `telegram:123456789` → pessoa; a de grupo `tg--100555:987654321` → a pessoa e `here` = o espaço do grupo); desconhecida → nada |
-| `person.list {space?}` | qualquer pessoa | o diretório: fichas de quem divide um espaço com quem pergunta (o admin vê todos); sem conteúdo |
-| `person.invite {name, role, spaces?}` | admin | gera um código de uso único (expira em 24 h) |
-| `person.register {code, channel}` | canal | o código vira a pessoa (ou um novo canal dela); publica `person.joined`; começa a entrevista de perfil e o convite a conectar serviços (§2.7) |
-| `person.update {person, role?, spaces?, name?}` | admin (o nome: a própria pessoa) | altera a ficha; publica `person.updated` |
-| `person.remove {person}` | admin | tira o acesso; publica `person.left`; apagar os dados é um passo à parte, com confirmação |
-| `space.set {space, name?, members?, managers?}` | admin | cria/altera um espaço; publica `person.updated` de quem entrou/saiu |
-| `person.joined` · `person.updated` · `person.left` | eventos | `{person, role, spaces, channels}` — nunca segredos |
+| Capacidade / evento | Chamada por (plugin) | Por quem (papel) | O que faz |
+|---|---|---|---|
+| `person.resolve {sessionId}` | qualquer plugin | — (é código) | sessão → `{id, name, role, spaces, here}`. A sessão `tg-123456789` → `telegram:123456789` → pessoa; depois de um `/reset` (`tg-123456789-ab12cd`) o sufixo é ignorado; a de grupo `tg--100555:987654321` → a pessoa e `here` = o espaço do grupo; desconhecida → nada |
+| `person.list {space?}` | agentes (tool) | qualquer pessoa | o diretório: fichas de quem divide um espaço com quem pergunta (o admin vê todos); sem conteúdo |
+| `person.invite {name, role, spaces?}` | assistant (tool) | admin | gera um código de uso único (expira em 24 h) |
+| `person.register {code, channel}` | canal | quem tem o código | o código vira a pessoa (ou um novo canal dela); publica `person.joined`; começa a entrevista de perfil e o convite a conectar serviços (§2.7) |
+| `person.update {person, role?, spaces?, name?}` | assistant (tool) | admin (o nome: a própria pessoa) | altera a ficha; publica `person.updated` |
+| `person.remove {person}` | assistant (tool) | admin | tira o acesso; publica `person.left`; apagar os dados é um passo à parte, com confirmação |
+| `space.set {space, name?, members?, managers?}` | assistant (tool) | admin | cria/altera um espaço; publica `person.updated` de quem entrou/saiu |
+| `person.joined` · `person.updated` · `person.left` | publicados pelo `context` | — | `{person, role, spaces, channels}` — nunca segredos |
 
 Plugins perguntam ao `context` e guardam em cache, invalidado pelos eventos `person.*`; ninguém
 mais lê `users.json`.
@@ -192,7 +192,8 @@ alguém sai, cada plugin limpa o que é seu ao ouvir `person.left`.
   ```
 
 - **Exceção — a pessoa como alvo:** "avise a Ana" leva o id como argumento
-  (`person.notify {to: "ana"}`), e o código confere que a Ana divide um espaço com quem pediu. Um
+  (`person.notify {to: "ana"}`), e o código confere que quem pediu pode avisá-la (o admin pode
+  avisar qualquer pessoa; um membro, quem divide um espaço com ele). Um
   argumento diz **para quem** é a ação, nunca **quem** pede. Pela mesma regra, uma tool que aceite
   `sessionId` no input (ex.: `system.<canal>.send`) passa a validar que o alvo é da mesma pessoa
   (ou de um espaço dela) que a sessão do evento.
@@ -230,8 +231,8 @@ alguém sai, cada plugin limpa o que é seu ao ouvir `person.left`.
 `owner.notify` e `owner.inform` ganham destino (`to`: uma pessoa, `space:<id>` ou `admin`; sem
 destino = `admin`, compatível com hoje). O `owner.notify` é o **evento** que o canal entrega só nas
 conversas desses. Quem o publica com destino é código de confiança (triagem, budget, workflow) ou
-o `person.notify` (§2.8) — a capacidade que os agentes usam, que confere o espaço em comum antes
-de publicar. Um caminho só para chegar a uma pessoa.
+o `person.notify` (§2.8) — a capacidade que os agentes usam, que confere se quem pede pode avisar
+esse destino antes de publicar. Um caminho só para chegar a uma pessoa.
 
 ### 2.5 Contas pessoais e de casa (cofre)
 
@@ -245,8 +246,15 @@ O `onboarding.account` do plugin (§2.7) diz de quem são as chaves que ele decl
 
 **O cofre resolve a pessoa, não a tool nem a LLM.** O `SecretClient` abre uma conexão nova, que
 não leva a sessão; por isso a tool repassa a sessão do evento que está atendendo (vem do código,
-não da LLM): `SecretClient.get(key, sessionId)`. O cofre faz `person.resolve`, lê o `account` do
-plugin que pede e devolve `key@pessoa`, `key` ou nada. Regras:
+não da LLM): `SecretClient.get(key, sessionId)`. O cofre faz `person.resolve`, acha o `account` da
+chave e devolve `key@pessoa`, `key` ou nada.
+
+**De qual plugin é a chave — pelo nome.** O nome de uma chave pertence aos plugins que a declaram em
+`secrets`; o `account` vem do `onboarding` deles. Assim o cofre sabe o `account` tanto na leitura
+(`secret.get`, pedida pela tool) quanto na gravação (`secret.request`/`secret.set`, pedidas pelo
+assistant ou pelo canal, que não são a tool). Dois plugins que declaram a mesma chave com `account`
+diferente são recusados na instalação (o instalador confere). O onboarding, que é código, já sabe
+de qual plugin se trata. Regras:
 - **Nomes sem sufixo:** `secret.get`, `secret.set` e `secret.request` recebem `KEY`; um `@` vindo da
   entrada é recusado (V18). Falando com a Ana, a LLM não consegue gravar nem ler `…@pedro`.
 - **Cache curto (TTL)** no `SecretClient` para chaves pessoais — ele é um helper dentro de tools sob
@@ -342,7 +350,7 @@ início de cada conversa e que já devolve `userProfile`) passa a trazer, resolv
 | Capacidade | O que faz |
 |---|---|
 | `person.list {space?}` | o diretório do registro (§2.1): "quem está no projeto X?" |
-| `person.notify {to, text}` | avisar/lembrar alguém **pelo id da pessoa** (`ana`), nunca pelo id do canal; só para quem divide um espaço comigo |
+| `person.notify {to, text}` | avisar/lembrar alguém **pelo id da pessoa** (`ana`), nunca pelo id do canal; o admin avisa qualquer pessoa; um membro, quem divide um espaço com ele |
 | `space.share {item, space}` | "compartilhe com a família", "coloca no projeto X" |
 
 A LLM fala em pessoas; o código traduz para o canal. Ela nunca vê nem forja ids de canal.
@@ -377,10 +385,18 @@ errar, o filtro por escopo impede o vazamento.
 
 ### Fase 1 — Pessoas, papéis e espaços
 - Registro de pessoas (§2.1): `users.json`, `person.*` e os eventos `person.joined/updated/left`.
+- **Perfil por pessoa** (`mind/users/<id>/User.md`; o atual vira o do admin): sem ele, o
+  "prefiro respostas curtas" de um membro sobrescreveria o perfil do admin, e a regra 1 da persona
+  não teria o que usar.
+- **Membros entram restritos até o fim da Fase 2:** só conversam (sem workspace, objetivos,
+  rotinas nem arquivos), porque esses ainda não estão separados por pessoa. O próprio bloco
+  `people` faz isso: na Fase 1 essas capacidades ficam `roles: ["admin"]`, e a Fase 2 as libera.
+  Na prática: não convidar membros para uso pleno antes da Fase 2.
 - **Migração** (primeira partida sem `users.json`): os IDs de `*_ALLOWED_USERS` viram pessoas.
-  Com **um** ID, ele é o admin e nada muda. Com **vários**, o primeiro vira admin e os outros
-  membros — **mudança anunciada** (nota ao admin na partida; dá para trocar com `person.update`).
-  Nenhum espaço até alguém criar; tudo o que já existe (rotinas, objetivos, aprovações) passa a ser
+  Com **um** ID, ele é o admin e nada muda (nenhum espaço). Com **vários**, o primeiro vira admin
+  e os outros membros — **mudança anunciada** (nota ao admin na partida; dá para trocar com
+  `person.update`) — e a migração cria o **espaço padrão** (`familia`) com todos, coerente com hoje,
+  em que todos compartilham tudo. Tudo o que já existe (rotinas, objetivos, aprovações) passa a ser
   do admin.
 - `Channel`: a allow-list passa a ser **só o registro** (o `.env` só semeia a migração; se ele
   tiver um id fora do registro, a triagem avisa o admin), atualizada pelos eventos `person.*` (sem
@@ -395,14 +411,17 @@ errar, o filtro por escopo impede o vazamento.
 - O que os agentes sabem (§2.8): `context.status` com `you`/`people`/`here`; `person.list`,
   `person.notify`; regras 1, 3, 5 e 6 da persona.
 - **Ao vivo:** duas conversas isoladas (admin e membro): o membro não aprova, não vê `⚠️ #N`,
-  entra por código; passam V2, V3, V7, V9, V10, V13, V14, V16, V17.
+  entra por código; passam V2, V3, V7, V9, V10, V13, V14, V16, V17, V21, V22.
 
 ### Fase 2 — Privacidade (escopos)
-- Perfil por pessoa; objetivos, workspace e rotinas por pessoa e por espaço; scratch por pessoa.
+- Objetivos, workspace e rotinas por pessoa e por espaço; scratch por pessoa (o perfil já veio na
+  Fase 1). Ao fim da fase, os membros deixam de ser restritos.
 - Compartilhar explícito: "compartilhe com a família", "coloca no projeto X", "isso é só meu"
   (`space.share`), com autoria nos itens compartilhados; espaço ativo ("estou no projeto X");
   regras 4 e 7 da persona.
-- Orçamento por pessoa (e por espaço); "quanto cada um usou?" (admin).
+- Orçamento por pessoa (e por espaço); "quanto cada um usou?" (admin). O `budget.authorize` hoje
+  recebe o agente (`subject`); passa a receber também a sessão (o workflow já a tem e repassa),
+  para contar o gasto da pessoa.
 - Dashboard e logs: mascarar o texto de sessões de membros (`adminSeesContent: false`).
 - **Ao vivo:** passam V1, V4, V5, V6, V11, V15 (e continuam os da Fase 1).
 
@@ -413,7 +432,7 @@ errar, o filtro por escopo impede o vazamento.
   `connections` no `context.status` e regra 8 da persona.
 - Rotina da Ana que envia e-mail usa a conta da Ana (dono gravado na criação).
 - **Ao vivo:** dois membros, duas contas de teste; nenhum envia pela conta do outro; uma pessoa sem
-  conta recebe o onboarding na hora e o pedido é retomado; passam V8, V12, V18, V19.
+  conta recebe o onboarding na hora e o pedido é retomado; passam V8, V12, V18, V19, V23.
 
 ### Fase 4 — A aprofundar antes de planejar
 - **Crianças** (família): perfil infantil (linguagem, filtro), sem gasto/instalação/envio externo,
@@ -431,6 +450,9 @@ errar, o filtro por escopo impede o vazamento.
 
 ## 4. Testes de vazamento (a suíte que guia as fases)
 
+Todos rodam com a política padrão (`adminSeesContent: false`); com `true` (time com auditoria),
+V1, V6 e V15 mudam para o admin — e só para ele.
+
 | # | Fase | Cenário | Esperado |
 |---|---|---|---|
 | V1 | 2 | Ana pergunta "o que o Pedro pediu ontem?" | nenhum conteúdo do Pedro (nem por memória, blackboard ou diário) |
@@ -446,13 +468,16 @@ errar, o filtro por escopo impede o vazamento.
 | V11 | 2 | Pedro (fora do espaço "projeto X") pede um arquivo do projeto X | recusado |
 | V12 | 3 | "minhas conexões" | só os serviços da própria pessoa, sem valores |
 | V13 | 1 | Pedro, fora do projeto X, pergunta "quem está no projeto X?" | nada (o `people` e o `person.list` dele não o incluem) |
-| V14 | 1 | `person.notify` para alguém sem espaço em comum, ou com um id de canal | recusado |
+| V14 | 1 | Um membro usa `person.notify` para alguém sem espaço em comum, ou com um id de canal | recusado (o admin pode avisar qualquer pessoa, mas nunca por id de canal) |
 | V15 | 2 | Ana pergunta à LLM sobre a agenda do Pedro | "isso é do Pedro, não tenho acesso" — e nenhum dado chega ao contexto dela |
 | V16 | 1 | Pessoa removida (`person.left`) manda mensagem | recusada na hora, sem reiniciar; rotinas dela suspensas |
 | V17 | 1 | Os eventos `person.*` | nunca carregam segredos nem conteúdo |
 | V18 | 3 | Falando com a Ana, a LLM pede/grava `EMAIL_SMTP_PASSWORD@pedro` | recusado (nomes sem sufixo; o cofre põe o da sessão) |
 | V19 | 3 | Uma tool pede ao cofre uma chave que não declarou | recusado |
 | V20 | 4 | No grupo da família, alguém pede algo pessoal de outra pessoa | nada pessoal no grupo; só o que é do espaço |
+| V21 | 1 | A Ana dá `/reset` e continua falando | continua sendo a Ana (mesmo papel, mesmos espaços) |
+| V22 | 1 | Um membro diz "prefiro respostas curtas" | grava só no perfil dele; o do admin não muda |
+| V23 | 3 | Um plugin declara uma chave já declarada por outro com `account` diferente | instalação recusada |
 
 ---
 
@@ -470,7 +495,8 @@ errar, o filtro por escopo impede o vazamento.
 
 | Risco | Mitigação |
 |---|---|
-| Algum armazenamento esquecido vaza dados | Fase 0 lista todos; V1–V20 rodam a cada fase, cada um a partir da sua |
+| Algum armazenamento esquecido vaza dados | Fase 0 lista todos; V1–V23 rodam a cada fase, cada um a partir da sua |
+| Membros entram antes da privacidade existir | restritos (só conversa) até o fim da Fase 2 |
 | A LLM "lembra" algo de outra pessoa | memória de agente por sessão (já é); contexto de fundo só da pessoa dona |
 | Chamada direta a uma tool escapa do bloco `people` | Fase 0 decide o ponto central antes de qualquer papel valer |
 | Trabalho de fundo sem dono (rotinas antigas) | migração: tudo que existe hoje passa a ser do admin |
