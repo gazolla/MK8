@@ -416,6 +416,35 @@ de cada tool) — por isso o trabalho voltava ao assistant em vez de ir direto a
   Duas "falhas" eram da avaliação, não do assistant: uma consulta a `routine.list` contada como
   R3, e um DAG enviado como texto JSON (que o engine aceita) não reconhecido.
 
+### Fase 6 — o que os logs do uso real mostraram (04/12)
+
+Caso analisado: "as notícias de tecnologia vieram sem formatação" → "pode ser corrigido?" →
+proposta → "aplique a proposta". O resultado chegou (o `rss-news-tool` ganhou o campo `text` e a
+rotina das 9h passou a usá-lo), sem chat travado, com SBAR literal e R6 uma vez só. Mas:
+
+- **Um arquivo interno chegou ao dono.** O troubleshooter gravou `equipe/licoes.md` na sessão do
+  dono; o canal entrega ao dono todo arquivo do workspace anunciado na sessão dele, e o Telegram
+  mandou o documento. Agora `equipe/` entra na lista de pastas internas que o canal nunca entrega
+  (como `mind/`, `data/`, `logs/`, `scratch/`) — `helpers/Channel.java`.
+- **O dono teve de repetir uma frase.** O troubleshooter pediu ao creator o plugin `rss`; o creator
+  listou as pastas, viu `rss-news-tool/` e mesmo assim falhou ("not installed"), porque a Step M só
+  aceitava o nome exato; o troubleshooter, com "uma vez por caso" gasta, devolveu "diga 'modifique
+  o plugin rss-news-tool…'". Agora a Step M do creator aceita a **única** pasta que contém o nome,
+  ou o único plugin que fornece a capability citada, e diz a suposição no relatório.
+- **O assistant errava o JSON do workflow.** Para acionar o troubleshooter (R6) ele escrevia o DAG
+  à mão, com o SBAR inteiro dentro de uma string: 3 de 6 envios recusados por JSON inválido. Agora
+  `agent.troubleshoot` está no `background` do assistant, como o `agent.create`: ele chama
+  `agent_troubleshoot` direto e o runtime monta o workflow (de quebra a delegação aparece na linha
+  de status, no diário do caso e no `TeamReport`, que antes não a contava).
+- **Um timeout parecia "feed inexistente".** O smoke gate do creator falhou porque o `hnrss.org`
+  não respondeu, e o `rss-news-tool` disse "No RSS/Atom feed found" — creator e coder leram como
+  defeito de código. Agora um site inacessível é um erro que diz o que é: "Could not reach … (timed
+  out after 10 s): a network problem, not a missing feed. Try again later."
+
+O que **não** era defeito: o creator gerou o código de novo na segunda tentativa porque a missão
+anterior não guarda o código (as sessões internas `cap-…` não são persistidas) — não havia o que
+reaproveitar.
+
 ## 7. Como medir
 
 - % de pedidos que terminam em resultado (resolvido ou proposta pronta) sem o dono repetir nada.

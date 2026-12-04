@@ -1122,7 +1122,7 @@ by the coder and calls the installer with a smoke test.
 | `maxToolCalls` | 20 |
 | `maxDelegations` | 3 |
 | `maxConcurrentMissions` | 1 |
-| `background` | none (agent capabilities that, delegated for an owner's request, run as a one-task workflow: the agent is free at once and the result comes back through its `workflow.dag.*` triggers — Kiwi's assistant uses `["agent.create"]`) |
+| `background` | none (agent capabilities that, delegated for an owner's request, run as a one-task workflow: the agent is free at once and the result comes back through its `workflow.dag.*` triggers — Kiwi's assistant uses `["agent.create", "agent.troubleshoot"]`) |
 | `delegationTimeoutSeconds` | 600 (how long a delegation to another agent may take; raise it for an agent that waits on long work — the troubleshooter uses 1800 when it asks the creator for a proposal) |
 | `toolResultMax` | 12000 (characters of one plain tool output kept in the conversation; longer ones are cut — raise it for an agent that must see whole files, like the creator) |
 | `toolTags` | all |

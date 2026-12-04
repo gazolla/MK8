@@ -50,6 +50,7 @@ public class ToolsTests {
         test("wikipedia: lang must be a language code (it is part of the host)",       ToolsTests::wikipediaLang);
         test("rss: decodes the charset the server or the XML declares",                ToolsTests::rssCharset);
         test("rss: the newest item date is read (RSS and Atom), so a frozen feed shows", ToolsTests::rssNewest);
+        test("rss: an unreachable site is a network error, not \"no feed\"",          ToolsTests::rssUnreachable);
         test("datetime: an unknown zone is an error, not the host's time",            ToolsTests::datetimeZone);
 
         if (List.of(args).contains("--offline")) { skipped++; System.out.println("  SKIP  regression suites (--offline)"); }
@@ -151,6 +152,13 @@ public class ToolsTests {
         check(RssNewsTool.parseDate("2026-12-01T10:00:00-03:00") != null, "Atom ISO-8601 date");
         check(RssNewsTool.parseDate("Mon, 1 Dec 2026 10:00:00 +0000") != null, "numeric offset");
         check(RssNewsTool.newest(List.of(Map.of("pubDate", "yesterday"))) == null, "an unparsable date must not mark stale");
+    }
+
+    static void rssUnreachable() {
+        String timeout = RssNewsTool.unreachable("https://hnrss.org/frontpage", new java.net.http.HttpTimeoutException("request timed out"));
+        check(timeout.contains("timed out") && timeout.contains("not a missing feed") && timeout.contains("Try again"), timeout);
+        check(RssNewsTool.unreachable("https://x.example", new java.net.ConnectException("Connection refused")).contains("Connection refused"),
+                "the network reason is kept");
     }
 
     static void datetimeZone() throws Exception {

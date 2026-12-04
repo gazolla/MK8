@@ -11,11 +11,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.io.StringReader;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -97,7 +99,9 @@ public class RssNewsTool {
             Net.requirePublic(URI.create(siteUrl));          // a clear error now, not a silent "no feed"
 
             long deadline = System.nanoTime() + DEADLINE.toNanos();
-            String feedUrl = discoverFeedUrl(siteUrl);
+            String feedUrl;
+            try { feedUrl = discoverFeedUrl(siteUrl); }
+            catch (IOException e) { throw new IOException(unreachable(siteUrl, e), e); }
             if (feedUrl == null) feedUrl = tryCommonPaths(siteUrl, deadline);
 
             ObjectNode result = KernelEvent.MAPPER.createObjectNode();
@@ -105,6 +109,7 @@ public class RssNewsTool {
             if (feedUrl == null) {
                 result.put("result", "No RSS/Atom feed found for " + siteUrl + ". Use a news search instead.");
                 result.put("rssSupported", false);
+                result.put("text", "");
                 reply(event, "capability.result", result, out);
                 return;
             }
@@ -124,7 +129,15 @@ public class RssNewsTool {
             result.put("stale", stale);
             result.put("newsCount", items.size());
             ArrayNode news = result.putArray("news");
-            for (Map<String, String> item : items) item.forEach(news.addObject()::put);
+            StringBuilder text = new StringBuilder();
+            int number = 0;
+            for (Map<String, String> item : items) {
+                item.forEach(news.addObject()::put);
+                if (number > 0) text.append("\n\n");
+                text.append(++number).append(". ").append(item.getOrDefault("title", ""))
+                        .append('\n').append(item.getOrDefault("link", ""));
+            }
+            result.put("text", text.toString());
             reply(event, "capability.result", result, out);
 
         } catch (Exception e) {
@@ -134,9 +147,15 @@ public class RssNewsTool {
         }
     }
 
-    /** The site itself if it is a feed, else the feed its HTML links to, else null. */
-    static String discoverFeedUrl(String siteUrl) {
-        String body = fetch(siteUrl, "text/html,application/xhtml+xml");
+    /**
+     * The site itself if it is a feed, else the feed its HTML links to, else null. Throws when the
+     * site cannot be reached at all (timeout, connection refused): that is a network problem, not
+     * a site without a feed, and the caller must be able to tell the two apart.
+     */
+    static String discoverFeedUrl(String siteUrl) throws IOException {
+        String body;
+        try { body = get(siteUrl, "text/html,application/xhtml+xml"); }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IOException("interrupted", e); }
         if (body == null) return null;
         if (isRssContent(body)) return siteUrl;
         Matcher link = LINK_RSS_PATTERN.matcher(body);
@@ -157,38 +176,47 @@ public class RssNewsTool {
         return null;
     }
 
+    /** The error when the site cannot be reached: says it is the network, and that a retry may work. */
+    static String unreachable(String siteUrl, Exception e) {
+        String why = e instanceof HttpTimeoutException ? "timed out after " + REQUEST_TIMEOUT.toSeconds() + " s"
+                : e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+        return "Could not reach " + siteUrl + " (" + why + "): a network problem, not a missing feed."
+                + " Try again later.";
+    }
+
+    /** {@link #get}, null on any failure (callers fall through to the next strategy). */
+    static String fetch(String url, String accept) {
+        try { return get(url, accept); } catch (Exception e) { return null; }
+    }
+
     /**
      * GETs a URL and returns the body decoded with its declared charset, transparently un-gzipping
      * (some CDNs send Content-Encoding: gzip unasked; the JDK client does not decompress).
-     * Null on non-200 or any failure (callers fall through to the next strategy).
+     * Null on non-200; throws when the request itself fails (timeout, no connection).
      */
-    static String fetch(String url, String accept) {
-        try {
-            HttpResponse<byte[]> response = Net.get(URI.create(url), u -> HttpRequest.newBuilder(u)
-                    .header("User-Agent", USER_AGENT)
-                    .header("Accept", accept)
-                    .timeout(REQUEST_TIMEOUT), Net.limitedBytes(MAX_FEED_BYTES));
-            if (response.statusCode() != 200) return null;
-            byte[] body = response.body();
-            boolean gzipped = response.headers().firstValue("Content-Encoding")
-                    .map(e -> e.toLowerCase().contains("gzip")).orElse(false);
-            if (gzipped) {
-                try (GZIPInputStream gz = new GZIPInputStream(new ByteArrayInputStream(body))) {
-                    var baos = new java.io.ByteArrayOutputStream();
-                    byte[] buf = new byte[16 * 1024];
-                    int total = 0, n;
-                    while ((n = gz.read(buf)) >= 0) {
-                        total += n;
-                        if (total > MAX_FEED_BYTES) return null;
-                        baos.write(buf, 0, n);
-                    }
-                    body = baos.toByteArray();
+    static String get(String url, String accept) throws IOException, InterruptedException {
+        HttpResponse<byte[]> response = Net.get(URI.create(url), u -> HttpRequest.newBuilder(u)
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", accept)
+                .timeout(REQUEST_TIMEOUT), Net.limitedBytes(MAX_FEED_BYTES));
+        if (response.statusCode() != 200) return null;
+        byte[] body = response.body();
+        boolean gzipped = response.headers().firstValue("Content-Encoding")
+                .map(e -> e.toLowerCase().contains("gzip")).orElse(false);
+        if (gzipped) {
+            try (GZIPInputStream gz = new GZIPInputStream(new ByteArrayInputStream(body))) {
+                var baos = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[16 * 1024];
+                int total = 0, n;
+                while ((n = gz.read(buf)) >= 0) {
+                    total += n;
+                    if (total > MAX_FEED_BYTES) return null;
+                    baos.write(buf, 0, n);
                 }
+                body = baos.toByteArray();
             }
-            return decode(body, response.headers().firstValue("Content-Type").orElse(""));
-        } catch (Exception e) {
-            return null;
         }
+        return decode(body, response.headers().firstValue("Content-Type").orElse(""));
     }
 
     /** Charset: Content-Type header, else the XML declaration or HTML meta, else UTF-8. BOM dropped. */

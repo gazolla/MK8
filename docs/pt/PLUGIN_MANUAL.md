@@ -1143,7 +1143,7 @@ revisar e chama o installer com um smoke test.
 | `maxToolCalls` | 20 |
 | `maxDelegations` | 3 |
 | `maxConcurrentMissions` | 1 |
-| `background` | nenhum (capacidades de agente que, delegadas para um pedido do dono, rodam como workflow de uma tarefa: o agente fica livre na hora e o resultado volta pelos seus gatilhos `workflow.dag.*` — o assistant do Kiwi usa `["agent.create"]`) |
+| `background` | nenhum (capacidades de agente que, delegadas para um pedido do dono, rodam como workflow de uma tarefa: o agente fica livre na hora e o resultado volta pelos seus gatilhos `workflow.dag.*` — o assistant do Kiwi usa `["agent.create", "agent.troubleshoot"]`) |
 | `delegationTimeoutSeconds` | 600 (quanto uma delegação a outro agente pode levar; aumente para um agente que espera trabalho longo — o troubleshooter usa 1800 ao pedir uma proposta ao creator) |
 | `toolResultMax` | 12000 (caracteres de uma saída de tool guardados na conversa; o resto é cortado — aumente para um agente que precisa ver arquivos inteiros, como o creator) |
 | `toolTags` | todas |

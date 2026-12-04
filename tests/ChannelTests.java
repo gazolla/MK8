@@ -32,7 +32,7 @@ public class ChannelTests {
         test("inbound: deny-by-default, \"*\" opens, env name per channel", ChannelTests::allowList);
         test("commands: /help local, /reset new session, others to the assistant", ChannelTests::commands);
         test("outbound: only its own sessions reach the surface",       ChannelTests::ownSessionsOnly);
-        test("files: delivered with the answer, kept for a background notice", ChannelTests::filesWithAnswer);
+        test("files: delivered with the answer, kept for a background notice; never equipe/", ChannelTests::filesWithAnswer);
         test("secret: next message goes to the vault, redacted, nudge",  ChannelTests::secretCapture);
         test("owner.notify: allowed users' and seen conversations",     ChannelTests::ownerNotify);
         test("system.error: shown to the owner, except its own",         ChannelTests::systemError);
@@ -118,7 +118,8 @@ public class ChannelTests {
         ch.session("1");
         Path dir = Files.createTempDirectory("mk8ch");
         Path f = Files.writeString(dir.resolve("relatorio.md"), "x"), hidden = Files.writeString(dir.resolve(".draft"), "x");
-        for (Path p : List.of(f, hidden, dir.resolve("apagado.md")))
+        Path team = Files.writeString(Files.createDirectories(dir.resolve("equipe")).resolve("licoes.md"), "x");
+        for (Path p : List.of(f, hidden, team, dir.resolve("apagado.md")))
             ch.handle(KernelEvent.withSession("workspace.file.updated", "{\"path\":" + KernelEvent.MAPPER.writeValueAsString(p.toString()) + "}", "tool-filesystem", "cx-1"));
         check(rec.shown.isEmpty(), "files wait for the answer");
         ch.handle(KernelEvent.withSession("chat.response", "{\"response\":\"Continuo em segundo plano.\"}", "assistant", "cx-1"));

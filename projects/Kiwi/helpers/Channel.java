@@ -102,8 +102,10 @@ public final class Channel {
             Path parsed = Path.of(raw);
             for (Path seg : parsed) {
                 String s = seg.toString().toLowerCase(Locale.ROOT);
+                // equipe/ is the team's own notebook (lessons learned): written in the owner's
+                // session by colleagues, never a delivery to the owner.
                 if ("..".equals(s) || "mind".equals(s) || "data".equals(s) || "logs".equals(s)
-                        || "scratch".equals(s) || ".git".equals(s) || s.startsWith(".env")) {
+                        || "scratch".equals(s) || "equipe".equals(s) || ".git".equals(s) || s.startsWith(".env")) {
                     return null;
                 }
             }

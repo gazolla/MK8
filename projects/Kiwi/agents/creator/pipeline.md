@@ -21,7 +21,10 @@ When the invocation input has `modify: true`, the plugin `<type>/<name>` is alre
   and, for tools, `regression.json` if it exists. Not in the folder of the given `type`? The caller
   may have guessed the type: list `projects/Kiwi/tools`, `projects/Kiwi/agents` and
   `projects/Kiwi/system`, use the folder where `<name>` is, and use its real type from then on (say
-  so in the report). Only if it is in none of them, fail ("not installed").
+  so in the report). The caller may also have guessed the **name**: no folder is exactly `<name>`,
+  but exactly one folder name contains it (`rss` → `rss-news-tool/`), or the capability the caller
+  mentions is in exactly one plugin's `plugin.json` → use that plugin and say the assumption in the
+  report. Only if none matches (or several do: name them in the report), fail ("not installed").
 - **Step 1**: generate the **complete new version** — `spec` = "Modify the existing plugin: <the
   change>. Make the smallest change that delivers it: keep every existing capability, its name and
   input fields, and every other behavior byte-for-byte; no new dependency unless the change cannot

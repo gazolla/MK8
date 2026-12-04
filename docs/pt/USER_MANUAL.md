@@ -468,7 +468,8 @@ está definida é ignorado.
   decisão sua.
 - **Lições aprendidas**: `equipe/licoes.md` no seu workspace. Quando um caso precisou de mais de
   uma tentativa, o criador de plugins ou o troubleshooter acrescentam uma linha ("telegram: …
-  → …"), e os dois a leem antes de agir — o mesmo erro não se repete. Você pode ler e editar.
+  → …"), e os dois a leem antes de agir — o mesmo erro não se repete. Você pode ler e editar; é o
+  caderno da equipe, então nunca chega a você como arquivo na conversa.
 - **Os problemas chegam até você**: o que o Kiwi não conseguiu resolver (uma chave ou um token
   recusado, um servidor MCP que não sobe, um plugin que cai seguidamente) aparece como
   **⚠️ origem: mensagem** em todas as conversas (console e Telegram), no terminal na partida, e vai

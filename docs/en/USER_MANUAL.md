@@ -462,7 +462,8 @@ ignored.
   decision.
 - **Lessons learned** — `equipe/licoes.md` in your workspace. When a case needed more than one try,
   the plugin creator or the troubleshooter append one line ("telegram: … → …"), and both read it
-  before acting — the same mistake is not repeated. You can read and edit it.
+  before acting — the same mistake is not repeated. You can read and edit it; it is the team's
+  notebook, so it is never sent to you as a file in the conversation.
 - **Problems reach you** — anything Kiwi could not resolve (a refused key or token, an MCP server
   that does not start, a plugin that keeps crashing) is shown as **⚠️ source: message** in every
   conversation (console and Telegram), at start in the terminal, and handed to the steward, which
