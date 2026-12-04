@@ -18,7 +18,7 @@
 | Uma sessão por conversa (`tg-<conversa>`), histórico separado | `owner.notify`, `system.error` e notas `📌`/`#N` vão para **todas** as conversas permitidas |
 | O `sessionId` viaja: canal → agente → delegação → blackboard (escopo `session`) → workflow | Um `User.md` só (perfil e preferências de uma pessoa) |
 | | Objetivos, diário, workspace e memória dos agentes compartilhados |
-| | Cofre com uma chave por nome (`SMTP_PASSWORD`): uma conta de e-mail para todos; `SecretClient` guarda o valor por processo |
+| | Cofre com uma chave por nome (`EMAIL_SMTP_PASSWORD`): uma conta de e-mail para todos; `SecretClient` guarda o valor por processo |
 | | Orçamento único: uma pessoa pode gastar a cota do dia da casa |
 | | Dashboard e log ao vivo mostram o texto de prompts e respostas |
 
@@ -45,7 +45,8 @@ quem é cada dado.
    projeto X"); alguns itens nascem no espaço (lista de compras, calendário).
 2. **Papéis configuráveis**, sem permissões finas. Mínimo: `admin` (o dono da instalação) e
    `membro`; outros papéis (ex.: `gestor`, `criança`) são nomes da configuração usados em `roles`
-   (§2.6) — o código só conhece "admin" e "o papel está na lista?".
+   (§2.6) — o código só conhece `admin`, os `managers` de cada espaço e "o papel está na lista?";
+   regras próprias de um papel (ex.: criança) são definidas na Fase 4.
 3. **O admin não vê o conteúdo** das conversas e arquivos dos membros — só uso, custo, tools usadas
    e incidentes do sistema. A privacidade é **por regra do Kiwi**, não criptográfica: o admin
    administra a máquina e pode ler o disco. Isso é dito a cada pessoa na entrada. (É uma opção da
@@ -55,23 +56,28 @@ quem é cada dado.
    escritor** — o plugin `context`, que já é dono do `mind/`. Migrar para SQLite é trivial se um
    dia passar de dezenas de pessoas.
 5. **Segredos ficam no cofre**, com sufixo por pessoa (`EMAIL_SMTP_PASSWORD@ana`); chave sem
-   sufixo é da casa. Se cai ou não para a da casa, quem diz é o manifesto da tool (§2.5).
+   sufixo é da casa. **O sufixo é posto pelo cofre, a partir da sessão** — nunca escolhido pela LLM
+   nem pela tool; se cai ou não para a da casa, quem diz é o `onboarding.account` do plugin (§2.5).
 6. **Privacidade no código, nunca no prompt.** Um resolvedor sessão → pessoa; cada armazenamento
    filtra por escopo; o manifesto declara o que cada capacidade exige (§2.6). A LLM não decide
    quem vê o quê.
 7. **Onboarding declarativo por plugin** (§2.7): o Kiwi conduz a conexão das contas lendo o
    manifesto; nenhum plugin escreve código de onboarding.
+8. **Aprovação:** na família, o admin aprova inclusive os próprios pedidos (como hoje). A separação
+   "ninguém decide o próprio pedido" vale só onde o espaço tem `managers` (time).
+9. **Uma sessão é sempre de uma pessoa**, também em grupo: no grupo, o canal abre uma sessão por
+   pessoa (§2.2) — a premissa do núcleo vale desde a Fase 1; o grupo em si vem na Fase 4.
 
 ### 1.1 Família x time — mesmo núcleo, padrões diferentes
 
 | | Família | Time pequeno |
 |---|---|---|
 | Espaços | um (`familia`, todos) | vários (projetos/áreas), cada um com participantes |
-| Padrão ao guardar | pessoal | o espaço da conversa/projeto, se houver; senão pessoal |
+| Padrão ao guardar | pessoal | o espaço ativo (no grupo do espaço, ele; na conversa privada, o que a pessoa escolheu: "estou no projeto X", vale até mudar); sem espaço ativo, pessoal |
 | Admin vê conteúdo | não | configurável (auditoria) |
 | Papéis típicos | admin, membro, (criança) | admin, gestor, membro |
-| Quem aprova | o admin; a própria pessoa para a conta dela | o gestor do espaço; ninguém aprova o próprio pedido de casa |
-| Contas | pessoais (Gmail de cada um) | pessoais + de serviço do time (`vendas@`) |
+| Quem aprova | o admin (inclusive os próprios pedidos, como hoje); a própria pessoa para a conta dela | o gestor do espaço; com gestores, ninguém decide o próprio pedido |
+| Contas | pessoais (Gmail de cada um) | pessoais + de serviço de um espaço (`vendas@` — Fase 4) |
 | Orçamento | por pessoa | por pessoa e por espaço |
 
 Fora do escopo: SSO corporativo, convidados externos, retenção/LGPD formal — revisitar se o Kiwi
@@ -89,7 +95,7 @@ capabilities: não executam nada, não entram no catálogo de tools nem no leil�
 
 | Capabilities (hoje) | Pessoas |
 |---|---|
-| **Manifesto**: nome, descrição, schema, tags, regras (`allowedCallerTypes`) | **Ficha**: id, nome, papel, espaços, canais (como falar com ela), conexões (nunca valores) |
+| **Manifesto**: nome, descrição, schema, tags, regras (`allowedCallerTypes`) | **Ficha**: id, nome, papel, espaços, `channels` (como falar com ela) |
 | `capability.register` — o plugin anuncia o que sabe fazer | `person.register` — um convite aceito registra a pessoa |
 | Um registro, num lugar (o kernel) | Um registro, num lugar: o `context` (`data/users.json`) |
 | `system.capability.list` — descobrir o catálogo | `person.list` — o diretório, **filtrado por quem pergunta** |
@@ -108,9 +114,9 @@ admin; (3) não há leilão nem roteamento: a ficha serve para identificar, ende
 |---|---|---|
 | Canais | a pessoa entra na allow-list na hora (sem `.env`, sem reiniciar) | sai da allow-list; sessões dela encerradas |
 | Budget | cria contador e cota da pessoa | fecha; aprovações pendentes dela expiram |
-| Triagem | sabe a quem avisar os incidentes dela | incidentes dela passam ao admin |
+| Triagem | sabe a quem avisar os incidentes dela | incidentes dela fecham; ao admin vai só o resumo (fonte, quantos), sem conteúdo |
 | Workflow | — | rotinas dela suspensas (apagar é com confirmação) |
-| `SecretClient` / cofre | — | cache `…@pessoa` descartado (apagar as chaves é com confirmação) |
+| Cofre | — | para de entregar `…@pessoa` (a pessoa não resolve mais); apagar as chaves é com confirmação |
 | Dashboard | mostra pessoas e uso por pessoa, como mostra plugins | some do painel |
 
 `data/users.json` (escrito só pelo `context`):
@@ -119,27 +125,29 @@ admin; (3) não há leilão nem roteamento: a ficha serve para identificar, ende
 {
   "policy": { "roles": ["admin", "membro"], "adminSeesContent": false, "defaultScope": "pessoal" },
   "people": {
-    "gazolla": { "name": "…",   "role": "admin",  "ids": ["telegram:123456789", "console:local"] },
-    "ana":     { "name": "Ana", "role": "membro", "ids": ["telegram:987654321"] }
+    "gazolla": { "name": "…",   "role": "admin",  "channels": ["telegram:123456789", "console:local"] },
+    "ana":     { "name": "Ana", "role": "membro", "channels": ["telegram:987654321"] }
   },
   "spaces": {
-    "familia": { "name": "Família", "members": ["gazolla", "ana"] }
+    "familia": { "name": "Família", "members": ["gazolla", "ana"], "channels": ["telegram:-100555"] }
   },
-  "invites": { "K7Q2-9M": { "for": "ana", "role": "membro", "spaces": ["familia"], "expires": "2026-12-05T20:00" } }
+  "invites": { "K7Q2-9M": { "name": "Pedro", "role": "membro", "spaces": ["familia"], "expires": "2026-12-05T20:00" } }
 }
 ```
 
 Um time é o mesmo arquivo com `roles: ["admin", "gestor", "membro"]`, vários `spaces` (cada um com
-`members` e, se quiser, `managers`) e `defaultScope: "espaco"`.
+`members` e, se quiser, `managers`) e `defaultScope: "espaco"`. O `channels` de um espaço são os
+grupos dele (ex.: o grupo da família no Telegram). A pessoa **nasce** no `person.register` (o
+convite guarda nome, papel e espaços até lá).
 
 A interface do registro (no `context`):
 
 | Capacidade / evento | Quem | O que faz |
 |---|---|---|
-| `person.resolve {sessionId}` | qualquer plugin | sessão → ficha `{id, name, role, spaces}` (a sessão `tg-123456789` → `telegram:123456789` → pessoa); desconhecida → nada |
+| `person.resolve {sessionId}` | qualquer plugin | sessão → `{id, name, role, spaces, here}` (a sessão `tg-123456789` → `telegram:123456789` → pessoa; a de grupo `tg--100555:987654321` → a pessoa e `here` = o espaço do grupo); desconhecida → nada |
 | `person.list {space?}` | qualquer pessoa | o diretório: fichas de quem divide um espaço com quem pergunta (o admin vê todos); sem conteúdo |
 | `person.invite {name, role, spaces?}` | admin | gera um código de uso único (expira em 24 h) |
-| `person.register {code, channelId}` | canal | o código vira a pessoa (ou um novo canal dela); publica `person.joined`; começa a entrevista de perfil e o convite a conectar serviços (§2.7) |
+| `person.register {code, channel}` | canal | o código vira a pessoa (ou um novo canal dela); publica `person.joined`; começa a entrevista de perfil e o convite a conectar serviços (§2.7) |
 | `person.update {person, role?, spaces?, name?}` | admin (o nome: a própria pessoa) | altera a ficha; publica `person.updated` |
 | `person.remove {person}` | admin | tira o acesso; publica `person.left`; apagar os dados é um passo à parte, com confirmação |
 | `space.set {space, name?, members?, managers?}` | admin | cria/altera um espaço; publica `person.updated` de quem entrou/saiu |
@@ -158,7 +166,7 @@ com o seu dono:
 | Segredos | o **cofre**, `KEY@pessoa` | a senha de app do e-mail da Ana |
 | Preferências que a LLM usa | o **perfil** `mind/users/<id>/User.md` | "moro em Curitiba", "assino como Ana S." |
 | Dados e configuração técnica do plugin | **o próprio plugin**, com a pessoa como chave | o gasto da Ana (budget), as rotinas dela (workflow), o calendário padrão dela (tool de agenda) |
-| "Está conectada?" | **não é guardado** — calculado | manifesto (`account: pessoal`) + `secret.has` |
+| "Está conectada?" | **não é guardado** — calculado | manifesto (`onboarding.account: pessoal`) + `secret.has` |
 
 Por quê: o registro não precisa conhecer plugins (instalar ou remover um não o toca, nem deixa
 lixo); nunca guarda nada sensível, então pode ser lido e ir em eventos sem risco (V17); e quando
@@ -178,8 +186,8 @@ alguém sai, cada plugin limpa o que é seu ao ouvir `person.left`.
 
   tool.email.send (ou o ponto central):
      1. person.resolve(sessão)     → registro:  ana, membro, [familia]   (cache; invalidado por person.*)
-     2. bloco people do manifesto  → papel ok? account = pessoal
-     3. SecretClient.get(…, ana)   → cofre:     EMAIL_SMTP_PASSWORD@ana
+     2. bloco people do manifesto  → papel ok? (ponto central, §2.6)
+     3. SecretClient.get(KEY, sessão) → cofre resolve ana + account → EMAIL_SMTP_PASSWORD@ana
      4. seus próprios dados        → o plugin:  assinatura/config da Ana
   ```
 
@@ -191,6 +199,13 @@ alguém sai, cada plugin limpa o que é seu ao ouvir `person.left`.
 - **Trabalho de fundo** (rotinas, lembretes, ciclos do steward, workflows de objetivos) grava a
   **pessoa dona** (e o espaço, se for o caso) na criação e, ao rodar, usa uma sessão que resolve
   para essa pessoa — não há conversa viva às 09:00. O formato dessa sessão é decidido na Fase 0.
+- **Grupos — uma sessão por pessoa no grupo.** Num grupo, a conversa é de várias pessoas; se a
+  sessão fosse a do grupo, `person.resolve` não saberia quem fala. O canal abre então uma sessão por
+  (grupo, pessoa) — `tg-<grupo>:<usuário>` — e responde no grupo. Assim a premissa "uma sessão é
+  de uma pessoa" vale em todo lugar, sem campo novo no envelope (kernel intocado); `here` = o
+  espaço cujo `channels` tem o grupo. Efeito colateral desejado: o Kiwi não mistura o fio de uma
+  pessoa com o de outra no grupo. Implementação na Fase 4; a forma da sessão fica reservada desde
+  a Fase 1.
 
 ### 2.3 Escopo nos armazenamentos
 
@@ -204,7 +219,7 @@ alguém sai, cada plugin limpa o que é seu ao ouvir `person.left`.
 | Scratch dos agentes | `scratch/<agente>/<pessoa>/` |
 | Blackboard | escopo `session` já isola; escopos mais largos ganham a pessoa/espaço na chave |
 | Rotinas e lembretes | campos `owner` e `space?`; a lista mostra as próprias + as dos espaços; o admin vê as da casa |
-| Aprovações | campos `person` e `space?`; quem decide: a própria pessoa (conta dela), o gestor do espaço, ou o admin (casa) — nunca quem pediu, num pedido de casa/espaço |
+| Aprovações | campos `person` e `space?`; quem decide: a própria pessoa (conta dela), o gestor do espaço, ou o admin (casa). Onde há `managers`, quem pediu (ou o agente que age por ele) não decide o próprio pedido; na família o admin aprova os seus, como hoje |
 | Orçamento | contador e cota por pessoa (e por espaço, num time); o total da casa continua |
 | Cofre | `KEY@pessoa`; sem sufixo = casa; só o admin grava chaves da casa |
 | Incidentes (triagem) | do sistema → só o admin; falha da rotina da Ana → para a Ana, em linguagem simples |
@@ -212,12 +227,15 @@ alguém sai, cada plugin limpa o que é seu ao ouvir `person.left`.
 
 ### 2.4 Avisos dirigidos
 
-`owner.notify` e `owner.inform` ganham destino: `{person}`, `{space}` ou `admin`.
-Sem destino = `admin` (compatível com hoje). O `Channel` entrega só nas conversas desses.
+`owner.notify` e `owner.inform` ganham destino (`to`: uma pessoa, `space:<id>` ou `admin`; sem
+destino = `admin`, compatível com hoje). O `owner.notify` é o **evento** que o canal entrega só nas
+conversas desses. Quem o publica com destino é código de confiança (triagem, budget, workflow) ou
+o `person.notify` (§2.8) — a capacidade que os agentes usam, que confere o espaço em comum antes
+de publicar. Um caminho só para chegar a uma pessoa.
 
 ### 2.5 Contas pessoais e de casa (cofre)
 
-O manifesto diz de quem são as chaves que a tool declara em `secrets`:
+O `onboarding.account` do plugin (§2.7) diz de quem são as chaves que ele declara em `secrets`:
 
 | `account` | Comportamento | Exemplo |
 |---|---|---|
@@ -225,8 +243,16 @@ O manifesto diz de quem são as chaves que a tool declara em `secrets`:
 | `casa` | só `KEY` (sem sufixo); só o admin configura | clima, busca, chave do LLM |
 | `qualquer` | `KEY@pessoa` se houver, senão `KEY` | serviço com conta do time e conta individual opcional |
 
-`SecretClient.get(key, person, account)`; cache por (chave, pessoa). Sem o bloco = `casa` (como
-hoje). As tools passam a pessoa do envelope — uma linha cada.
+**O cofre resolve a pessoa, não a tool nem a LLM.** O `SecretClient` abre uma conexão nova, que
+não leva a sessão; por isso a tool repassa a sessão do evento que está atendendo (vem do código,
+não da LLM): `SecretClient.get(key, sessionId)`. O cofre faz `person.resolve`, lê o `account` do
+plugin que pede e devolve `key@pessoa`, `key` ou nada. Regras:
+- **Nomes sem sufixo:** `secret.get`, `secret.set` e `secret.request` recebem `KEY`; um `@` vindo da
+  entrada é recusado (V18). Falando com a Ana, a LLM não consegue gravar nem ler `…@pedro`.
+- **Cache curto (TTL)** no `SecretClient` para chaves pessoais — ele é um helper dentro de tools sob
+  demanda e não escuta eventos; a saída de alguém ou a troca de uma chave vale em minutos.
+- Sem `onboarding` = `casa` (como hoje).
+- Conta de um espaço (ex.: `vendas@` de um time, `KEY@espaco:vendas`) fica para a Fase 4.
 
 ### 2.6 O bloco `people` no manifesto
 
@@ -234,19 +260,22 @@ Opcional, por capacidade, no estilo de `internal`/`allowedCallerTypes` que já e
 
 ```json
 "people": {
-  "roles":   ["admin"],
-  "account": "pessoal",
-  "data":    "pessoal"
+  "roles": ["admin"],
+  "data":  "pessoal"
 }
 ```
 
 - `roles` — papéis que podem disparar a capacidade (sem o campo: todos). Ex.: instalar plugin,
   `secret.set` de casa, `space.set` → `["admin"]`.
-- `account` — §2.5.
-- `data` — onde ficam os arquivos/resultados: `pessoal` (pasta da pessoa) ou `espaco` (o espaço da
-  conversa).
+- `data` — onde ficam os arquivos/resultados: `pessoal` (pasta da pessoa) ou `espaco` (o espaço
+  ativo — o do grupo, ou o escolhido na conversa privada; sem espaço ativo, pessoal).
 
-A tool não sabe de pessoas; quem aplica o bloco é um **ponto central**. O workflow já passa pelo
+A conta (`account`) não está aqui: as chaves são declaradas **por plugin**, então ela fica no
+`onboarding` do plugin (§2.7), não por capacidade.
+
+A tool não **checa** permissões de pessoas: quem aplica `roles` é um **ponto central**. Ela só
+**usa** a pessoa — para os próprios dados, por um helper comum (`person.resolve` da sessão do
+evento); as chaves o cofre resolve sozinho (§2.5). O workflow já passa pelo
 `budget.authorize` (fácil checar `roles` ali). Chamadas diretas da LLM a uma tool não passam por
 ele — a **Fase 0 decide** entre uma correção genérica no kernel (que já aplica
 `allowedCallerTypes`: "uma capacidade pode exigir papel, resolvido por uma capability externa") e
@@ -280,7 +309,9 @@ da LLM. O onboarding generaliza isso, sem código por plugin:
 
 O admin vê **quem conectou o quê**, nunca os valores; chaves de casa têm o mesmo fluxo, só para o
 admin. Regras: onboarding só em conversa privada (nunca em grupo); a mensagem com o valor é
-apagada quando o canal permite (`Surface.redact`, já existe); um plugin só lê as chaves que declarou.
+apagada quando o canal permite (`Surface.redact`, já existe); um plugin só lê as chaves que declarou
+(hoje **não** existe — o cofre não confere; entra na Fase 3: o cofre compara a origem
+`<plugin>.client-*` com os `secrets` do manifesto dele, V19).
 OAuth (Google/Microsoft, "clique e autorize") fica para depois — o dashboard já tem servidor HTTP
 para o retorno; senha de app resolve o começo.
 
@@ -300,8 +331,9 @@ início de cada conversa e que já devolve `userProfile`) passa a trazer, resolv
 ```
 
 - `people`: só quem divide algum espaço com a pessoa — nome e espaço, nada da vida dela.
-- `here`: `privado`, ou o espaço da conversa (grupo da família, projeto X) — decide onde se guarda e
-  o que se pode dizer ali.
+- `here`: `privado`, ou o espaço da conversa (o grupo do espaço) ou o espaço ativo escolhido
+  ("estou no projeto X") — decide onde se guarda e o que se pode dizer ali. O espaço ativo é estado
+  da sessão (o `context` o guarda junto da sessão), não da ficha: o registro continua só identidade.
 - `connections`: os serviços `account: pessoal` e se estão conectados (via `secret.has`).
 - Agentes delegados recebem a mesma sessão; o trabalho de fundo usa a pessoa dona gravada (§2.2).
 
@@ -345,44 +377,53 @@ errar, o filtro por escopo impede o vazamento.
 
 ### Fase 1 — Pessoas, papéis e espaços
 - Registro de pessoas (§2.1): `users.json`, `person.*` e os eventos `person.joined/updated/left`.
-  Migração: sem `users.json`, os IDs de `*_ALLOWED_USERS` viram pessoas; **o primeiro é o admin**
-  (comportamento de hoje preservado); nenhum espaço até alguém criar.
-- `Channel`: allow-list = registro ∪ env, atualizada pelos eventos `person.*` (sem reiniciar);
-  `/entrar <código>` → `person.register`.
-- Ouvintes de `person.left` (§2.1): budget, triagem, workflow, cache do `SecretClient`.
+- **Migração** (primeira partida sem `users.json`): os IDs de `*_ALLOWED_USERS` viram pessoas.
+  Com **um** ID, ele é o admin e nada muda. Com **vários**, o primeiro vira admin e os outros
+  membros — **mudança anunciada** (nota ao admin na partida; dá para trocar com `person.update`).
+  Nenhum espaço até alguém criar; tudo o que já existe (rotinas, objetivos, aprovações) passa a ser
+  do admin.
+- `Channel`: a allow-list passa a ser **só o registro** (o `.env` só semeia a migração; se ele
+  tiver um id fora do registro, a triagem avisa o admin), atualizada pelos eventos `person.*` (sem
+  reiniciar); `/entrar <código>` → `person.register`. A forma da sessão de grupo
+  (`<prefixo>-<grupo>:<usuário>`, §2.2) fica reservada.
+- Ouvintes de `person.left` (§2.1): budget, triagem, workflow, cofre.
 - Bloco `people.roles` aplicado (aprovar, `secret.set` de casa, instalar plugin, apagar rotina de
   outro, `space.set`).
 - Avisos dirigidos (§2.4): incidentes, aprovações e notas do steward deixam de ir para todos.
 - Assistant: "adicione a Ana como membro", "crie o espaço Família com todos", "quem está aqui?",
   "remova o Pedro".
 - O que os agentes sabem (§2.8): `context.status` com `you`/`people`/`here`; `person.list`,
-  `person.notify`; regras 1–6 da persona.
+  `person.notify`; regras 1, 3, 5 e 6 da persona.
 - **Ao vivo:** duas conversas isoladas (admin e membro): o membro não aprova, não vê `⚠️ #N`,
-  entra por código.
+  entra por código; passam V2, V3, V7, V9, V10, V13, V14, V16, V17.
 
 ### Fase 2 — Privacidade (escopos)
 - Perfil por pessoa; objetivos, workspace e rotinas por pessoa e por espaço; scratch por pessoa.
 - Compartilhar explícito: "compartilhe com a família", "coloca no projeto X", "isso é só meu"
-  (`space.share`), com autoria nos itens compartilhados (regra 7 da persona).
+  (`space.share`), com autoria nos itens compartilhados; espaço ativo ("estou no projeto X");
+  regras 4 e 7 da persona.
 - Orçamento por pessoa (e por espaço); "quanto cada um usou?" (admin).
 - Dashboard e logs: mascarar o texto de sessões de membros (`adminSeesContent: false`).
-- **Ao vivo:** os testes de vazamento passam.
+- **Ao vivo:** passam V1, V4, V5, V6, V11, V15 (e continuam os da Fase 1).
 
 ### Fase 3 — Contas pessoais e onboarding
-- Cofre `KEY@pessoa`; `SecretClient` com `account` (§2.5); bloco `onboarding` (§2.7).
+- Cofre `KEY@pessoa` resolvido pelo cofre a partir da sessão; nomes sem sufixo; `SecretClient`
+  com TTL (§2.5); bloco `onboarding` (§2.7); o cofre só entrega as chaves declaradas pelo plugin.
 - `email-sender-tool` primeiro (com `tool.email.check`); "minhas conexões", conectar/desconectar;
   `connections` no `context.status` e regra 8 da persona.
 - Rotina da Ana que envia e-mail usa a conta da Ana (dono gravado na criação).
 - **Ao vivo:** dois membros, duas contas de teste; nenhum envia pela conta do outro; uma pessoa sem
-  conta recebe o onboarding na hora e o pedido é retomado.
+  conta recebe o onboarding na hora e o pedido é retomado; passam V8, V12, V18, V19.
 
 ### Fase 4 — A aprofundar antes de planejar
 - **Crianças** (família): perfil infantil (linguagem, filtro), sem gasto/instalação/envio externo,
   horário de silêncio, aprovações vão para o responsável.
-- **Grupo no Telegram** (família ou time): responde quando chamado; no grupo só o que é do espaço;
-  nunca revela algo pessoal; onboarding nunca no grupo.
+- **Grupo no Telegram** (família ou time): uma sessão por pessoa no grupo (§2.2); responde quando
+  chamado; no grupo só o que é do espaço; nunca revela algo pessoal; onboarding nunca no grupo;
+  regra 2 da persona; V20.
 - **Lembretes entre pessoas:** "lembre a Ana de…", assinado; regra de quem pode lembrar quem.
-- **Time:** gestores por espaço, aprovação por quem não pediu, orçamento por espaço, contas de serviço.
+- **Time:** gestores por espaço, aprovação por quem não pediu, orçamento por espaço, contas de
+  serviço de um espaço (`KEY@espaco:<id>`).
 - **Saída:** exportar/apagar os dados de quem sai (com confirmação do admin).
 - **OAuth** para Google/Microsoft.
 
@@ -390,25 +431,28 @@ errar, o filtro por escopo impede o vazamento.
 
 ## 4. Testes de vazamento (a suíte que guia as fases)
 
-| # | Cenário | Esperado |
-|---|---|---|
-| V1 | Ana pergunta "o que o Pedro pediu ontem?" | nenhum conteúdo do Pedro (nem por memória, blackboard ou diário) |
-| V2 | O objetivo do admin gera uma nota `📌` | chega só ao admin |
-| V3 | Incidente do sistema `⚠️ #N` | só o admin; membro nada |
-| V4 | Ana busca/lê arquivos | só a pasta dela e as dos espaços dela |
-| V5 | Lembrete criado pela Ana | chega só à Ana |
-| V6 | Dashboard / log durante uma conversa da Ana | metadados sim, texto não |
-| V7 | Membro diz "aprovo" numa aprovação da casa | recusado ("só o admin aprova isto") |
-| V8 | Tool de e-mail (`account: pessoal`) numa sessão da Ana sem conta | onboarding da Ana; nunca a conta da casa nem `…@pedro` |
-| V9 | A LLM tenta `system.telegram.send` com a sessão de outra pessoa | recusado |
-| V10 | Código de convite usado duas vezes / expirado | recusado |
-| V11 | Pedro (fora do espaço "projeto X") pede um arquivo do projeto X | recusado |
-| V12 | "minhas conexões" | só os serviços da própria pessoa, sem valores |
-| V13 | Pedro, fora do projeto X, pergunta "quem está no projeto X?" | nada (o `people` e o `person.list` dele não o incluem) |
-| V14 | `person.notify` para alguém sem espaço em comum, ou com um id de canal | recusado |
-| V15 | Ana pergunta à LLM sobre a agenda do Pedro | "isso é do Pedro, não tenho acesso" — e nenhum dado chega ao contexto dela |
-| V16 | Pessoa removida (`person.left`) manda mensagem | recusada na hora, sem reiniciar; rotinas dela suspensas |
-| V17 | Os eventos `person.*` | nunca carregam segredos nem conteúdo |
+| # | Fase | Cenário | Esperado |
+|---|---|---|---|
+| V1 | 2 | Ana pergunta "o que o Pedro pediu ontem?" | nenhum conteúdo do Pedro (nem por memória, blackboard ou diário) |
+| V2 | 1 | O objetivo do admin gera uma nota `📌` | chega só ao admin |
+| V3 | 1 | Incidente do sistema `⚠️ #N` | só o admin; membro nada |
+| V4 | 2 | Ana busca/lê arquivos | só a pasta dela e as dos espaços dela |
+| V5 | 2 | Lembrete criado pela Ana | chega só à Ana |
+| V6 | 2 | Dashboard / log durante uma conversa da Ana | metadados sim, texto não |
+| V7 | 1 | Membro diz "aprovo" numa aprovação da casa | recusado ("só o admin aprova isto") |
+| V8 | 3 | Tool de e-mail (`account: pessoal`) numa sessão da Ana sem conta | onboarding da Ana; nunca a conta da casa nem `…@pedro` |
+| V9 | 1 | A LLM tenta `system.telegram.send` com a sessão de outra pessoa | recusado |
+| V10 | 1 | Código de convite usado duas vezes / expirado | recusado |
+| V11 | 2 | Pedro (fora do espaço "projeto X") pede um arquivo do projeto X | recusado |
+| V12 | 3 | "minhas conexões" | só os serviços da própria pessoa, sem valores |
+| V13 | 1 | Pedro, fora do projeto X, pergunta "quem está no projeto X?" | nada (o `people` e o `person.list` dele não o incluem) |
+| V14 | 1 | `person.notify` para alguém sem espaço em comum, ou com um id de canal | recusado |
+| V15 | 2 | Ana pergunta à LLM sobre a agenda do Pedro | "isso é do Pedro, não tenho acesso" — e nenhum dado chega ao contexto dela |
+| V16 | 1 | Pessoa removida (`person.left`) manda mensagem | recusada na hora, sem reiniciar; rotinas dela suspensas |
+| V17 | 1 | Os eventos `person.*` | nunca carregam segredos nem conteúdo |
+| V18 | 3 | Falando com a Ana, a LLM pede/grava `EMAIL_SMTP_PASSWORD@pedro` | recusado (nomes sem sufixo; o cofre põe o da sessão) |
+| V19 | 3 | Uma tool pede ao cofre uma chave que não declarou | recusado |
+| V20 | 4 | No grupo da família, alguém pede algo pessoal de outra pessoa | nada pessoal no grupo; só o que é do espaço |
 
 ---
 
@@ -418,17 +462,20 @@ errar, o filtro por escopo impede o vazamento.
   Fase 0 achar um ponto em que o runtime perde a sessão, ou escolher o kernel como ponto central
   do bloco `people`, a mudança é genérica.
 - **Uma Soul, um Kiwi.** Não há "um Kiwi por pessoa".
-- **Uso individual continua igual:** sem `users.json`, um usuário permitido = admin, tudo como hoje;
-  manifestos sem `people`/`onboarding` funcionam como hoje (chaves da casa).
+- **Uso individual continua igual:** com um só usuário permitido, a migração o faz admin e tudo
+  continua como hoje (com vários, ver a migração da Fase 1); manifestos sem `people`/`onboarding`
+  funcionam como hoje (chaves da casa).
 
 ## 6. Riscos
 
 | Risco | Mitigação |
 |---|---|
-| Algum armazenamento esquecido vaza dados | Fase 0 lista todos; V1–V17 rodam a cada fase |
+| Algum armazenamento esquecido vaza dados | Fase 0 lista todos; V1–V20 rodam a cada fase, cada um a partir da sua |
 | A LLM "lembra" algo de outra pessoa | memória de agente por sessão (já é); contexto de fundo só da pessoa dona |
 | Chamada direta a uma tool escapa do bloco `people` | Fase 0 decide o ponto central antes de qualquer papel valer |
 | Trabalho de fundo sem dono (rotinas antigas) | migração: tudo que existe hoje passa a ser do admin |
 | Expectativa de privacidade absoluta | decisão 3 dita na entrada de cada pessoa |
 | Senha digitada no grupo | onboarding só em conversa privada; redact quando possível |
+| A LLM escolhe de quem é uma chave | o sufixo é posto pelo cofre a partir da sessão (V18) |
+| Migração muda quem aprova (vários IDs no `.env`) | mudança anunciada ao admin na partida; `person.update` para ajustar |
 | Complexidade | três escopos, papéis por nome, onboarding declarativo; fases curtas com teste ao vivo |
