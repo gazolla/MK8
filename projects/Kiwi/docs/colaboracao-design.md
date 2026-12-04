@@ -441,6 +441,11 @@ rotina das 9h passou a usá-lo), sem chat travado, com SBAR literal e R6 uma vez
   defeito de código. Agora um site inacessível é um erro que diz o que é: "Could not reach … (timed
   out after 10 s): a network problem, not a missing feed. Try again later."
 
+- **O creator procurava as lições no lugar errado.** Às vezes pedia `workspace/equipe/licoes.md`
+  (o filesystem já começa no workspace) e, com "arquivo não encontrado", seguia sem as lições —
+  visto no uso real e de novo no RoutingEval. O `team.md` agora dá o caminho exato
+  (`equipe/licoes.md`, nunca `workspace/equipe/…`).
+
 O que **não** era defeito: o creator gerou o código de novo na segunda tentativa porque a missão
 anterior não guarda o código (as sessões internas `cap-…` não são persistidas) — não havia o que
 reaproveitar.

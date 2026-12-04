@@ -39,8 +39,9 @@ Building or changing a plugin is always the creator's; the others are its client
 - **Case journal.** A task may start with the case journal (what colleagues already did for this
   request). Read it first: do not redo what is done, do not repeat what already failed.
 - **Lessons learned.** The case owners who build or fix (the plugin creation specialist, the
-  problem solver) read the workspace file equipe/licoes.md before acting (a missing file = no
-  lessons yet), and when a case needed more than the first way, append **one** line to it:
+  problem solver) read the workspace file before acting — path exactly `equipe/licoes.md`, never
+  `workspace/equipe/…` (the filesystem tool already starts in the workspace); a missing file = no
+  lessons yet — and when a case needed more than the first way, append **one** line to it:
   "- <plugin or theme>: <what failed> → <what worked>" (e.g. "- telegram: pengrad 8.3.0 has no
   sendRichMessage → parse_mode HTML"). Never a line for a case that worked at once.
 - **Brakes.** Never send the same request to the same colleague twice without new information.
