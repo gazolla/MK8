@@ -9,13 +9,18 @@
 //SOURCES ../../../../kernel/interceptors/plugin/PluginBase.java
 //SOURCES ../../helpers/Channel.java
 //SOURCES ../../helpers/Workspace.java
+//SOURCES TelegramRichText.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.pengrad.telegrambot.TelegramBot;
+import com.pengrad.telegrambot.model.BotCommand;
+import com.pengrad.telegrambot.model.LinkPreviewOptions;
 import com.pengrad.telegrambot.model.Message;
 import com.pengrad.telegrambot.model.Update;
+import com.pengrad.telegrambot.model.reaction.ReactionTypeEmoji;
 import com.pengrad.telegrambot.model.request.ChatAction;
 import com.pengrad.telegrambot.model.request.ParseMode;
+import com.pengrad.telegrambot.model.request.ReplyParameters;
 import com.pengrad.telegrambot.request.*;
 import com.pengrad.telegrambot.response.GetMeResponse;
 import com.pengrad.telegrambot.response.GetUpdatesResponse;
@@ -45,11 +50,39 @@ public class TelegramPlugin {
 
     static final Map<Long, TypingLoop> typingLoops = new ConcurrentHashMap<>();
     static final Map<Long, Integer>    thinkingMsg = new ConcurrentHashMap<>(); // chatId → status messageId
+    static final Map<Long, Integer>    lastUserMsgId = new ConcurrentHashMap<>(); // chatId → latest user messageId
+
+    static final LinkPreviewOptions NO_PREVIEW = new LinkPreviewOptions().isDisabled(true);
+    static final LinkPreviewOptions COMPACT_PREVIEW = new LinkPreviewOptions().preferSmallMedia(true);
+
+    static final Map<String, String> EFFECT_IDS = Map.ofEntries(
+            Map.entry("confetti", "5104841245755180586"),
+            Map.entry("party", "5104841245755180586"),
+            Map.entry("🎉", "5104841245755180586"),
+            Map.entry("fire", "5046509860389126442"),
+            Map.entry("🔥", "5046509860389126442"),
+            Map.entry("heart", "5159385139981059251"),
+            Map.entry("❤️", "5159385139981059251"),
+            Map.entry("thumbs_up", "5107584321108051014"),
+            Map.entry("thumbsup", "5107584321108051014"),
+            Map.entry("👍", "5107584321108051014"),
+            Map.entry("thumbs_down", "5104858069142078462"),
+            Map.entry("👎", "5104858069142078462"),
+            Map.entry("poop", "5046589136895476101"),
+            Map.entry("💩", "5046589136895476101")
+    );
+
+    record SendOptions(String effect, boolean silent, boolean protect, Integer replyToMsgId) {
+        static final SendOptions DEFAULT = new SendOptions(null, false, false, null);
+    }
 
     static volatile TelegramBot  bot;
     static volatile String       pluginId = "telegram";
     static volatile OutputStream globalOut;
     static volatile Channel      channel;
+    static volatile Map<String, String> customEmojis = Map.of();
+    static volatile boolean      effectsEnabled = !"false".equalsIgnoreCase(System.getenv("MK8_TELEGRAM_EFFECTS"));
+    static final ThreadLocal<SendOptions> pendingSendOpts = new ThreadLocal<>();
     static final AtomicBoolean   polling = new AtomicBoolean(false);
 
     record TypingLoop(Thread thread, AtomicBoolean cancelled) {
@@ -58,24 +91,47 @@ public class TelegramPlugin {
 
     /** How Telegram shows things; conversations are chat ids. */
     static final Channel.Surface SURFACE = new Channel.Surface() {
-        @Override public void text(String c, String text) { sendMessage(Long.parseLong(c), text); }
+        @Override public void text(String c, String text) {
+            SendOptions opts = pendingSendOpts.get();
+            sendMessage(Long.parseLong(c), text, opts != null ? opts : SendOptions.DEFAULT);
+        }
         @Override public void thinking(String c, String status) {
             long chatId = Long.parseLong(c);
             stopTypingLoop(chatId);
+            String html = toThinkingHtml(status);
             Integer msgId = thinkingMsg.get(chatId);       // one status line per request: edit it in place
             if (msgId != null) {
-                var edit = bot.execute(new EditMessageText(chatId, msgId, status));
+                var edit = bot.execute(new EditMessageText(chatId, msgId, html)
+                        .parseMode(ParseMode.HTML)
+                        .linkPreviewOptions(NO_PREVIEW));
                 if (edit.isOk() || String.valueOf(edit.description()).contains("not modified")) return;
+                var plainEdit = bot.execute(new EditMessageText(chatId, msgId, status));
+                if (plainEdit.isOk() || String.valueOf(plainEdit.description()).contains("not modified")) return;
             }
-            var resp = bot.execute(new SendMessage(chatId, status));
+            var resp = bot.execute(new SendMessage(chatId, html)
+                    .parseMode(ParseMode.HTML)
+                    .linkPreviewOptions(NO_PREVIEW)
+                    .disableNotification(true));
+            if (!resp.isOk()) resp = bot.execute(new SendMessage(chatId, status).disableNotification(true));
             if (resp.isOk()) thinkingMsg.put(chatId, resp.message().messageId());
         }
         @Override public void response(String c, String text) {
             long chatId = Long.parseLong(c);
+            Integer userMsgId = lastUserMsgId.remove(chatId);
             Integer msgId = thinkingMsg.remove(chatId);
-            if (msgId != null && text != null && text.length() <= 4096
-                    && bot.execute(new EditMessageText(chatId, msgId, text)).isOk()) return;
-            sendMessage(chatId, text);
+            String effectId = inferEffectId(text, chatId);
+            SendOptions opts = new SendOptions(effectId, false, false, chatId < 0 ? userMsgId : null);
+
+            if (msgId != null && effectId != null) {
+                // Message effects only play on SendMessage (EditMessageText cannot attach messageEffectId).
+                try { bot.execute(new DeleteMessage(chatId, msgId)); } catch (Exception ignored) {}
+                sendMessage(chatId, text, opts);
+            } else if (msgId != null) {
+                editThinkingIntoResponse(chatId, msgId, text, opts);
+            } else {
+                sendMessage(chatId, text, opts);
+            }
+            if (userMsgId != null) reactAsync(chatId, userMsgId, "👍");
         }
         @Override public void typing(String c, String chunk) {
             long chatId = Long.parseLong(c);
@@ -91,7 +147,9 @@ public class TelegramPlugin {
     // ── Main ──────────────────────────────────────────────────────────────────
 
     public static void main(String[] args) throws Exception {
-        pluginId = PluginConfig.load("plugin.json").id();
+        var cfg = PluginConfig.load("plugin.json");
+        pluginId = cfg.id();
+        loadVisualConfig(cfg.raw());
         Log.configure(pluginId.toUpperCase(), null);               // stdout until connected (then also the bus)
 
         if (BOT_TOKEN == null || BOT_TOKEN.isBlank()) {
@@ -125,7 +183,11 @@ public class TelegramPlugin {
     static boolean tokenAccepted() {
         try {
             GetMeResponse me = bot.execute(new GetMe());
-            if (me.isOk()) { log("Bot @" + me.user().username() + " accepted the token."); return true; }
+            if (me.isOk()) {
+                log("Bot @" + me.user().username() + " accepted the token.");
+                registerCommandsAsync();
+                return true;
+            }
             if (fatal(me.errorCode())) { error(refusal(me.errorCode(), me.description())); return false; }
             error("getMe: " + me.errorCode() + " " + me.description());
         } catch (Exception e) {
@@ -207,7 +269,11 @@ public class TelegramPlugin {
             long chatId = msg.chat().id();
             long userId = msg.from() != null ? msg.from().id() : chatId;
             String text = msg.text().trim();
-            if (!text.startsWith("/") && channel.allowed(String.valueOf(userId))) startTypingLoop(chatId);
+            if (!text.startsWith("/") && channel.allowed(String.valueOf(userId))) {
+                lastUserMsgId.put(chatId, msg.messageId());
+                reactAsync(chatId, msg.messageId(), "👀");
+                startTypingLoop(chatId);
+            }
             channel.inbound(String.valueOf(chatId), String.valueOf(userId), text, msg.messageId());
             log("→ inbound chatId=" + chatId);
         } catch (Exception e) {
@@ -221,7 +287,16 @@ public class TelegramPlugin {
         try {
             JsonNode input = KernelEvent.MAPPER.readTree(event.payload());
             if (input.has("input")) input = input.get("input");
-            String result = channel.send(input.path("message").asText(""), input.path("sessionId").asText(null));
+            String effect = resolveEffectId(input.path("effect").asText(""));
+            boolean silent = input.path("silent").asBoolean(false);
+            boolean protect = input.path("protect").asBoolean(false);
+            pendingSendOpts.set(new SendOptions(effect, silent, protect, null));
+            String result;
+            try {
+                result = channel.send(input.path("message").asText(""), input.path("sessionId").asText(null));
+            } finally {
+                pendingSendOpts.remove();
+            }
             PluginBase.publish(KernelEvent.withCorrelation("capability.result",
                 KernelEvent.MAPPER.writeValueAsString(Map.of("result", result)),
                 pluginId, event.correlationId(), event.sessionId()), out);
@@ -259,29 +334,173 @@ public class TelegramPlugin {
     }
 
     static void sendFile(long chatId, Path file) {
-        String name = file.getFileName().toString().toLowerCase();
+        String fname = file.getFileName().toString();
+        String name = fname.toLowerCase(Locale.ROOT);
         boolean tryPhoto = name.endsWith(".jpg") || name.endsWith(".jpeg")
                         || name.endsWith(".png") || name.endsWith(".gif") || name.endsWith(".webp");
+        String caption = "📎 <b>" + TelegramRichText.escapeHtml(fname) + "</b>";
         java.io.File f = file.toFile();
         if (tryPhoto) {
-            var resp = bot.execute(new SendPhoto(chatId, f));
-            if (resp.isOk()) { log("sendFile OK (photo): " + file.getFileName()); return; }
+            try { bot.execute(new SendChatAction(chatId, ChatAction.upload_photo)); } catch (Exception ignored) {}
+            var resp = bot.execute(new SendPhoto(chatId, f).caption(caption).parseMode(ParseMode.HTML));
+            if (resp.isOk()) { log("sendFile OK (photo): " + fname); return; }
             log("sendFile photo failed (" + resp.errorCode() + "), falling back to document");
         }
-        var resp = bot.execute(new SendDocument(chatId, f));
-        if (resp.isOk()) log("sendFile OK (document): " + file.getFileName());
+        try { bot.execute(new SendChatAction(chatId, ChatAction.upload_document)); } catch (Exception ignored) {}
+        var resp = bot.execute(new SendDocument(chatId, f).caption(caption).parseMode(ParseMode.HTML));
+        if (resp.isOk()) log("sendFile OK (document): " + fname);
         else log("sendFile FAILED: " + resp.errorCode() + " — " + resp.description());
     }
 
-    // ── Send text message ─────────────────────────────────────────────────────
+    // ── Rich Text, Visual Effects & Reactions ─────────────────────────────────
 
     static void sendMessage(long chatId, String text) {
+        sendMessage(chatId, text, SendOptions.DEFAULT);
+    }
+
+    static void sendMessage(long chatId, String text, SendOptions opts) {
         if (text == null || text.isBlank()) return;
-        for (String chunk : splitMessage(text, 4000)) {
-            var resp = bot.execute(new SendMessage(chatId, chunk).parseMode(ParseMode.Markdown));
-            if (!resp.isOk()) resp = bot.execute(new SendMessage(chatId, chunk)); // Markdown rejected → plain
-            if (!resp.isOk()) Log.warn("reply to chat " + chatId + " not delivered: " + resp.errorCode() + " " + resp.description());
+        String html = TelegramRichText.toHtml(text, customEmojis);
+        List<String> htmlChunks = TelegramRichText.splitHtml(html, 3850);
+        List<String> plainChunks = splitMessage(text, 4000);
+        String effectId = opts.effect() != null ? opts.effect() : inferEffectId(text, chatId);
+        sendHtmlChunks(chatId, htmlChunks, plainChunks, opts, effectId, false);
+    }
+
+    private static void editThinkingIntoResponse(long chatId, int msgId, String text, SendOptions opts) {
+        String html = TelegramRichText.toHtml(text, customEmojis);
+        List<String> htmlChunks = TelegramRichText.splitHtml(html, 3850);
+        if (!htmlChunks.isEmpty()) {
+            var edit = bot.execute(new EditMessageText(chatId, msgId, htmlChunks.get(0))
+                    .parseMode(ParseMode.HTML)
+                    .linkPreviewOptions(COMPACT_PREVIEW));
+            if (edit.isOk() || String.valueOf(edit.description()).contains("not modified")) {
+                if (htmlChunks.size() > 1) {
+                    List<String> restHtml = htmlChunks.subList(1, htmlChunks.size());
+                    sendHtmlChunks(chatId, restHtml, List.of(), opts, null, true);
+                }
+                return;
+            }
         }
+        List<String> plainChunks = splitMessage(text, 4000);
+        if (!plainChunks.isEmpty() && bot.execute(new EditMessageText(chatId, msgId, plainChunks.get(0))).isOk()) {
+            for (int i = 1; i < plainChunks.size(); i++) {
+                bot.execute(new SendMessage(chatId, plainChunks.get(i)));
+            }
+            return;
+        }
+        sendMessage(chatId, text, opts);
+    }
+
+    private static void sendHtmlChunks(long chatId, List<String> htmlChunks, List<String> plainFallback,
+                                       SendOptions opts, String firstChunkEffectId, boolean silentFollowUp) {
+        for (int i = 0; i < htmlChunks.size(); i++) {
+            String chunk = htmlChunks.get(i);
+            SendMessage req = new SendMessage(chatId, chunk)
+                    .parseMode(ParseMode.HTML)
+                    .linkPreviewOptions(looksLikeNotice(chunk) ? NO_PREVIEW : COMPACT_PREVIEW);
+            if (opts.silent() || silentFollowUp || i > 0) req.disableNotification(true);
+            if (opts.protect()) req.protectContent(true);
+            if (i == 0 && opts.replyToMsgId() != null) {
+                req.replyParameters(new ReplyParameters(opts.replyToMsgId()).allowSendingWithoutReply(true));
+            }
+            if (i == 0 && firstChunkEffectId != null && chatId > 0) {
+                req.messageEffectId(firstChunkEffectId);
+            }
+
+            var resp = bot.execute(req);
+            if (!resp.isOk() && i == 0 && firstChunkEffectId != null && chatId > 0) {
+                // Retry without effect in case client/API refuses effect id
+                req = new SendMessage(chatId, chunk)
+                        .parseMode(ParseMode.HTML)
+                        .linkPreviewOptions(looksLikeNotice(chunk) ? NO_PREVIEW : COMPACT_PREVIEW);
+                if (opts.silent() || silentFollowUp) req.disableNotification(true);
+                if (opts.protect()) req.protectContent(true);
+                resp = bot.execute(req);
+            }
+            if (!resp.isOk()) {
+                String fallback = i < plainFallback.size() ? plainFallback.get(i) : stripTags(chunk);
+                var plainResp = bot.execute(new SendMessage(chatId, fallback));
+                if (!plainResp.isOk()) {
+                    Log.warn("reply to chat " + chatId + " not delivered: "
+                            + plainResp.errorCode() + " " + plainResp.description());
+                }
+            }
+        }
+    }
+
+    static String toThinkingHtml(String status) {
+        if (status == null || status.isBlank()) return "⏳ <i>Thinking...</i>";
+        String clean = status.strip();
+        if (clean.startsWith("⏳")) {
+            String rest = clean.substring(clean.offsetByCodePoints(0, 1)).stripLeading();
+            return "⏳ <i>" + TelegramRichText.escapeHtml(rest) + "</i>";
+        }
+        return TelegramRichText.toHtml(clean, customEmojis);
+    }
+
+    static boolean looksLikeNotice(String htmlChunk) {
+        return htmlChunk.startsWith("⚠️") || htmlChunk.startsWith("🔔")
+                || htmlChunk.startsWith("🔐") || htmlChunk.startsWith("✅");
+    }
+
+    static String resolveEffectId(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String key = raw.strip().toLowerCase(Locale.ROOT);
+        if (EFFECT_IDS.containsKey(key)) return EFFECT_IDS.get(key);
+        return key.matches("\\d{5,30}") ? key : null;
+    }
+
+    static String inferEffectId(String text, long chatId) {
+        if (!effectsEnabled || chatId <= 0 || text == null || text.isBlank()) return null;
+        String trimmed = text.stripLeading();
+        if (trimmed.startsWith("🎉")) return EFFECT_IDS.get("confetti");
+        if (trimmed.startsWith("🔥")) return EFFECT_IDS.get("fire");
+        if (trimmed.startsWith("❤️")) return EFFECT_IDS.get("heart");
+        if (trimmed.startsWith("✅")) return EFFECT_IDS.get("thumbs_up");
+        return null;
+    }
+
+    static void reactAsync(long chatId, int messageId, String emoji) {
+        if (bot == null || messageId <= 0 || emoji == null || emoji.isBlank()) return;
+        Thread.ofVirtual().start(() -> {
+            try {
+                bot.execute(new SetMessageReaction(chatId, messageId, new ReactionTypeEmoji(emoji)));
+            } catch (Exception ignored) {}
+        });
+    }
+
+    static void registerCommandsAsync() {
+        if (bot == null) return;
+        Thread.ofVirtual().start(() -> {
+            try {
+                bot.execute(new SetMyCommands(
+                        new BotCommand("help", "Mostrar ajuda e comandos disponíveis"),
+                        new BotCommand("reset", "Iniciar uma nova sessão limpa"),
+                        new BotCommand("cancel", "Cancelar ação ou captura atual")
+                ));
+            } catch (Exception ignored) {}
+        });
+    }
+
+    static void loadVisualConfig(JsonNode raw) {
+        if (raw == null) return;
+        if (raw.has("effectsEnabled")) effectsEnabled = raw.path("effectsEnabled").asBoolean(true);
+        JsonNode mapNode = raw.path("customEmojis");
+        if (mapNode.isObject() && !mapNode.isEmpty()) {
+            Map<String, String> loaded = new LinkedHashMap<>();
+            mapNode.fields().forEachRemaining(e -> {
+                String id = e.getValue().asText("").strip();
+                if (!e.getKey().isBlank() && id.matches("\\d{5,30}")) loaded.put(e.getKey(), id);
+            });
+            customEmojis = Collections.unmodifiableMap(loaded);
+        }
+    }
+
+    private static String stripTags(String html) {
+        return html.replaceAll("<[^>]+>", "")
+                .replace("&lt;", "<").replace("&gt;", ">")
+                .replace("&quot;", "\"").replace("&amp;", "&");
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
