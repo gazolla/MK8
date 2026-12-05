@@ -47,8 +47,14 @@ export MK8_SOCKET=/tmp/kiwi-test.sock MK8_MIND_DIR=/tmp/kiwi-test/mind \
        MK8_WORKFLOW_DB=/tmp/kiwi-test/workflows.db MK8_BUDGET_FILE=/tmp/kiwi-test/budget.json \
        MK8_WORKSPACE_DIR=/tmp/kiwi-test/workspace MK8_SCRATCH_DIR=/tmp/kiwi-test/scratch \
        MK8_SESSIONS_DIR=/tmp/kiwi-test/sessions MK8_VAULT_DIR=/tmp/kiwi-test/vault \
-       MK8_LOGS_DIR=/tmp/kiwi-test/logs MK8_DASHBOARD_PORT=18080
+       MK8_LOGS_DIR=/tmp/kiwi-test/logs MK8_TRIAGE_FILE=/tmp/kiwi-test/triage.json \
+       MK8_MCP_CONFIG=/tmp/kiwi-test/mcp.json MK8_DASHBOARD_PORT=18080
 jbang Boot.java --dev
 ```
+
+All or none: an instance on its own `MK8_SOCKET` must set every state variable
+(`Boot.INSTANCE_VARS`), and Boot refuses a partial set and names what is missing. Otherwise a
+forgotten one (say `MK8_TRIAGE_FILE`) makes the test instance write into your real files, with
+no lock between the two instances.
 
 On Windows keep the socket path short (Unix-domain socket paths have a length limit).

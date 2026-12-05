@@ -214,6 +214,8 @@ public class RoutingEval {
         env.put("MK8_SESSIONS_DIR", tmp.resolve("sessions").toString());
         env.put("MK8_BUDGET_FILE", tmp.resolve("budget.json").toString());
         env.put("MK8_MCP_CONFIG", tmp.resolve("mcp.json").toString());
+        env.put("MK8_VAULT_DIR", tmp.resolve("vault").toString());
+        env.put("MK8_TRIAGE_FILE", tmp.resolve("triage.json").toString());   // Boot refuses a partial set (INSTANCE_VARS)
         env.put("MK8_DASHBOARD_PORT", "18089");
         env.put("MK8_HEARTBEAT_SECONDS", "864000");
         env.put("TELEGRAM_BOT_TOKEN", " ");                       // blank: the Telegram plugin stays idle

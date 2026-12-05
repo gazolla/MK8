@@ -64,6 +64,15 @@ public class Boot {
      */
     static final List<String> SCAN_EXCLUDE = List.of("workspace", "data", "logs");
 
+    /**
+     * Where an instance keeps its state. The owner's instance sets none (the defaults under
+     * projects/Kiwi/ and ~/.kiwi); an isolated one (its own MK8_SOCKET) must set them all — Boot
+     * refuses a partial set, so a test instance can never write into the owner's data.
+     */
+    static final List<String> INSTANCE_VARS = List.of(
+        "MK8_LOGS_DIR", "MK8_MIND_DIR", "MK8_WORKSPACE_DIR", "MK8_SCRATCH_DIR", "MK8_VAULT_DIR",
+        "MK8_BUDGET_FILE", "MK8_WORKFLOW_DB", "MK8_TRIAGE_FILE", "MK8_SESSIONS_DIR", "MK8_MCP_CONFIG");
+
     record Plugin(String name, Path dir, String[] command,
                   int order, int delayAfterMs, boolean interactive, String prebuild) {}
 
@@ -76,6 +85,17 @@ public class Boot {
         Path root       = BootHelper.findOrDownloadRoot(args);
         Path projectDir = root.resolve("projects/Kiwi");
         dotEnv          = BootHelper.loadDotEnv(root, projectDir);
+
+        Map<String, String> env = new HashMap<>(System.getenv());
+        env.putAll(dotEnv);
+        List<String> missing = BootHelper.missingIsolationVars(INSTANCE_VARS, env,
+                !KernelSocket.DEFAULT.equals(KernelSocket.PATH));
+        if (!missing.isEmpty()) {
+            System.err.println("[BOOT] ERROR: partial isolation — this instance would write into another one's data.");
+            System.err.println("[BOOT] An instance on its own socket sets all of " + INSTANCE_VARS
+                    + " (and MK8_SOCKET); the owner's sets none. Missing: " + missing);
+            System.exit(1);
+        }
         File kernelDir  = root.resolve("kernel").toFile();
         String logsEnv  = System.getenv("MK8_LOGS_DIR");            // an isolated instance keeps its logs apart
         File logsDir    = (logsEnv != null && !logsEnv.isBlank() ? Path.of(logsEnv) : projectDir.resolve("logs")).toFile();
@@ -154,7 +174,7 @@ public class Boot {
             for (Plugin p : group) {
                 if (p.interactive) continue;
                 started.put(p, spawn(p.name, p.dir.toFile(), logsDir, false, p.command));
-                sleep(p.delayAfterMs);                            // spacing between jbang runs: Jbang.pace() in spawn
+                sleep(p.delayAfterMs);                            // spacing between jbang runs: Jbang.cmd() paces
             }
             relaunchEarlyFailures(started, logsDir);
         }
@@ -363,7 +383,6 @@ public class Boot {
     // ── Process management ───────────────────────────────────────────────────
 
     static Process spawn(String name, File workDir, File logsDir, boolean interactive, String... cmd) throws Exception {
-        Jbang.pace();                                       // concurrent jbang starts collide on its cache (Windows)
         ProcessBuilder pb = new ProcessBuilder(Jbang.cmd(cmd)).directory(workDir);
         if (!dotEnv.isEmpty()) pb.environment().putAll(dotEnv);
         pb.environment().put("MK8_LOGS_DIR", logsDir.getAbsolutePath());   // where logs/system.log is (dashboard)

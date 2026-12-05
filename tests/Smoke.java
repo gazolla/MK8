@@ -1,5 +1,6 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
+//SOURCES ../kernel/Jbang.java
 
 import java.io.*;
 import java.net.StandardProtocolFamily;
@@ -32,9 +33,6 @@ public class Smoke {
     static final String HEADER       = "///usr/bin/env jbang";
     static final long   BUILD_TIMEOUT_MIN = 10;
     static final long   DEMO_TIMEOUT_MIN  = 5;
-    static final boolean WINDOWS = System.getProperty("os.name").toLowerCase().contains("win");
-    // ProcessBuilder does not resolve .cmd shims on Windows.
-    static final String  JBANG   = WINDOWS ? "jbang.cmd" : "jbang";
 
     record Demo(String name, String expected) {}
 
@@ -73,7 +71,7 @@ public class Smoke {
         System.out.println("[SMOKE] Building " + entries.size() + " entry points...");
         int failures = 0;
         for (Path p : entries) {
-            var r = exec(p.getParent().toFile(), BUILD_TIMEOUT_MIN, JBANG, "build", p.getFileName().toString());
+            var r = exec(p.getParent().toFile(), BUILD_TIMEOUT_MIN, Jbang.cmd("jbang", "build", p.getFileName().toString()));
             System.out.println("  " + (r.ok() ? "OK  " : "FAIL") + "  " + root.relativize(p));
             if (!r.ok()) { failures++; System.out.println(indent(r.output())); }
         }
@@ -84,7 +82,7 @@ public class Smoke {
         boolean allOk = true;
         for (Demo d : DEMOS) {
             System.out.println("[SMOKE] Running " + d.name() + "...");
-            var r = exec(root.resolve("projects").resolve(d.name()).toFile(), DEMO_TIMEOUT_MIN, JBANG, "Start.java");
+            var r = exec(root.resolve("projects").resolve(d.name()).toFile(), DEMO_TIMEOUT_MIN, Jbang.cmd("jbang", "Start.java"));
             boolean ok = r.ok() && r.output().contains(d.expected());
             System.out.println("  " + (ok ? "OK  " : "FAIL") + "  " + d.name());
             if (!ok) { allOk = false; System.out.println(indent(r.output())); }
@@ -96,9 +94,9 @@ public class Smoke {
         System.out.println("[SMOKE] Running LogStorm auction (headless)...");
         Path logs = Files.createTempDirectory("mk8-smoke-logstorm");
         Path sock = Files.createTempDirectory("mk8-smoke-sock").resolve("k.sock");
-        ProcessBuilder pb = new ProcessBuilder(JBANG, "Kernel.java",
+        ProcessBuilder pb = new ProcessBuilder(Jbang.cmd("jbang", "Kernel.java",
                 "--socket=" + sock, "--logs=" + logs, "--scan=" + root.resolve("projects/LogStorm"),
-                "IdempotencyInterceptor", "CapabilityInterceptor", "PluginInterceptor", "LogInterceptor")
+                "IdempotencyInterceptor", "CapabilityInterceptor", "PluginInterceptor", "LogInterceptor"))
                 .directory(root.resolve("kernel").toFile())
                 .redirectErrorStream(true)
                 .redirectOutput(logs.resolve("kernel.log").toFile());
@@ -136,7 +134,7 @@ public class Smoke {
 
     static boolean runConsoleSmoke(Path root, String proj) throws Exception {
         System.out.println("[SMOKE] Running " + proj + " (/help + /quit)...");
-        Process p = new ProcessBuilder(JBANG, "Start.java")
+        Process p = new ProcessBuilder(Jbang.cmd("jbang", "Start.java"))
                 .directory(root.resolve("projects").resolve(proj).toFile())
                 .redirectErrorStream(true).start();
         StringBuilder out = new StringBuilder();

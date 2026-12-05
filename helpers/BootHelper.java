@@ -212,7 +212,22 @@ class BootHelper {
     // ── Shared launcher primitives ────────────────────────────────────────────
 
     static final long KERNEL_READY_MS = 30_000;
-    private static void paceLaunch() throws InterruptedException { Jbang.pace(); }
+
+    /**
+     * Partial isolation check. An instance on its own kernel socket must also keep every piece of
+     * its state apart (all of {@code vars} set), and the default instance sets none of them: a
+     * second instance that forgot one var silently writes into the first one's files (two writers,
+     * no lock between them). Returns the vars still missing — empty when the set is all or none.
+     */
+    static List<String> missingIsolationVars(List<String> vars, Map<String, String> env, boolean ownSocket) {
+        List<String> missing = new ArrayList<>();
+        for (String v : vars) {
+            String val = env.get(v);
+            if (val == null || val.isBlank()) missing.add(v);
+        }
+        boolean none = missing.size() == vars.size();
+        return (none && !ownSocket) || missing.isEmpty() ? List.of() : missing;
+    }
 
     /** Tees System.out and System.err to {@code logFile} (overwritten on each boot). */
     static void setupLogging(File logFile) throws IOException {
@@ -232,7 +247,6 @@ class BootHelper {
 
     /** Starts a background JBang/process command redirecting stdout+stderr to {@code logFile}. */
     static Process launchBackground(List<Process> bg, File dir, File logFile, String... cmd) throws Exception {
-        paceLaunch();
         Process p = new ProcessBuilder(Jbang.cmd(cmd))
                 .directory(dir)
                 .redirectOutput(ProcessBuilder.Redirect.to(logFile))
@@ -244,7 +258,6 @@ class BootHelper {
 
     /** Runs a foreground command streaming its combined output line-by-line to System.out. */
     static int streamForeground(File dir, String... cmd) throws Exception {
-        paceLaunch();
         Process p = new ProcessBuilder(Jbang.cmd(cmd))
                 .directory(dir)
                 .redirectErrorStream(true)
@@ -257,7 +270,6 @@ class BootHelper {
 
     /** Runs an interactive foreground process with inherited stdio and registers it in {@code bg}. */
     static int runInteractive(List<Process> bg, File dir, String... cmd) throws Exception {
-        paceLaunch();
         Process p = new ProcessBuilder(Jbang.cmd(cmd))
                 .directory(dir)
                 .inheritIO()

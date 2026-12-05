@@ -64,12 +64,32 @@ public class KernelTests {
         test("socket: -Dmk8.socket, then MK8_SOCKET, then default", KernelTests::socketPathResolution);
         test("process tree: stopping a shim stops its child JVM",   KernelTests::processTreeStopsChildren);
         test("scan: skips '.'/'_' dirs and --scan-exclude names",   KernelTests::scanSkipsExcludedDirs);
+        test("jbang: launches paced across processes (stamp file)", KernelTests::jbangPacesAcrossProcesses);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
 
     // ── Unit tests ────────────────────────────────────────────────────────────
+
+    /** A jbang start recorded by another process (the stamp) delays this one; a future stamp does not. */
+    static void jbangPacesAcrossProcesses() throws Exception {
+        Path dir = Files.createTempDirectory("mk8-jbang-pace");
+        Path stamp = dir.resolve(Jbang.STAMP);
+        Files.write(stamp, java.nio.ByteBuffer.allocate(Long.BYTES).putLong(System.currentTimeMillis()).array());
+        long t0 = System.currentTimeMillis();
+        Jbang.pace(dir);
+        long waited = System.currentTimeMillis() - t0;
+        check(waited >= Jbang.LAUNCH_GAP_MS - 50, "waited for the other process's launch gap (" + waited + " ms)");
+        long recorded = java.nio.ByteBuffer.wrap(Files.readAllBytes(stamp)).getLong();
+        check(recorded >= t0, "this launch recorded in the stamp");
+        check(Jbang.LAUNCH_GAP_MS > 1000, "gap above one second (cmd seeds %RANDOM% in seconds)");
+
+        Files.write(stamp, java.nio.ByteBuffer.allocate(Long.BYTES).putLong(System.currentTimeMillis() + 3_600_000).array());
+        t0 = System.currentTimeMillis();
+        Jbang.pace(dir);
+        check(System.currentTimeMillis() - t0 < 500, "a stamp in the future (clock change) is ignored");
+    }
 
     static void frameRejectsBadLength() throws Exception {
         byte[] huge = {(byte) 0x7F, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF};

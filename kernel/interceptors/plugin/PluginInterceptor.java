@@ -718,7 +718,6 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
     private Process startProcess(String[] command, Path dir, String pluginId) throws Exception {
         logsDir.mkdirs();
         File logFile = new File(logsDir, pluginId + ".log");
-        Jbang.pace();                                    // concurrent jbang starts collide on its cache (Windows)
         ProcessBuilder pb = new ProcessBuilder(Jbang.cmd(command))
                 .directory(dir.toFile())
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(logFile))

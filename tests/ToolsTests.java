@@ -26,7 +26,8 @@ import java.util.stream.Stream;
  *   2. guards: public-internet-only URLs, the filesystem's private areas, the email attachment and
  *      recipient, the Wikipedia language, the RSS charset, the datetime zone;
  *   3. regression: each tool's regression.json run by the installer's own gate on an isolated
- *      kernel (copied to tools/_tt-<name>/). These cases reach public APIs; --offline skips them.
+ *      kernel (copied to tools/_tt-<name>/). These cases reach public APIs; --offline skips them,
+ *      and a case that cannot reach its API (timeout, DNS, refused) counts as SKIP, not FAIL.
  *
  * Run from the repository root:   jbang tests/ToolsTests.java [--offline]
  */
@@ -181,6 +182,10 @@ public class ToolsTests {
 
     // ── 3. Regression suites through the installer's gate ─────────────────────
 
+    /** A regression case that could not reach its public API at all: the network, not the tool. */
+    static final java.util.regex.Pattern NETWORK = java.util.regex.Pattern.compile(
+            "(?i)network problem|could not reach|timed out|UnknownHost|connection (refused|reset)");
+
     static void regression(Path tool) {
         String name = tool.getFileName().toString();
         Path dest = TOOLS.resolve("_tt-" + name);
@@ -195,7 +200,12 @@ public class ToolsTests {
             PluginInstallerTool.prebuild(dest, javaFile, null);
             pass("regression: " + name + " — " + PluginInstallerTool.smokeGate(ROOT, dest, pj, null, cases, cases.size(), null));
         } catch (Throwable t) {
-            failed++; System.out.println("  FAIL  regression: " + name + " → " + t.getMessage());
+            String why = String.valueOf(t.getMessage());
+            if (NETWORK.matcher(why).find()) {   // the public API, not the tool: say so, don't fail the suite
+                skipped++; System.out.println("  SKIP  regression: " + name + " (network: " + why + ")");
+            } else {
+                failed++; System.out.println("  FAIL  regression: " + name + " → " + why);
+            }
         } finally {
             try { PluginInstallerTool.deleteDirectory(dest); } catch (Exception ignored) {}
         }

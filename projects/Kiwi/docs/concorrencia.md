@@ -1,6 +1,6 @@
 # Concorrência no Kiwi — plano
 
-> Status: **planejado** (nada implementado). Vem **antes** do modo multiusuário
+> Status: **C-1 feito** (pré-requisitos, dez/2026); C0–C4 planejados. Vem **antes** do modo multiusuário
 > ([family-design.md](family-design.md)), que o pressupõe.
 > Método: KISS e DRY, abordagem evolutiva — cada passo é pequeno, tem testes e smoke próprios e
 > vira um commit (a ordem entre eles está no §3); nada de infraestrutura nova (sem filas externas, sem banco novo, sem
@@ -20,6 +20,7 @@ privacidade, não de concorrência.
 plugin (`PluginInterceptor`: um plugin sob demanda que já roda é reaproveitado; duas subidas ao
 mesmo tempo viram uma). Por isso uma trava **dentro do processo** basta para o `context`, o
 `budget`, o cofre e a tool de arquivos — sem trava entre processos. O C0 confirma isso com teste.
+Vale **por instância**: duas instâncias nunca dividem dados — o Boot recusa isolamento parcial (C-1).
 
 | Peça | Como lida com concorrência |
 |---|---|
@@ -50,6 +51,8 @@ heartbeat ou criar filas por pessoa (YAGNI: só se o C0 mostrar um número ruim)
 **Precedência:**
 
 ```
+C-1 (pré-requisitos: partida do JBang, isolamento de instâncias)   ✅ feito
+ │
 C0 (mapa + medição + reproduzir L2)
  ├── C4 (SessionStore)        independente: pode vir logo depois, é o menor
  ├── C1 (gravação atômica) ──► C2 (versão: usa a gravação do C1 dentro da trava)
@@ -59,6 +62,29 @@ C0 (mapa + medição + reproduzir L2)
 Ordem sugerida: **C0 → C4 → C1 → C2 → C3 (condicional)**; depois, a Fase 0 do family. Antes do C0
 nada bloqueia; o único custo é a carga do C0, que chama a LLM de verdade — instância isolada,
 prompts curtos, de preferência um modelo barato.
+
+### C-1 — Pré-requisitos ✅ (dez/2026)
+Achados ao preparar o plano; já derrubavam plugins com uma pessoa só.
+- **Partida do JBang (Windows).** O `jbang.cmd` grava em `<cache do jbang>/%RANDOM%.jbang.tmp`, e o
+  cmd sorteia o `%RANDOM%` a partir do relógio em segundos: dois JBang iniciados no mesmo segundo
+  pegam o mesmo arquivo e o perdedor morre ("O arquivo já está sendo usado por outro processo").
+  Vale até para execuções **em sequência** no mesmo segundo: o arquivo apagado pela anterior ainda
+  fica preso por um instante (provavelmente o antivírus) — o smoke reproduziu isso.
+  Derrubou o `context` 4 vezes e o `budget` 3 (incidentes #1 e #4) e o smoke do SimpleProject. O
+  espaçamento antigo era de 800 ms e só dentro de um processo. Agora `kernel/Jbang.java`: o
+  `Jbang.cmd(...)` de um comando jbang espera até a última partida **na máquina** — de qualquer
+  processo: kernel, Boot, instalador, outra instância — ter 1100 ms (um carimbo `mk8-launch.stamp`
+  ao lado dos temporários, lido e gravado sob trava de arquivo). Ninguém espaça à mão: quem monta o
+  comando com `Jbang.cmd` já ganha isso (o `tests/Smoke.java`, que chamava o `jbang.cmd` direto,
+  passou a usá-lo). Teste: `KernelTests` ("jbang: launches paced across processes").
+- **Isolamento de instâncias.** Uma instância de teste com parte das variáveis `MK8_*` gravou nos
+  `logs/` e no `triage.json` do dono (a receita do `dev/README.md` não tinha `MK8_TRIAGE_FILE` nem
+  `MK8_MCP_CONFIG`). Agora é tudo ou nada: numa instância com socket próprio, todas as variáveis de
+  estado (`Boot.INSTANCE_VARS`) definidas; na do dono, nenhuma. Um conjunto parcial faz o Boot
+  recusar a partida, dizendo o que falta (`BootHelper.missingIsolationVars`). Receita do
+  `dev/README.md` e o `RoutingEval` completados. Teste: `SecurityTests` ("partial isolation refused").
+- **Regressão que dependia da internet.** No `ToolsTests`, um caso que não alcança a API pública
+  (timeout, DNS, conexão recusada) conta como SKIP, com o motivo, e não como falha da tool.
 
 ### C0 — Mapa e medição (sem mudar comportamento)
 - Na tabela de dados do [componentes.md](componentes.md) §4, uma coluna **"Como trava"** para cada

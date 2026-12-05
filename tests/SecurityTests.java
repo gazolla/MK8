@@ -133,6 +133,7 @@ public class SecurityTests {
             test("SafePath: traversal and symlink/junction containment", SecurityTests::safePathContainment);
             test("BootHelper: Zip Slip prevention", SecurityTests::bootHelperZipSlip);
             test("BootHelper: .env key validation", SecurityTests::bootHelperDotEnv);
+            test("BootHelper: partial isolation refused", SecurityTests::bootHelperPartialIsolation);
             test("SessionStore: clear() resists SQL injection", SecurityTests::sessionStoreClearParameterized);
             test("FileSystemTool: case-insensitive private dirs and workspace symlink containment", SecurityTests::fileSystemToolHardening);
             test("Channel: workspace.file.updated traversal & secret-file filter", SecurityTests::channelFileDeliveryFilter);
@@ -215,6 +216,22 @@ public class SecurityTests {
         } finally {
             deleteTree(tmp);
         }
+    }
+
+    /** All-or-none: an instance on its own socket keeps all its state apart; the default one sets nothing. */
+    static void bootHelperPartialIsolation() {
+        List<String> vars = List.of("MK8_A_DIR", "MK8_B_FILE");
+        check(BootHelper.missingIsolationVars(vars, Map.of(), false).isEmpty(), "default instance: none set is fine");
+        check(BootHelper.missingIsolationVars(vars, Map.of("MK8_A_DIR", "/x", "MK8_B_FILE", "/y"), true).isEmpty(),
+                "isolated instance: all set is fine");
+        check(BootHelper.missingIsolationVars(vars, Map.of("MK8_A_DIR", "/x"), true).equals(List.of("MK8_B_FILE")),
+                "isolated instance missing one var is refused, naming it");
+        check(BootHelper.missingIsolationVars(vars, Map.of("MK8_A_DIR", "/x"), false).equals(List.of("MK8_B_FILE")),
+                "default socket with some vars set is refused too");
+        check(BootHelper.missingIsolationVars(vars, Map.of(), true).equals(vars),
+                "own socket with no vars would write the owner's data: refused");
+        check(BootHelper.missingIsolationVars(vars, Map.of("MK8_A_DIR", " ", "MK8_B_FILE", "/y"), true)
+                .equals(List.of("MK8_A_DIR")), "a blank value counts as missing");
     }
 
     static void bootHelperDotEnv() throws Exception {
