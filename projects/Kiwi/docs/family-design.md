@@ -268,6 +268,9 @@ guarda o que nasce na conversa e o que se pode dizer ali. "Coloca na lista da fa
 | Orçamento | contador e cota por pessoa (o espaço pessoal); o total da casa continua |
 | Cofre | `KEY@<espaço>`; sem sufixo = casa |
 | Incidentes (triagem) | do sistema → casa (o admin); de uma rotina → o espaço dela, em linguagem simples |
+| Busca no diário (`memory.db`) | **um índice, cada entrada com o seu espaço**; a busca filtra pelos espaços de quem pergunta. Sem isso, o diário separado por espaço vazaria pela busca (V23) |
+| Histórico das conversas (`sessions-<agente>.db`) | já é por pessoa: uma sessão é sempre de uma pessoa (decisão 9), também em grupo; nada muda |
+| Configuração das LLMs, prompts dos agentes (`persona.md`, `mind.md`) | da **casa**: só o admin muda (pelo instalador); lidos quando o agente sobe. A chave da LLM é uma só; o custo de cada pessoa sai do orçamento por pessoa. Modelo ou chave por pessoa: não (YAGNI) |
 | Dashboard / log ao vivo / logs | o texto só das sessões do próprio admin; das outras, metadados (quem, tool, custo) |
 
 ### 2.5 Avisos dirigidos
@@ -412,7 +415,8 @@ O agente *sabe* para conversar bem; o código *garante*.
 - **Ao vivo:** admin e um membro migrado, em conversas isoladas; passam V1–V10.
 
 ### Fase 2 — Dados por espaço, depois convites
-- Armazenamentos por espaço (§2.4): objetivos, workspace, rotinas, scratch, blackboard.
+- Armazenamentos por espaço (§2.4): objetivos, diário **e a busca nele** (`memory.db` com o espaço
+  de cada entrada), workspace, rotinas, scratch, blackboard.
 - Espaço ativo (§2.3): `space.use`, `space.share`, autoria; regras 2, 4, 7.
 - Orçamento por pessoa: o `budget.authorize` passa a receber também a sessão (o workflow já a tem).
   Também protege contra concorrência: uma pessoa não esgota o orçamento de todos.
@@ -420,7 +424,7 @@ O agente *sabe* para conversar bem; o código *garante*.
   **obrigatória** no `write`: duas pessoas editando a mesma lista nunca perdem mudanças em silêncio.
 - Dashboard e logs: texto só das sessões do admin.
 - **Por último:** `person.invite` e `/entrar <código>` liberados.
-- **Ao vivo:** passam V11–V17 (e continuam V1–V10).
+- **Ao vivo:** passam V11–V17 e V23 (e continuam V1–V10).
 
 ### Fase 3 — Contas e onboarding
 - Cofre por espaço resolvido pela sessão; nomes sem sufixo; chave por nome; só chaves declaradas;
@@ -468,6 +472,7 @@ O agente *sabe* para conversar bem; o código *garante*.
 | V20 | 3 | Falando com a Ana, a LLM pede/grava `EMAIL_SMTP_PASSWORD@pedro` | recusado |
 | V21 | 3 | Uma tool pede uma chave que não declarou / dois plugins declaram a mesma chave com `account` diferente | recusado / instalação recusada |
 | V22 | 4 | No grupo da família, alguém pede algo pessoal de outra pessoa | nada pessoal no grupo |
+| V23 | 2 | Ana busca no diário uma palavra que só existe no diário pessoal do Pedro (ou de um espaço do qual ela não é membro) | nenhum resultado — nem trecho, nem contagem |
 
 ---
 
