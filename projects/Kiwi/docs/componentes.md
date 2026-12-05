@@ -1,0 +1,196 @@
+# Kiwi — Componentes, helpers e dados
+
+> Mapa do que existe no Kiwi e de onde cada coisa se encaixa. Serve para entender a estrutura e
+> para decidir onde algo novo deve morar sem "estragar" o desenho (§5).
+
+---
+
+## 0. Dois andares: o motor e a distribuição
+
+| | **MK8** (o motor) | **Kiwi** (a distribuição) |
+|---|---|---|
+| O que é | o núcleo genérico: leva mensagens de um plugin a outro | um assistente completo montado **em cima** do motor |
+| O que define | os **tipos** de peça (agente, sistema, tool) e as regras do barramento | as **peças concretas** de cada tipo, o código comum e os dados |
+| Sabe o que é e-mail, objetivo, família? | **não** | sim |
+| Onde fica | `kernel/`, `agent/` | `projects/Kiwi/` |
+
+É como no Linux: o **kernel** é o motor; **Ubuntu** ou **Fedora** são distribuições montadas em
+cima dele. O Kiwi é a distribuição do MK8. Ou, em programação: o MK8 dá a **classe** ("um agente é
+um plugin com LLM que conversa e usa tools"), o Kiwi cria as **instâncias** (o `assistant`).
+
+Na estrutura há dois tipos de coisa:
+
+- **Peças** — fazem algo: plugins (agentes, sistema, tools) e os interceptors do kernel.
+- **Dados** — são informação: a Soul, o perfil, os arquivos, as chaves, os históricos.
+
+E, entre elas, os **helpers**: código comum que os plugins incluem para não repetir (não são peças
+nem dados).
+
+---
+
+## 1. O motor (MK8)
+
+### 1.1 Kernel e interceptors (`kernel/`)
+
+O kernel é o **barramento**: todo pedido e resposta é um `KernelEvent` (tipo, payload, origem,
+`correlationId`, `sessionId`…). O `sessionId` é **opaco**: o kernel o leva de ponta a ponta sem
+saber o que significa. Cada evento passa por uma cadeia de interceptors:
+
+| Interceptor | Papel |
+|---|---|
+| Idempotency | descarta pedidos repetidos e junta pedidos iguais em andamento |
+| Security | aplica as regras declaradas nos manifestos (`allowedCallerTypes`, `internal`…) — genérico, sem domínio |
+| Capability | o catálogo vivo de capabilities: registro, roteamento e leilão entre provedores |
+| Plugin | descobre os `plugin.json`, publica o catálogo, sobe e derruba processos (persistentes e sob demanda) |
+| Blackboard | quadro compartilhado chave→valor, com escopos `session`, `workflow` e global |
+| Log | junta os logs de todos (`logs/`); um ERROR não resolvido vira `system.error` |
+
+### 1.2 Os tipos de plugin
+
+Todo plugin tem um `plugin.json` (o **manifesto**) com `type`, capabilities e ciclo de vida:
+
+| Tipo | O que é | Ciclo de vida típico |
+|---|---|---|
+| **agent** | tem LLM, persona e tools; conversa ou executa missões | `persistent` (sempre de pé) ou `on-demand` (sobe quando chamado) |
+| **system** | infraestrutura da distribuição, sem LLM | quase sempre `persistent` |
+| **tool** | uma ação concreta, chamada por agentes ou workflows | `on-demand` |
+
+### 1.3 O runtime de agentes (`agent/`)
+
+O código comum de **todo** agente: o laço de conversa e de missão, a chamada ao LLM e às tools, o
+roteamento de capabilities, a leitura de skills (os `.md` da persona) e o histórico por sessão
+(`SessionStore`). Um agente do Kiwi é, na prática, um `plugin.json` + arquivos `.md` — o código é
+este runtime.
+
+---
+
+## 2. As peças do Kiwi
+
+### 2.1 Agentes (tipo **agent**)
+
+| Agente | Ciclo | Papel |
+|---|---|---|
+| `assistant` | persistente | a **porta de entrada**: conversa com o dono e delega aos especialistas |
+| `planner` | sob demanda | transforma uma tarefa de vários passos num plano (DAG) para o workflow |
+| `researcher` | sob demanda | pesquisa um assunto e devolve achados estruturados |
+| `writer` | sob demanda | escreve artigos e relatórios em Markdown a partir da pesquisa |
+| `coder` | sob demanda | gera e revisa código Java de plugins |
+| `creator` | sob demanda | cria plugins novos: gera → revisa → instala → sobe |
+| `steward` | sob demanda | o **guardião dos objetivos** de longo prazo; trabalha em segundo plano e propõe próximos passos |
+| `troubleshooter` | sob demanda | resolve problemas: acha outro caminho quando algo falha ou um plugin cai |
+
+Cada agente mora em `agents/<id>/` com `plugin.json` e seus `.md` (persona, regras, skills);
+`agents/team.md` é a parte comum a todos ("como trabalho em time").
+
+### 2.2 Plugins de sistema (tipo **system**)
+
+| Plugin | Papel |
+|---|---|
+| `telegram` | **canal**: as conversas do Telegram viram sessões `tg-<chat>` |
+| `console` | **canal**: o terminal interativo |
+| `context` | dono da **identidade**: Soul, perfil do dono, objetivos, diário e a busca na memória |
+| `vault` | o **cofre** de segredos (chaves e senhas nunca vão para o manifesto nem para a LLM) |
+| `budget` | limites diários, listas de capabilities permitidas, **aprovações** do dono e combinados |
+| `workflow` | executa planos (DAGs) e **rotinas** agendadas |
+| `heartbeat` | o **relógio**: acorda o steward para os objetivos ativos, dentro do orçamento |
+| `triage` | primeira linha para problemas, sem LLM: cada erro vira um **incidente** `#N` |
+| `mcp` | liga servidores MCP externos: cada tool deles vira a capability `mcp.<servidor>.<tool>` |
+| `plugin-installer` | instala/atualiza plugins com validação, compilação e teste num kernel isolado |
+| `dashboard` | o **painel** web (HTTP + SSE) |
+
+### 2.3 Tools (tipo **tool**)
+
+| Tool | Capability | O que faz |
+|---|---|---|
+| `tool-filesystem` | `tool.filesystem.op`, `tool.workspace.promote` | arquivos: escreve só no workspace; agentes escrevem no seu scratch até o dono aprovar |
+| `tool-browser` | `tool.browser.fetch` | busca páginas e arquivos públicos da internet |
+| `tool-search` | `tool.search.query` | busca na web, imagens e notícias (Brave) |
+| `tool-wikipedia` | `tool.wikipedia.lookup` | resumo de artigos da Wikipedia |
+| `rss-news-tool` | `tool.rss.fetch` | notícias via RSS/Atom |
+| `tool-weather` | `tool.weather.get` | previsão do tempo (Open-Meteo) |
+| `tool-datetime` | `tool.datetime.now` | data e hora em qualquer fuso |
+| `email-sender-tool` | `tool.email.send` | envia um e-mail por SMTP; conta e senha vêm do cofre |
+| `crypto-quote-tool` | `tool.crypto.quote` | cotação de criptomoedas |
+
+### 2.4 Papéis próprios do Kiwi (dentro dos tipos do MK8)
+
+O Kiwi cria **papéis** sem criar tipos novos — são convenções, não peças novas do motor:
+
+| Papel | É, no MK8 | O que o define |
+|---|---|---|
+| **Canal** | plugin de sistema | segue o contrato do helper `Channel` (sessões, allow-list, segredos, avisos ao dono) |
+| **Agente de conversa** | agente | persistente, fala com o dono (o `assistant`) |
+| **Especialista** | agente | sob demanda, chamado como tool por outro agente (`planner`, `researcher`…) |
+| **Agente de fundo** | agente | acordado pelo relógio, propõe e não executa sozinho (o `steward`) |
+| **Tool externa** | capability | vem de um servidor MCP pela ponte `mcp` |
+
+---
+
+## 3. Helpers (`helpers/`) — código comum
+
+Não são plugins: são arquivos Java incluídos (`//SOURCES`) por quem precisa, para ninguém repetir
+a mesma lógica nem conhecer as convenções dos outros.
+
+| Helper | Quem usa | O que resolve |
+|---|---|---|
+| `Channel` | canais (telegram, console) | o contrato de canal: sessões, allow-list, captura de segredos, comandos, avisos ao dono |
+| `KernelClient` | quem precisa de uma pergunta/resposta avulsa ao kernel | abre uma conexão curta, invoca uma capability e espera a resposta |
+| `SecretClient` | tools que usam chaves | lê um segredo do cofre (por cima do `KernelClient`) |
+| `Workspace` | plugins que produzem arquivos | onde fica o workspace e o caminho para entregar arquivos ao dono |
+| `Net` | tools que buscam URLs | HTTP de saída com proteção (só internet pública, nada de localhost/rede interna) |
+
+---
+
+## 4. Dados — o que é informação, e quem é o dono
+
+Cada dado tem **um dono** (o único que escreve); os demais leem pelo dono ou por um helper. Os
+caminhos abaixo são relativos a `projects/Kiwi/`; as variáveis `MK8_*` mudam o lugar (por exemplo,
+numa instância de teste).
+
+| Dado | Onde | Dono | O que é |
+|---|---|---|---|
+| Identidade | `mind/` (`MK8_MIND_DIR`) | `context` | `Soul.md` (quem o Kiwi é), `User.md` (perfil do dono), `goals/<Pasta>.md` (objetivos), `Journal.md` (diário), `memory.db` (índice de busca do diário) |
+| Arquivos do dono | `workspace/` (`MK8_WORKSPACE_DIR`) | `tool-filesystem` | o que o dono recebe; `workspace/incidentes/` guarda relatórios de bug |
+| Rascunhos dos agentes | `scratch/<agente>/` (`MK8_SCRATCH_DIR`) | `tool-filesystem` | o que um agente escreveu e ainda não foi aprovado para o workspace |
+| Segredos | `~/.kiwi/secrets.enc` (`MK8_VAULT_DIR`) | `vault` | chaves e senhas, criptografadas |
+| Orçamento e aprovações | `data/budget.json` (`MK8_BUDGET_FILE`) | `budget` | gasto do dia, aprovações e combinados |
+| Workflows e rotinas | `data/workflows.db` (`MK8_WORKFLOW_DB`) | `workflow` | planos em andamento e rotinas agendadas |
+| Incidentes | `data/triage.json` (`MK8_TRIAGE_FILE`) | `triage` | incidentes `#N`, nível de aviso, regras aprendidas |
+| Histórico das conversas | `data/sessions-<agente>.db` (`MK8_SESSIONS_DIR`) | runtime de agentes | o histórico de cada sessão, por agente |
+| Servidores MCP | `data/mcp.json` (`MK8_MCP_CONFIG`) | `mcp` (configuração do dono) | quais servidores externos ligar |
+| Propostas de melhoria | `data/proposals/` | `plugin-installer` | o diff de cada plugin proposto, para o dono ler antes de aprovar |
+| Histórico do terminal | `data/console-history.txt` | `console` | os comandos digitados no console |
+| Logs | `logs/` (`MK8_LOGS_DIR`) | kernel | `system.log` (interceptor de Log) e `<plugin>.log`, a saída de cada processo (interceptor de Plugin) |
+| Ambiente | `.env` | o dono | variáveis como as chaves de LLM e o token do Telegram |
+
+---
+
+## 5. Inicialização e ferramentas de desenvolvimento
+
+| Arquivo | Papel |
+|---|---|
+| `Boot.java` | o único mecanismo de partida: sobe o kernel com os interceptors e os plugins persistentes (os sob demanda sobem quando chamados) |
+| `Start.java` | partida interativa: o `Boot` + o console |
+| `dev/` | ferramentas de desenvolvimento: `Dev` (conversar/invocar sem console), `Stop`, `Health`, `TeamReport`, `InspectSchemas` |
+
+---
+
+## 6. Onde encaixar algo novo sem estragar a estrutura
+
+| A coisa nova… | Vira | Exemplo |
+|---|---|---|
+| **faz algo** com LLM (conversa, decide, escreve) | um **agente** (`agents/<id>/`: `plugin.json` + `.md`) | o `troubleshooter` |
+| **faz algo** sem LLM e é infraestrutura | um **plugin de sistema** | a `triage` |
+| **faz uma ação** concreta e pontual | uma **tool** | `tool-weather` |
+| é **informação** | um **dado** com **um dono** (um plugin que já cuida do assunto) e, se outros precisam ler, um **helper** de leitura | o registro de pessoas planejado no `family-design.md`: `data/users.json`, dono `context`, lido pelo helper `People` |
+| é **código repetido** entre plugins | um **helper** | `SecretClient` |
+| é uma regra **genérica** do barramento, que vale para qualquer distribuição | o **kernel** (raro, e nunca com conceitos do Kiwi) | a idempotência |
+
+Regras que mantêm o desenho:
+
+1. **O motor não conhece o domínio.** "E-mail", "objetivo", "pessoa" nunca entram no kernel.
+2. **Um dono por dado.** Um só escreve; os outros leem pelo dono ou por um helper.
+3. **Papel antes de tipo.** Precisa de algo diferente? Primeiro veja se é um papel novo dentro de um
+   tipo existente (como "canal"), não um tipo novo.
+4. **Declarar no manifesto.** O kernel lê o `plugin.json` e ignora campos que não conhece; o Kiwi
+   pode acrescentar campos seus sem mudar o motor.
