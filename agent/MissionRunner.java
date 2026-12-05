@@ -61,11 +61,12 @@ public class MissionRunner {
         int maxDelegations = core.config.agent() != null ? core.config.agent().maxDelegationsOrDefault() : DEFAULT_MAX_DELEGATIONS;
         int toolResultMax  = core.config.agent() != null ? core.config.agent().toolResultMaxOrDefault()  : AgentConfig.AgentView.DEFAULT_TOOL_RESULT_MAX;
 
-        // Use cached prompt and tools from SkillLoader instance (refreshed on system.catalog.ready)
-        String staticSystemPrompt = core.skillLoader.systemPrompt();
-
-        if (core.skillLoader.tools().specs().isEmpty()) core.refreshTools(out); // first mission before the catalog arrived
-        SkillLoader.DiscoveredTools dt = core.skillLoader.tools();
+        // Prompt and tools from the SkillLoader (refreshed on system.catalog.ready). The first mission
+        // may arrive before the catalog: fetch it first, so the prompt carries the catalog section.
+        if (!core.skillLoader.snapshot().fromCatalog()) core.refreshTools(out);
+        SkillLoader.Snapshot snap = core.skillLoader.snapshot();
+        String staticSystemPrompt = snap.prompt();
+        SkillLoader.DiscoveredTools dt = snap.tools();
         List<ToolSpecification> allTools = dt.specs();
         localToolMap = dt.toolToCapability();
 

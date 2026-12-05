@@ -213,3 +213,10 @@ real mostrar.
 
 A memória confirma a decisão 13 do [family-design.md](family-design.md): um Kiwi por pessoa custaria
 ~1,3 GB cada.
+
+**Regressão de comportamento depois do C0–C4** (`tests/RoutingEval.java`, 27 casos, LLM real, instância
+isolada, ~10 min): 1ª rodada 24/27 (89 %) — o planner, no primeiro pedido logo depois de subir, montava o DAG
+sem a lista "Capabilities in the system" (a missão lia o prompt antes de buscar o catálogo; bug antigo,
+não do C0–C4) e respondia com SBAR. Corrigido em `agent/` (prompt e tools lidos juntos, depois do catálogo;
+teste em `AgentTests`). 2ª rodada: **26/27 (96 %)**, 0 de 32 delegações com falha — a linha de base para o
+V0 do family. O caso restante (frete dos Correios) foi o assistant pedir os CEPs antes: variação aceitável.

@@ -258,14 +258,15 @@ public class SkillLoader {
 
     private final String instanceSkillsDir;
     private final AgentConfig instanceConfig;
-    private volatile String cachedPrompt;
-    private volatile DiscoveredTools cachedTools;
+    /** The prompt and tools one mission uses, swapped together; fromCatalog once the kernel catalog was read. */
+    record Snapshot(String prompt, DiscoveredTools tools, boolean fromCatalog) {}
+    private volatile Snapshot snapshot;
 
     SkillLoader(String skillsDir, AgentConfig config) throws Exception {
         this.instanceSkillsDir = skillsDir;
         this.instanceConfig    = config;
-        this.cachedPrompt      = loadSystemPrompt(skillsDir, config);
-        this.cachedTools       = new DiscoveredTools(List.of(), Map.of()); // filled once connected
+        this.snapshot          = new Snapshot(loadSystemPrompt(skillsDir, config),
+                new DiscoveredTools(List.of(), Map.of()), false);       // filled once connected
     }
 
     /** Reloads the skill files and rebuilds the tools from a fresh kernel catalog. */
@@ -273,8 +274,7 @@ public class SkillLoader {
         String prompt = loadSystemPrompt(instanceSkillsDir, instanceConfig);
         if (instanceConfig.agent() != null && instanceConfig.agent().catalogInPromptOrDefault())
             prompt += "\n\n" + catalogSection(instanceConfig, catalogJson);
-        this.cachedPrompt = prompt;
-        this.cachedTools  = discoverTools(instanceConfig, catalogJson);
+        this.snapshot = new Snapshot(prompt, discoverTools(instanceConfig, catalogJson), true);
     }
 
     /**
@@ -305,6 +305,7 @@ public class SkillLoader {
         return s.toString().trim();
     }
 
-    String systemPrompt()      { return cachedPrompt; }
-    DiscoveredTools tools()    { return cachedTools;  }
+    String systemPrompt()      { return snapshot.prompt(); }
+    DiscoveredTools tools()    { return snapshot.tools();  }
+    Snapshot snapshot()        { return snapshot; }
 }

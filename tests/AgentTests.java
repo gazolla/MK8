@@ -44,6 +44,7 @@ public class AgentTests {
         test("tools: empty or invalid catalog yields no tools",           AgentTests::toleratesBadCatalog);
         test("tools: list parameters keep their item type; others survive", AgentTests::arrayParameters);
         test("catalog: catalogInPrompt lists the catalog, not itself",    AgentTests::catalogInPrompt);
+        test("catalog: prompt and tools change together, after the catalog", AgentTests::catalogSnapshot);
         test("query: fields beside 'query' reach the model",              AgentTests::queryKeepsOtherFields);
         test("cache: long requests sharing a prefix get different keys",   AgentTests::cacheKeyWholeQuery);
         test("rounds: the last round asks for the final answer",           AgentTests::finalRound);
@@ -340,6 +341,17 @@ public class AgentTests {
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────
+
+    static void catalogSnapshot() throws Exception {
+        var planner = config("{\"id\":\"me\",\"type\":\"agent\",\"agent\":{\"catalogInPrompt\":true}}");
+        var loader  = new SkillLoader(Files.createTempDirectory("skills").toString(), planner);
+        var before  = loader.snapshot();
+        check(!before.fromCatalog() && !before.prompt().contains("Capabilities in the system"), "catalog before it arrived");
+        loader.refresh(CATALOG);
+        var after = loader.snapshot();
+        check(after.fromCatalog() && after.prompt().contains("`tool.wiki.lookup`"), "prompt without the catalog: " + after.prompt());
+        check(loader.systemPrompt() == after.prompt() && loader.tools() == after.tools(), "prompt and tools read apart");
+    }
 
     static void catalogInPrompt() throws Exception {
         var planner = config("{\"id\":\"me\",\"type\":\"agent\",\"agent\":{\"catalogInPrompt\":true}}");
