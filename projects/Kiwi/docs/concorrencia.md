@@ -2,8 +2,8 @@
 
 > Status: **planejado** (nada implementado). Vem **antes** do modo multiusuário
 > ([family-design.md](family-design.md)), que o pressupõe.
-> Método: KISS e DRY, abordagem evolutiva — cada passo é pequeno, independente, tem testes e smoke
-> próprios e vira um commit; nada de infraestrutura nova (sem filas externas, sem banco novo, sem
+> Método: KISS e DRY, abordagem evolutiva — cada passo é pequeno, tem testes e smoke próprios e
+> vira um commit (a ordem entre eles está no §3); nada de infraestrutura nova (sem filas externas, sem banco novo, sem
 > trava distribuída). Kernel intocado; em `agent/`, só correção genérica.
 
 ## 0. Por que agora (e não só no family)
@@ -16,6 +16,11 @@ privacidade, não de concorrência.
 
 ## 1. O que já está pronto (conferido no código)
 
+**Premissa que sustenta tudo: um processo por plugin.** O kernel nunca sobe dois processos do mesmo
+plugin (`PluginInterceptor`: um plugin sob demanda que já roda é reaproveitado; duas subidas ao
+mesmo tempo viram uma). Por isso uma trava **dentro do processo** basta para o `context`, o
+`budget`, o cofre e a tool de arquivos — sem trava entre processos. O C0 confirma isso com teste.
+
 | Peça | Como lida com concorrência |
 |---|---|
 | Agentes (`agent/AgentCore.java`) | uma trava por sessão: as mensagens de uma conversa vão uma de cada vez; conversas diferentes correm em paralelo (threads virtuais) |
@@ -24,6 +29,7 @@ privacidade, não de concorrência.
 | `vault` | trava + gravação atômica |
 | `budget` | trava única: autorizar e registrar o gasto é atômico; duas aprovações do mesmo item → uma vale |
 | `workflow` | trava por workflow + SQLite em WAL com `busy_timeout` |
+| blackboard (kernel) | versão otimista com conferir-e-gravar numa operação só (`store.compute`): o modelo que o C2 segue |
 | LLM | o cliente tenta de novo (`maxRetries`); o `triage` trata 429 como "espere" |
 
 ## 2. As lacunas
@@ -33,12 +39,26 @@ privacidade, não de concorrência.
 | L1 | A tool de arquivos grava direto (`Files.writeString`): sem versão, sem gravação atômica | dois agentes (ou uma rotina e uma conversa) editam o mesmo arquivo → a última gravação vence, sem aviso; um leitor pode ver o arquivo pela metade | a lista de compras do espaço `familia` editada por duas pessoas perde mudanças |
 | L2 | Ordem de mensagens seguidas da mesma conversa não é garantida (uma thread por mensagem no canal; trava por sessão sem fila justa no agente) | duas mensagens mandadas em milissegundos podem ser atendidas invertidas | o mesmo, com mais gente |
 | L3 | `SessionStore` usa uma conexão SQLite compartilhada sem `synchronized` | funciona (comandos isolados; o driver serializa), mas é sorte, não contrato | mais sessões em paralelo no mesmo agente |
-| L4 | Não sabemos o limite: quantas conversas em paralelo antes de ficar lento ou estourar o limite da LLM; quanto atrasa o trabalho de fundo (um ciclo do steward por vez) | — | 5–10 pessoas com rotinas próprias |
+| L4 | Não sabemos o limite: quantas conversas em paralelo antes de ficar lento ou estourar o limite da LLM; quanto atrasa o trabalho de fundo (um ciclo do steward por vez); se o envio do Telegram bate no limite dele (o plugin não trata 429 ao enviar) | — | 5–10 pessoas com rotinas próprias e avisos para todos |
+| L5 | Outros escritores do workspace além da gravação da tool: o `promote` (rascunho → workspace) usa `Files.copy` com sobrescrita, não atômico; o browser salva arquivos; o plugin-installer grava | um leitor pode ver um arquivo promovido pela metade | o mesmo |
 
 **Fora deste plano:** orçamento por pessoa (não existe sem pessoas — family, Fase 2); paralelizar o
 heartbeat ou criar filas por pessoa (YAGNI: só se o C0 mostrar um número ruim).
 
 ## 3. Passos
+
+**Precedência:**
+
+```
+C0 (mapa + medição + reproduzir L2)
+ ├── C4 (SessionStore)        independente: pode vir logo depois, é o menor
+ ├── C1 (gravação atômica) ──► C2 (versão: usa a gravação do C1 dentro da trava)
+ └── C3 (ordem)               só se o C0 reproduzir a inversão
+```
+
+Ordem sugerida: **C0 → C4 → C1 → C2 → C3 (condicional)**; depois, a Fase 0 do family. Antes do C0
+nada bloqueia; o único custo é a carga do C0, que chama a LLM de verdade — instância isolada,
+prompts curtos, de preferência um modelo barato.
 
 ### C0 — Mapa e medição (sem mudar comportamento)
 - Na tabela de dados do [componentes.md](componentes.md) §4, uma coluna **"Como trava"** para cada
@@ -46,6 +66,12 @@ heartbeat ou criar filas por pessoa (YAGNI: só se o C0 mostrar um número ruim)
 - Smoke `dev/` de carga: N sessões em paralelo (N = 1, 5, 10) mandando prompts curtos a uma instância
   isolada; registra latência, erros e 429. Mais uma rotina disparando no meio, para medir o atraso
   do trabalho de fundo.
+- Teste da **premissa** (§1): duas chamadas simultâneas a um plugin sob demanda parado → um processo
+  só; e a borda: o plugin sendo desligado por inatividade quando chega um pedido novo (o pedido
+  não pode se perder nem cair em dois processos).
+- No mapa, os outros escritores do workspace (L5): o browser e o plugin-installer mudam só se o
+  mapa mostrar risco.
+- Na carga, também os envios do Telegram (avisos para todos): aparece 429? (L4)
 - Teste que **reproduz** L2 (duas mensagens seguidas, resposta fora de ordem). Se não reproduzir em
   muitas tentativas, L2 desce para "documentado" e o C3 não acontece.
 - Saída: os números no fim deste documento e a decisão sobre L4 (nada a fazer, ou um passo novo).
@@ -53,7 +79,8 @@ heartbeat ou criar filas por pessoa (YAGNI: só se o C0 mostrar um número ruim)
 ### C1 — Gravação atômica num lugar só
 - `Workspace.writeAtomic(Path, String)` no helper que já existe (`helpers/Workspace.java`, já incluído
   pela tool de arquivos e pela maioria dos plugins): temporário + renomear, como o `context` faz.
-- A tool de arquivos passa a usá-la em `write` (o caminho do workspace e o do scratch).
+- A tool de arquivos passa a usá-la em `write` (o caminho do workspace e o do scratch) e no
+  `promote` com sobrescrita (copiar para um temporário ao lado + renomear, no lugar do `Files.copy`).
 - `context`, `budget`, `triage`, `vault` já têm a sua versão: **migram só quando forem mexidos**, sem
   refatorar por refatorar.
 - Testes: um leitor em laço nunca vê um arquivo parcial durante gravações grandes; `write` continua
@@ -62,8 +89,10 @@ heartbeat ou criar filas por pessoa (YAGNI: só se o C0 mostrar um número ruim)
 ### C2 — Versão otimista nos arquivos
 - `Workspace.version(Path)` (o mesmo cálculo do `context`: hash curto do conteúdo; `"new"` se não
   existe) — o `context` passa a chamar este quando for mexido.
-- `read` devolve `{result, version}`; `write` aceita `version` **opcional**: se veio e não bate,
-  recusa com a mesma frase do `context` ("mudou desde que você leu: leia de novo, junte, grave com a
+- `read` devolve `{result, version}`; `write` aceita `version` **opcional**. Conferir e gravar são
+  **um passo só**: uma trava por arquivo, e dentro dela compara a versão e grava (C1) — como o
+  `store.compute` do blackboard. Conferir fora da trava deixaria duas gravações passarem. Se a
+  versão veio e não bate, recusa com a mesma frase do `context` ("mudou desde que você leu: leia de novo, junte, grave com a
   versão nova"). Sem `version`, o comportamento é o de hoje — nada quebra.
 - `append` não usa versão: uma trava por arquivo basta (acrescentar não perde o que já está lá).
 - A descrição da tool ensina o agente a mandar a versão ao editar um arquivo que leu.
@@ -94,7 +123,9 @@ heartbeat ou criar filas por pessoa (YAGNI: só se o C0 mostrar um número ruim)
 | T4 | C2 | dois `append` concorrentes no mesmo arquivo | todas as linhas presentes |
 | T5 | C3 | duas mensagens seguidas na mesma conversa | respondidas na ordem |
 | T6 | C4 | N sessões gravando histórico ao mesmo tempo | nenhuma mistura, nenhum erro |
-| T7 | C0 | carga com N = 10 sessões + uma rotina | números registrados; sem erro além de 429 tratado |
+| T7 | C0 | carga com N = 10 sessões + uma rotina + avisos para todos | números registrados; sem erro além de 429 tratado |
+| T8 | C0 | duas chamadas simultâneas a um plugin sob demanda parado | um processo só; as duas respondidas |
+| T9 | C1 | `promote` com sobrescrita enquanto um leitor lê o destino | nunca vê conteúdo parcial |
 
 ## 5. O que não muda
 - Kernel e interceptors.
