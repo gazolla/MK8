@@ -147,6 +147,9 @@ Cada dado tem **um dono** (o único que escreve); os demais leem pelo dono ou po
 caminhos abaixo são relativos a `projects/Kiwi/`; as variáveis `MK8_*` mudam o lugar (por exemplo,
 numa instância de teste).
 
+Como cada dado se protege de gravações simultâneas (trava, versão, gravação atômica) e as lacunas
+conhecidas estão em [concorrencia.md](concorrencia.md).
+
 | Dado | Onde | Dono | O que é |
 |---|---|---|---|
 | Identidade | `mind/` (`MK8_MIND_DIR`) | `context` | `Soul.md` (quem o Kiwi é), `User.md` (perfil do dono), `goals/<Pasta>.md` (objetivos), `Journal.md` (diário), `memory.db` (índice de busca do diário) |

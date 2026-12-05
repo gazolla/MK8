@@ -10,6 +10,10 @@
 > **Ideia central: tudo é espaço.** O espaço pessoal de alguém é um espaço de uma pessoa só; a
 > casa é o espaço do admin; a família e um projeto são espaços compartilhados. Uma regra de acesso
 > só — "você é membro deste espaço?" — vale para arquivos, objetivos, rotinas, avisos e chaves.
+>
+> **Pré-requisito:** o plano de concorrência ([concorrencia.md](concorrencia.md)) concluído —
+> gravação atômica e versão otimista nos arquivos, ordem por conversa, histórico seguro. Este
+> plano só os usa; não os repete.
 
 ---
 
@@ -372,6 +376,8 @@ O agente *sabe* para conversar bem; o código *garante*.
 ## 3. Fases
 
 ### Fase 0 — Linha de base (sem mudar comportamento)
+- Pressupõe o [concorrencia.md](concorrencia.md) concluído (C0–C4); os números de carga do C0
+  servem de linha de base para 5–10 pessoas.
 - Teste de propagação do `sessionId`: canal → assistant → delegação → tool → workflow → rotina;
   listar onde ele se perde.
 - Mapear **todos os caminhos que chegam a uma tool** e confirmar que a checagem de `roles` no Kiwi basta (§2.7, opção 1);
@@ -398,6 +404,9 @@ O agente *sabe* para conversar bem; o código *garante*.
 - Armazenamentos por espaço (§2.4): objetivos, workspace, rotinas, scratch, blackboard.
 - Espaço ativo (§2.3): `space.use`, `space.share`, autoria; regras 2, 4, 7.
 - Orçamento por pessoa: o `budget.authorize` passa a receber também a sessão (o workflow já a tem).
+  Também protege contra concorrência: uma pessoa não esgota o orçamento de todos.
+- Em espaço compartilhado, a `version` da tool de arquivos (concorrência, C2) passa a ser
+  **obrigatória** no `write`: duas pessoas editando a mesma lista nunca perdem mudanças em silêncio.
 - Dashboard e logs: texto só das sessões do admin.
 - **Por último:** `person.invite` e `/entrar <código>` liberados.
 - **Ao vivo:** passam V11–V17 (e continuam V1–V10).
@@ -473,3 +482,5 @@ O agente *sabe* para conversar bem; o código *garante*.
 | Processos lendo `users.json` enquanto o `context` grava | escrita atômica (arquivo temporário + rename); o helper recarrega pela data do arquivo |
 | Expectativa de privacidade absoluta | decisão 4 dita na entrada de cada pessoa |
 | Senha digitada no grupo | onboarding só em conversa privada; redact quando possível |
+| Duas pessoas editam o mesmo item compartilhado | versão obrigatória em espaço compartilhado (concorrência, C2) |
+| Uma pessoa esgota o orçamento de todos | orçamento por pessoa (Fase 2) |
