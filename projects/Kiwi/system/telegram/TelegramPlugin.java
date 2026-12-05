@@ -242,7 +242,7 @@ public class TelegramPlugin {
                         for (Update u : resp.updates()) {
                             offset[0] = u.updateId() + 1;
                             final Update upd = u;
-                            executor.submit(() -> handleUpdate(upd));
+                            inOrder(chatOf(upd), () -> handleUpdate(upd), executor);
                         }
                 } else {
                     problem = refusal(resp.errorCode(), resp.description());
@@ -260,6 +260,30 @@ public class TelegramPlugin {
             }
             lastProblem = problem;
         }
+    }
+
+    /** The open tail of each chat's update queue; removed once the chat goes idle. */
+    static final Map<Long, java.util.concurrent.CompletableFuture<Void>> chatQueues = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Updates of one chat are handled one after another, in the order Telegram sent them; other
+     * chats at once. With a thread per update, two messages sent back to back could reach the bus
+     * inverted (docs/concorrencia.md, L2/C3); the agent keeps the order from there on.
+     */
+    static void inOrder(Long chat, Runnable task, java.util.concurrent.Executor executor) {
+        if (chat == null) { executor.execute(task); return; }
+        var mine = new java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<Void>>();
+        chatQueues.compute(chat, (k, prev) -> {
+            var next = (prev == null ? java.util.concurrent.CompletableFuture.<Void>completedFuture(null) : prev)
+                    .thenRunAsync(task, executor);
+            mine.set(next);
+            return next;
+        });
+        mine.get().whenComplete((r, e) -> chatQueues.remove(chat, mine.get()));
+    }
+
+    static Long chatOf(Update u) {
+        return u.message() != null && u.message().chat() != null ? u.message().chat().id() : null;
     }
 
     static void handleUpdate(Update update) {

@@ -59,6 +59,8 @@ public class AgentTests {
         test("triggers: payload is delimited data in the prompt",         AgentTests::triggerPromptDelimitsData);
         test("triggers: absent block yields no triggers",                 AgentTests::noTriggers);
         test("sessions: <project>/data unless MK8_SESSIONS_DIR is set",   AgentTests::sessionsDir);
+        test("sessions: parallel saves keep each history intact",       AgentTests::sessionsParallelSaves);
+        test("prompts: one session in arrival order, sessions in parallel", AgentTests::promptsInOrder);
         test("llm: provider fills endpoint, fallbacks inherit",          AgentTests::llmChainResolution);
         test("llm: fallbacks without a key are left out",                AgentTests::llmBuildSkipsKeyless);
         test("llm: failover order, cooldown and all-failed error",       AgentTests::llmFailover);
@@ -139,6 +141,75 @@ public class AgentTests {
         check(t.respondToChat() && t.sessionField().equals("sessionId"), "defaults: respondToChat, sessionId");
         check(t.session(m.readTree("{\"sessionId\":\"tg-1\"}"), "fallback").equals("tg-1"), "session from payload");
         check(t.session(m.readTree("{}"), "fallback").equals("fallback"), "session falls back to the event's");
+    }
+
+    /** concorrencia.md C3/T5: back-to-back prompts of a conversation are answered in order. */
+    static void promptsInOrder() throws Exception {
+        var ex = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
+        var seen = java.util.Collections.synchronizedList(new java.util.ArrayList<Integer>());
+        var rnd = new java.util.Random(7);
+        int n = 200;
+        for (int i = 0; i < n; i++) {
+            int k = i; int pause = rnd.nextInt(3);
+            Agent.inOrder("s", () -> { try { Thread.sleep(pause); } catch (InterruptedException ignored) {} seen.add(k); }, ex);
+        }
+        long deadline = System.currentTimeMillis() + 20_000;
+        while (seen.size() < n && System.currentTimeMillis() < deadline) Thread.sleep(20);
+        var expected = java.util.stream.IntStream.range(0, n).boxed().toList();
+        check(seen.equals(expected), "one session: in arrival order (" + seen.size() + " run)");
+
+        var gate = new java.util.concurrent.CountDownLatch(1);
+        var other = new java.util.concurrent.CountDownLatch(1);
+        Agent.inOrder("a", () -> { try { gate.await(); } catch (InterruptedException ignored) {} }, ex);
+        Agent.inOrder("b", other::countDown, ex);
+        check(other.await(2, java.util.concurrent.TimeUnit.SECONDS), "another session does not wait for a busy one");
+        var free = new java.util.concurrent.CountDownLatch(1);
+        Agent.inOrder(null, free::countDown, ex);
+        check(free.await(2, java.util.concurrent.TimeUnit.SECONDS), "events without a session never wait");
+        gate.countDown();
+        deadline = System.currentTimeMillis() + 2_000;
+        while (!Agent.turns.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(20);
+        check(Agent.turns.isEmpty(), "idle sessions leave no queue behind");
+        check("x".equals(Agent.promptSession("{\"type\":\"chat.prompt\",\"sessionId\":\"x\"}"))
+                && Agent.promptSession("{\"type\":\"capability.result\",\"sessionId\":\"x\"}") == null,
+                "only chat.prompt is queued (tool results never wait behind a turn)");
+    }
+
+    /** concorrencia.md C4/T6: one agent serves many sessions at once over one connection. */
+    static void sessionsParallelSaves() throws Exception {
+        Path db = Files.createTempDirectory("mk8-sessions").resolve("sessions-t.db");
+        var store = new SessionStore("t", db, true);
+        store.open();
+        try {
+            int sessions = 12, rounds = 15;
+            var errors = new java.util.concurrent.atomic.AtomicInteger();
+            var threads = new java.util.ArrayList<Thread>();
+            for (int i = 0; i < sessions; i++) {
+                int n = i;
+                threads.add(Thread.ofVirtual().start(() -> {
+                    try {
+                        var msgs = new java.util.ArrayList<dev.langchain4j.data.message.ChatMessage>();
+                        for (int r = 0; r < rounds; r++) {
+                            msgs.add(dev.langchain4j.data.message.UserMessage.from("s" + n + " r" + r));
+                            store.save("s" + n, msgs);
+                        }
+                    } catch (Exception e) { errors.incrementAndGet(); }
+                }));
+            }
+            for (Thread t : threads) t.join();
+            check(errors.get() == 0, "no save failed");
+            for (int i = 0; i < sessions; i++) {
+                var mem = dev.langchain4j.memory.chat.MessageWindowChatMemory.withMaxMessages(100);
+                store.loadInto("s" + i, mem);
+                var texts = mem.messages().stream()
+                        .map(m -> ((dev.langchain4j.data.message.UserMessage) m).singleText()).toList();
+                check(texts.size() == rounds, "s" + i + " has all " + rounds + " messages (" + texts.size() + ")");
+                final int n = i;
+                check(texts.stream().allMatch(t -> t.startsWith("s" + n + " ")), "s" + i + " holds only its own messages");
+            }
+        } finally {
+            store.close();
+        }
     }
 
     static void sessionsDir() {

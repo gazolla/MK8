@@ -88,8 +88,15 @@ public class FileSystemTool {
                 log("promote " + promoted + " for " + caller, out);
                 return;
             }
+            if (op.equals("read") && input.path("withVersion").asBoolean(false)) {   // for a safe edit (C2)
+                Path target = isolated(caller) ? visibleTo(caller, pathStr) : resolveReadable(pathStr);
+                reply(event, "capability.result", Map.of("result", readPath(target, pathStr),
+                        "version", Workspace.version(target)), out);
+                log("op=read path=" + pathStr + " withVersion", out);
+                return;
+            }
             if (isolated(caller)) {
-                String r = isolatedOp(caller, op, pathStr, input.path("content").asText(""));
+                String r = isolatedOp(caller, op, pathStr, input.path("content").asText(""), input.path("version").asText(""));
                 reply(event, "capability.result", Map.of("result", r), out);
                 log("op=" + op + " path=" + pathStr + " scratch=" + caller, out);
                 return;
@@ -97,7 +104,8 @@ public class FileSystemTool {
 
             String resultValue = switch (op) {
                 case "read"   -> opRead(pathStr);
-                case "write"  -> opWrite(pathStr, input.has("content") ? input.get("content").asText() : "");
+                case "write"  -> opWrite(pathStr, input.has("content") ? input.get("content").asText() : "",
+                        input.path("version").asText(""));
                 case "append" -> opAppend(pathStr, input.has("content") ? input.get("content").asText() : "");
                 case "ls"     -> opLs(pathStr);
                 case "exists" -> opExists(pathStr);
@@ -170,7 +178,7 @@ public class FileSystemTool {
      * An op by an isolated agent: writes go to its scratch, reads see the scratch over the owner's
      * workspace. A path outside the workspace (e.g. kernel/…) is still readable as for anyone.
      */
-    static String isolatedOp(String agent, String op, String pathStr, String content) throws IOException {
+    static String isolatedOp(String agent, String op, String pathStr, String content, String version) throws IOException {
         Path mine = scratchOf(agent);
         String r = rel(pathStr);
         String norm = pathStr.replace('\\', '/').strip();
@@ -181,17 +189,21 @@ public class FileSystemTool {
         switch (op) {
             case "write" -> {
                 if (r.isEmpty()) throw new IllegalArgumentException("Path is required");
-                Files.createDirectories(own.getParent());
-                Files.writeString(own, content);
-                return "written " + content.length() + " chars to " + r + where;
+                synchronized (Workspace.lockOf(own)) {             // the version is of the file it read: its own, else the owner's
+                    checkVersion(Files.exists(own) ? own : owners, version, pathStr);
+                    Workspace.writeAtomic(own, content);
+                    return "written " + content.length() + " chars to " + r + " (version " + Workspace.version(own) + ")" + where;
+                }
             }
             case "append" -> {
-                if (!Files.exists(own)) {
-                    if (!Files.isRegularFile(owners)) throw new IOException("File not found (use op:write to create): " + pathStr);
-                    Files.createDirectories(own.getParent());
-                    Files.copy(owners, own);                            // copy-on-write
+                synchronized (Workspace.lockOf(own)) {
+                    if (!Files.exists(own)) {
+                        if (!Files.isRegularFile(owners)) throw new IOException("File not found (use op:write to create): " + pathStr);
+                        Files.createDirectories(own.getParent());
+                        Files.copy(owners, own);                        // copy-on-write
+                    }
+                    Files.writeString(own, content, java.nio.file.StandardOpenOption.APPEND);
                 }
-                Files.writeString(own, content, java.nio.file.StandardOpenOption.APPEND);
                 return "appended " + content.length() + " chars to " + r + where;
             }
             case "touch" -> {
@@ -230,6 +242,15 @@ public class FileSystemTool {
         }
     }
 
+    /** The file an isolated agent's read sees: its scratch copy, else the owner's workspace file, else the repo. */
+    static Path visibleTo(String agent, String pathStr) throws IOException {
+        String r = rel(pathStr), norm = pathStr.replace('\\', '/').strip();
+        Path own = within(scratchOf(agent), r);
+        if (Files.exists(own)) return own;
+        boolean workspacePath = norm.isEmpty() || norm.equals("workspace") || norm.startsWith("workspace/");
+        return workspacePath ? within(WORKSPACE, r) : resolveReadable(pathStr);
+    }
+
     /**
      * Copies scratch/<agent>/<path> to workspace/<target or path> and removes the scratch copy.
      * An isolated caller promotes only its own files and only from a DAG; others name the agent.
@@ -253,8 +274,9 @@ public class FileSystemTool {
         if (Files.exists(to) && !input.path("overwrite").asBoolean(false))
             throw new IOException("workspace/" + WORKSPACE.relativize(to).toString().replace('\\', '/')
                     + " already exists: promote under another target name (overwriting needs overwrite=true)");
-        Files.createDirectories(to.getParent());
-        Files.copy(from, to, StandardCopyOption.REPLACE_EXISTING);
+        synchronized (Workspace.lockOf(to)) {
+            Workspace.copyAtomic(from, to);                         // a reader never sees half the promoted file
+        }
         Files.delete(from);
         return to;
     }
@@ -288,7 +310,14 @@ public class FileSystemTool {
         return Files.readString(target);
     }
 
-    static String opWrite(String pathStr, String content) throws IOException {
+    static String opWrite(String pathStr, String content) throws IOException { return opWrite(pathStr, content, ""); }
+
+    /**
+     * Writes the whole file. With {@code version} (from a read withVersion), the write happens only
+     * if the file is still that version — compared and written under the file's lock, as one step —
+     * so two editors never lose each other's changes in silence. Without it: last write wins, as before.
+     */
+    static String opWrite(String pathStr, String content, String version) throws IOException {
         Path target = resolve(pathStr);
         String fname = target.getFileName().toString().toLowerCase();
         if (isBinaryExtension(fname) && isUrl(content)) {
@@ -296,9 +325,20 @@ public class FileSystemTool {
                     "Cannot write a URL string to '" + pathStr + "'. " +
                     "To download binary files (images, PDFs), use tool.browser.fetch with op:download.");
         }
-        Files.createDirectories(target.getParent());
-        Files.writeString(target, content);
-        return "written " + content.length() + " chars to " + pathStr;
+        synchronized (Workspace.lockOf(target)) {
+            checkVersion(target, version, pathStr);
+            Workspace.writeAtomic(target, content);
+            return "written " + content.length() + " chars to " + pathStr + " (version " + Workspace.version(target) + ")";
+        }
+    }
+
+    /** Refuses a write made from an old read; a blank version means "not asked". Call under the file's lock. */
+    static void checkVersion(Path file, String version, String pathStr) throws IOException {
+        if (version == null || version.isBlank()) return;
+        String now = Workspace.version(file);
+        if (!now.equals(version.strip()))
+            throw new IllegalStateException(pathStr + " changed since you read it (version " + version.strip() + ", now " + now
+                    + "): read it again with withVersion=true, keep the other changes, and write with the version you get");
     }
 
     static boolean isBinaryExtension(String filename) {
@@ -317,7 +357,9 @@ public class FileSystemTool {
     static String opAppend(String pathStr, String content) throws IOException {
         Path target = resolve(pathStr);
         Files.createDirectories(target.getParent());          // a missing file is created, like any append
-        Files.writeString(target, content, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        synchronized (Workspace.lockOf(target)) {             // appends never interleave
+            Files.writeString(target, content, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        }
         return "appended " + content.length() + " chars to " + pathStr;
     }
 

@@ -390,18 +390,22 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
         String pluginId  = entry.pluginId();
         Path   pluginDir = Path.of(entry.pluginDir());
 
-        if (managed.containsKey(pluginId)) {
-            System.out.println("[PLUGIN-MGR] Already running: " + pluginId + " (spawn for " + capName + ")");
-            publishSpawned(pluginId, managed.get(pluginId).pid(), capName);
-            return;
-        }
-
+        // Claim first, then look: a spawn that finishes puts the process in `managed` BEFORE it
+        // releases the claim, so whoever wins the claim next sees it running. The other order
+        // (look, then claim) let a second caller slip between the two and start a second process.
         if (!spawning.add(pluginId)) {
             System.out.println("[PLUGIN-MGR] Already spawning: " + pluginId);
             return;
         }
 
         try {
+            ManagedProcess running = managed.get(pluginId);
+            if (running != null) {
+                System.out.println("[PLUGIN-MGR] Already running: " + pluginId + " (spawn for " + capName + ")");
+                publishSpawned(pluginId, running.pid(), capName);
+                return;
+            }
+
             String[] command = entry.launchCommand();
             if (command == null || command.length == 0)
                 throw new IllegalStateException("no launch.command in plugin.json");

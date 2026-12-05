@@ -54,6 +54,7 @@ public class KernelTests {
         test("kernel: reconnect keeps the new connection",          KernelTests::reconnectKeepsNewConnection);
         test("kernel: an observer sees all but log.*, once each",   KernelTests::observerSeesTraffic);
         test("kernel: on-demand spawn failure answers the caller",  KernelTests::spawnFailureAnswersCaller);
+        test("kernel: concurrent invokes start one on-demand process", KernelTests::concurrentInvokesSpawnOnce);
         test("catalog: capability.list carries the public contract", KernelTests::capabilityListCarriesContract);
         test("catalog: a runtime registration describes itself",    KernelTests::runtimeRegistrationContract);
         test("kernel: scanned plugin.json contract reaches callers", KernelTests::scannedContractReachesCallers);
@@ -447,6 +448,60 @@ public class KernelTests {
             KernelEvent reply = caller.await("capability.error", 5_000);
             check(reply != null, "caller receives capability.error instead of hanging");
             check(reply != null && reply.payload().contains("spawn failed"), "error explains the spawn failure");
+        }
+    }
+
+    /**
+     * Premise of the concurrency plan (docs/concorrencia.md, T8): however many callers ask at once,
+     * a stopped on-demand plugin gets ONE process — so a lock inside that process is enough.
+     * The fixture plugin never registers: it records its pid in a marker file and sleeps.
+     */
+    static void concurrentInvokesSpawnOnce() throws Exception {
+        Path scan   = Files.createTempDirectory("mk8scan");
+        Path dir    = Files.createDirectories(scan.resolve("slow-tool"));
+        Path marker = dir.resolve("starts.txt");
+        Files.writeString(dir.resolve("Marker.java"), """
+                import java.nio.file.*;
+                class Marker { public static void main(String[] a) throws Exception {
+                    Files.writeString(Path.of(a[0]), ProcessHandle.current().pid() + System.lineSeparator(),
+                            StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                    Thread.sleep(60_000);
+                } }""");
+        String java = Path.of(System.getProperty("java.home"), "bin", "java").toString().replace("\\", "/");
+        Files.writeString(dir.resolve("plugin.json"), """
+                {"id":"slow-tool","type":"tool",
+                 "lifecycle":{"mode":"on-demand"},
+                 "launch":{"command":["%s","Marker.java","%s"]},
+                 "capabilities":[{"name":"tool.slow","triggerEvent":"capability.tool.slow"}]}
+                """.formatted(java, marker.toString().replace("\\", "/")));
+        try (var k = TestKernel.start(List.of("CapabilityInterceptor", "PluginInterceptor"), scan)) {
+            Thread.sleep(500); // let the catalog scan finish
+            int callers = 6;
+            var ready = new CountDownLatch(1);
+            var done  = new CountDownLatch(callers);
+            for (int i = 0; i < callers; i++) {
+                var c = k.connect("caller" + i);
+                int n = i;
+                Thread.ofVirtual().start(() -> {
+                    try {
+                        ready.await();
+                        c.send(KernelEvent.withCorrelation("capability.invoke",
+                                "{\"name\":\"tool.slow\",\"input\":{\"n\":" + n + "}}", "caller" + n, "slow-" + n, null));
+                    } catch (Exception ignored) {
+                    } finally { done.countDown(); }
+                });
+            }
+            ready.countDown();
+            done.await(5, TimeUnit.SECONDS);
+            long deadline = System.currentTimeMillis() + 15_000;   // the first start may compile Marker.java
+            while (!Files.exists(marker) && System.currentTimeMillis() < deadline) Thread.sleep(100);
+            Thread.sleep(3_000);                                   // room for a wrong second start to show up
+            List<String> pids = Files.exists(marker) ? Files.readAllLines(marker).stream().filter(l -> !l.isBlank()).toList() : List.of();
+            try {
+                check(pids.size() == 1, callers + " concurrent callers started exactly one process (started: " + pids.size() + ")");
+            } finally {
+                for (String pid : pids) ProcessHandle.of(Long.parseLong(pid.trim())).ifPresent(ProcessHandle::destroyForcibly);
+            }
         }
     }
 

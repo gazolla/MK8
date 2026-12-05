@@ -150,21 +150,21 @@ numa instância de teste).
 Como cada dado se protege de gravações simultâneas (trava, versão, gravação atômica) e as lacunas
 conhecidas estão em [concorrencia.md](concorrencia.md).
 
-| Dado | Onde | Dono | O que é |
-|---|---|---|---|
-| Identidade | `mind/` (`MK8_MIND_DIR`) | `context` | `Soul.md` (quem o Kiwi é), `User.md` (perfil do dono), `goals/<Pasta>.md` (objetivos), `Journal.md` (diário), `memory.db` (índice de busca do diário) |
-| Arquivos do dono | `workspace/` (`MK8_WORKSPACE_DIR`) | `tool-filesystem` | o que o dono recebe; `workspace/incidentes/` guarda relatórios de bug |
-| Rascunhos dos agentes | `scratch/<agente>/` (`MK8_SCRATCH_DIR`) | `tool-filesystem` | o que um agente escreveu e ainda não foi aprovado para o workspace |
-| Segredos | `~/.kiwi/secrets.enc` (`MK8_VAULT_DIR`) | `vault` | chaves e senhas, criptografadas |
-| Orçamento e aprovações | `data/budget.json` (`MK8_BUDGET_FILE`) | `budget` | gasto do dia, aprovações e combinados |
-| Workflows e rotinas | `data/workflows.db` (`MK8_WORKFLOW_DB`) | `workflow` | planos em andamento e rotinas agendadas |
-| Incidentes | `data/triage.json` (`MK8_TRIAGE_FILE`) | `triage` | incidentes `#N`, nível de aviso, regras aprendidas |
-| Histórico das conversas | `data/sessions-<agente>.db` (`MK8_SESSIONS_DIR`) | runtime de agentes | o histórico de cada sessão, por agente |
-| Servidores MCP | `data/mcp.json` (`MK8_MCP_CONFIG`) | `mcp` (configuração do dono) | quais servidores externos ligar |
-| Propostas de melhoria | `data/proposals/` | `plugin-installer` | o diff de cada plugin proposto, para o dono ler antes de aprovar |
-| Histórico do terminal | `data/console-history.txt` | `console` | os comandos digitados no console |
-| Logs | `logs/` (`MK8_LOGS_DIR`) | kernel | `system.log` (interceptor de Log) e `<plugin>.log`, a saída de cada processo (interceptor de Plugin) |
-| Ambiente | `.env` | o dono | variáveis como as chaves de LLM e o token do Telegram |
+| Dado | Onde | Dono | O que é | Como trava ([concorrência](concorrencia.md)) |
+|---|---|---|---|---|
+| Identidade | `mind/` (`MK8_MIND_DIR`) | `context` | `Soul.md` (quem o Kiwi é), `User.md` (perfil do dono), `goals/<Pasta>.md` (objetivos), `Journal.md` (diário), `memory.db` (índice de busca do diário) | trava no `context` + **versão otimista** nos saves de arquivo inteiro + gravação atômica; `memory.db` em WAL com métodos `synchronized` |
+| Arquivos do dono | `workspace/` (`MK8_WORKSPACE_DIR`) | `tool-filesystem` | o que o dono recebe; `workspace/incidentes/` guarda relatórios de bug | gravação atômica + trava por arquivo; **versão opcional** (`read` com `withVersion` → `write` com `version`: recusa se mudou); o browser baixa para um temporário e renomeia |
+| Rascunhos dos agentes | `scratch/<agente>/` (`MK8_SCRATCH_DIR`) | `tool-filesystem` | o que um agente escreveu e ainda não foi aprovado para o workspace | o mesmo da tool de arquivos (versão do arquivo que o agente leu); o `promote` com sobrescrita é atômico |
+| Segredos | `~/.kiwi/secrets.enc` (`MK8_VAULT_DIR`) | `vault` | chaves e senhas, criptografadas | trava no `vault` + gravação atômica |
+| Orçamento e aprovações | `data/budget.json` (`MK8_BUDGET_FILE`) | `budget` | gasto do dia, aprovações e combinados | trava única no `budget` (autorizar e registrar juntos) + gravação atômica |
+| Workflows e rotinas | `data/workflows.db` (`MK8_WORKFLOW_DB`) | `workflow` | planos em andamento e rotinas agendadas | trava por workflow + store `synchronized` + SQLite WAL com `busy_timeout` |
+| Incidentes | `data/triage.json` (`MK8_TRIAGE_FILE`) | `triage` | incidentes `#N`, nível de aviso, regras aprendidas | métodos `synchronized` no `triage` + temporário e renomear |
+| Histórico das conversas | `data/sessions-<agente>.db` (`MK8_SESSIONS_DIR`) | runtime de agentes | o histórico de cada sessão, por agente | uma conexão por agente, métodos `synchronized` |
+| Servidores MCP | `data/mcp.json` (`MK8_MCP_CONFIG`) | `mcp` (configuração do dono) | quais servidores externos ligar | só leitura para o Kiwi (o dono edita) |
+| Propostas de melhoria | `data/proposals/` | `plugin-installer` | o diff de cada plugin proposto, para o dono ler antes de aprovar | uma pasta por proposta (id único); instalar usa staging/backup com renomear atômico |
+| Histórico do terminal | `data/console-history.txt` | `console` | os comandos digitados no console | um processo só (o console) |
+| Logs | `logs/` (`MK8_LOGS_DIR`) | kernel | `system.log` (interceptor de Log) e `<plugin>.log`, a saída de cada processo (interceptor de Plugin) | anexados pelo sistema operacional (saída de cada processo) e pelo interceptor de Log |
+| Ambiente | `.env` | o dono | variáveis como as chaves de LLM e o token do Telegram | só leitura (o dono edita) |
 
 ---
 

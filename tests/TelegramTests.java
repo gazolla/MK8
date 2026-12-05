@@ -53,9 +53,31 @@ public class TelegramTests {
                 TelegramTests::splitHtmlBalanced);
         test("TelegramPlugin effects resolution, thinking HTML & plugin.json schema",
                 TelegramTests::pluginHelpersAndManifest);
+        test("updates of one chat handled in order, chats in parallel (concorrencia C3)",
+                TelegramTests::updatesInOrderPerChat);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
+    }
+
+    static void updatesInOrderPerChat() throws Exception {
+        var ex = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
+        var seen = java.util.Collections.synchronizedList(new java.util.ArrayList<Integer>());
+        int n = 150;
+        for (int i = 0; i < n; i++) {
+            int k = i;
+            TelegramPlugin.inOrder(42L, () -> { try { Thread.sleep(k % 3); } catch (InterruptedException ignored) {} seen.add(k); }, ex);
+        }
+        var gate = new java.util.concurrent.CountDownLatch(1);
+        var other = new java.util.concurrent.CountDownLatch(1);
+        TelegramPlugin.inOrder(7L, () -> { try { gate.await(); } catch (InterruptedException ignored) {} }, ex);
+        TelegramPlugin.inOrder(8L, other::countDown, ex);
+        check(other.await(2, java.util.concurrent.TimeUnit.SECONDS), "another chat does not wait for a busy one");
+        gate.countDown();
+        long deadline = System.currentTimeMillis() + 20_000;
+        while ((seen.size() < n || !TelegramPlugin.chatQueues.isEmpty()) && System.currentTimeMillis() < deadline) Thread.sleep(20);
+        check(seen.equals(java.util.stream.IntStream.range(0, n).boxed().toList()), "one chat: in the order received");
+        check(TelegramPlugin.chatQueues.isEmpty(), "idle chats leave no queue behind");
     }
 
     static void inlineStyles() {

@@ -33,6 +33,12 @@ public class WorkspaceTests {
         test("promote: from a DAG moves the file and announces it",          WorkspaceTests::promoteFromDag);
         test("promote: no silent overwrite, others name the agent, no traversal", WorkspaceTests::promoteGuards);
         test("pending: lists what waits in each scratch",                     WorkspaceTests::pendingListing);
+        test("atomic: a reader never sees half a rewritten file (T1)",        WorkspaceTests::atomicWrites);
+        test("version: a write from an old read is refused (T2, T3)",         WorkspaceTests::versionedWrites);
+        test("version: two editors of one version, exactly one wins (T2)",    WorkspaceTests::versionRace);
+        test("append: concurrent appends lose no line (T4)",                  WorkspaceTests::concurrentAppends);
+        test("promote: overwrite is atomic for a reader (T9)",                WorkspaceTests::promoteAtomic);
+        test("version: an isolated agent edits the file it read",            WorkspaceTests::isolatedVersion);
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -88,6 +94,126 @@ public class WorkspaceTests {
         fresh();
         op("workflow", "steward", "write", "dag.md", "via dag");
         check(Files.exists(scratch.resolve("steward/dag.md")) && !Files.exists(ws.resolve("dag.md")), "DAG write went to the steward's scratch");
+    }
+
+    // ── Concurrency (docs/concorrencia.md C1/C2) ───────────────────────────────
+
+    static void atomicWrites() throws Exception {
+        fresh();
+        String a = "a".repeat(400_000), b = "b".repeat(400_000);
+        FileSystemTool.opWrite("big.txt", a);
+        var torn = new java.util.concurrent.atomic.AtomicInteger();
+        var stop = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread reader = Thread.ofPlatform().start(() -> {
+            while (!stop.get()) {
+                try {
+                    String r = Files.readString(ws.resolve("big.txt"));
+                    if (!(r.equals(a) || r.equals(b))) torn.incrementAndGet();
+                } catch (Exception ignored) {}                 // Windows: a read racing the rename may fail, never be partial
+            }
+        });
+        for (int i = 0; i < 40; i++) FileSystemTool.opWrite("big.txt", i % 2 == 0 ? b : a);
+        stop.set(true); reader.join();
+        check(torn.get() == 0, "no partial content seen (" + torn.get() + ")");
+        try (var files = Files.list(ws)) {
+            check(files.noneMatch(f -> f.getFileName().toString().endsWith(".tmp")), "no temp file left behind");
+        }
+    }
+
+    static void versionedWrites() throws Exception {
+        fresh();
+        op("assistant", null, "write", "lista.md", "leite\n");
+        var r1 = opIn("assistant", json("op", "read", "path", "workspace/lista.md", "withVersion", true));
+        check(r1.text.equals("leite\n") && !r1.version.isBlank(), "read withVersion returns content and version");
+        var plain = op("assistant", null, "read", "workspace/lista.md", null);
+        check(plain.text.equals("leite\n") && plain.version.isBlank(), "a plain read is unchanged (no version)");
+        var w1 = opIn("assistant", json("op", "write", "path", "lista.md", "content", "leite\npao\n", "version", r1.version));
+        check(w1.type.equals("capability.result") && w1.text.contains("version"), "write with the current version: ok");
+        var w2 = opIn("assistant", json("op", "write", "path", "lista.md", "content", "leite\novos\n", "version", r1.version));
+        check(w2.type.equals("capability.error") && w2.text.contains("changed since you read it"), "write from the old read refused: " + w2.text);
+        check(Files.readString(ws.resolve("lista.md")).equals("leite\npao\n"), "the first edit survived");
+        var fresh = opIn("assistant", json("op", "write", "path", "nova.md", "content", "x", "version", "new"));
+        check(fresh.type.equals("capability.result"), "version \"new\" creates a file that does not exist");
+        var w3 = op("assistant", null, "write", "lista.md", "sem versao\n");
+        check(w3.type.equals("capability.result") && Files.readString(ws.resolve("lista.md")).equals("sem versao\n"),
+                "without version: last write wins, as before (T3)");
+    }
+
+    static void versionRace() throws Exception {
+        fresh();
+        op("assistant", null, "write", "compras.md", "base\n");
+        String v = opIn("assistant", json("op", "read", "path", "workspace/compras.md", "withVersion", true)).version;
+        var ok = new java.util.concurrent.atomic.AtomicInteger();
+        var refused = new java.util.concurrent.atomic.AtomicInteger();
+        var start = new java.util.concurrent.CountDownLatch(1);
+        List<Thread> ts = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            int n = i;
+            ts.add(Thread.ofPlatform().start(() -> {
+                try {
+                    start.await();
+                    var r = opIn("assistant", json("op", "write", "path", "compras.md", "content", "base\nitem" + n + "\n", "version", v));
+                    (r.type.equals("capability.result") ? ok : refused).incrementAndGet();
+                } catch (Exception e) { refused.incrementAndGet(); }
+            }));
+        }
+        start.countDown();
+        for (Thread t : ts) t.join();
+        check(ok.get() == 1 && refused.get() == 7, "one editor wins, the others are told (ok " + ok.get() + ", refused " + refused.get() + ")");
+    }
+
+    static void concurrentAppends() throws Exception {
+        fresh();
+        int writers = 8, lines = 50;
+        List<Thread> ts = new ArrayList<>();
+        for (int i = 0; i < writers; i++) {
+            int n = i;
+            ts.add(Thread.ofPlatform().start(() -> {
+                for (int l = 0; l < lines; l++)
+                    try { op("assistant", null, "append", "log.md", "w" + n + "-l" + l + "-" + "x".repeat(200) + "\n"); }
+                    catch (Exception ignored) {}
+            }));
+        }
+        for (Thread t : ts) t.join();
+        var all = Files.readAllLines(ws.resolve("log.md"));
+        check(all.size() == writers * lines, "every line present (" + all.size() + ")");
+        check(all.stream().allMatch(l -> l.matches("w\\d+-l\\d+-x{200}")), "no line interleaved with another");
+    }
+
+    static void promoteAtomic() throws Exception {
+        fresh();
+        String a = "a".repeat(400_000), b = "b".repeat(400_000);
+        Files.writeString(ws.resolve("relatorio.md"), a);
+        var torn = new java.util.concurrent.atomic.AtomicInteger();
+        var stop = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread reader = Thread.ofPlatform().start(() -> {
+            while (!stop.get()) {
+                try {
+                    String r = Files.readString(ws.resolve("relatorio.md"));
+                    if (!(r.equals(a) || r.equals(b))) torn.incrementAndGet();
+                } catch (Exception ignored) {}
+            }
+        });
+        for (int i = 0; i < 20; i++) {
+            Files.createDirectories(scratch.resolve("steward"));
+            Files.writeString(scratch.resolve("steward/relatorio.md"), i % 2 == 0 ? b : a);
+            var r = promote("workflow", "steward", true, "{\"path\":\"relatorio.md\",\"overwrite\":true}");
+            check(r.type.equals("capability.result"), "promote with overwrite: " + r.text);
+        }
+        stop.set(true); reader.join();
+        check(torn.get() == 0, "no partial promoted file seen (" + torn.get() + ")");
+    }
+
+    static void isolatedVersion() throws Exception {
+        fresh();
+        Files.writeString(ws.resolve("plano.md"), "do dono\n");
+        var r = opIn("steward", json("op", "read", "path", "workspace/plano.md", "withVersion", true));
+        check(r.text.equals("do dono\n") && !r.version.isBlank(), "the steward reads the owner's file with its version");
+        var w = opIn("steward", json("op", "write", "path", "workspace/plano.md", "content", "do steward\n", "version", r.version));
+        check(w.type.equals("capability.result") && w.text.contains("scratch/steward"), "writes its copy in the scratch: " + w.text);
+        var w2 = opIn("steward", json("op", "write", "path", "workspace/plano.md", "content", "outra\n", "version", r.version));
+        check(w2.type.equals("capability.error"), "a second write from the same old read is refused");
+        check(Files.readString(ws.resolve("plano.md")).equals("do dono\n"), "owner's file untouched");
     }
 
     static void othersUnchanged() throws Exception {
@@ -149,7 +275,7 @@ public class WorkspaceTests {
 
     // ── helpers ───────────────────────────────────────────────────────────────
 
-    record Reply(String type, String text, List<JsonNode> announced) {}
+    record Reply(String type, String text, List<JsonNode> announced, String version) {}
 
     static Reply op(String source, String onBehalfOf, String op, String path, String content) throws Exception {
         var in = KernelEvent.MAPPER.createObjectNode().put("op", op).put("path", path);
@@ -158,6 +284,19 @@ public class WorkspaceTests {
         p.set("input", in);
         if (onBehalfOf != null) p.put("onBehalfOf", onBehalfOf).put("workflowId", "wf-1");
         return send("capability.tool.filesystem.op", p.toString(), source);
+    }
+
+    /** An op with any input fields (e.g. version, withVersion). */
+    static Reply opIn(String source, String inputJson) throws Exception {
+        var p = KernelEvent.MAPPER.createObjectNode().put("name", "tool.filesystem.op");
+        p.set("input", KernelEvent.MAPPER.readTree(inputJson));
+        return send("capability.tool.filesystem.op", p.toString(), source);
+    }
+
+    static String json(Object... kv) throws Exception {
+        var n = KernelEvent.MAPPER.createObjectNode();
+        for (int i = 0; i < kv.length; i += 2) n.putPOJO((String) kv[i], kv[i + 1]);
+        return n.toString();
     }
 
     static Reply promote(String source, String onBehalfOf, boolean fromDag, String input) throws Exception {
@@ -171,20 +310,20 @@ public class WorkspaceTests {
     static Reply send(String type, String payload, String source) throws Exception {
         var out = new ByteArrayOutputStream();
         FileSystemTool.handle(KernelEvent.MAPPER.writeValueAsString(KernelEvent.withCorrelation(type, payload, source, "c1", "s1")), out);
-        String rtype = "", text = "";
+        String rtype = "", text = "", version = "";
         List<JsonNode> announced = new ArrayList<>();
         var in = new ByteArrayInputStream(out.toByteArray());
         for (String f; (f = KernelEvent.readFrame(in)) != null; ) {
             JsonNode e = KernelEvent.MAPPER.readTree(f);
             JsonNode p = KernelEvent.MAPPER.readTree(e.path("payload").asText());
             switch (e.path("type").asText()) {
-                case "capability.result" -> { rtype = "capability.result"; text = p.path("result").asText(); }
+                case "capability.result" -> { rtype = "capability.result"; text = p.path("result").asText(); version = p.path("version").asText(""); }
                 case "capability.error"  -> { rtype = "capability.error";  text = p.path("reason").asText(); }
                 case "workspace.file.updated" -> announced.add(p);
                 default -> {}
             }
         }
-        return new Reply(rtype, text, announced);
+        return new Reply(rtype, text, announced, version);
     }
 
     static final class PluginConfigLoader {

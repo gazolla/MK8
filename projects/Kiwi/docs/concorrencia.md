@@ -1,6 +1,6 @@
 # Concorrência no Kiwi — plano
 
-> Status: **C-1 feito** (pré-requisitos, dez/2026); C0–C4 planejados. Vem **antes** do modo multiusuário
+> Status: **concluído** (C-1 a C4, dez/2026) — resultados no §6; um achado fica registrado (L6). Vem **antes** do modo multiusuário
 > ([family-design.md](family-design.md)), que o pressupõe.
 > Método: KISS e DRY, abordagem evolutiva — cada passo é pequeno, tem testes e smoke próprios e
 > vira um commit (a ordem entre eles está no §3); nada de infraestrutura nova (sem filas externas, sem banco novo, sem
@@ -19,8 +19,9 @@ privacidade, não de concorrência.
 **Premissa que sustenta tudo: um processo por plugin.** O kernel nunca sobe dois processos do mesmo
 plugin (`PluginInterceptor`: um plugin sob demanda que já roda é reaproveitado; duas subidas ao
 mesmo tempo viram uma). Por isso uma trava **dentro do processo** basta para o `context`, o
-`budget`, o cofre e a tool de arquivos — sem trava entre processos. O C0 confirma isso com teste.
-Vale **por instância**: duas instâncias nunca dividem dados — o Boot recusa isolamento parcial (C-1).
+`budget`, o cofre e a tool de arquivos — sem trava entre processos. Confirmado no C0 (`KernelTests`: 6 chamadas
+simultâneas a um plugin parado → um processo), depois de corrigir uma corrida na partida sob
+demanda (ver C0). Vale **por instância**: duas instâncias nunca dividem dados — o Boot recusa isolamento parcial (C-1).
 
 | Peça | Como lida com concorrência |
 |---|---|
@@ -43,6 +44,13 @@ Vale **por instância**: duas instâncias nunca dividem dados — o Boot recusa 
 | L4 | Não sabemos o limite: quantas conversas em paralelo antes de ficar lento ou estourar o limite da LLM; quanto atrasa o trabalho de fundo (um ciclo do steward por vez); se o envio do Telegram bate no limite dele (o plugin não trata 429 ao enviar) | — | 5–10 pessoas com rotinas próprias e avisos para todos |
 | L5 | Outros escritores do workspace além da gravação da tool: o `promote` (rascunho → workspace) usa `Files.copy` com sobrescrita, não atômico; o browser salva arquivos; o plugin-installer grava | um leitor pode ver um arquivo promovido pela metade | o mesmo |
 
+Estado: L1, L2, L3 e L5 **fechadas** (C1–C4); L4 **medida** — nada a fazer para 10 conversas
+simultâneas (§6); L6 **registrada**:
+
+| # | Lacuna | Efeito | Decisão |
+|---|---|---|---|
+| L6 | Um plugin sob demanda desligado por inatividade no mesmo instante em que chega um pedido para ele | o pedido roteado ao processo que morre fica sem resposta até o tempo limite do kernel (45 min no Kiwi) | raro (o plugin precisa estar parado há 5–10 min e o pedido chegar no milissegundo do desligamento); fica registrado. Correção, se aparecer: o kernel responder com erro os pedidos em andamento de um plugin que ele mesmo parou |
+
 **Fora deste plano:** orçamento por pessoa (não existe sem pessoas — family, Fase 2); paralelizar o
 heartbeat ou criar filas por pessoa (YAGNI: só se o C0 mostrar um número ruim).
 
@@ -53,10 +61,10 @@ heartbeat ou criar filas por pessoa (YAGNI: só se o C0 mostrar um número ruim)
 ```
 C-1 (pré-requisitos: partida do JBang, isolamento de instâncias)   ✅ feito
  │
-C0 (mapa + medição + reproduzir L2)
- ├── C4 (SessionStore)        independente: pode vir logo depois, é o menor
- ├── C1 (gravação atômica) ──► C2 (versão: usa a gravação do C1 dentro da trava)
- └── C3 (ordem)               só se o C0 reproduzir a inversão
+C0 (mapa + medição + reproduzir L2)                                ✅
+ ├── C4 (SessionStore)        independente: pode vir logo depois     ✅
+ ├── C1 (gravação atômica) ──► C2 (versão)                           ✅ ✅
+ └── C3 (ordem)               o C0 reproduziu a inversão             ✅
 ```
 
 Ordem sugerida: **C0 → C4 → C1 → C2 → C3 (condicional)**; depois, a Fase 0 do family. Antes do C0
@@ -86,7 +94,7 @@ Achados ao preparar o plano; já derrubavam plugins com uma pessoa só.
 - **Regressão que dependia da internet.** No `ToolsTests`, um caso que não alcança a API pública
   (timeout, DNS, conexão recusada) conta como SKIP, com o motivo, e não como falha da tool.
 
-### C0 — Mapa e medição (sem mudar comportamento)
+### C0 — Mapa e medição ✅
 - Na tabela de dados do [componentes.md](componentes.md) §4, uma coluna **"Como trava"** para cada
   dado (trava, versão, atômico, WAL, nada). É o mapa — não uma lista nova (DRY).
 - Smoke `dev/` de carga: N sessões em paralelo (N = 1, 5, 10) mandando prompts curtos a uma instância
@@ -102,7 +110,15 @@ Achados ao preparar o plano; já derrubavam plugins com uma pessoa só.
   muitas tentativas, L2 desce para "documentado" e o C3 não acontece.
 - Saída: os números no fim deste documento e a decisão sobre L4 (nada a fazer, ou um passo novo).
 
-### C1 — Gravação atômica num lugar só
+**Feito:** a coluna "Como trava" no [componentes.md](componentes.md) §4 (o browser já baixa para um
+temporário e renomeia, e o instalador grava cada proposta numa pasta própria: de L5 sobrou só o
+`promote`). O teste da premissa achou uma **corrida na partida sob demanda**: o kernel olhava "já
+roda?" e só depois marcava "subindo", e uma segunda chamada podia passar entre os dois e subir outro
+processo; agora marca primeiro e olha depois (`PluginInterceptor.spawnEntry`, correção genérica).
+A medição ao vivo é `tests/LoadEval.java` (como o `RoutingEval`: instância própria, LLM real, fora da
+suíte rápida). Achado sobre o desligamento por inatividade: L6.
+
+### C1 — Gravação atômica num lugar só ✅
 - `Workspace.writeAtomic(Path, String)` no helper que já existe (`helpers/Workspace.java`, já incluído
   pela tool de arquivos e pela maioria dos plugins): temporário + renomear, como o `context` faz.
 - A tool de arquivos passa a usá-la em `write` (o caminho do workspace e o do scratch) e no
@@ -112,10 +128,17 @@ Achados ao preparar o plano; já derrubavam plugins com uma pessoa só.
 - Testes: um leitor em laço nunca vê um arquivo parcial durante gravações grandes; `write` continua
   igual para quem chama.
 
-### C2 — Versão otimista nos arquivos
+**Feito:** `Workspace.writeAtomic`/`copyAtomic` (temporário único ao lado + renomear) usados pela tool
+de arquivos no `write` (workspace e scratch) e no `promote`. Achado do teste: **no Windows, renomear
+por cima de um arquivo que alguém está lendo falha** (AccessDenied); a troca é tentada de novo por
+até ~2 s — uma leitura dura milissegundos. O `context` não sofre disso: quem lê o `mind/` é ele mesmo,
+sob a mesma trava.
+
+### C2 — Versão otimista nos arquivos ✅
 - `Workspace.version(Path)` (o mesmo cálculo do `context`: hash curto do conteúdo; `"new"` se não
   existe) — o `context` passa a chamar este quando for mexido.
-- `read` devolve `{result, version}`; `write` aceita `version` **opcional**. Conferir e gravar são
+- `read` com `withVersion: true` devolve `{result, version}` — opcional, para não mudar o `read`
+  de quem já o usa (workflows passam o texto lido adiante); `write` aceita `version` **opcional**. Conferir e gravar são
   **um passo só**: uma trava por arquivo, e dentro dela compara a versão e grava (C1) — como o
   `store.compute` do blackboard. Conferir fora da trava deixaria duas gravações passarem. Se a
   versão veio e não bate, recusa com a mesma frase do `context` ("mudou desde que você leu: leia de novo, junte, grave com a
@@ -127,17 +150,30 @@ Achados ao preparar o plano; já derrubavam plugins com uma pessoa só.
 - Testes: duas gravações com a mesma versão → a segunda é recusada e nada se perde em silêncio;
   gravação sem versão funciona como antes; `append` concorrente não perde linhas.
 
-### C3 — Ordem por conversa (só se o C0 reproduzir L2)
+**Feito:** `Workspace.version`/`lockOf`; a tool de arquivos (manifesto 1.2.0) compara e grava sob a
+trava do arquivo; um agente isolado edita "o arquivo que leu" (a cópia dele, senão a do dono). O
+`write` devolve a versão nova, para editar de novo. `WorkspaceTests`: 8 editores da mesma versão →
+exatamente 1 grava, 7 são avisados.
+
+### C3 — Ordem por conversa ✅
 - No helper `Channel` (todos os canais herdam): as mensagens de uma mesma conversa entram no
   barramento em ordem (uma fila por conversa; conversas diferentes seguem em paralelo).
 - Se o teste mostrar que a inversão também acontece no agente, a trava por sessão em `agent/` vira
   uma fila justa (correção genérica, pequena).
 - Teste: o do C0, agora passando.
 
-### C4 — `SessionStore` seguro por contrato
+**Feito:** a inversão acontecia nos dois pontos. No agente (`agent/Agent.java`, genérico): o laço que
+lê o socket já recebe tudo em ordem; agora ele enfileira os `chat.prompt` por sessão (`inOrder`) — só
+eles: respostas de tools nunca esperam atrás de um turno (seria um impasse). No Telegram: uma fila
+por chat (`TelegramPlugin.inOrder`); o console já é uma thread só. Testes: `AgentTests`,
+`TelegramTests`; ao vivo, `LoadEval` (§6).
+
+### C4 — `SessionStore` seguro por contrato ✅
 - `synchronized` em `loadInto`, `save`, `prune` e `clear` (`agent/SessionStore.java`). Correção
   genérica de poucas linhas.
 - Teste: N sessões salvando em paralelo no mesmo agente; histórico de cada uma íntegro e separado.
+
+**Feito:** métodos `synchronized`; `AgentTests` (12 sessões × 15 gravações em paralelo).
 
 ## 4. Testes (resumo)
 
@@ -149,14 +185,31 @@ Achados ao preparar o plano; já derrubavam plugins com uma pessoa só.
 | T4 | C2 | dois `append` concorrentes no mesmo arquivo | todas as linhas presentes |
 | T5 | C3 | duas mensagens seguidas na mesma conversa | respondidas na ordem |
 | T6 | C4 | N sessões gravando histórico ao mesmo tempo | nenhuma mistura, nenhum erro |
-| T7 | C0 | carga com N = 10 sessões + uma rotina + avisos para todos | números registrados; sem erro além de 429 tratado |
+| T7 | C0 | carga com N = 1, 5, 10 sessões (`LoadEval`) | números registrados (§6) |
 | T8 | C0 | duas chamadas simultâneas a um plugin sob demanda parado | um processo só; as duas respondidas |
 | T9 | C1 | `promote` com sobrescrita enquanto um leitor lê o destino | nunca vê conteúdo parcial |
 
 ## 5. O que não muda
 - Kernel e interceptors.
-- O contrato das tools (`version` é opcional e aditivo).
+- O contrato das tools (`version` e `withVersion` são opcionais e aditivos).
 - O modelo de sessão: uma conversa = uma sessão = uma fila.
 
-## 6. Resultados (preencher no C0)
-_Pendente._
+## 6. Resultados (C0, 05/12/2026, `tests/LoadEval.java`, LLM real, instância isolada)
+
+| Medida | Resultado |
+|---|---|
+| Memória de uma instância | ~1,2–1,4 GB em 33–38 processos (11–13 JVMs), três medições |
+| Ordem (L2), antes do C3 | 3 de 6 pares invertidos (e 1 de 2 numa rodada curta) — reproduzido |
+| Ordem (L2), depois do C3 | 10 de 10 pares na ordem (com 10 conversas ao mesmo tempo logo depois: todas respondidas, mediana 5,0 s) |
+| Carga N = 1 / 5 / 10 conversas ao mesmo tempo | todas respondidas; mediana 4,3 / 3,6 / 3,8 s; máximo 4,3 / 4,6 / 4,6 s |
+| 429 (limite da LLM) | nenhum |
+
+**Decisão sobre L4:** nada a fazer para 5–10 pessoas — 10 conversas simultâneas custam o mesmo que
+uma. **Não medido**, e por quê: o envio do Telegram com avisos para todos (exigiria mandar mensagens
+reais ao dono; com 10 chats o Kiwi fica muito abaixo do limite do Telegram, e um 429 viraria
+incidente do triage, que o trata como "espere") e o atraso do trabalho de fundo (heartbeat desligado
+na instância de teste; um ciclo do steward por vez, como já documentado). Ficam para quando o uso
+real mostrar.
+
+A memória confirma a decisão 13 do [family-design.md](family-design.md): um Kiwi por pessoa custaria
+~1,3 GB cada.

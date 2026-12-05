@@ -318,6 +318,7 @@ MK8/
 │   ├── ToolsTests.java                  # Kiwi tools: code ↔ plugin.json contract, guards, regression suites
 │   ├── AgentPluginsTests.java           # Kiwi agents: plugin.json contract, prompt file refs, tools they can see
 │   ├── RoutingEval.java                 # LIVE: the assistant's routes (fixtures/routing-cases.json) on an isolated Kiwi
+│   ├── LoadEval.java                    # LIVE: memory, prompt order and parallel load on an isolated Kiwi (concorrencia.md)
 │   └── Smoke.java                       # Builds every entry point + runs all demo projects end-to-end
 │
 └── docs/                                # Documentation (index: docs/README.md)
@@ -342,6 +343,7 @@ jbang tests/DocExamplesTests.java # docs/examples: each plugin built in place, i
 jbang tests/ToolsTests.java    # Kiwi tools: code ↔ plugin.json contract, security guards, regression suites (--offline skips them)
 jbang tests/AgentPluginsTests.java # Kiwi agents: plugin.json contract, files and tools their prompts name
 jbang tests/RoutingEval.java   # LIVE (real LLM, minutes): where the assistant sends each message, on an isolated Kiwi
+jbang tests/LoadEval.java      # LIVE (real LLM, minutes): instance memory, prompt order, 1/5/10 parallel conversations
 jbang tests/Smoke.java         # builds every JBang entry point, then runs all demo projects end-to-end
 jbang tests/Smoke.java --no-build
 ```

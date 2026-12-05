@@ -53,9 +53,44 @@ public class Agent {
             String json;
             while ((json = KernelEvent.readFrame(in)) != null) {
                 final String j = json;
-                executor.submit(() -> handle(j, out));
+                inOrder(promptSession(j), () -> handle(j, out), executor);
             }
         });
+    }
+
+    /** The open tail of each session's prompt queue; removed once the session goes idle. */
+    static final java.util.Map<String, java.util.concurrent.CompletableFuture<Void>> turns =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Runs {@code task} on {@code executor}. Tasks of one session run one after another, in the
+     * order this method was called — the order the frames came off the socket — and tasks of
+     * different sessions (or with no session) run at once. Without it, two prompts of one
+     * conversation sent back to back could be answered in the inverse order (each event had its
+     * own thread and raced for the session's lock): docs/concorrencia.md, L2/C3.
+     */
+    static void inOrder(String session, Runnable task, java.util.concurrent.Executor executor) {
+        if (session == null) { executor.execute(task); return; }
+        var mine = new java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<Void>>();
+        turns.compute(session, (k, prev) -> {
+            var next = (prev == null ? java.util.concurrent.CompletableFuture.<Void>completedFuture(null) : prev)
+                    .thenRunAsync(task, executor);
+            mine.set(next);
+            return next;
+        });
+        mine.get().whenComplete((r, e) -> turns.remove(session, mine.get()));
+    }
+
+    /** The session of a chat.prompt (a conversation turn); null for every other event, which never waits. */
+    static String promptSession(String json) {
+        try {
+            var n = KernelEvent.MAPPER.readTree(json);
+            if (!"chat.prompt".equals(n.path("type").asText())) return null;
+            String s = n.path("sessionId").asText("");
+            return s.isBlank() ? AgentCore.DEFAULT_SESSION : s;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** One event. Nothing that escapes it may vanish: the executor's Future would swallow it unseen. */

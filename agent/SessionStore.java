@@ -23,6 +23,9 @@ import java.util.*;
  *   clear    — wipes all rows for this agent (triggered by --reset-memory at boot)
  *   close    — called on shutdown
  */
+// Thread safety: one JDBC connection per agent process, shared by every session the agent serves
+// in parallel — so every method that touches it is synchronized (the contract, not the driver's
+// internal locking). Statements are short; contention is negligible.
 public class SessionStore {
 
     // ── Tuning ──────────────────────────────────────────────────────────────────
@@ -55,7 +58,7 @@ public class SessionStore {
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
 
-    void open() throws Exception {
+    synchronized void open() throws Exception {
         Files.createDirectories(dbPath.getParent());
         conn = DriverManager.getConnection("jdbc:sqlite:" + dbPath);
         try (Statement st = conn.createStatement()) {
@@ -72,14 +75,14 @@ public class SessionStore {
         System.out.println("[SESSION-STORE] opened " + dbPath.getFileName() + " for agent=" + agentId);
     }
 
-    void close() {
+    synchronized void close() {
         try { if (conn != null && !conn.isClosed()) conn.close(); }
         catch (Exception ignored) {}
     }
 
     // ── Load ──────────────────────────────────────────────────────────────────
 
-    void loadInto(String sessionId, ChatMemory memory) {
+    synchronized void loadInto(String sessionId, ChatMemory memory) {
         if (conn == null) return;
         try (PreparedStatement ps = conn.prepareStatement(
                 "SELECT messages FROM sessions WHERE session_id = ?")) {
@@ -103,7 +106,7 @@ public class SessionStore {
 
     // ── Save ──────────────────────────────────────────────────────────────────
 
-    void save(String sessionId, List<ChatMessage> messages) {
+    synchronized void save(String sessionId, List<ChatMessage> messages) {
         if (conn == null) return;
         try {
             ArrayNode arr = KernelEvent.MAPPER.createArrayNode();
@@ -132,7 +135,7 @@ public class SessionStore {
 
     // ── Prune ─────────────────────────────────────────────────────────────────
 
-    void prune(int ttlDays, int maxSessions) {
+    synchronized void prune(int ttlDays, int maxSessions) {
         if (conn == null) return;
         try {
             long cutoff = System.currentTimeMillis() / 1000 - (long) ttlDays * 86_400;
@@ -170,7 +173,7 @@ public class SessionStore {
 
     // ── Clear (--reset-memory) ────────────────────────────────────────────────
 
-    void clear() {
+    synchronized void clear() {
         if (conn == null) return;
         try (PreparedStatement ps = conn.prepareStatement("DELETE FROM sessions WHERE agent_id = ?")) {
             ps.setString(1, agentId);
