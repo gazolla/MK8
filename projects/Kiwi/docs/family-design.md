@@ -81,6 +81,53 @@ quem é cada dado.
 admin com acesso ao conteúdo para auditoria; orçamento por espaço; SSO; convidados externos;
 retenção/LGPD formal (Fase 4).
 
+### 1.2 Encaixe na arquitetura — sem peça nova
+
+"Pessoa" **não é um tipo de plugin** (plugins executam; pessoa é dado), **não é um interceptor** e
+**não entra no kernel** ("usuário" é conceito de domínio do Kiwi; outro projeto sobre o MK8 pode
+não ter pessoas). Entra como **dado da distribuição**, pelo padrão que o Kiwi já usa:
+
+```
+┌─ Kernel MK8 (genérico) ─────────────────────────────────────────┐
+│  barramento, KernelEvent, interceptors (plugin, capability,     │
+│  security, blackboard, idempotency, log)                        │
+│  sessionId = campo OPACO do envelope → o kernel carrega, não    │
+│  interpreta.                              ◄── a única "costura" │
+└─────────────────────────────────────────────────────────────────┘
+┌─ Distribuição Kiwi ─────────────────────────────────────────────┐
+│  plugins de sistema   context ── DONO do registro (users.json)  │
+│                       vault, budget, workflow, triage, canais…  │
+│  agentes              assistant, planner… (só leem o contexto)  │
+│  tools                email, filesystem… (usam a pessoa)        │
+│  helpers              Channel, Workspace, SecretClient,         │
+│                       People ◄── novo, só leitura               │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+| Dado | Dono (plugin de sistema) | Quem lê (helper) |
+|---|---|---|
+| `mind/` (Soul, User, Goal) | `context` | tools `context_*` |
+| Arquivos do dono | `filesystem` | `Workspace.java` |
+| Segredos | `vault` | `SecretClient.java` |
+| **Pessoas e espaços** | **`context`** | **`People.java`** |
+
+- **A costura com o kernel é só a sessão.** `sessionId` já é um campo do `KernelEvent`; o kernel o
+  leva de ponta a ponta sem dar significado. O Kiwi o interpreta fora (`People.resolve`) — como o
+  kernel roteia `capability.invoke` sem saber o que é um e-mail.
+- **Manifestos:** o kernel lê o `plugin.json` como árvore JSON e ignora campos que não conhece;
+  `roles`, `onboarding` e `secrets[].help` entram sem mudar o kernel, e quem os interpreta é o Kiwi.
+- **Regra:** o kernel não sabe o que é pessoa. Se algum dia precisar de um mecanismo novo (§2.7),
+  ele é genérico ("uma capacidade pode declarar um requisito, verificado por uma capability
+  externa"), nunca "usuário".
+
+| Camada | Muda? |
+|---|---|
+| Kernel | não |
+| Runtime dos agentes (`agent/`) | não — os agentes sabem quem fala pelo `context.status` (que já chamam) e pela persona (texto) |
+| Plugins de sistema | cada um no seu assunto: `context` (registro), `vault` (sufixo), canais (allow-list), budget (gasto por pessoa), workflow/triagem (dono e destino) |
+| Tools | só as que usam conta pessoal ou arquivos: repassam a sessão ao `SecretClient` e respeitam o espaço |
+| Helpers | um novo: `People.java` |
+
 ---
 
 ## 2. Componentes
@@ -250,9 +297,15 @@ Um campo opcional por capacidade, no estilo de `allowedCallerTypes` (que já exi
 
 Sem o campo: todos. Ex.: instalar plugin, `secret.set` de casa, `space.set`, `person.invite` →
 `["admin"]`. A tool não checa papéis; quem aplica é um **ponto central**: o workflow já passa
-pelo `budget.authorize`; chamadas diretas da LLM a uma tool não — a **Fase 0 decide** entre uma
-correção genérica no kernel (que já aplica `allowedCallerTypes`: "uma capacidade pode exigir papel,
-resolvido pelo registro") e um helper comum chamado pelas tools sensíveis.
+pelo `budget.authorize`; chamadas diretas da LLM a uma tool não. Duas opções:
+
+1. **No Kiwi (padrão):** cada capacidade com `roles` confere com `People` antes de agir. O kernel
+   fica intocado (diretriz: kernel e interfaces intocáveis); o risco é uma tool nova esquecer —
+   mitigado porque a lista é curta (instalar, gravar chave da casa, gerenciar pessoas e espaços,
+   aprovar) e coberta por testes (V3).
+2. **No kernel, genérico:** "uma capacidade pode declarar um requisito, e o kernel pergunta a uma
+   capability externa se o chamador o cumpre" — sem "usuário" no kernel. Só se a Fase 0 achar um
+   caminho que a opção 1 não cobre.
 
 ### 2.8 Onboarding declarativo por plugin
 
@@ -321,7 +374,7 @@ O agente *sabe* para conversar bem; o código *garante*.
 ### Fase 0 — Linha de base (sem mudar comportamento)
 - Teste de propagação do `sessionId`: canal → assistant → delegação → tool → workflow → rotina;
   listar onde ele se perde.
-- Mapear **todos os caminhos que chegam a uma tool** e decidir o ponto central de `roles` (§2.7);
+- Mapear **todos os caminhos que chegam a uma tool** e confirmar que a checagem de `roles` no Kiwi basta (§2.7, opção 1);
   decidir o formato da sessão do trabalho de fundo (§2.2).
 - Suíte `FamilyTests` com os testes de vazamento (§4) escritos como "esperado falhar".
 
@@ -399,9 +452,9 @@ O agente *sabe* para conversar bem; o código *garante*.
 
 ## 5. O que não muda
 
-- **Kernel e `agent/`:** a sessão já viaja; papéis e espaços ficam nos plugins do Kiwi. Se a Fase 0
-  achar um ponto em que o runtime perde a sessão, ou escolher o kernel como ponto central de
-  `roles`, a mudança é genérica.
+- **Kernel e `agent/`:** a sessão já viaja; papéis e espaços ficam nos plugins do Kiwi (§1.2). Se a
+  Fase 0 achar um ponto em que o runtime perde a sessão, ou um caminho que exija a opção 2 do §2.7,
+  a mudança é genérica — o kernel nunca sabe o que é pessoa.
 - **Acoplamento entre plugins:** nenhum plugin chama outro para saber quem é quem (helper de
   leitura); só o canal e o dashboard escutam um evento (`people.changed`); o resto confere na hora
   do uso.
@@ -414,7 +467,7 @@ O agente *sabe* para conversar bem; o código *garante*.
 | Risco | Mitigação |
 |---|---|
 | Algum armazenamento esquecido vaza dados | Fase 0 lista todos; os testes rodam a cada fase, cada um a partir da sua |
-| Chamada direta a uma tool escapa de `roles` | Fase 0 decide o ponto central antes de qualquer papel valer |
+| Chamada direta a uma tool escapa de `roles` | padrão: checagem no Kiwi (§2.7, opção 1) com a lista curta coberta por testes; a Fase 0 confirma que basta antes de qualquer papel valer |
 | A LLM escolhe de quem é uma chave | o sufixo é posto pelo cofre a partir da sessão (V20) |
 | Membros migrados (vários IDs no `.env`) | mudança anunciada; até a Fase 2 veem o que já viam; convites novos só depois da Fase 2 |
 | Processos lendo `users.json` enquanto o `context` grava | escrita atômica (arquivo temporário + rename); o helper recarrega pela data do arquivo |
