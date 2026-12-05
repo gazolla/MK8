@@ -390,6 +390,10 @@ O agente *sabe* para conversar bem; o código *garante*.
 ### Fase 0 — Linha de base (sem mudar comportamento)
 - Pressupõe o [concorrencia.md](concorrencia.md) concluído (C0–C4); os números de carga do C0
   servem de linha de base para 5–10 pessoas.
+- Já feito antes da Fase 0: o cache idempotente do kernel serve a mesma resposta a qualquer
+  conversa; o instalador recusa capacidade `idempotent` sem `cacheScope` (`session` ou `global`)
+  em plugin que declara `secrets` — a resposta de uma conta pessoal nunca vai para outra pessoa
+  (`InstallerTests` confere todos os `plugin.json` do repositório).
 - Teste de propagação do `sessionId`: canal → assistant → delegação → tool → workflow → rotina;
   listar onde ele se perde.
 - Mapear **todos os caminhos que chegam a uma tool** e confirmar que a checagem de `roles` no Kiwi basta (§2.7, opção 1);

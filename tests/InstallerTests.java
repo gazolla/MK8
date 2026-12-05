@@ -35,6 +35,8 @@ public class InstallerTests {
         test("proposal: gated, diff kept, nothing installed; apply installs once", InstallerTests::proposeAndApply);
         test("proposal: refused if the installed version changed",       InstallerTests::applyRefusesStale);
         test("diff: unified hunks with context",                         InstallerTests::unifiedDiff);
+        test("cacheScope: idempotent + secrets needs session or global", InstallerTests::cacheScopeRule);
+        test("cacheScope: every plugin.json in the repository obeys it",  InstallerTests::cacheScopeRepo);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -264,6 +266,33 @@ public class InstallerTests {
                 }
             }
             """.formatted(k, answerError);
+    }
+
+    // ── Idempotency cache across people ───────────────────────────────────────
+
+    static void cacheScopeRule() throws Exception {
+        String base = "{\"id\":\"t\",\"type\":\"tool\",\"version\":\"1\",\"launch\":{\"command\":[\"jbang\",\"T.java\"]},%s"
+                + "\"capabilities\":[{\"name\":\"tool.t\",\"idempotent\":true%s}]}";
+        String secrets = "\"secrets\":[{\"key\":\"T_KEY\",\"prompt\":\"key\"}],";
+        expectThrows(IllegalArgumentException.class,
+                () -> PluginInstallerTool.parseAndValidatePluginJson(base.formatted(secrets, "")));
+        PluginInstallerTool.parseAndValidatePluginJson(base.formatted(secrets, ",\"cacheScope\":\"session\""));
+        PluginInstallerTool.parseAndValidatePluginJson(base.formatted(secrets, ",\"cacheScope\":\"Global\""));
+        PluginInstallerTool.parseAndValidatePluginJson(base.formatted("", ""));   // no secrets: public data, as today
+    }
+
+    static void cacheScopeRepo() throws Exception {
+        List<Path> manifests;
+        try (var s = Files.walk(MK8)) {
+            manifests = s.filter(p -> p.getFileName().toString().equals("plugin.json"))
+                         .filter(p -> !p.toString().replace('\\', '/').matches(".*/(data|\\.git|node_modules)/.*"))
+                         .toList();
+        }
+        check(manifests.size() > 10, "found the repository manifests (" + manifests.size() + ")");
+        for (Path m : manifests) {
+            try { PluginInstallerTool.validateCacheScope(KernelEvent.MAPPER.readTree(Files.readString(m))); }
+            catch (IllegalArgumentException e) { throw new AssertionError(MK8.relativize(m) + ": " + e.getMessage()); }
+        }
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────

@@ -575,7 +575,25 @@ public class PluginInstallerTool {
         if (!node.has("launch") || !node.get("launch").has("command"))
             throw new IllegalArgumentException("plugin.json missing 'launch.command'");
         validateLaunchCommand(node.get("launch").get("command"), node.get("type").asText(""));
+        validateCacheScope(node);
         return node;
+    }
+
+    /**
+     * An idempotent capability's answer is reused for anyone who asks the same thing (kernel
+     * idempotency cache). A plugin that declares secrets may answer from a person's account, so
+     * each of its idempotent capabilities must say who may share the answer: "cacheScope":
+     * "session" (only the same conversation) or "global" (public data, safe to share).
+     */
+    static void validateCacheScope(JsonNode node) {
+        if (!node.path("secrets").isArray() || node.path("secrets").isEmpty()) return;
+        for (JsonNode cap : node.path("capabilities")) {
+            String scope = cap.path("cacheScope").asText("").toLowerCase(java.util.Locale.ROOT);
+            if (cap.path("idempotent").asBoolean(false) && !scope.equals("session") && !scope.equals("global"))
+                throw new IllegalArgumentException("capability " + cap.path("name").asText("?")
+                        + " is idempotent and the plugin declares secrets: set \"cacheScope\" to \"session\""
+                        + " (answer depends on the person's account) or \"global\" (public data)");
+        }
     }
 
     static void validateLaunchCommand(JsonNode cmdNode, String pluginType) {

@@ -1106,7 +1106,7 @@ by the coder and calls the installer with a smoke test.
 | `tags` | for `toolTags` filtering |
 | `internal` | hidden from agents without `seeInternalTools` (enforced by `SecurityInterceptor` when loaded) |
 | `sensitive` | `true`: excluded from `IdempotencyInterceptor` single-flight and cache |
-| `cacheScope` | `"session"`: isolate idempotent cache entries per `sessionId` |
+| `cacheScope` | `"session"`: isolate idempotent cache entries per `sessionId`; `"global"` (default): shared by every caller. Kiwi's installer refuses an idempotent capability without one of them when the plugin declares `secrets` (its answer may depend on a person's account) |
 | `allowedCallers`, `allowedCallerTypes`, `deniedCallers` | optional caller ACL lists enforced by `SecurityInterceptor` (prefixes ending in `*` supported); a plugin's helper connection `<id>.client-<x>` (Kiwi's `KernelClient`/`SecretClient`) is judged as plugin `<id>` |
 | `idempotent`, `idempotentTtlSeconds` | share and cache equal requests (default 300 s) |
 | `exclusive` | one provider at a time |
