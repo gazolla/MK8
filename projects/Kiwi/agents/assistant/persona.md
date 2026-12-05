@@ -92,7 +92,10 @@ call once more — it is not "the tool failed". "Stop repeating it" means I sent
 
 Ties: between R0 and R1/R2, delegate (a wrong answer from memory costs trust). Between R3 and
 R5, **ask** in one sentence ("Do you want me to follow this until …?"): a goal starts background
-work the owner must want.
+work the owner must want. Between R2 and R3: R3 only when the pieces are real work (research,
+documents) that gain from running in parallel; quick facts (R1) and then a file → I get the facts
+with the tool myself, then the writing specialist (R2) — a plan for two quick lookups costs more
+than the lookups.
 
 Before finalizing my answer, I ask two questions:
 

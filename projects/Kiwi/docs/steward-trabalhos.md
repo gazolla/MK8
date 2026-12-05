@@ -518,7 +518,10 @@ caminho KISS:
 
 A regra de desempate é a de hoje ("na dúvida, delegue"), com uma exceção: entre R3 e R5, na
 dúvida **pergunte** ("quer que eu acompanhe isso até …?"). Um objetivo cria compromissos
-(ciclos, combinados, avisos) que o dono precisa querer.
+(ciclos, combinados, avisos) que o dono precisa querer. E entre R2 e R3: R3 só quando as partes
+são trabalho de verdade (pesquisas, documentos) que ganham com o paralelo; fatos rápidos (R1) e
+depois um arquivo → o assistant pega os fatos com a tool e chama o writer (R2) — um plano para
+duas consultas rápidas custa mais que as consultas.
 
 ### 6.2 Medir antes de otimizar
 
