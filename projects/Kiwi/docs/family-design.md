@@ -72,6 +72,15 @@ quem é cada dado.
     manifesto; nenhum plugin escreve código de onboarding.
 12. **Convites só depois da privacidade:** a Fase 2 termina separando os dados por espaço; só então
     `/entrar` é liberado. Sem "membro restrito" temporário.
+13. **Um Kiwi só; o modo vem do número de pessoas** (decidido em 05/12/2026). Não há uma escolha
+    "individual ou family/team" no onboarding nem duas distribuições: um Kiwi com uma pessoa é um
+    family de um membro, e vira family/team quando o admin convida alguém. Uma escolha à parte
+    diria de novo o que o registro já diz — e as duas poderiam discordar. Alternativa descartada:
+    um Kiwi por pessoa com uma pasta compartilhada (menos trabalho, mas sem um bot só, sem lembretes
+    cruzados, sem admin, e uma instância inteira por pessoa).
+14. **Cada fase preserva o uso individual.** O código do family existe também para quem usa
+    sozinho; nenhuma fase pode mudar o que essa pessoa vê. Toda fase termina com (a) as suítes
+    atuais passando **sem alteração** — elas testam o uso individual — e (b) o teste V0 (§4).
 
 ### 1.1 Família x time — o mesmo modelo
 
@@ -382,7 +391,9 @@ O agente *sabe* para conversar bem; o código *garante*.
   listar onde ele se perde.
 - Mapear **todos os caminhos que chegam a uma tool** e confirmar que a checagem de `roles` no Kiwi basta (§2.7, opção 1);
   decidir o formato da sessão do trabalho de fundo (§2.2).
-- Suíte `FamilyTests` com os testes de vazamento (§4) escritos como "esperado falhar".
+- Suíte `FamilyTests` com os testes de vazamento (§4) escritos como "esperado falhar" — menos o
+  **V0**, que nasce passando (é o retrato do uso individual de hoje) e precisa continuar passando
+  em todas as fases (decisão 14).
 
 ### Fase 1 — Registro e papéis (sem convites)
 - `users.json`, `People.java`, capacidades do `context`, `people.changed`.
@@ -434,6 +445,7 @@ O agente *sabe* para conversar bem; o código *garante*.
 
 | # | Fase | Cenário | Esperado |
 |---|---|---|---|
+| V0 | todas | Uma pessoa só (o dono de hoje), roteiro fixo: conversa, objetivo e nota `📌`, rotina, aprovação, chave do cofre, arquivo no workspace, incidente | idêntico ao de antes da fase: mesmas respostas de sistema, mesmos arquivos e mesmos lugares, nenhuma pergunta nova |
 | V1 | 1 | A nota `📌` de um objetivo do admin | chega só ao admin |
 | V2 | 1 | Incidente do sistema `⚠️ #N` | só o admin |
 | V3 | 1 | Membro diz "aprovo" numa aprovação da casa | recusado ("só o admin aprova isto") |
@@ -469,12 +481,14 @@ O agente *sabe* para conversar bem; o código *garante*.
   do uso.
 - **Uma Soul, um Kiwi.**
 - **Uso individual continua igual:** com um só usuário permitido, a migração o faz admin e nada
-  muda; manifestos sem `roles`/`onboarding` funcionam como hoje (chaves da casa).
+  muda; manifestos sem `roles`/`onboarding` funcionam como hoje (chaves da casa). Garantido em
+  cada fase pelas suítes atuais sem alteração e pelo V0 (decisões 13 e 14).
 
 ## 6. Riscos
 
 | Risco | Mitigação |
 |---|---|
+| Uma fase muda, sem querer, o uso de quem está sozinho | decisão 14: suítes atuais sem alteração + V0 ao fim de cada fase |
 | Algum armazenamento esquecido vaza dados | Fase 0 lista todos; os testes rodam a cada fase, cada um a partir da sua |
 | Chamada direta a uma tool escapa de `roles` | padrão: checagem no Kiwi (§2.7, opção 1) com a lista curta coberta por testes; a Fase 0 confirma que basta antes de qualquer papel valer |
 | A LLM escolhe de quem é uma chave | o sufixo é posto pelo cofre a partir da sessão (V20) |
