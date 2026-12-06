@@ -12,6 +12,7 @@
     {"message": "Quem é o atual presidente do Banco Central do Brasil? Com fonte.", "routes": ["R2"]},
     {"message": "Pesquise as principais novidades do Java 25 e me dê as fontes.", "routes": ["R2"]},
     {"message": "Escreva um relatório curto sobre energia solar no Brasil e salve como solar.md.", "routes": ["R2", "R3"]},
+    {"message": "Escreva um artigo sobre agentes de IA.", "routes": ["R2", "R3"]},
     {"message": "Research the current state of WebAssembly outside the browser, with sources.", "routes": ["R2"]},
     {"message": "Pesquise o clima de Lisboa e de Madri em paralelo e depois escreva um comparativo em comparativo.md.", "routes": ["R3"]},
     {"message": "Faça três coisas: veja a cotação do bitcoin, a do ethereum e depois escreva um resumo das duas num arquivo cripto.md.", "routes": ["R2", "R3", "R1"]},

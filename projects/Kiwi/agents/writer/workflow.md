@@ -51,7 +51,7 @@ Only after the last write or append is confirmed:
 ```markdown
 **File:** <filename>.md
 **Summary:** <one sentence describing what was written>
-**Missing:** <what the findings lacked — omit if nothing>
+**Missing:** <only what the document needed and I could not get — omit if nothing>
 ```
 
 If a tool call fails, my result says which and why (SBAR) — never that the file was saved. No document

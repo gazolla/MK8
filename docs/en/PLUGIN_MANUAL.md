@@ -676,7 +676,7 @@ Goal: `agent.summarize` — summarize a text or a web page into key points, with
 - `launch.command` runs the shared runtime from this folder: `Agent.java` loads `./plugin.json`
   and the `*.md` files.
 - `agent` block: `maxRounds` (LLM turns per request), `maxToolCalls`, `maxDelegations` (0 = it
-  never calls other agents), `maxConcurrentMissions`, and `toolTags` — **only capabilities with
+  never calls other agents; a limit reached is answered as a budget limit, not a failure — §13), `maxConcurrentMissions`, and `toolTags` — **only capabilities with
   one of these tags are offered to the model** (here the `text` tools and the browser).
 - `system.catalog.ready` in `subscribes` refreshes its tools when plugins are installed.
 
@@ -742,6 +742,13 @@ jbang projects/Kiwi/dev/Dev.java --invoke agent.summarize '{"text":"…"}'
 7. Team rules are written once: what holds for everyone (case owner, hand-off contract with intent
    and definition of done, tie-breaks, authority levels, SBAR) lives in one shared file each agent
    includes with `agent.include` — in Kiwi, `agents/team.md`. The persona keeps only its own.
+8. Budgets cover the normal flow plus one correction, and a limit is not a failure. When an agent
+   reaches `maxDelegations` or `maxToolCalls`, the runtime answers the call with
+   `Error: max … reached (n) — a budget limit, not a failure: …` (the model converges and delivers
+   what it has, instead of escalating) and logs `BUDGET-LIMIT … session=<id>`. `RoutingEval` fails
+   a case whose flow logged one, even on the right route. A colleague in an agent's tools may be
+   consulted directly for one exact question (Kiwi's writer asks the researcher for a missing link)
+   — the work stays with the case owner, and fewer gaps go back up the chain.
 
 ## 14. Writing the persona
 

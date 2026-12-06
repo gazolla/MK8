@@ -24,7 +24,8 @@ import java.util.concurrent.*;
  * can never install anything. Each message goes in a new session; the route is read from the
  * capabilities the assistant invokes for it until it answers: the highest route among them
  * (R5 > R4 > R3 > R2 > R1), so a quick lookup made on the way (the date) does not hide where the
- * work went. Bookkeeping calls — context, approvals, the catalog — are skipped; no call is R0. The route is read from what the catalog says of
+ * work went. A case whose flow runs into a budget limit (`max … reached` in a result or in the
+ * answer) fails even on the right route: the flow must fit the agents' budgets. Bookkeeping calls — context, approvals, the catalog — are skipped; no call is R0. The route is read from what the catalog says of
  * that capability (its plugin type and tags), never from its name, so a specialist added or
  * renamed later is classified the same way. Exit 0 when at least 90% of the cases match.
  */
@@ -68,11 +69,14 @@ public class RoutingEval {
                     tc.path("routes").forEach(r -> want.add(r.asText()));
                     long t0 = System.currentTimeMillis();
                     lastAnswer = "(none)";
-                    String got = route(c, msg, "eval-" + total + "-" + UUID.randomUUID().toString().substring(0, 6), waitSec);
+                    String session = "eval-" + total + "-" + UUID.randomUUID().toString().substring(0, 6);
+                    String got = route(c, msg, session, waitSec);
+                    boolean limitHit = limitHit(tmp.resolve("logs"), session);
                     long sec = (System.currentTimeMillis() - t0) / 1000;
                     int maxSec = tc.path("maxSeconds").asInt(0);           // collaboration cases: the chat stays free
-                    boolean ok = want.contains(got.split(" ")[0]) && (maxSec == 0 || sec <= maxSec);
+                    boolean ok = want.contains(got.split(" ")[0]) && (maxSec == 0 || sec <= maxSec) && !limitHit;
                     if (maxSec > 0 && sec > maxSec) got += " (answered after " + sec + "s, limit " + maxSec + "s)";
+                    if (limitHit) got += " (the flow ran into a budget limit)";
                     if (ok) pass++; else misses.add(msg + " → " + got + " (expected " + want + ")" + System.lineSeparator() + "      answer: " + lastAnswer);
                     System.out.printf("%s %-4s %s%n", ok ? "✓" : "✗", got.split(" ")[0], msg);
                 }
@@ -106,6 +110,17 @@ public class RoutingEval {
     }
 
     static String lastAnswer = "";                           // shown with a miss: what the owner saw
+
+    /** Whether any agent of this run logged a budget limit for the session (MissionRunner.limitLine). */
+    static boolean limitHit(Path logs, String session) throws Exception {
+        if (!Files.isDirectory(logs)) return false;
+        try (var files = Files.list(logs)) {
+            for (Path f : files.filter(x -> x.toString().endsWith(".log")).toList())
+                for (String line : Files.readAllLines(f, java.nio.charset.StandardCharsets.ISO_8859_1))
+                    if (line.contains("BUDGET-LIMIT ") && line.contains("session=" + session)) return true;
+        }
+        return false;
+    }
 
     static String awaitRoute(DevClient c, String session, long deadline) throws Exception {
         String route = null;

@@ -19,7 +19,7 @@
     "include": ["../team.md"],
     "maxRounds": 14,
     "maxDelegations": 0,
-    "maxToolCalls": 10,
+    "maxToolCalls": 16,
     "maxConcurrentMissions": 3,
     "seeInternalTools": true,
     "toolTags": ["search", "browser", "wikipedia", "news", "datetime"]

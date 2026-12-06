@@ -19,6 +19,14 @@ public class MissionRunner {
     static final int  DEFAULT_MAX_ROUNDS      = 5;
     static final int  DEFAULT_MAX_TOOL_CALLS   = 20;
     static final int  DEFAULT_MAX_DELEGATIONS  = 3;
+    /** A limit is no one's failure: the model must converge, not escalate it as a problem. */
+    /** The log line of a limit reached — RoutingEval reads it to flag a flow that did not fit its budget. */
+    static String limitLine(String what, int limit, String originalSession, String internalSession) {
+        return "BUDGET-LIMIT " + what + " (" + limit + ") session=" + (originalSession != null ? originalSession : internalSession);
+    }
+
+    static final String LIMIT_HINT = " — a budget limit, not a failure: make no more calls of this kind;"
+            + " answer now with what you already have and say in one line what is still missing.";
 
     // ── Tuning ──────────────────────────────────────────────────────────────────
     static final String PREFIX_AGENT_TOOL      = "agent_";   // delegations vs. plain tools
@@ -194,13 +202,15 @@ public class MissionRunner {
                 }
 
                 if (isDelegation && ++delegations > maxDelegations) {
+                    core.log(limitLine("max delegations reached", maxDelegations, originalSession, internalSession));
                     memory.add(ToolExecutionResultMessage.from(req,
-                        "Error: max delegations reached (" + maxDelegations + ")"));
+                        "Error: max delegations reached (" + maxDelegations + ")" + LIMIT_HINT));
                     continue;
                 }
                 if (!isDelegation && ++toolCalls > maxToolCalls) {
+                    core.log(limitLine("max tool calls reached", maxToolCalls, originalSession, internalSession));
                     memory.add(ToolExecutionResultMessage.from(req,
-                        "Error: max tool calls reached (" + maxToolCalls + ")"));
+                        "Error: max tool calls reached (" + maxToolCalls + ")" + LIMIT_HINT));
                     continue;
                 }
 

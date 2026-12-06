@@ -426,6 +426,10 @@ public class AgentTests {
         check(MissionRunner.outcomeOf("Plugin creation failed at step 2.\nSITUATION: x").equals("sbar"), "failure report");
         check(MissionRunner.outcomeOf("Error: invocation timed out after 600 seconds").equals("timeout"), "timeout");
         check(MissionRunner.outcomeOf("Error: boom").equals("error") && MissionRunner.outcomeOf("").equals("error"), "error");
+        check(MissionRunner.outcomeOf("Error: max delegations reached (3)" + MissionRunner.LIMIT_HINT).equals("error")
+                && MissionRunner.LIMIT_HINT.contains("not a failure"), "a budget limit is an error result that tells the model to converge");
+        check(MissionRunner.limitLine("max delegations reached", 3, "tg-1", "cap-x").equals("BUDGET-LIMIT max delegations reached (3) session=tg-1")
+                && MissionRunner.limitLine("max tool calls reached", 10, null, "cap-x").endsWith("session=cap-x"), "limit log line names the owner's session");
         String logged = "[2026-12-04 00:40:40.264] [ASSISTANT] " + MissionRunner.teamLine("assistant", "agent.create", 70_000, "ok", false, true);
         TeamReport.Call c = TeamReport.parse(logged);
         check(c != null && c.from().equals("assistant") && c.to().equals("agent.create") && c.ms() == 70_000

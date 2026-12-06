@@ -686,7 +686,7 @@ sentimento (usando a tool `sentiment` da [seção 17](#17-tutorial-uma-tool-que-
 - `launch.command` roda o runtime compartilhado a partir desta pasta: o `Agent.java` carrega o
   `./plugin.json` e os arquivos `*.md`.
 - O bloco `agent`: `maxRounds` (turnos da LLM por pedido), `maxToolCalls`, `maxDelegations`
-  (0 = nunca chama outros agentes), `maxConcurrentMissions` e `toolTags`: **só as capabilities
+  (0 = nunca chama outros agentes; um limite atingido é respondido como limite de orçamento, não falha — §13), `maxConcurrentMissions` e `toolTags`: **só as capabilities
   com uma destas tags são oferecidas ao modelo** (aqui, as tools de `text` e o navegador).
 - `system.catalog.ready` em `subscribes` atualiza as suas tools quando plugins são instalados.
 
@@ -756,6 +756,13 @@ jbang projects/Kiwi/dev/Dev.java --invoke agent.summarize '{"text":"…"}'
 7. Regras de equipe escritas uma vez: o que vale para todos (dono do caso, contrato de passagem
    com intenção e definição de pronto, desempate, alçadas, SBAR) fica num arquivo comum que cada
    agente inclui com `agent.include` — no Kiwi, `agents/team.md`. A persona traz só o que é dela.
+8. Os orçamentos cobrem o fluxo normal mais uma correção, e um limite não é uma falha. Quando um
+   agente atinge `maxDelegations` ou `maxToolCalls`, o runtime responde à chamada com
+   `Error: max … reached (n) — a budget limit, not a failure: …` (o modelo converge e entrega o que
+   tem, em vez de escalar) e registra `BUDGET-LIMIT … session=<id>` no log. O `RoutingEval` reprova
+   o caso cujo fluxo registrou um limite, mesmo com a rota certa. Um colega que está nas tools de um
+   agente pode ser consultado direto para uma pergunta exata (o writer do Kiwi pede ao researcher o
+   link que falta); o trabalho continua com o dono do caso, e menos lacunas voltam pela cadeia.
 
 ## 14. Escrever a persona
 

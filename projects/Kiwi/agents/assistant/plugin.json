@@ -18,7 +18,7 @@
     "include": ["../team.md"],
     "background": ["agent.create", "agent.troubleshoot"],
     "maxRounds": 10,
-    "maxDelegations": 3,
+    "maxDelegations": 4,
     "maxToolCalls": 10,
     "maxConcurrentMissions": 5
   },

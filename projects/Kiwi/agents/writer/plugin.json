@@ -18,11 +18,11 @@
     "skillsDir": ".",
     "include": ["../team.md"],
     "maxRounds": 15,
-    "maxDelegations": 0,
+    "maxDelegations": 2,
     "maxToolCalls": 10,
     "maxConcurrentMissions": 2,
     "seeInternalTools": true,
-    "toolTags": ["filesystem", "datetime"]
+    "toolTags": ["filesystem", "datetime", "research"]
   },
   "capabilities": [
     {
@@ -72,6 +72,7 @@
     "system.catalog.ready"
   ],
   "publishes": [
+    "chat.thinking",
     "capability.register",
     "capability.invoke",
     "capability.result",
