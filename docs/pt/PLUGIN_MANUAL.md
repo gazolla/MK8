@@ -1147,6 +1147,7 @@ revisar e chama o installer com um smoke test.
 |---|---|
 | `skillsDir` | `.` |
 | `include` | nenhum (arquivos `.md` compartilhados, relativos ao `skillsDir`, anexados depois dos do agente — ex.: `["../team.md"]`, as regras de equipe comuns a todos os agentes do Kiwi) |
+| `briefing` | nenhum (`{capability, input?, title?}`: consultado uma vez no início de cada missão com a tarefa em `about`; a resposta — o `content` de um objeto, senão o texto — entra no system prompt daquela missão sob `## title`; vazio, erro ou 10 s sem resposta: sem briefing. Todo agente do Kiwi usa `{"capability": "context.load", "input": {"scope": "lessons"}}`, então as lições da equipe que casam com a tarefa chegam sozinhas) |
 | `maxRounds` | 5 |
 | `maxToolCalls` | 20 |
 | `maxDelegations` | 3 |

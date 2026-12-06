@@ -1127,6 +1127,7 @@ by the coder and calls the installer with a smoke test.
 |---|---|
 | `skillsDir` | `.` |
 | `include` | none (shared `.md` files, relative to `skillsDir`, appended after the agent's own — e.g. `["../team.md"]`, the team rules every Kiwi agent shares) |
+| `briefing` | none (`{capability, input?, title?}`: asked once at the start of every mission with the task in `about`; its answer — the `content` of an object, else the text — is added to that mission's system prompt under `## title`; empty, an error or 10 s without an answer: no briefing. Every Kiwi agent uses `{"capability": "context.load", "input": {"scope": "lessons"}}`, so the team lessons that match the task reach it on their own) |
 | `maxRounds` | 5 |
 | `maxToolCalls` | 20 |
 | `maxDelegations` | 3 |

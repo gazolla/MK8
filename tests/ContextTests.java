@@ -53,6 +53,7 @@ public class ContextTests {
         test("goals: the old Goal.md/Summary.md become the first goal",      ContextTests::migratesOldGoal);
         test("goals: an index from before the goal column is rebuilt",       ContextTests::oldIndexRebuilt);
         test("lessons: in mind/, everyone reads, two writers, one line each", ContextTests::lessons);
+        test("lessons: about a task, only the lessons that share a word",   ContextTests::lessonsAbout);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -450,6 +451,24 @@ public class ContextTests {
         check(t.startsWith("# Lessons") && t.contains("\n- svg: no PNG tool → write an SVG\n") && t.contains("\n- rss: feed timed out → retry later\n")
                 && t.split("svg:", -1).length == 2, "everyone reads every lesson, one line each: " + t);
         check(Files.exists(ContextPlugin.mindDir.resolve("Lessons.md")), "kept in mind/, not the workspace");
+    }
+
+    static void lessonsAbout() throws Exception {
+        fresh();
+        check(ok(call("load", "writer", "{\"scope\":\"lessons\",\"about\":\"um gráfico\"}")).path("content").asText().isEmpty(),
+                "no lessons yet: empty, not the template");
+        for (String l : List.of("gráficos: nenhuma tool cria PNG → escrever um SVG",
+                "rss-news-tool: feed hnrss.org timed out → retry later", "telegram: pengrad sem sendRichMessage → parse_mode HTML"))
+            ok(call("save", "troubleshooter", KernelEvent.MAPPER.writeValueAsString(Map.of("scope", "lessons", "content", l))));
+        String g = ok(call("load", "assistant", "{\"scope\":\"lessons\",\"about\":\"Faça um gráfico da cotação\"}")).path("content").asText();
+        check(g.equals("- gráficos: nenhuma tool cria PNG → escrever um SVG"), "only the matching lesson (accents, plural): " + g);
+        String t = ok(call("load", "creator", "{\"scope\":\"lessons\",\"about\":\"plugin do Telegram com HTML\"}")).path("content").asText();
+        check(t.startsWith("- telegram:") && !t.contains("rss"), "telegram lesson only: " + t);
+        check(ok(call("load", "writer", "{\"scope\":\"lessons\",\"about\":\"Escreva um poema para mim\"}")).path("content").asText().isEmpty(),
+                "an unrelated task gets nothing");
+        check(ok(call("load", "writer", "{\"scope\":\"lessons\",\"about\":\"Escrever um artigo sobre IA\"}")).path("content").asText().isEmpty(),
+                "one shared word outside the theme is not enough");
+        check(ok(call("load", "writer", "{\"scope\":\"lessons\"}")).path("content").asText().contains("rss-news-tool"), "without about: every lesson");
     }
 
     static void journalRef() throws Exception {

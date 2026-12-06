@@ -234,6 +234,12 @@ public class ContextPlugin {
                 if (!Files.exists(f)) { r.put("template", true); r.put("content", template(scope)); }
                 return r;
             }
+            String about = in.path("about").asText("");
+            if (scope.equals("lessons") && !about.isBlank()) {   // only the lessons about this task
+                Path f = file("lessons");
+                r.put("content", relevantLessons(Files.exists(f) ? read(f) : "", about, searchK));
+                return r;
+            }
             Path f = file(scope);
             if (scope.equals("goal") || scope.equals("summary")) {
                 String pasta = resolve(in, null);
@@ -499,6 +505,42 @@ public class ContextPlugin {
         String n = java.text.Normalizer.normalize(s == null ? "" : s.strip(), java.text.Normalizer.Form.NFD)
                 .replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT);
         return n.replaceAll("[^a-z0-9-]+", "-").replaceAll("^-+|-+$", "");
+    }
+
+    /** Words too common to say what a task or a lesson is about. */
+    static final Set<String> COMMON = Set.of("para", "como", "com", "sobre", "quando", "isso", "esse", "essa",
+            "este", "esta", "pelo", "pela", "mais", "porque", "fazer", "quero", "preciso", "favor", "with", "that",
+            "this", "from", "when", "what", "then", "have", "please", "tool", "tools", "agent", "worked", "failed");
+
+    /**
+     * The lesson lines ("- <theme>: …") about the task, best first, at most k: a word of the theme
+     * is in the task, or two words of the lesson are. Words are compared without accents or case,
+     * 4+ letters, one a prefix of the other ("grafico" ~ "graficos").
+     */
+    static String relevantLessons(String lessons, String about, int k) {
+        Set<String> task = words(about);
+        record Hit(String line, int score) {}
+        List<Hit> hits = new ArrayList<>();
+        for (String line : lessons.split("\n")) {
+            String l = line.strip();
+            if (!l.startsWith("- ")) continue;
+            int colon = l.indexOf(':');
+            boolean theme = colon > 0 && words(l.substring(2, colon)).stream().anyMatch(w -> matches(w, task));
+            int score = (int) words(l).stream().filter(w -> matches(w, task)).count();
+            if (theme || score >= 2) hits.add(new Hit(l, score + (theme ? 10 : 0)));
+        }
+        hits.sort(Comparator.comparingInt(Hit::score).reversed());   // stable: equal scores keep file order
+        return String.join("\n", hits.stream().limit(k).map(Hit::line).toList());
+    }
+
+    static boolean matches(String w, Set<String> task) {
+        return task.stream().anyMatch(t -> t.startsWith(w) || w.startsWith(t));
+    }
+
+    static Set<String> words(String s) {
+        Set<String> w = new HashSet<>();
+        for (String t : slug(s).split("-")) if (t.length() >= 4 && !COMMON.contains(t)) w.add(t);
+        return w;
     }
 
     /** Entries of the goal newer than its summary (untagged ones count too while it is the only goal). */

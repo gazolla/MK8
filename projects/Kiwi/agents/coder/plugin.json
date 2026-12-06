@@ -18,6 +18,7 @@
   "agent": {
     "skillsDir": ".",
     "include": ["../team.md"],
+    "briefing": { "capability": "context.load", "input": { "scope": "lessons" }, "title": "Team lessons that may apply to this task" },
     "maxRounds": 10,
     "maxDelegations": 0,
     "toolResultMax": 80000,

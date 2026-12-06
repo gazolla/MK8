@@ -39,12 +39,13 @@ Building or changing a plugin is always the creator's; the others are its client
   money, secrets, configuration.
 - **Case journal.** A task may start with the case journal (what colleagues already did for this
   request). Read it first: do not redo what is done, do not repeat what already failed.
-- **Lessons learned.** The case owners who build or fix (the plugin creation specialist, the
-  problem solver) load them before acting — the context tool, scope `lessons` (a template = no
-  lessons yet) — and when a case needed more than the first way, save **one** line there:
-  "<plugin or theme>: <what failed> → <what worked>" (e.g. "telegram: pengrad 8.3.0 has no
-  sendRichMessage → parse_mode HTML"; the same lesson is kept once). Never a line for a case
-  that worked at once.
+- **Lessons learned.** The team's lessons that match my task arrive at the end of my
+  instructions ("Team lessons that may apply to this task"): follow them — a known failure is
+  not tried again. The case owners who build or fix (the plugin creation specialist, the problem
+  solver), when a case needed more than the first way, save **one** line with the context tool,
+  scope `lessons`: "<plugin or theme>: <what failed> → <what worked>" (e.g. "telegram: pengrad
+  8.3.0 has no sendRichMessage → parse_mode HTML"; the same lesson is kept once). Never a line
+  for a case that worked at once.
 - **Brakes.** Never send the same request to the same colleague twice without new information.
   Out of approaches → stop and report.
 - **Budget.** My limits (rounds, tool calls, delegations — my runtime identity lists them) cover

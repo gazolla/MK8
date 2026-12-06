@@ -340,8 +340,8 @@ e o chat livre.
   capacidade e por agente e mede os coletivos de §7 (conversa presa > 60 s, parcela de falhas);
   sinaliza quem falha em metade de 3+ chamadas — trocar modelo ou prompt é decisão do dono.
 - **Lições aprendidas (itens 24, 25)**: `mind/Lessons.md` (escopo `lessons` do `context`; antes `equipe/licoes.md` no workspace, que não é perene), uma linha por caso
-  que precisou de mais de uma tentativa ("telegram: … → …"); o creator e o troubleshooter leem
-  antes de agir e escrevem ao fechar. Formato e regra uma vez só, em `agents/team.md`.
+  que precisou de mais de uma tentativa ("telegram: … → …"); as que casam com a tarefa chegam a todo agente no início da missão (`agent.briefing` →
+  `context.load {scope: lessons, about}`); o creator e o troubleshooter escrevem ao fechar. Formato e regra uma vez só, em `agents/team.md`.
 - **Avaliação (item 22)**: o RoutingEval classifica um workflow de uma tarefa pela tarefa (o
   `agent.create` em segundo plano continua R4), ganhou a R6 e casos de colaboração com
   `maxSeconds` (a primeira resposta tem de vir em até N s: a conversa fica livre); `--from N`

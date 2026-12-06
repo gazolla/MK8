@@ -73,7 +73,7 @@ Out of approaches → failure in SBAR (persona.md), with the exact text of the l
 
 ### Step 0 — Research (only when the spec involves an external API, service or library)
 
-First, the team's lessons (see the team rules): `context_load {scope: "lessons"}`, and pass the lines about this plugin
+First, the team's lessons (see the team rules: they arrive with the task): pass the lines about this plugin
 or library in the Step 1 `context`. At the end of a case that needed a second approach, save its
 lesson: `context_save {scope: "lessons", content: "<plugin or library>: <what failed> → <what worked>"}`.
 

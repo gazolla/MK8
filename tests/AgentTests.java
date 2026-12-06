@@ -50,6 +50,7 @@ public class AgentTests {
         test("rounds: the last round asks for the final answer",           AgentTests::finalRound);
         test("limits: toolResultMax and delegationTimeoutSeconds per agent",AgentTests::toolResultMaxConfig);
         test("prompt: agent.include files shared by agents are appended", AgentTests::promptInclude);
+        test("briefing: asked about the task, its content joins the prompt", AgentTests::briefing);
         test("background: a delegation becomes a one-task workflow",      AgentTests::backgroundDag);
         test("team: one [TEAM] line per delegation, outcome classified",  AgentTests::teamLine);
         test("case journal: one flat line per delegation, last N kept",    AgentTests::caseJournal);
@@ -448,6 +449,21 @@ public class AgentTests {
         check(KernelEvent.MAPPER.readTree(CapabilityRouter.backgroundDag("agent.create", "{\"input\":{\"spec\":\"x\"}}"))
                 .path("dag").path("tasks").get(0).path("input").path("spec").asText().equals("x"), "an {input:…} wrapper is unwrapped, as in a delegation");
         check(config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{\"background\":[\"agent.create\"]}}").agent().backgroundOrEmpty().equals(List.of("agent.create")), "config");
+    }
+
+    static void briefing() throws Exception {
+        var c = config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{\"briefing\":{\"capability\":\"context.load\","
+                + "\"input\":{\"scope\":\"lessons\"},\"title\":\"Team lessons\"}}}");
+        var b = c.agent().briefingOrNull();
+        check(b != null && config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{}}").agent().briefingOrNull() == null, "briefing read, absent = null");
+        var in = KernelEvent.MAPPER.readTree(MissionRunner.briefingInput(b, "faça um gráfico"));
+        check(in.path("scope").asText().equals("lessons") && in.path("about").asText().equals("faça um gráfico"), "input + about: " + in);
+        check(MissionRunner.briefingInput(b, "x".repeat(5000)).length() < 2100, "about is capped");
+        check(MissionRunner.briefingSection(b, "{\"scope\":\"lessons\",\"content\":\"- gráficos: sem PNG → SVG\"}")
+                .equals("## Team lessons\n- gráficos: sem PNG → SVG"), "content under the title");
+        check(MissionRunner.briefingSection(b, "{\"scope\":\"lessons\",\"content\":\"\"}").isEmpty(), "nothing found: no section");
+        check(MissionRunner.briefingSection(b, "Error: invocation timed out after 10 seconds").isEmpty(), "an error: no section");
+        check(MissionRunner.briefingSection(b, "plain text").equals("## Team lessons\nplain text"), "a text answer is used as is");
     }
 
     static void promptInclude() throws Exception {

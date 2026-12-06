@@ -5,6 +5,8 @@ import dev.langchain4j.memory.ChatMemory;
 import dev.langchain4j.model.output.Response;
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.OutputStream;
 import java.util.*;
 
@@ -73,7 +75,8 @@ public class MissionRunner {
         // may arrive before the catalog: fetch it first, so the prompt carries the catalog section.
         if (!core.skillLoader.snapshot().fromCatalog()) core.refreshTools(out);
         SkillLoader.Snapshot snap = core.skillLoader.snapshot();
-        String staticSystemPrompt = snap.prompt();
+        String briefing = briefing(originalQuery != null ? originalQuery : lastUserText(memory), originalSession, out);
+        String staticSystemPrompt = briefing.isEmpty() ? snap.prompt() : snap.prompt() + "\n\n" + briefing;
         SkillLoader.DiscoveredTools dt = snap.tools();
         List<ToolSpecification> allTools = dt.specs();
         localToolMap = dt.toolToCapability();
@@ -274,6 +277,48 @@ public class MissionRunner {
     // ── Team indicators (KPIs): one [TEAM] line per delegation, read by projects/Kiwi/dev/TeamReport ──
 
     /** "[TEAM] from=<me> to=<capability> ms=<n> outcome=<…> mode=<chat|background|task>". */
+    static final long BRIEFING_TIMEOUT_SECONDS = 10;
+
+    /**
+     * agent.briefing: one capability asked, before the first round, about this task ("about" = the
+     * task text); its answer ("content" of an object, else the text) is added to this mission's
+     * system prompt under the configured title — e.g. the team lessons that match the task. Nothing
+     * configured, nothing found or any failure: no briefing (the mission never waits on it for long).
+     */
+    String briefing(String task, String sessionId, OutputStream out) {
+        JsonNode b = core.config.agent() != null ? core.config.agent().briefingOrNull() : null;
+        if (b == null || task == null || task.isBlank()) return "";
+        String cap = b.path("capability").asText();
+        String r = router.trySingleInvoke(cap, briefingInput(b, task), sessionId, out, BRIEFING_TIMEOUT_SECONDS);
+        String section = briefingSection(b, r);
+        core.log(section.isEmpty() ? "briefing from " + cap + ": nothing (" + core.truncate(r, 120) + ")"
+                                   : "← briefing from " + cap + ": " + (section.lines().count() - 1) + " line(s)");
+        return section;
+    }
+
+    /** The briefing capability's input: its configured input plus "about" = the task (capped). */
+    static String briefingInput(JsonNode b, String task) {
+        ObjectNode input = b.path("input").isObject() ? ((ObjectNode) b.get("input")).deepCopy() : KernelEvent.MAPPER.createObjectNode();
+        return input.put("about", task.length() > 2000 ? task.substring(0, 2000) : task).toString();
+    }
+
+    /** "## title\n<text>" from the reply ("content" of an object, else the text); "" when empty or an error. */
+    static String briefingSection(JsonNode b, String reply) {
+        if (reply == null || reply.startsWith("Error:")) return "";
+        String text = reply.strip();
+        if (text.startsWith("{"))
+            try { text = KernelEvent.MAPPER.readTree(text).path("content").asText("").strip(); }
+            catch (Exception e) { return ""; }
+        return text.isEmpty() ? "" : "## " + b.path("title").asText("Briefing") + "\n" + text;
+    }
+
+    static String lastUserText(ChatMemory memory) {
+        List<ChatMessage> m = memory.messages();
+        for (int i = m.size() - 1; i >= 0; i--)
+            if (m.get(i) instanceof UserMessage u && u.hasSingleText()) return u.singleText();
+        return null;
+    }
+
     static String teamLine(String from, String capability, long ms, String result, boolean background, boolean chat) {
         return "[TEAM] from=" + from + " to=" + capability + " ms=" + ms + " outcome=" + outcomeOf(result)
                 + " mode=" + (background ? "background" : chat ? "chat" : "task");

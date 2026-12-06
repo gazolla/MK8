@@ -41,12 +41,13 @@
       "replyEvent": "capability.result",
       "inputSchema": {
         "required": ["scope"],
-        "optional": ["limit", "template", "pasta"],
+        "optional": ["limit", "template", "pasta", "about"],
         "properties": {
           "scope": { "type": "string", "enum": ["soul", "user", "goal", "journal", "summary", "lessons"], "description": "Which file" },
           "limit": { "type": "integer", "description": "journal only: how many recent entries (default 20)" },
           "template": { "type": "boolean", "description": "true: the file's template instead of the file" },
-          "pasta": { "type": "string", "description": "Which goal (its Pasta). goal/summary: needed only when there are several goals; journal: only that goal's entries" }
+          "pasta": { "type": "string", "description": "Which goal (its Pasta). goal/summary: needed only when there are several goals; journal: only that goal's entries" },
+          "about": { "type": "string", "description": "lessons only: a task's text; returns only the lessons that share a word with it, best first (none: empty content)" }
         }
       },
       "outputSchema": { "properties": { "result": { "type": "object" } } },

@@ -112,7 +112,7 @@ public class CapabilityRouter {
         return KernelEvent.MAPPER.writeValueAsString(Map.of("dag", Map.of("tasks", List.of(task))));
     }
 
-    private String trySingleInvoke(String capabilityName, String argsJson,
+    String trySingleInvoke(String capabilityName, String argsJson,
                                    String sessionId, OutputStream out, long timeoutSec) {
         String corrId = UUID.randomUUID().toString();
         CompletableFuture<String> future = new CompletableFuture<>();

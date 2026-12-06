@@ -123,6 +123,14 @@ public final class AgentConfig {
         public int delegationTimeoutSecondsOrDefault() { return pc.raw().path("agent").path("delegationTimeoutSeconds").asInt(DEFAULT_DELEGATION_TIMEOUT_SECONDS); }
         /** Delegations always run in the background as a one-task workflow (agent.background), e.g. ["agent.create"]. */
         public List<String> backgroundOrEmpty() { return texts("background"); }
+        /**
+         * agent.briefing {capability, input?, title?}: called at the start of every mission with the
+         * task under "about"; its answer joins that mission's system prompt. Null when absent.
+         */
+        public JsonNode briefingOrNull() {
+            JsonNode b = pc.raw().path("agent").path("briefing");
+            return b.isObject() && !b.path("capability").asText("").isBlank() ? b : null;
+        }
         /** Extra prompt files shared with other agents (agent.include), relative to the skills directory. */
         public List<String> includeOrEmpty()    { return texts("include"); }
         private List<String> texts(String key) {
