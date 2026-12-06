@@ -28,7 +28,7 @@ O que ainda não funciona está marcado com ⚠️, com o contorno possível.
 | Peça | O que faz | Onde |
 |---|---|---|
 | **assistant** | Conversa com você (console ou Telegram), decide quem envolver, é a única voz | `agents/assistant` |
-| **researcher** | Pesquisa com busca (Brave), Wikipedia, RSS e navegador; devolve achados com fontes | `agents/researcher` |
+| **researcher** | Pesquisa com busca (Brave), RSS e navegador; devolve achados com fontes | `agents/researcher` |
 | **writer** | Escreve relatórios/artigos em Markdown no `workspace/`, a partir de templates | `agents/writer` |
 | **planner** | Transforma um pedido de várias etapas num **DAG** (tarefas, dependências, paralelismo) | `agents/planner` |
 | **creator** + **coder** | Geram, revisam, testam e instalam **plugins novos**; propõem mudanças em plugins existentes | `agents/creator`, `agents/coder` |
@@ -39,7 +39,7 @@ O que ainda não funciona está marcado com ⚠️, com o contorno possível.
 | **plugin-installer** | Instalação transacional: staging → build → **smoke test em kernel isolado** → troca com rollback | `system/plugin-installer` |
 | **vault** | Segredos criptografados; a LLM nunca os vê | `system/vault` |
 | **mcp** | Qualquer servidor MCP externo vira capacidade (`mcp.<servidor>.<tool>`) | `system/mcp` |
-| **tools** | busca, wikipedia, rss, navegador, clima, data/hora, cripto, arquivos, e-mail, renderização (PNG/PDF) | `tools/` |
+| **tools** | busca, rss, navegador, clima, data/hora, cripto, arquivos, e-mail, renderização (PNG/PDF) | `tools/` |
 | **dashboard** | Painel local (`127.0.0.1:8080`): missões ao vivo, traces, logs, blackboard | `system/dashboard` |
 
 O que diferencia o Kiwi de um agente "monolítico": cada peça é um **processo separado** que fala
@@ -107,7 +107,7 @@ num workflow, e o steward passa a usá-la sozinho no ciclo dele.
 ## 4. Casos de uso: conversa, pesquisa e documentos
 
 ### 4.1 Perguntas rápidas com ferramentas
-- **Quando:** clima, hora num fuso, cotação de cripto, um fato da Wikipedia, as manchetes de um feed.
+- **Quando:** clima, hora num fuso, cotação de cripto, as manchetes de um feed.
 - **Como pedir:** "Como está o tempo em Curitiba amanhã?", "Quanto está o bitcoin?".
 - **Por dentro:** o assistant chama a tool direto; tools de leitura são `idempotent`, então a
   mesma pergunta em poucos minutos sai do cache, sem custo.
@@ -117,7 +117,7 @@ num workflow, e o steward passa a usá-la sozinho no ciclo dele.
 - **Quando:** levantar o estado de um tema, comparar opções, checar se uma API ainda existe.
 - **Como pedir:** "Pesquise as alternativas ao X em 2026, com fontes." Peça "pesquisa
   aprofundada" para mais rodadas.
-- **Por dentro:** assistant → `agent.research` (busca Brave, Wikipedia, RSS, navegador).
+- **Por dentro:** assistant → `agent.research` (busca Brave, RSS, navegador).
 - **Requisito:** `BRAVE_API_KEY` (ambiente ou vault).
 
 ### 4.3 Relatórios, artigos, tutoriais

@@ -13,7 +13,6 @@
         "capabilities": [
           "owner.inform",
           "tool.search.query",
-          "tool.wikipedia.lookup",
           "tool.rss.fetch",
           "tool.weather.get",
           "tool.datetime.now",
@@ -28,7 +27,6 @@
         "capabilities": [
           "agent.research",
           "tool.search.query",
-          "tool.wikipedia.lookup",
           "tool.rss.fetch",
           "tool.weather.get",
           "tool.datetime.now",

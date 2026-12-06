@@ -170,7 +170,7 @@ lists ready-to-use requests for every part of Kiwi, with what each one should do
 |---|---|
 | A quick fact, the time, the weather, a crypto price | the assistant with a tool |
 | "Me avise daqui a 20 minutos para …" [remind me in 20 minutes to …], "me lembre amanhã às 8h de …" | the assistant schedules a **one-time reminder**: at that time a "⏰ Lembrete: …" note reaches every conversation, and the reminder deletes itself |
-| "Research X and give me sources" | the **researcher** (search, Wikipedia, browser) |
+| "Research X and give me sources" | the **researcher** (search, browser) |
 | "Write an article/report about X" | the **writer** (saves a Markdown file in the workspace) |
 | A task with several steps | the **planner** turns it into a workflow (a DAG of steps, some in parallel) |
 | "Create a tool that …" | the **creator** generates, reviews, tests and installs a new plugin ([section 13](#13-new-and-improved-capabilities)) |
@@ -494,7 +494,7 @@ Back up `mind/`, `data/` and `~/.kiwi/` to keep Kiwi's memory.
 | `MK8_DASHBOARD_AUTH` / `MK8_DASHBOARD_CORS` | Dashboard auth mode (`required`\|`none`, auto-required when exposed beyond loopback) and explicit allowed CORS origin |
 | `MK8_KERNEL_TOKEN` / `MK8_BOOTSTRAP_SHA256` | Optional shared UDS registration token; optional SHA-256 checksum for remote repo bootstrap zip |
 | `MK8_HEARTBEAT_SECONDS` | How often the heartbeat checks whether a steward cycle is due (default 900, minimum 10) |
-| `MK8_RENDER_BROWSER` | The browser `tool.render` draws with: a channel (`msedge`, `chrome`) or a Chromium executable path (default: Edge, then Chrome) |
+| `MK8_BROWSER` | The browser that `tool.render` draws with and `tool.browser.fetch` (op:read) reads pages in: a channel (`msedge`, `chrome`) or a Chromium executable path (default: Edge, then Chrome) |
 | `MK8_NET_ALLOW_PRIVATE` | `true` lets the browser and RSS tools reach `localhost` and private networks (testing against a local server only) |
 | `MK8_MIND_DIR`, `MK8_WORKFLOW_DB`, `MK8_BUDGET_FILE`, `MK8_TRIAGE_FILE`, `MK8_MCP_CONFIG`, `MK8_WORKSPACE_DIR`, `MK8_SCRATCH_DIR`, `MK8_SESSIONS_DIR`, `MK8_VAULT_DIR`, `MK8_LOGS_DIR` | Move Kiwi's files (useful for a test instance) |
 

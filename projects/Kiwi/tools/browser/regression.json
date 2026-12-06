@@ -10,6 +10,18 @@
         "Example Domain"
       ],
       "timeoutSec": 40
+    },
+    {
+      "capability": "tool.browser.fetch",
+      "input": {
+        "op": "read",
+        "url": "https://example.com"
+      },
+      "contains": [
+        "Title: Example Domain",
+        "Markdown Content:"
+      ],
+      "timeoutSec": 90
     }
   ]
 }

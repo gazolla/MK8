@@ -54,13 +54,12 @@ O próprio assistant responde, usando uma tool.
 | "Que horas são em Tóquio?" / "Que dia da semana cai 25/12?" | data e hora |
 | "Vai chover em Curitiba amanhã?" / "Previsão para Florianópolis de sexta a domingo" | clima |
 | "Quanto está o Bitcoin em reais?" / "Cotação do ETH e do SOL" | cotação de cripto |
-| "O que é o efeito Dunning-Kruger?" | Wikipedia |
 | "Últimas notícias do g1" / "O que saiu hoje no blog do Martin Fowler?" | notícias por RSS |
 | "Me avise para comprar pão daqui a dois minutos" / "Me lembre amanhã às 8h de pagar a luz" | lembrete único: na hora chega "📌 assistant: ⏰ Lembrete: …", e ele se apaga |
 
 ## 4. Pesquisa
 
-O **researcher** usa busca na web (páginas, imagens e notícias), a Wikipedia e o navegador, e
+O **researcher** usa busca na web (páginas, imagens e notícias) e o navegador (um navegador de verdade, que abre até sites que recusam robôs), e
 responde com as fontes.
 
 | Pedido | O que acontece |

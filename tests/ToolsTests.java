@@ -3,7 +3,7 @@
 //SOURCES ../projects/Kiwi/system/plugin-installer/PluginInstallerTool.java
 //SOURCES ../projects/Kiwi/tools/filesystem/FileSystemTool.java
 //SOURCES ../projects/Kiwi/tools/email-sender-tool/EmailSenderTool.java
-//SOURCES ../projects/Kiwi/tools/wikipedia/WikipediaTool.java
+//SOURCES ../projects/Kiwi/tools/browser/BrowserTool.java
 //SOURCES ../projects/Kiwi/tools/rss-news-tool/RssNewsTool.java
 //SOURCES ../projects/Kiwi/tools/datetime/DateTimeTool.java
 
@@ -24,7 +24,8 @@ import java.util.stream.Stream;
  *      event the code handles and is subscribed, every inputSchema field is read by the code, and
  *      the plugin registers and bids like the others;
  *   2. guards: public-internet-only URLs, the filesystem's private areas, the email attachment and
- *      recipient, the Wikipedia language, the RSS charset, the datetime zone;
+ *      recipient, the browser's real-browser reading (no private address, not even by a redirect),
+ *      the RSS charset, the datetime zone;
  *   3. regression: each tool's regression.json run by the installer's own gate on an isolated
  *      kernel (copied to tools/_tt-<name>/). These cases reach public APIs; --offline skips them,
  *      and a case that cannot reach its API (timeout, DNS, refused) counts as SKIP, not FAIL.
@@ -48,7 +49,9 @@ public class ToolsTests {
         test("net: localhost, private, link-local and metadata addresses are refused", ToolsTests::netGuard);
         test("filesystem: runtime state is not readable, the repository is",           ToolsTests::filesystemPrivate);
         test("email: attachment only from workspace/, exactly one recipient",          ToolsTests::emailGuards);
-        test("wikipedia: lang must be a language code (it is part of the host)",       ToolsTests::wikipediaLang);
+        test("browser: read announces a normal browser and refuses a private URL",     ToolsTests::browserGuards);
+        if (!List.of(args).contains("--offline"))
+            test("browser: read in a real browser refuses a redirect to a private address, from any thread", ToolsTests::browserRedirect);
         test("rss: decodes the charset the server or the XML declares",                ToolsTests::rssCharset);
         test("rss: the newest item date is read (RSS and Atom), so a frozen feed shows", ToolsTests::rssNewest);
         test("rss: an unreachable site is a network error, not \"no feed\"",          ToolsTests::rssUnreachable);
@@ -131,10 +134,29 @@ public class ToolsTests {
                 .equals("x@example.com"), "the former field name is not accepted");
     }
 
-    static void wikipediaLang() {
-        for (String ok : List.of("en", "pt", "zh-yue", "simple")) check(WikipediaTool.LANG.matcher(ok).matches(), ok + " refused");
-        for (String bad : List.of("attacker.example/#", "en.evil", "", "EN ", "127.0.0.1"))
-            check(!WikipediaTool.LANG.matcher(bad).matches(), "'" + bad + "' accepted");
+    static void browserGuards() {
+        String ua = BrowserTool.userAgent("158.0.4370.61");
+        check(ua.contains("Chrome/158.0.0.0") && !ua.contains("Headless"), ua);
+        expect(SecurityException.class, () -> BrowserTool.opRead("http://127.0.0.1:9/", 100), "localhost read");
+        expect(SecurityException.class, () -> BrowserTool.opRead("http://169.254.169.254/latest/meta-data/", 100), "metadata read");
+    }
+
+    /** Playwright's route does not see a redirect hop: the tool follows them itself and checks each. */
+    static void browserRedirect() throws Exception {
+        try {
+            String ok = BrowserTool.opRead("https://postman-echo.com/redirect-to?url=https%3A%2F%2Fexample.com%2F", 2000);
+            check(ok.contains("Example Domain") && ok.contains("URL Source: https://example.com/"), "public redirect not followed: " + ok);
+            expect(SecurityException.class, () -> BrowserTool.opRead(
+                    "https://postman-echo.com/redirect-to?url=http%3A%2F%2F127.0.0.1%3A9%2F", 100), "redirect to localhost");
+            String[] other = new String[1];                    // a plugin handles each event on a new thread
+            Thread t = Thread.ofVirtual().start(() -> {
+                try { other[0] = BrowserTool.opRead("https://example.com", 500); } catch (Exception e) { other[0] = e.toString(); }
+            });
+            t.join(90_000);
+            check(other[0] != null && other[0].contains("Example Domain"), "a read from another thread: " + other[0]);
+        } finally {
+            Chromium.close();
+        }
     }
 
     static void rssCharset() {

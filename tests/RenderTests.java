@@ -1,6 +1,7 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
 //SOURCES ../projects/Kiwi/tools/render/RenderTool.java
+//SOURCES ../projects/Kiwi/helpers/Chromium.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.file.*;
@@ -36,7 +37,7 @@ public class RenderTests {
         test("isolation: the same agents as the filesystem tool", RenderTests::sameIsolated);
 
         boolean browser;
-        try { RenderTool.browser(); browser = true; }
+        try { Chromium.call(b -> true); browser = true; }
         catch (Exception e) { browser = false; skipped++; System.out.println("  SKIP  browser tests (" + e.getMessage() + ")"); }
         if (browser) {
             test("browser: svg, mermaid, vega-lite, markdown and html draw a PNG", RenderTests::everyKind);
@@ -47,7 +48,7 @@ public class RenderTests {
             test("call: preview writes without sending to the owner", RenderTests::preview);
             test("call: an isolated agent reads and writes its own scratch, unannounced", RenderTests::isolated);
         }
-        RenderTool.closeBrowser();
+        Chromium.close();
         PluginDelete.tree(RenderTool.SCRATCH);
         System.out.println("\n" + passed + " passed, " + failed + " failed, " + skipped + " skipped");
         System.exit(failed == 0 ? 0 : 1);

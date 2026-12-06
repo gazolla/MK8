@@ -271,7 +271,7 @@ pedido logicamente diferente.
 
 **Idempotência semântica (opcional).** Uma capability que declara `"idempotent": true` no seu
 `plugin.json` é identificada pelo *que* é pedido (o nome mais o JSON canônico da entrada) em vez
-do `correlationId`. Dois agentes fazendo a mesma pergunta à Wikipedia passam a compartilhar uma
+do `correlationId`. Dois agentes fazendo a mesma busca passam a compartilhar uma
 única consulta, e a resposta fica em cache por `idempotentTtlSeconds`. Cada chamador continua
 recebendo a resposta com o seu próprio `correlationId`. Só capabilities de leitura devem usar isso.
 

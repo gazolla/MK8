@@ -2,13 +2,21 @@
 //JAVA 21+
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
 //DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
+//DEPS com.microsoft.playwright:playwright:1.65.2
+//DEPS com.vladsch.flexmark:flexmark-html2md-converter:0.64.8
 //SOURCES ../../../../kernel/KernelEvent.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginConfig.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginBase.java
 //SOURCES ../../helpers/Workspace.java
 //SOURCES ../../helpers/Net.java
+//SOURCES ../../helpers/Chromium.java
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.microsoft.playwright.*;
+import com.microsoft.playwright.options.LoadState;
+import com.microsoft.playwright.options.ServiceWorkerPolicy;
+import com.microsoft.playwright.options.WaitUntilState;
+import com.vladsch.flexmark.html2md.converter.FlexmarkHtmlConverter;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;
@@ -17,19 +25,24 @@ import java.nio.file.*;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * BrowserTool — HTTP fetch, JS-aware page reading, and binary download.
  *
  * Capability: tool.browser.fetch
- *   op:read     → Fetches URL via Jina AI Reader (renders JS, returns clean Markdown). Best for modern sites.
- *                 The URL is sent to the third-party service r.jina.ai, which fetches it.
+ *   op:read     → Opens the URL in a real browser (helpers/Chromium: the Edge or Chrome installed,
+ *                 headless), runs its JavaScript and returns the main content as Markdown. Sites that
+ *                 refuse plain HTTP clients (403) or build the page in JavaScript read here. Only when
+ *                 no local browser exists does it fall back to the third-party r.jina.ai.
  *   op:fetch    → Raw GET, returns HTML/JSON/plain text. Fast but no JS rendering.
  *   op:download → GET URL, save bytes to workspace/. Rejects HTML responses.
  *
  * Marked internal:true — visible to researcher/writer (seeInternalTools), not to assistant.
  * Every URL — and every redirect — must reach the public internet (helpers/Net.java: no localhost,
- * no private network). A download stops at MAX_DOWNLOAD_BYTES.
+ * no private network); in op:read every request of the page is checked the same way, and images,
+ * media, fonts, WebSockets, service workers and downloads are refused. A download stops at
+ * MAX_DOWNLOAD_BYTES.
  */
 public class BrowserTool {
 
@@ -48,6 +61,7 @@ public class BrowserTool {
     public static void main(String[] args) throws Exception {
         Files.createDirectories(WORKSPACE);
         System.out.println("[TOOL-BROWSER] Starting. Workspace: " + WORKSPACE);
+        Chromium.closeAtExit();
         PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, BrowserTool::handle);
     }
 
@@ -94,10 +108,111 @@ public class BrowserTool {
         }
     }
 
-    // ── op: read (Jina AI — JS-aware, returns clean Markdown) ────────────────
+    // ── op: read (a real browser, the page's main content as Markdown) ───────
+
+    static final int READ_TIMEOUT_MS = 30_000;
+    static final Set<String> SKIPPED = Set.of("image", "media", "font");    // not needed to read; their URLs stay in the text
+
+    /** The page's main region (the largest of main / article, unless it is a small part of the
+     *  page), without scripts, menus and footers; links and images made absolute. */
+    static final String MAIN_JS = """
+            () => {
+              const len = e => (e.innerText || '').length;
+              const all = len(document.body);
+              let root = document.body;
+              for (const c of document.querySelectorAll('main, [role=main], article'))
+                if (len(c) > 0.3 * all && (root === document.body || len(c) > len(root))) root = c;
+              const copy = root.cloneNode(true);
+              copy.querySelectorAll('script, style, noscript, template, svg, iframe, form, button, nav, aside, footer')
+                  .forEach(e => e.remove());
+              copy.querySelectorAll('a[href]').forEach(a => a.setAttribute('href', a.href));
+              copy.querySelectorAll('img[src]').forEach(i => i.setAttribute('src', i.src));
+              return copy.innerHTML;
+            }""";
 
     static String opRead(String url, int maxChars) throws Exception {
-        Net.requirePublic(URI.create(url));                  // Jina would fetch it, but refuse internal targets here
+        Net.requirePublic(URI.create(url));
+        try { return Chromium.call(browser -> read(browser, url, maxChars)); }     // one page at a time
+        catch (Chromium.Unavailable none) {
+            log("no local browser (" + none.getMessage() + ") — reading through r.jina.ai", null);
+            return viaJina(url, maxChars);
+        }
+    }
+
+    static String read(Browser browser, String url, int maxChars) {
+        Map<String, Boolean> publicHosts = new java.util.concurrent.ConcurrentHashMap<>();
+        try (BrowserContext ctx = browser.newContext(new Browser.NewContextOptions()
+                .setUserAgent(userAgent(browser.version())).setLocale("pt-BR").setViewportSize(1280, 900)
+                .setServiceWorkers(ServiceWorkerPolicy.BLOCK).setAcceptDownloads(false))) {
+            ctx.routeWebSocket("**", WebSocketRoute::close);
+            ctx.route("**/*", route -> allow(route, publicHosts));
+            Page page = ctx.newPage();
+            Response resp;
+            try {
+                resp = page.navigate(url, new Page.NavigateOptions()
+                        .setTimeout(READ_TIMEOUT_MS).setWaitUntil(WaitUntilState.DOMCONTENTLOADED));
+            } catch (PlaywrightException e) {
+                String m = e.getMessage();
+                if (m.contains("Download is starting"))
+                    throw new IllegalStateException("URL is a file, not a page. Use op:download to save it to workspace/.");
+                if (m.contains("ERR_BLOCKED_BY_CLIENT"))
+                    throw new SecurityException("blocked: " + url + " leads to a local or private network address; only public internet URLs are allowed");
+                var net = java.util.regex.Pattern.compile("net::ERR_[A-Z_]+|Timeout \\d+ms exceeded").matcher(m);
+                throw new IllegalStateException("could not open " + url + ": " + (net.find() ? net.group() : m.lines().findFirst().orElse(m)));
+            }
+            if (resp != null && resp.status() >= 400) throw new RuntimeException("HTTP " + resp.status() + " for " + url);
+            String type = resp == null ? "" : String.valueOf(resp.headerValue("content-type")).toLowerCase();
+            if (isBinary(type))
+                throw new IllegalStateException("URL returns a file (" + type + "), not a page. Use op:download to save it to workspace/.");
+            try { page.waitForLoadState(LoadState.NETWORKIDLE, new Page.WaitForLoadStateOptions().setTimeout(5_000)); }
+            catch (TimeoutError stillBusy) { /* a page that never goes quiet: read what is there */ }
+            String markdown = FlexmarkHtmlConverter.builder(new com.vladsch.flexmark.util.data.MutableDataSet()
+                            .set(FlexmarkHtmlConverter.OUTPUT_ATTRIBUTES_ID, false)).build()
+                    .convert(String.valueOf(page.evaluate(MAIN_JS))).strip();
+            return truncate("Title: " + page.title() + "\nURL Source: " + page.url()
+                    + "\n\nMarkdown Content:\n" + markdown, maxChars);
+        }
+    }
+
+    /** A request of the page goes out only to public hosts (each host checked once per page). The
+     *  tool fetches it itself without following redirects, so each hop's target is checked too
+     *  (the browser's own redirects would bypass the route). */
+    static void allow(Route route, Map<String, Boolean> publicHosts) {
+        String url = route.request().url();
+        try {
+            if (SKIPPED.contains(route.request().resourceType())) { route.abort("blockedbyclient"); return; }
+            URI u = URI.create(url);
+            if (isPublic(u, publicHosts)) {
+                APIResponse r = route.fetch(new Route.FetchOptions().setMaxRedirects(0));
+                String location = r.status() >= 300 && r.status() < 400 ? r.headers().get("location") : null;
+                if (location == null || isPublic(u.resolve(location.strip()), publicHosts)) {
+                    route.fulfill(new Route.FulfillOptions().setResponse(r));
+                    return;
+                }
+                url = u.resolve(location.strip()).toString();
+            }
+            log("blocked " + shorten(url, 120), null);
+        } catch (Exception e) {
+            log("blocked " + shorten(url, 120) + " (" + e.getMessage() + ")", null);
+        }
+        route.abort("blockedbyclient");
+    }
+
+    static boolean isPublic(URI u, Map<String, Boolean> publicHosts) {
+        return publicHosts.computeIfAbsent(u.getScheme() + "://" + u.getHost(), k -> {
+            try { Net.requirePublic(u); return true; } catch (Exception e) { return false; }
+        });
+    }
+
+    /** The installed browser's version, as a normal (not "Headless") desktop browser announces it. */
+    static String userAgent(String version) {
+        String major = version.split("\\.")[0];
+        return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/"
+                + major + ".0.0.0 Safari/537.36";
+    }
+
+    /** Fallback without a local browser: the third-party r.jina.ai fetches and renders the URL. */
+    static String viaJina(String url, int maxChars) throws Exception {
         String jinaUrl = JINA_PREFIX + url;
         var resp = Net.get(URI.create(jinaUrl), u -> request(u, 45), Net.limitedBytes(MAX_TEXT_BYTES));
         assertOk(resp.statusCode(), jinaUrl);
@@ -197,8 +312,10 @@ public class BrowserTool {
     }
 
     static void assertOk(int status, String url) {
-        if (status < 200 || status >= 300)
-            throw new RuntimeException("HTTP " + status + " for " + url);
+        if (status >= 200 && status < 300) return;
+        String hint = status == 403 || status == 429 || status == 503
+                ? " (the site may refuse robots: op:read opens it in a real browser)" : "";
+        throw new RuntimeException("HTTP " + status + " for " + url + hint);
     }
 
     static String contentType(HttpResponse<?> resp) {

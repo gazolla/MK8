@@ -157,6 +157,7 @@ The plugin's stdout/stderr also go to its own log file (`logs/<launch.name>.log`
 | `SecretClient.get("KEY")` | Read a secret from the vault (`null` if absent) |
 | `Net.get(uri, request, handler)` / `Net.requirePublic(uri)` | Fetch a URL someone else chose (an LLM, a feed, a redirect) reaching only the public internet: every hop is checked, never `localhost` or a private network |
 | `Workspace.ROOT` / `Workspace.announce(file, origin, source, out)` | The workspace folder; announce a produced file (`workspace.file.updated`) so channels deliver it |
+| `Chromium.call(browser -> …)` | Use the installed Edge/Chrome, headless, through Playwright (`//DEPS com.microsoft.playwright:playwright`): the work runs on one dedicated thread, because Playwright must stay on the thread that created it and a plugin handles each event on a new one. `Chromium.Unavailable` when there is no browser; `MK8_BROWSER` picks one |
 | `Channel` | The channel contract ([section 11](#11-channel-plugins)) |
 
 ## 6. Lifecycle and launch

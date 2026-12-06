@@ -55,13 +55,12 @@ The assistant answers itself, with a tool.
 | "Que horas são em Tóquio?" [What time is it in Tokyo?] / "Que dia da semana cai 25/12?" [What weekday is Dec 25?] | date and time |
 | "Vai chover em Curitiba amanhã?" [Will it rain in Curitiba tomorrow?] / "Previsão para Florianópolis de sexta a domingo" [Forecast for Florianópolis, Friday to Sunday] | weather |
 | "Quanto está o Bitcoin em reais?" [Bitcoin price in reais?] / "Cotação do ETH e do SOL" [ETH and SOL quotes] | crypto quote |
-| "O que é o efeito Dunning-Kruger?" [What is the Dunning-Kruger effect?] | Wikipedia |
 | "Últimas notícias do g1" [Latest news from g1] / "O que saiu hoje no blog do Martin Fowler?" [What is new on Martin Fowler's blog?] | news through RSS |
 | "Me avise para comprar pão daqui a dois minutos" [Remind me to buy bread in two minutes] / "Me lembre amanhã às 8h de pagar a luz" [Remind me tomorrow at 8 to pay the power bill] | one-time reminder: at that time "📌 assistant: ⏰ Lembrete: …" arrives, and it deletes itself |
 
 ## 4. Research
 
-The **researcher** uses web search (pages, images and news), Wikipedia and the browser, and answers
+The **researcher** uses web search (pages, images and news) and the browser (a real one, that opens even sites that refuse robots), and answers
 with sources.
 
 | Request | What happens |

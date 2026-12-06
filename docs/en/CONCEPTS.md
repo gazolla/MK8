@@ -224,7 +224,7 @@ If the same request arrives twice with the same `correlationId` — whether due 
 
 Cache entries expire after a 5-minute TTL managed by a background scheduler. Only successful results are cached — errors are delivered but not cached, so a retry gets a fresh attempt. By default the key is the `correlationId`: use a new one for every logically distinct request.
 
-**Semantic idempotency (opt-in).** A capability that declares `"idempotent": true` in its `plugin.json` is keyed by *what* is asked — its name plus the canonical JSON of its input — instead of by `correlationId`. Two agents asking Wikipedia the same question then share one lookup, and the answer stays cached for `idempotentTtlSeconds`. Each caller still receives the answer under its own `correlationId`. Only read-only capabilities should opt in.
+**Semantic idempotency (opt-in).** A capability that declares `"idempotent": true` in its `plugin.json` is keyed by *what* is asked — its name plus the canonical JSON of its input — instead of by `correlationId`. Two agents running the same search then share one lookup, and the answer stays cached for `idempotentTtlSeconds`. Each caller still receives the answer under its own `correlationId`. Only read-only capabilities should opt in.
 
 ### Single-Flight Collapsing
 

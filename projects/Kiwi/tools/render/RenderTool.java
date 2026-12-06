@@ -10,6 +10,7 @@
 //SOURCES ../../../../kernel/interceptors/plugin/PluginConfig.java
 //SOURCES ../../../../kernel/interceptors/plugin/PluginBase.java
 //SOURCES ../../helpers/Workspace.java
+//SOURCES ../../helpers/Chromium.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.microsoft.playwright.*;
@@ -34,7 +35,7 @@ import java.util.*;
  *   result the file written in the workspace (announced, so Telegram sends it)
  *
  * Engine: a headless Chromium through Playwright — the Edge or Chrome already installed (no
- * download), or the executable/channel in MK8_RENDER_BROWSER. Markdown becomes HTML with flexmark;
+ * download), or the executable/channel in MK8_BROWSER (helpers/Chromium). Markdown becomes HTML with flexmark;
  * Mermaid and Vega-Lite are drawn by their JavaScript libraries, kept in lib/ (no CDN).
  *
  * The page never reaches the network: every request is answered by the tool itself — the page,
@@ -60,7 +61,7 @@ public class RenderTool {
     public static void main(String[] args) throws Exception {
         System.out.println("[TOOL-RENDER] Starting. Workspace: " + Workspace.ROOT);
         ISOLATED = Workspace.isolatedAgents(PluginConfig.load("plugin.json").raw());
-        Runtime.getRuntime().addShutdownHook(new Thread(RenderTool::closeBrowser));
+        Chromium.closeAtExit();
         PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, RenderTool::handle);
     }
 
@@ -259,14 +260,15 @@ public class RenderTool {
 
     // ── The browser ───────────────────────────────────────────────────────────
 
-    static Playwright playwright;
-    static Browser browser;
-
-    /** One render at a time (Playwright is not thread-safe); the browser starts on the first. */
-    static synchronized byte[] draw(Job job) throws Exception {
+    /** On the browser's thread (helpers/Chromium: one render at a time); it starts on the first. */
+    static byte[] draw(Job job) throws Exception {
         String html = page(job.kind(), job.text());
+        return Chromium.call(browser -> draw(browser, job, html));
+    }
+
+    static byte[] draw(Browser browser, Job job, String html) {
         boolean whole = job.kind().equals("html") || job.kind().equals("markdown");   // a page, not one drawing
-        try (BrowserContext ctx = browser().newContext(new Browser.NewContextOptions()
+        try (BrowserContext ctx = browser.newContext(new Browser.NewContextOptions()
                 .setViewportSize(job.width(), 800).setDeviceScaleFactor(whole ? 1 : 2)     // a drawing: sharp in a chat
                 .setServiceWorkers(ServiceWorkerPolicy.BLOCK))) {
             ctx.routeWebSocket("**", WebSocketRoute::close);
@@ -305,36 +307,6 @@ public class RenderTool {
         } catch (Exception e) {
             route.abort("blockedbyclient");
         }
-    }
-
-    static Browser browser() {
-        if (browser != null && browser.isConnected()) return browser;
-        closeBrowser();
-        playwright = Playwright.create(new Playwright.CreateOptions()
-                .setEnv(Map.of("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", "1")));
-        String configured = Optional.ofNullable(System.getenv("MK8_RENDER_BROWSER")).orElse("").strip();
-        List<String> tries = configured.isEmpty() ? List.of("msedge", "chrome", "chromium") : List.of(configured);
-        List<String> failures = new ArrayList<>();
-        for (String t : tries) {
-            try {
-                var opts = new BrowserType.LaunchOptions().setHeadless(true);
-                if (t.contains("/") || t.contains("\\")) opts.setExecutablePath(Path.of(t)); else opts.setChannel(t);
-                browser = playwright.chromium().launch(opts);
-                log("browser: " + t + " " + browser.version());
-                return browser;
-            } catch (PlaywrightException e) {
-                failures.add(t + ": " + e.getMessage().lines().findFirst().orElse(""));
-            }
-        }
-        closeBrowser();
-        throw new IllegalStateException("no browser to render with: install Microsoft Edge or Google Chrome, "
-                + "or set MK8_RENDER_BROWSER to a Chromium executable (" + String.join("; ", failures) + ")");
-    }
-
-    static synchronized void closeBrowser() {
-        try { if (playwright != null) playwright.close(); } catch (Exception ignored) {}
-        playwright = null;
-        browser = null;
     }
 
     static void log(String msg) { System.out.println("[TOOL-RENDER] " + msg); }
