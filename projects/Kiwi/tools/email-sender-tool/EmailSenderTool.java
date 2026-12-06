@@ -29,7 +29,9 @@ import java.util.Properties;
  *
  * Safety: exactly one recipient; the attachment must be a file inside workspace/ (no other file of
  * the machine can be mailed out); the sender address and its app password come from the vault
- * (EMAIL_SMTP_USERNAME, EMAIL_SMTP_PASSWORD), so no personal address lives in plugin.json.
+ * (EMAIL_SMTP_USERNAME, EMAIL_SMTP_PASSWORD), so no personal address lives in plugin.json. Both are
+ * read from the vault on every send (a corrected secret counts at once); a sender that is not one
+ * bare address is refused naming the secret, never showing its value; a failed send is logged.
  */
 public class EmailSenderTool {
 
@@ -59,25 +61,26 @@ public class EmailSenderTool {
             Path file = attachment.isBlank() ? null : attachmentPath(attachment);
 
             String username = SecretClient.get("EMAIL_SMTP_USERNAME");
-            String password = SecretClient.get("EMAIL_SMTP_PASSWORD");
-            if (username == null || username.isBlank() || password == null || password.isBlank())
+            String rawPassword = SecretClient.get("EMAIL_SMTP_PASSWORD");
+            if (username == null || username.isBlank() || rawPassword == null || rawPassword.isBlank())
                 throw new IllegalStateException("secret " + (username == null || username.isBlank()
                         ? "EMAIL_SMTP_USERNAME" : "EMAIL_SMTP_PASSWORD")
                         + " is not set: provide the sender address and its SMTP app password via the vault");
+            String host = cfg.path("mail.smtp.host").asText("smtp.gmail.com");
+            InternetAddress from = sender(username);
+            String password = password(rawPassword, host);
 
-            Properties props = smtpProperties(
-                    cfg.path("mail.smtp.host").asText("smtp.gmail.com"),
-                    cfg.path("mail.smtp.port").asText("587"));
+            Properties props = smtpProperties(host, cfg.path("mail.smtp.port").asText("587"));
 
             Session session = Session.getInstance(props, new Authenticator() {
                 @Override
                 protected PasswordAuthentication getPasswordAuthentication() {
-                    return new PasswordAuthentication(username, password);
+                    return new PasswordAuthentication(from.getAddress(), password);
                 }
             });
 
             MimeMessage message = new MimeMessage(session);
-            message.setFrom(new InternetAddress(username));
+            message.setFrom(from);
             message.setRecipient(Message.RecipientType.TO, to);
             message.setSubject(subject, "UTF-8");
 
@@ -99,10 +102,47 @@ public class EmailSenderTool {
             reply(event, "capability.result", Map.of("result", "Email sent to " + to.getAddress()
                     + (file == null ? "" : " with attachment " + file.getFileName())), out);
 
+        } catch (AuthenticationFailedException e) {
+            fail(event, "the SMTP server refused the login (" + firstLine(e.getMessage()) + "). For Gmail, "
+                    + "EMAIL_SMTP_PASSWORD must be an app password (Google account → Security → 2-Step "
+                    + "Verification → App passwords), not the account password; set it again via the vault", out);
         } catch (Exception e) {
-            reply(event, "capability.error", Map.of("reason", "email not sent: " + e.getMessage()), out);
+            fail(event, String.valueOf(e.getMessage()), out);
         }
     }
+
+    /** Logs why (never a secret's value: messages name the secret, not what it holds) and replies. */
+    static void fail(KernelEvent event, String why, OutputStream out) throws Exception {
+        System.out.println("[EMAIL-SENDER-TOOL] email not sent: " + why);
+        reply(event, "capability.error", Map.of("reason", "email not sent: " + why), out);
+    }
+
+    /**
+     * The sender from EMAIL_SMTP_USERNAME: one valid address, nothing else. The error names the
+     * secret and what is wrong with it, never its value, so the owner knows what to set again.
+     */
+    static InternetAddress sender(String username) {
+        String u = username.strip();
+        try {
+            InternetAddress[] all = InternetAddress.parse(u, true);
+            if (all.length != 1 || !u.equals(all[0].getAddress())) throw new AddressException("not a single bare address");
+            all[0].validate();
+            return all[0];
+        } catch (AddressException e) {
+            throw new IllegalStateException("secret EMAIL_SMTP_USERNAME is not a valid email address (" + e.getMessage()
+                    + (u.chars().anyMatch(c -> c <= ' ') ? "; it contains a space or a hidden character" : "")
+                    + "): set it again via the vault with only the sender address, e.g. name@gmail.com"
+                    + " — the app password is a separate secret, EMAIL_SMTP_PASSWORD");
+        }
+    }
+
+    /** The password as typed; for Gmail, without the spaces Google shows app passwords with. */
+    static String password(String raw, String host) {
+        String p = raw.strip();
+        return host.equalsIgnoreCase("smtp.gmail.com") ? p.replaceAll("\\s+", "") : p;
+    }
+
+    static String firstLine(String s) { return s == null ? "" : s.lines().findFirst().orElse("").strip(); }
 
     /** The value of {@code name}, or of its former Portuguese name. */
     static String field(JsonNode input, String name, String legacy) {

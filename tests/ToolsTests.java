@@ -135,6 +135,16 @@ public class ToolsTests {
         check(EmailSenderTool.recipient("a@example.com").getAddress().equals("a@example.com"), "valid address refused");
         check(EmailSenderTool.field(KernelEvent.MAPPER.readTree("{\"emaildestino\":\"x@example.com\"}"), "to", "emaildestino")
                 .equals("x@example.com"), "the former field name is not accepted");
+        // the sender secret: one bare address; the error names the secret and never shows its value
+        check(EmailSenderTool.sender("  me@gmail.com ").getAddress().equals("me@gmail.com"), "sender not stripped");
+        for (String bad : List.of("zq@exemplo.org abcd efgh ijkl mnop", "zq@exemplo .org", "Zq <zq@exemplo.org>", "zq@exemplo.org" + (char) 0x200b + "x", "zqnobody")) {
+            String why = message(() -> EmailSenderTool.sender(bad));
+            check(why.contains("EMAIL_SMTP_USERNAME") && why.contains("set it again"), bad + " → " + why);
+            check(!why.contains("abcd") && !why.contains("zq"), "the secret's value leaked: " + why);
+        }
+        check(message(() -> EmailSenderTool.sender("me@gmail.com abcd efgh")).contains("a space or a hidden character"), "no hint");
+        check(EmailSenderTool.password(" abcd efgh ijkl mnop ", "smtp.gmail.com").equals("abcdefghijklmnop"), "gmail app password spaces");
+        check(EmailSenderTool.password("pass word", "smtp.example.com").equals("pass word"), "another server's password changed");
     }
 
     static void browserGuards() {

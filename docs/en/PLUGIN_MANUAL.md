@@ -154,7 +154,7 @@ The plugin's stdout/stderr also go to its own log file (`logs/<launch.name>.log`
 | Helper | Use |
 |---|---|
 | `KernelClient.invoke(capability, input, timeoutMs)` | Call another capability and wait for its `Reply(type, payload)`; `null` on timeout |
-| `SecretClient.get("KEY")` | Read a secret from the vault (`null` if absent) |
+| `SecretClient.get("KEY")` | Read a secret from the vault (`null` if absent); read on every call, never cached, so a secret the owner corrects counts at once |
 | `Net.get(uri, request, handler)` / `Net.requirePublic(uri)` | Fetch a URL someone else chose (an LLM, a feed, a redirect) reaching only the public internet: every hop is checked, never `localhost` or a private network |
 | `Workspace.ROOT` / `Workspace.announce(file, origin, source, out)` | The workspace folder; announce a produced file (`workspace.file.updated`) so channels deliver it |
 | `Chromium.call(browser -> …)` | Use the installed Edge/Chrome, headless, through Playwright (`//DEPS com.microsoft.playwright:playwright`): the work runs on one dedicated thread, because Playwright must stay on the thread that created it and a plugin handles each event on a new one. `Chromium.Unavailable` when there is no browser; `MK8_BROWSER` picks one |
@@ -1030,6 +1030,9 @@ answer must be a non-empty `capability.result` containing every `contains` strin
 `matches` is given, a match of that regular expression (the answer is the raw JSON payload, e.g.
 `"matches": "\"result\":\"\d{4}-\d{2}-\d{2}\""` for a date-only result). The installer
 adds each passing smoke test to the file, and replacing the tool later must pass them all.
+A case with `"error": true` expects a `capability.error` instead (`contains`/`matches` check its
+reason): that is how a tool that needs a vault secret is tested, since the isolated kernel has
+none — e.g. `{"capability": "tool.email.send", "input": {…}, "error": true, "contains": ["is not set"]}`.
 
 **Run the gate yourself** — `tests/DocExamplesTests.java` shows how: copy the plugin to its
 place, `PluginInstallerTool.prebuild(dir, javaFile, null)`, then

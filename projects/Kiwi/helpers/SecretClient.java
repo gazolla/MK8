@@ -7,8 +7,9 @@
 //     String password = SecretClient.get("EMAIL_SMTP_PASSWORD");
 //
 // It opens a short-lived UDS connection to the kernel, invokes the vault's secret.get
-// capability, returns the value (cached after first fetch). Returns null if the secret
-// is absent — the tool should then publish a capability.error telling the user to provide it.
+// capability and returns the value, read again on every call (a secret the owner corrects takes
+// effect at once — a cache kept the old value while the plugin stayed alive). Returns null if the
+// secret is absent — the tool should then publish a capability.error telling the user to provide it.
 //SOURCES KernelClient.java
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -21,23 +22,17 @@ import java.nio.channels.SocketChannel;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 public final class SecretClient {
 
-    private static final Map<String, String> CACHE = new ConcurrentHashMap<>();
     private static final long TIMEOUT_MS = 10_000;
 
     private SecretClient() {}
 
-    /** Fetch a secret by key from the vault (capability secret.get). Cached after first hit. */
+    /** Fetch a secret by key from the vault (capability secret.get), on every call: never cached. */
     public static String get(String key) {
-        String cached = CACHE.get(key);
-        if (cached != null) return cached;
         try {
-            String v = fetch(key);
-            if (v != null) CACHE.put(key, v);
-            return v;
+            return fetch(key);
         } catch (Exception e) {
             System.err.println("[SECRET-CLIENT] fetch failed for " + key + ": " + e.getMessage());
             return null;

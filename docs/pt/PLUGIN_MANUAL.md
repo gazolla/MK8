@@ -157,7 +157,7 @@ O stdout/stderr do plugin também vão para o seu arquivo de log próprio (`logs
 | Helper | Uso |
 |---|---|
 | `KernelClient.invoke(capability, input, timeoutMs)` | Chama outra capability e espera a `Reply(type, payload)`; `null` se der timeout |
-| `SecretClient.get("KEY")` | Lê um segredo do vault (`null` se não existir) |
+| `SecretClient.get("KEY")` | Lê um segredo do vault (`null` se não existir); lido a cada chamada, sem cache, então um segredo corrigido pelo dono vale na hora |
 | `Net.get(uri, request, handler)` / `Net.requirePublic(uri)` | Busca uma URL escolhida por outro (uma LLM, um feed, um redirect) alcançando só a internet pública: cada salto é verificado, nunca `localhost` nem rede privada |
 | `Workspace.ROOT` / `Workspace.announce(file, origin, source, out)` | A pasta do workspace; anuncia um arquivo produzido (`workspace.file.updated`) para os canais o entregarem |
 | `Chromium.call(browser -> …)` | Usa o Edge/Chrome instalado, headless, pelo Playwright (`//DEPS com.microsoft.playwright:playwright`): o trabalho roda numa thread dedicada, porque o Playwright precisa ficar na thread que o criou e um plugin atende cada evento numa thread nova. `Chromium.Unavailable` quando não há navegador; `MK8_BROWSER` escolhe um |
@@ -1048,7 +1048,9 @@ resposta precisa ser um `capability.result` não vazio que contenha cada texto d
 quando `matches` é dado, um trecho que case com essa expressão regular (a resposta é o payload JSON
 cru; por exemplo, `"matches": "\"result\":\"\d{4}-\d{2}-\d{2}\""` para um resultado só com a data). O
 installer acrescenta ao arquivo cada smoke test que passa, e substituir a tool depois exige passar
-em todos.
+em todos. Um caso com `"error": true` espera um `capability.error` (`contains`/`matches` conferem o
+motivo): é assim que se testa uma tool que precisa de um segredo do cofre, já que o kernel isolado
+não tem nenhum — por exemplo `{"capability": "tool.email.send", "input": {…}, "error": true, "contains": ["is not set"]}`.
 
 **Rode o gate você mesmo**: o `tests/DocExamplesTests.java` mostra como. Copie o plugin para o
 lugar dele, chame `PluginInstallerTool.prebuild(dir, javaFile, null)` e depois

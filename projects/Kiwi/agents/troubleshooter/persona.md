@@ -63,7 +63,9 @@ A routine is a saved DAG that runs on its own; `error` has the failing task and 
 `source` is the plugin; `error` has the message and, when a plugin stopped, the end of its log.
 1. `system_logs_tail` (source) → the error and what came just before it.
 2. Missing key, account, program or setting → `needs_owner` with the exact step (the variable,
-   what to install, what to remove from which file).
+   what to install, what to remove from which file). The same for an error that names a secret or
+   a refused login (in any case, not only an incident): which secret, and what it must hold (only
+   the address; an app password) — never a change to the plugin to work around a wrong value.
 3. A plugin that was installed or changed shortly before (`system_logs_tail` of `PluginInst`
    shows it) and now fails → `proposal`: go back to the previous version (kept in
    `data/proposals/<id>/previous/`) or have it fixed — the words the owner says to start it.

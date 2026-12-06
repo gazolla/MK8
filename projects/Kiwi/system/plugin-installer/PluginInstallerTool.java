@@ -38,7 +38,9 @@ import java.util.regex.*;
  *      system.catalog.refresh → the kernel re-scans; on-demand plugins spawn on first use.
  *
  * Regression suite (D4): a tool keeps the cases it has passed in its own regression.json
- * ({"cases":[{"capability","input","contains"?:[...],"timeoutSec"?}]}) — "matches"? is a regex the answer must contain a match of: every passing smokeTest is
+ * ({"cases":[{"capability","input","contains"?:[...],"timeoutSec"?}]}) — "matches"? is a regex the answer must contain a match of;
+ * "error": true makes the case expect a capability.error (contains/matches then check its reason) — the
+ * way a tool that needs a vault secret is tested on the isolated kernel, which has none: every passing smokeTest is
  * added. Replacing an installed tool runs ALL its old cases plus the new smokeTest on the isolated
  * kernel, and the new plugin.json must still declare every old capability; a tool with no case to
  * run cannot be replaced (give a smokeTest with an input), and its suite can never be skipped.
@@ -264,11 +266,12 @@ public class PluginInstallerTool {
      * One regression case: invoke capability with input; the answer must be a usable result containing
      * each string and, when given, matching the regular expression {@code matches} (found anywhere).
      */
-    record Case(String capability, JsonNode input, List<String> contains, String matches, int timeoutSec) {
+    record Case(String capability, JsonNode input, List<String> contains, String matches, int timeoutSec, boolean error) {
         ObjectNode toJson() {
             ObjectNode n = KernelEvent.MAPPER.createObjectNode();
             n.put("capability", capability);
             n.set("input", input);
+            if (error) n.put("error", true);
             if (!contains.isEmpty()) contains.forEach(n.putArray("contains")::add);
             if (matches != null) n.put("matches", matches);
             if (timeoutSec != SMOKE_TIMEOUT_SEC) n.put("timeoutSec", timeoutSec);
@@ -285,7 +288,8 @@ public class PluginInstallerTool {
         String matches = t.path("matches").asText("");
         if (!matches.isEmpty()) java.util.regex.Pattern.compile(matches);      // a bad pattern fails here, clearly
         return new Case(t.path("capability").asText(), t.get("input"), List.copyOf(contains),
-                matches.isEmpty() ? null : matches, t.path("timeoutSec").asInt(SMOKE_TIMEOUT_SEC));
+                matches.isEmpty() ? null : matches, t.path("timeoutSec").asInt(SMOKE_TIMEOUT_SEC),
+                t.path("error").asBoolean(false));
     }
 
     static List<Case> loadSuite(Path dir) throws Exception {
@@ -709,8 +713,12 @@ public class PluginInstallerTool {
                 try {
                     KernelClient.Reply r = KernelClient.invoke(socket, c.capability(), c.input(), c.timeoutSec() * 1000L);
                     if (r == null) throw new IllegalStateException("no answer within " + c.timeoutSec() + "s");
-                    if (!r.ok())   throw new IllegalStateException("answered capability.error: " + r.payload());
-                    validateSmokePayload(r.payload());
+                    if (c.error()) {                       // a case that expects a refusal (e.g. a secret not set)
+                        if (r.ok()) throw new IllegalStateException("expected capability.error, answered: " + truncate(r.payload(), 300));
+                    } else {
+                        if (!r.ok()) throw new IllegalStateException("answered capability.error: " + r.payload());
+                        validateSmokePayload(r.payload());
+                    }
                     for (String must : c.contains())
                         if (!r.payload().contains(must))
                             throw new IllegalStateException("answer lacks \"" + must + "\": " + truncate(r.payload(), 300));

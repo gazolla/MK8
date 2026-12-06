@@ -45,7 +45,8 @@ Building or changing a plugin is always the creator's; the others are its client
   solver), when a case needed more than the first way, save **one** line with the context tool,
   scope `lessons`: "<plugin or theme>: <what failed> → <what worked>" (e.g. "telegram: pengrad
   8.3.0 has no sendRichMessage → parse_mode HTML"; the same lesson is kept once). Never a line
-  for a case that worked at once.
+  for a case that worked at once, nor for one still unsolved: the part after → is what worked, not
+  a guess or a workaround (an unsolved case goes to an incident note, not to the lessons).
 - **Brakes.** Never send the same request to the same colleague twice without new information.
   Out of approaches → stop and report.
 - **Budget.** My limits (rounds, tool calls, delegations — my runtime identity lists them) cover

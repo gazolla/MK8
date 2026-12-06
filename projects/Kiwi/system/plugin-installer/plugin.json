@@ -65,7 +65,7 @@
           },
           "smokeTest": {
             "type": "string",
-            "description": "Tools: JSON object {\"capability\": \"<name>\", \"input\": {…}, \"timeoutSec\": 25} — invoked on an isolated kernel; the answer must be a non-empty capability.result. Omit to only check that the tool starts and registers."
+            "description": "Tools: JSON object {\"capability\": \"<name>\", \"input\": {…}, \"timeoutSec\": 25} — invoked on an isolated kernel; the answer must be a non-empty capability.result. A tool that needs a vault secret (the isolated kernel has none): add \"error\": true and \"contains\": [\"is not set\"] — the case then expects that refusal. Omit to only check that the tool starts and registers (not enough to replace an installed tool)."
           },
           "skipSmokeTest": {
             "type": "boolean",
@@ -146,7 +146,7 @@
           },
           "smokeTest": {
             "type": "string",
-            "description": "Tools: JSON object {\"capability\": \"<name>\", \"input\": {…}, \"timeoutSec\": 25} — invoked on an isolated kernel; the answer must be a non-empty capability.result. Omit to only check that the tool starts and registers."
+            "description": "Tools: JSON object {\"capability\": \"<name>\", \"input\": {…}, \"timeoutSec\": 25} — invoked on an isolated kernel; the answer must be a non-empty capability.result. A tool that needs a vault secret (the isolated kernel has none): add \"error\": true and \"contains\": [\"is not set\"] — the case then expects that refusal. Omit to only check that the tool starts and registers (not enough to replace an installed tool)."
           },
           "skipSmokeTest": {
             "type": "boolean",
