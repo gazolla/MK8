@@ -34,8 +34,9 @@ import java.util.concurrent.*;
  * Kernel — The central event bus and connection manager of the MK8 MicroKernel.
  *
  * The Kernel runs a Unix Domain Socket (UDS) server to accept plugin connections.
- * Each connection gets dedicated virtual reader and writer threads to decouple
- * routing logic from socket IO, preventing head-of-line blocking across plugins.
+ * Each connection gets a dedicated virtual reader thread and a platform writer thread
+ * (see Connection) to decouple routing logic from socket IO, preventing head-of-line
+ * blocking across plugins.
  * It maintains concurrent routing maps for exact, prefix, plugin ID, and pending routes.
  *
  * Events are routed via direct message envelopes or a broadcast pipeline. The Kernel
