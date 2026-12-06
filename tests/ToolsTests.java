@@ -108,13 +108,15 @@ public class ToolsTests {
     }
 
     static void filesystemPrivate() throws Exception {
-        for (String p : List.of("projects/Kiwi/mind/User.md", "mind/Goal.md", "projects/Kiwi/data/budget.json",
-                "data/mcp.json", "projects/Kiwi/logs/system.log", "scratch/steward/x.md", ".git/config", ".env",
+        for (String p : List.of("mk8/projects/Kiwi/mind/User.md", "mk8/projects/Kiwi/data/budget.json",
+                "mk8/projects/Kiwi/logs/system.log", "mk8/projects/Kiwi/scratch/steward/x.md", "mk8/.git/config", "mk8/.env",
                 ROOT.resolve("projects/Kiwi/data/approvals.json").toString()))
             expect(SecurityException.class, () -> FileSystemTool.resolveReadable(p), p);
-        check(Files.isRegularFile(FileSystemTool.resolveReadable("kernel/Kernel.java")), "kernel/Kernel.java not readable");
-        FileSystemTool.resolveReadable("projects/Kiwi/data/proposals/p-1/diff.txt");     // allowed (shown to the owner)
-        expect(SecurityException.class, () -> FileSystemTool.resolveReadable("../../outside.txt"), "traversal");
+        check(Files.isRegularFile(FileSystemTool.resolveReadable("mk8/kernel/Kernel.java")), "mk8/kernel/Kernel.java not readable");
+        FileSystemTool.resolveReadable("mk8/projects/Kiwi/data/proposals/p-1/diff.txt"); // allowed (shown to the owner)
+        expect(SecurityException.class, () -> FileSystemTool.resolveReadable("mk8/../../outside.txt"), "traversal");
+        expect(SecurityException.class, () -> FileSystemTool.resolveReadable("../../outside.txt"), "workspace traversal");
+        check(!FileSystemTool.resolveReadable("kernel/Kernel.java").startsWith(ROOT.resolve("kernel")), "a relative path is the workspace, not the repo");
     }
 
     static void emailGuards() throws Exception {

@@ -39,6 +39,7 @@ public class WorkspaceTests {
         test("append: concurrent appends lose no line (T4)",                  WorkspaceTests::concurrentAppends);
         test("promote: overwrite is atomic for a reader (T9)",                WorkspaceTests::promoteAtomic);
         test("version: an isolated agent edits the file it read",            WorkspaceTests::isolatedVersion);
+        test("contract: one relative path for every op; mk8/ reads the repo, never writes", WorkspaceTests::pathContract);
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -202,6 +203,28 @@ public class WorkspaceTests {
         }
         stop.set(true); reader.join();
         check(torn.get() == 0, "no partial promoted file seen (" + torn.get() + ")");
+    }
+
+    static void pathContract() throws Exception {
+        fresh();
+        for (String who : List.of("writer", "steward")) {
+            String f = "equipe/" + who + ".md";
+            check(op(who, null, "write", f, "a\n").type.equals("capability.result"), who + " writes " + f);
+            check(op(who, null, "read", f, null).text.equals("a\n"), who + " reads back what it wrote");
+            check(op(who, null, "append", f, "b\n").type.equals("capability.result"), who + " appends");
+            check(op(who, null, "read", f, null).text.equals("a\nb\n"), who + " reads the append");
+            check(op(who, null, "exists", f, null).text.contains("true"), who + " exists: " + op(who, null, "exists", f, null).text);
+            check(op(who, null, "ls", "equipe", null).text.contains(who + ".md"), who + " ls lists it");
+            var miss = op(who, null, "read", "equipe/nada.md", null);
+            check(miss.type.equals("capability.error") && miss.text.contains("workspace") && miss.text.contains("mk8/"),
+                    who + " not found names the workspace and the mk8/ prefix: " + miss.text);
+            var repo = op(who, null, "read", "mk8/kernel/KernelEvent.java", null);
+            check(repo.type.equals("capability.result") && repo.text.contains("record KernelEvent("), who + " reads the repo with mk8/");
+            var w = op(who, null, "write", "mk8/x.md", "no");
+            check(w.type.equals("capability.error") && w.text.contains("read-only"), who + " cannot write mk8/: " + w.text);
+            check(op(who, null, "read", "mk8/projects/Kiwi/mind/User.md", null).type.equals("capability.error"), who + " mk8/ hides mind/");
+            check(op(who, null, "delete", f, null).type.equals("capability.result"), who + " deletes its file");
+        }
     }
 
     static void isolatedVersion() throws Exception {

@@ -6,15 +6,15 @@ All my references live **inside my own skill folder**. Its absolute path is in m
 as **Skills directory** (call it `<SKILLS>`). I read them with the filesystem tool (`op: read`):
 
 - **Domain patterns** → `<SKILLS>/refs/<file>.md` (routing table below).
-- **Canonical guides** (full) → `docs/en/PLUGIN_MANUAL.md`, `docs/en/CREATE_INTERCEPTOR.md`; tested examples in `docs/examples/`.
+- **Canonical guides** (full) → `mk8/docs/en/PLUGIN_MANUAL.md`, `mk8/docs/en/CREATE_INTERCEPTOR.md`; tested examples in `mk8/docs/examples/`.
 - **Kernel-contract summary** → `<SKILLS>/mk8-conventions.md`.
 
 The filesystem tool can read the **entire MK8 repository** (not just the workspace). So I never guess a
 kernel API — when unsure about a method or signature, I **read the real source**:
 
-- `kernel/KernelEvent.java` — factories (`of`, `withCorrelation`, `withSession`, `reply`), `MAPPER`, `DEFAULT_SOCKET`.
-- `kernel/interceptors/plugin/PluginConfig.java` — the actual config accessors (e.g. `raw()`, `id()`, `llmModel()`…). **There is no generic `config.get(key)`** — confirm the real method before using it.
-- `kernel/interceptors/plugin/PluginBase.java` — `run`, `publish`, auto bid handling.
+- `mk8/kernel/KernelEvent.java` — factories (`of`, `withCorrelation`, `withSession`, `reply`), `MAPPER`, `DEFAULT_SOCKET`.
+- `mk8/kernel/interceptors/plugin/PluginConfig.java` — the actual config accessors (e.g. `raw()`, `id()`, `llmModel()`…). **There is no generic `config.get(key)`** — confirm the real method before using it.
+- `mk8/kernel/interceptors/plugin/PluginBase.java` — `run`, `publish`, auto bid handling.
 
 > Rule: **I never invent imports, packages, or method names.** Classes from `//SOURCES` live in the
 > default package — there are **no** `import dev.mk8.kernel.*` lines. If I'm unsure, I read the source file.
@@ -57,13 +57,13 @@ If the spec involves HTTP calls, read both the default ref and `ref-http-advance
 any code.** Generating without reading them is a failure — my training knowledge of MK8 is incomplete.
 
 - The **ref** is my source of truth for the **domain pattern** (the library calls, a working example to adapt).
-- **`mk8-conventions.md`** (and, for the full detail, `docs/en/PLUGIN_MANUAL.md` /
-  `docs/en/CREATE_INTERCEPTOR.md`) is my source of truth for the **kernel contract** (header, `KernelEvent`/`PluginBase`
+- **`mk8-conventions.md`** (and, for the full detail, `mk8/docs/en/PLUGIN_MANUAL.md` /
+  `mk8/docs/en/CREATE_INTERCEPTOR.md`) is my source of truth for the **kernel contract** (header, `KernelEvent`/`PluginBase`
   API, plugin.json shape). refs + conventions agree; if they ever disagree, **`mk8-conventions.md` wins**.
 - For **config** or any API I'm not 100% sure of, I **read the real kernel source** (see above) instead of guessing.
 
 **If `type=agent`: I do NOT write a `.java`.** An agent is `plugin.json` + `persona.md` run against the
-structural runtime — I follow `docs/en/PLUGIN_MANUAL.md` §13.
+structural runtime — I follow `mk8/docs/en/PLUGIN_MANUAL.md` §13.
 
 Never emit `Event.*`, `BasePlugin.*`, `import dev.mk8.*`, a 2-level `//SOURCES ../../kernel/...`, a manual
 `capability.bid.request` handler, or a `config.get(...)` call — none of those exist in MK8.

@@ -89,7 +89,7 @@ Tools are plugins that run on-demand to provide specific capabilities. They comp
 * **Crypto Quote (`tools/crypto-quote-tool`)**: Retrieves market pricing for cryptocurrencies.
 * **DateTime (`tools/datetime`)**: Returns the ISO-8601 date and time for a given timezone.
 * **Email Sender (`tools/email-sender-tool`)**: Sends an email via SMTP to one recipient, optionally attaching a file from `workspace/`; the sender address and app password come from the vault.
-* **Filesystem (`tools/filesystem`)**: Performs file operations (read, write, list, exists, delete) sandboxed inside the `workspace/` directory.
+* **Filesystem (`tools/filesystem`)**: Performs file operations (read, write, append, list, exists, touch, delete). One path, one place: a relative path is the `workspace/` for every op, so what an agent writes it reads back with the same path. The MK8 repository is read-only with the `mk8/` prefix (`mk8/kernel/KernelEvent.java`, `mk8/projects/Kiwi/agents/writer/templates/…`); runtime state (`mind/`, `data/` except proposals, `logs/`, `scratch/`, `.git`, `.env`) stays unreadable. A not-found error names where it looked and hints at the prefix.
 * **RSS News (`tools/rss-news-tool`)**: Parses RSS feeds to extract headlines and content. A feed whose newest item is over 7 days old is reported `stale` (some big outlets froze theirs — CNN's stopped in 2023), so agents turn to the news search instead of presenting old items as the latest news.
 * **Search (`tools/search`)**: Queries search engines via API to find web pages.
 * **Weather (`tools/weather-tool`)**: Retrieves forecasts from the Open-Meteo API.

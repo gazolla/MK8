@@ -17,10 +17,10 @@ When the invocation input has `modify: true`, the plugin `<type>/<name>` is alre
 `spec` describes a **change** to it. The pipeline is the same, with these differences:
 
 - **Step M — Read the current version first** (before Step 0): with the filesystem capability, `read`
-  `projects/Kiwi/<dir>/<name>/plugin.json` (`<dir>` = `tools`, `agents` or `system`), its Java source (the file named in `launch.command`)
+  `mk8/projects/Kiwi/<dir>/<name>/plugin.json` (`<dir>` = `tools`, `agents` or `system`), its Java source (the file named in `launch.command`)
   and, for tools, `regression.json` if it exists. Not in the folder of the given `type`? The caller
-  may have guessed the type: list `projects/Kiwi/tools`, `projects/Kiwi/agents` and
-  `projects/Kiwi/system`, use the folder where `<name>` is, and use its real type from then on (say
+  may have guessed the type: list `mk8/projects/Kiwi/tools`, `mk8/projects/Kiwi/agents` and
+  `mk8/projects/Kiwi/system`, use the folder where `<name>` is, and use its real type from then on (say
   so in the report). The caller may also have guessed the **name**: no folder is exactly `<name>`,
   but exactly one folder name contains it (`rss` → `rss-news-tool/`), or the capability the caller
   mentions is in exactly one plugin's `plugin.json` → use that plugin and say the assumption in the

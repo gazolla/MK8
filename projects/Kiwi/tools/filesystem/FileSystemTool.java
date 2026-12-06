@@ -21,14 +21,14 @@ import java.util.stream.Collectors;
  * Input:  {"name": "tool.filesystem.op", "input": {"op": "read|write|ls|exists", "path": "...", "content": "..."}}
  * Result: {"result": <string or list>}
  *
- * Access model:
- *   - READS span the entire MK8 repository (kernel/ source, docs/, every project, an agent's own
- *     skill files and refs/). This lets agents introspect the real system instead of relying on
- *     hardcoded knowledge — e.g. the coder can read kernel/interceptors/plugin/PluginConfig.java to
- *     learn the actual config API. Reads may use absolute paths (inside the repo) or relative paths
- *     (resolved against the MK8 root, then the Kiwi project root). Runtime state is excluded:
- *     mind/, data/ (except data/proposals/), logs/, scratch/, .git and .env files.
- *   - WRITES/deletes remain sandboxed to workspace/ (path traversal blocked).
+ * Access model — one path, one place, for every op:
+ *   - a RELATIVE path is the workspace ("equipe/notas.md"; a leading "workspace/" is the same);
+ *     read, write, append, ls, exists, delete and touch all see the same file.
+ *   - "mk8/…" is the MK8 repository, READ-ONLY (kernel/ source, docs/, every project, an agent's
+ *     skill files): e.g. mk8/kernel/interceptors/plugin/PluginConfig.java. An absolute path inside
+ *     the repository reads too. Runtime state is excluded: mind/, data/ (except data/proposals/),
+ *     logs/, scratch/, .git and .env files.
+ *   - writes, appends, touches and deletes happen only in the workspace (traversal blocked).
  *
  * Workspace per agent: a caller listed in this plugin's {@code workspace.isolated} (e.g. the
  * steward) never writes the owner's workspace. Its writes, appends, touches and deletes land in
@@ -45,7 +45,7 @@ import java.util.stream.Collectors;
 public class FileSystemTool {
 
     static Path WORKSPACE          = Workspace.ROOT;
-    static final Path PROJECT_ROOT = Workspace.PROJECT_ROOT;   // projects/Kiwi — relative-read base #2 + ls "."
+    static final Path PROJECT_ROOT = Workspace.PROJECT_ROOT;   // projects/Kiwi — scratch root
     static final Path MK8_ROOT     = Workspace.MK8_ROOT;        // repo root — read scope spans all of MK8
 
     static final String CAP_OP      = "capability.tool.filesystem.op";
@@ -180,9 +180,9 @@ public class FileSystemTool {
      */
     static String isolatedOp(String agent, String op, String pathStr, String content, String version) throws IOException {
         Path mine = scratchOf(agent);
+        if (isRepo(pathStr) && !op.equals("read") && !op.equals("exists") && !op.equals("ls")) throw readOnly(pathStr);
         String r = rel(pathStr);
-        String norm = pathStr.replace('\\', '/').strip();
-        boolean workspacePath = norm.isEmpty() || norm.equals("workspace") || norm.startsWith("workspace/");
+        boolean workspacePath = !isRepo(pathStr) && !Path.of(pathStr.strip().isEmpty() ? "." : pathStr.strip()).isAbsolute();
         Path own = within(mine, r), owners = within(WORKSPACE, r);
         String where = " in your scratch (scratch/" + agent + "); the owner's workspace is unchanged until a "
                 + "tool.workspace.promote DAG is approved";
@@ -198,7 +198,7 @@ public class FileSystemTool {
             case "append" -> {
                 synchronized (Workspace.lockOf(own)) {
                     if (!Files.exists(own)) {
-                        if (!Files.isRegularFile(owners)) throw new IOException("File not found (use op:write to create): " + pathStr);
+                        if (!Files.isRegularFile(owners)) throw notFound(pathStr);
                         Files.createDirectories(own.getParent());
                         Files.copy(owners, own);                        // copy-on-write
                     }
@@ -207,14 +207,14 @@ public class FileSystemTool {
                 return "appended " + content.length() + " chars to " + r + where;
             }
             case "touch" -> {
-                if (!Files.exists(own)) throw new IOException("File not found in your scratch: " + pathStr);
+                if (!Files.exists(own)) throw new IOException("File not found in your scratch: " + rel(pathStr));
                 Files.setLastModifiedTime(own, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis()));
                 return "touched " + r + where;
             }
             case "delete" -> {
                 if (!Files.isRegularFile(own))
                     throw new IOException(Files.exists(owners) ? "Not in your scratch: " + pathStr
-                            + " is the owner's file; you cannot delete it" : "File not found: " + pathStr);
+                            + " is the owner's file; you cannot delete it" : notFound(pathStr).getMessage());
                 Files.delete(own);
                 return "deleted " + r + " from your scratch";
             }
@@ -244,11 +244,9 @@ public class FileSystemTool {
 
     /** The file an isolated agent's read sees: its scratch copy, else the owner's workspace file, else the repo. */
     static Path visibleTo(String agent, String pathStr) throws IOException {
-        String r = rel(pathStr), norm = pathStr.replace('\\', '/').strip();
-        Path own = within(scratchOf(agent), r);
-        if (Files.exists(own)) return own;
-        boolean workspacePath = norm.isEmpty() || norm.equals("workspace") || norm.startsWith("workspace/");
-        return workspacePath ? within(WORKSPACE, r) : resolveReadable(pathStr);
+        if (isRepo(pathStr)) return resolveReadable(pathStr);
+        Path own = within(scratchOf(agent), rel(pathStr));
+        return Files.exists(own) ? own : resolveReadable(pathStr);
     }
 
     /**
@@ -301,7 +299,7 @@ public class FileSystemTool {
     }
 
     static String readPath(Path target, String pathStr) throws IOException {
-        if (!Files.exists(target)) throw new IOException("File not found: " + pathStr);
+        if (!Files.exists(target)) throw notFound(pathStr);
         String fname = target.getFileName().toString().toLowerCase();
         if (isBinaryExtension(fname)) {
             long size = Files.size(target);
@@ -365,10 +363,8 @@ public class FileSystemTool {
 
     static String opLs(String pathStr) throws IOException {
         Path target;
-        if (pathStr.isBlank()) {
+        if (pathStr.isBlank() || ".".equals(pathStr) || "/".equals(pathStr)) {
             target = WORKSPACE;
-        } else if (".".equals(pathStr) || "/".equals(pathStr)) {
-            target = PROJECT_ROOT;
         } else {
             target = resolveReadable(pathStr);
         }
@@ -387,7 +383,7 @@ public class FileSystemTool {
 
     static String opDelete(String pathStr) throws IOException {
         Path target = resolve(pathStr);
-        if (!Files.exists(target)) throw new IOException("File not found: " + pathStr);
+        if (!Files.exists(target)) throw notFound(pathStr);
         if (Files.isDirectory(target)) throw new IOException("Cannot delete directory: " + pathStr);
         Files.delete(target);
         return "deleted " + pathStr;
@@ -400,7 +396,7 @@ public class FileSystemTool {
      */
     static String opTouch(String pathStr) throws IOException {
         Path target = resolve(pathStr);
-        if (!Files.exists(target)) throw new IOException("File not found: " + pathStr);
+        if (!Files.exists(target)) throw notFound(pathStr);
         Files.setLastModifiedTime(target,
                 java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis()));
         return "touched " + pathStr;
@@ -408,40 +404,49 @@ public class FileSystemTool {
 
     // ── Path safety ───────────────────────────────────────────────────────────
 
+    /** The repository prefix: "mk8/…" reads the MK8 repository; anything else relative is the workspace. */
+    static final String REPO = "mk8/";
+
+    static boolean isRepo(String pathStr) {
+        String n = pathStr == null ? "" : pathStr.replace('\\', '/').strip();
+        return n.equals("mk8") || n.startsWith(REPO);
+    }
+
+    /** Not found — saying where it looked, so the caller can fix the path. */
+    static IOException notFound(String pathStr) {
+        if (isRepo(pathStr)) return new IOException("File not found in the repository: " + pathStr);
+        return new IOException("File not found in the workspace: " + rel(pathStr)
+                + " (a repository file is read with the mk8/ prefix, e.g. mk8/kernel/KernelEvent.java)");
+    }
+
+    static SecurityException readOnly(String pathStr) {
+        return new SecurityException(pathStr + " is in the repository (mk8/), which is read-only: "
+                + "write in the workspace with a relative path");
+    }
+
     /**
-     * Resolves a path for READ-ONLY operations. Read scope is the entire MK8 repository.
-     *   - "workspace/…"   → the workspace sandbox.
+     * Resolves a path for READ-ONLY operations (read, exists, ls):
+     *   - "mk8/…"         → the MK8 repository (private runtime state excluded).
      *   - absolute path    → allowed iff it stays inside MK8_ROOT.
-     *   - relative path    → resolved against MK8_ROOT first (kernel/, docs/, projects/…), then the
-     *                        Kiwi project root (agents/, tools/, system/…).
+     *   - relative path    → the workspace, exactly as for a write.
      * Traversal outside MK8_ROOT is strictly blocked.
      */
     static Path resolveReadable(String pathStr) {
         if (pathStr == null || pathStr.isBlank()) throw new IllegalArgumentException("Path is required");
-        String normSlash = pathStr.replace('\\', '/');
-        if (normSlash.startsWith("workspace/") || normSlash.equals("workspace")) {
-            return resolve(pathStr);
-        }
-
         try {
             Path mk8Real = SafePath.toRealOrNormalized(MK8_ROOT);
-            Path projReal = SafePath.toRealOrNormalized(PROJECT_ROOT);
-
-            Path p = Path.of(pathStr);
+            if (isRepo(pathStr)) {
+                String r = pathStr.replace('\\', '/').strip();
+                r = r.equals("mk8") ? "" : r.substring(REPO.length());
+                return requireNotPrivate(SafePath.resolveWithin(mk8Real, r), pathStr);
+            }
+            Path p = Path.of(pathStr.strip());
             if (p.isAbsolute()) {
                 Path n = SafePath.toRealOrNormalized(p);
                 if (n.startsWith(mk8Real)) return requireNotPrivate(n, pathStr);
                 throw new SecurityException("Read blocked outside MK8 root: " + pathStr);
             }
-
-            Path rMk8 = SafePath.resolveWithin(mk8Real, pathStr);
-            if (Files.exists(rMk8)) return requireNotPrivate(rMk8, pathStr);
-
-            Path rProj = SafePath.resolveWithin(projReal, pathStr);
-            if (rProj.startsWith(mk8Real) && Files.exists(rProj)) return requireNotPrivate(rProj, pathStr);
-
-            // Not found under either root — return canonicalized MK8-root resolution so opRead raises a clear error.
-            return requireNotPrivate(rMk8, pathStr);
+            return resolve(pathStr);
         } catch (IOException e) {
             throw new java.io.UncheckedIOException(e);
         }
@@ -473,16 +478,12 @@ public class FileSystemTool {
         return abs;
     }
 
-    /** Resolves a path strictly within WORKSPACE — used for write and delete. */
+    /** Resolves a path strictly within WORKSPACE — every op on a relative path. */
     static Path resolve(String pathStr) {
         if (pathStr == null || pathStr.isBlank()) throw new IllegalArgumentException("Path is required");
-        // Strip leading "workspace/" prefix — LLMs often include it, causing workspace/workspace nesting
-        String rel = pathStr;
-        String normSlash = rel.replace('\\', '/');
-        if (normSlash.startsWith("workspace/")) rel = normSlash.substring("workspace/".length());
-        else if (normSlash.equals("workspace"))  rel = "";
+        if (isRepo(pathStr)) throw readOnly(pathStr);
         try {
-            return SafePath.resolveWithin(WORKSPACE, rel);
+            return SafePath.resolveWithin(WORKSPACE, rel(pathStr));   // "workspace/" prefix and leading slashes dropped
         } catch (IOException e) {
             throw new java.io.UncheckedIOException(e);
         }

@@ -6,13 +6,13 @@ The required sequence, the write protocol and my result format.
 
 | Topic signals | Template file |
 |---|---|
-| "how to", "guide", "step by step", "configure", "set up", "install", "procedure" | `agents/writer/templates/tmpl-howto.md` |
-| "tutorial", "learn", "introduction to", "beginner", "getting started", "understanding X" | `agents/writer/templates/tmpl-tutorial.md` |
-| "vs", "versus", "compare", "comparison", "which is better", "alternatives to" | `agents/writer/templates/tmpl-comparative.md` |
-| "what is", "how X works", "deep dive", "technical article", "overview of" | `agents/writer/templates/tmpl-technical-article.md` |
-| "API", "plugin", "capability", "endpoint", "documentation", "reference" | `agents/writer/templates/tmpl-api-docs.md` |
-| "brief", "summary", "decision", "recommendation", "status update", "executive" | `agents/writer/templates/tmpl-executive-brief.md` |
-| "research", "findings", "analysis", "report", "investigation", "study" | `agents/writer/templates/tmpl-research-report.md` |
+| "how to", "guide", "step by step", "configure", "set up", "install", "procedure" | `mk8/projects/Kiwi/agents/writer/templates/tmpl-howto.md` |
+| "tutorial", "learn", "introduction to", "beginner", "getting started", "understanding X" | `mk8/projects/Kiwi/agents/writer/templates/tmpl-tutorial.md` |
+| "vs", "versus", "compare", "comparison", "which is better", "alternatives to" | `mk8/projects/Kiwi/agents/writer/templates/tmpl-comparative.md` |
+| "what is", "how X works", "deep dive", "technical article", "overview of" | `mk8/projects/Kiwi/agents/writer/templates/tmpl-technical-article.md` |
+| "API", "plugin", "capability", "endpoint", "documentation", "reference" | `mk8/projects/Kiwi/agents/writer/templates/tmpl-api-docs.md` |
+| "brief", "summary", "decision", "recommendation", "status update", "executive" | `mk8/projects/Kiwi/agents/writer/templates/tmpl-executive-brief.md` |
+| "research", "findings", "analysis", "report", "investigation", "study" | `mk8/projects/Kiwi/agents/writer/templates/tmpl-research-report.md` |
 
 If several match, choose the strongest signals; if none fits, use `tmpl-technical-article.md`.
 

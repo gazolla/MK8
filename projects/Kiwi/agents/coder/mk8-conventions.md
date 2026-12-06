@@ -1,18 +1,18 @@
 # MK8 Plugin Conventions (authoritative)
 
 This file is the **single source of truth** for the MK8 kernel contract. The full canonical guides
-are in the repository's `docs/` — read them for anything non-trivial via the filesystem tool
-(relative paths resolve from the MK8 root):
+are in the repository's `mk8/docs/` — read them for anything non-trivial via the filesystem tool
+(repository files take the `mk8/` prefix; a plain relative path is the workspace):
 
-- `docs/en/PLUGIN_MANUAL.md` — tools, system plugins, channels, agents (config-only personas),
+- `mk8/docs/en/PLUGIN_MANUAL.md` — tools, system plugins, channels, agents (config-only personas),
   tools that call an LLM, testing and installing (§7–§11 without AI, §12–§17 with AI, §21 the
   full `plugin.json` reference)
-- `docs/en/CREATE_INTERCEPTOR.md` — kernel cross-cutting concerns
-- `docs/examples/` — complete, tested example plugins to adapt
+- `mk8/docs/en/CREATE_INTERCEPTOR.md` — kernel cross-cutting concerns
+- `mk8/docs/examples/` — complete, tested example plugins to adapt
 
 The filesystem tool reads the whole MK8 repo, so the **real kernel source** is also available for
-ground-truth on any API: `kernel/KernelEvent.java`, `kernel/interceptors/plugin/PluginConfig.java`,
-`kernel/interceptors/plugin/PluginBase.java`. Never invent an API — read the source if unsure.
+ground-truth on any API: `mk8/kernel/KernelEvent.java`, `mk8/kernel/interceptors/plugin/PluginConfig.java`,
+`mk8/kernel/interceptors/plugin/PluginBase.java`. Never invent an API — read the source if unsure.
 
 > The `refs/` files give *domain* patterns (HTTP, Kafka, crypto, LangChain4j, …) and now use the
 > **MK8 kernel wiring** shown here (`KernelEvent` / `PluginBase`, the 4-level `//SOURCES`, no manual
@@ -32,8 +32,8 @@ ground-truth on any API: `kernel/KernelEvent.java`, `kernel/interceptors/plugin/
 Dev/maintenance utilities live in `dev/`.
 
 **Agents have NO `.java` file.** An agent is `plugin.json` + `persona.md` (+ optional `.md`),
-run against the shared structural runtime `agent/Agent.java`. Never generate a `.java` for an
-agent — see `docs/en/PLUGIN_MANUAL.md` §13.
+run against the shared structural runtime `mk8/agent/Agent.java`. Never generate a `.java` for an
+agent — see `mk8/docs/en/PLUGIN_MANUAL.md` §13.
 
 ---
 
@@ -146,7 +146,7 @@ arguments from `payload.path("input")`. Reply results are wrapped as `{ "result"
 - Tool: `type:"tool"`, capability has `triggerEvent` (e.g. `capability.tool.my.op`) which MUST
   also appear in `subscribes`; `lifecycle.mode` usually `on-demand`.
 - Agent: `type:"agent"`, capability has **no** `triggerEvent`; `subscribes` includes
-  `message.<id>`; launch runs the structural runtime. See `docs/en/PLUGIN_MANUAL.md` §13.
+  `message.<id>`; launch runs the structural runtime. See `mk8/docs/en/PLUGIN_MANUAL.md` §13.
 - System: `type:"system"`, broadcast pub/sub; `persistent` when it must watch the bus or keep
   state in memory, otherwise `on-demand` like a tool.
 - `id` must equal `SOURCE_ID`. Never hardcode an LLM API key — use `apiKeyEnv`.

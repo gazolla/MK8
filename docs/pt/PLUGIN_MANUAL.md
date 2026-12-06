@@ -731,7 +731,8 @@ jbang projects/Kiwi/dev/Dev.java --invoke agent.summarize '{"text":"…"}'
 1. O system prompt é o `persona.md`, depois todo outro `*.md` do nível de cima em ordem
    alfabética, depois uma seção de identidade automática (id, capabilities, limites, modelo,
    data, caminhos). Subpastas não são carregadas: cite-as e deixe o agente lê-las com a tool de
-   arquivos.
+   arquivos (arquivos do repositório levam o prefixo `mk8/`, ex.: `mk8/projects/Kiwi/agents/writer/templates/x.md`,
+   ou o diretório absoluto das skills; um caminho relativo simples é o workspace).
 2. As tools vêm do catálogo do kernel: toda capability não interna que casa com `toolTags`
    (vazio ou `["*"]` = todas), exceto as dele mesmo. Uma capability `tool.text.stats` vira a
    função `tool_text_stats`. Capabilities `internal: true` só ficam visíveis com

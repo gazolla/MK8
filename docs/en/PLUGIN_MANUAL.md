@@ -719,7 +719,9 @@ jbang projects/Kiwi/dev/Dev.java --invoke agent.summarize '{"text":"…"}'
 
 1. The system prompt is `persona.md`, then every other top-level `*.md` alphabetically, then an
    automatic identity section (id, capabilities, limits, model, date, paths). Subfolders are not
-   loaded: reference them and let the agent read them with the filesystem tool.
+   loaded: reference them and let the agent read them with the filesystem tool (repository files
+   take the `mk8/` prefix, e.g. `mk8/projects/Kiwi/agents/writer/templates/x.md`, or the absolute
+   skills directory; a plain relative path is the workspace).
 2. Tools come from the kernel catalog: every non-internal capability matching `toolTags`
    (empty or `["*"]` = all), except its own. A capability `tool.text.stats` becomes the function
    `tool_text_stats`. `internal: true` capabilities are visible only with `"seeInternalTools": true`.

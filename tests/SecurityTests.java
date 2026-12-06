@@ -283,8 +283,8 @@ public class SecurityTests {
     }
 
     static void fileSystemToolHardening() throws Exception {
-        for (String upper : List.of(".ENV", "projects/Kiwi/MIND/User.md", "projects/Kiwi/DATA/budget.json",
-                "projects/Kiwi/LOGS/system.log", "projects/Kiwi/.GIT/config")) {
+        for (String upper : List.of("mk8/.ENV", "mk8/projects/Kiwi/MIND/User.md", "mk8/projects/Kiwi/DATA/budget.json",
+                "mk8/projects/Kiwi/LOGS/system.log", "mk8/projects/Kiwi/.GIT/config")) {
             expect(SecurityException.class, () -> FileSystemTool.resolveReadable(upper), "case-insensitive private " + upper);
         }
         // Workspace junction escape test

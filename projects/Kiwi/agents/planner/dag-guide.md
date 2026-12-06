@@ -18,13 +18,13 @@ Before planning, read the pattern file that best matches the task structure usin
 
 | Task structure | File |
 |---|---|
-| Steps in strict sequence, each needs previous output | `agents/planner/patterns/dag-linear.md` |
-| Multiple independent tasks with no shared output | `agents/planner/patterns/dag-parallel.md` |
-| Parallel tasks whose outputs merge into one final task | `agents/planner/patterns/dag-fanin.md` |
-| One gate task, then parallel branches, then merge | `agents/planner/patterns/dag-diamond.md` |
-| Tasks calling external APIs or LLMs (failure policies) | `agents/planner/patterns/dag-retry.md` |
-| A middle task that may fail without stopping the pipeline | `agents/planner/patterns/dag-optional.md` |
-| One gate task feeding multiple independent final branches | `agents/planner/patterns/dag-fanout.md` |
+| Steps in strict sequence, each needs previous output | `mk8/projects/Kiwi/agents/planner/patterns/dag-linear.md` |
+| Multiple independent tasks with no shared output | `mk8/projects/Kiwi/agents/planner/patterns/dag-parallel.md` |
+| Parallel tasks whose outputs merge into one final task | `mk8/projects/Kiwi/agents/planner/patterns/dag-fanin.md` |
+| One gate task, then parallel branches, then merge | `mk8/projects/Kiwi/agents/planner/patterns/dag-diamond.md` |
+| Tasks calling external APIs or LLMs (failure policies) | `mk8/projects/Kiwi/agents/planner/patterns/dag-retry.md` |
+| A middle task that may fail without stopping the pipeline | `mk8/projects/Kiwi/agents/planner/patterns/dag-optional.md` |
+| One gate task feeding multiple independent final branches | `mk8/projects/Kiwi/agents/planner/patterns/dag-fanout.md` |
 
 Read at most one pattern file. If the task combines two patterns (e.g. fan-in with retry), read the structurally dominant one and apply the retry rules from memory.
 

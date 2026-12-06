@@ -12,7 +12,7 @@
   "capabilities": [
     {
       "name": "tool.filesystem.op",
-      "description": "File operations. Writes, appends, touches and deletes stay inside workspace/; read, ls and exists also cover the MK8 repository (kernel/, docs/, projects/), except runtime state (mind/, data/ other than data/proposals/, logs/, scratch/, .git, .env). op:append adds to the end of a file, creating it when missing. op:touch updates a file's modification time so the Telegram interface automatically sends it to the user. op:pending lists the files each agent keeps in its own scratch, waiting to be promoted. For an isolated agent (e.g. the steward) writes go to its own scratch and reads see its scratch over the owner's workspace. Safe edit of an existing file someone else may also change: op:read with withVersion=true returns {result, version}; then op:write with that version writes only if the file did not change meanwhile — otherwise it is refused: read again, keep the other changes, write with the new version. Without version, write replaces the file as before.",
+      "description": "File operations. A relative path is the workspace, for every op (what you write you read back with the same path). The MK8 repository is read-only with the mk8/ prefix (read, ls, exists: mk8/kernel/KernelEvent.java, mk8/docs/…, mk8/projects/Kiwi/…), except runtime state (mind/, data/ other than data/proposals/, logs/, scratch/, .git, .env). op:append adds to the end of a file, creating it when missing. op:touch updates a file's modification time so the Telegram interface automatically sends it to the user. op:pending lists the files each agent keeps in its own scratch, waiting to be promoted. For an isolated agent (e.g. the steward) writes go to its own scratch and reads see its scratch over the owner's workspace. Safe edit of an existing file someone else may also change: op:read with withVersion=true returns {result, version}; then op:write with that version writes only if the file did not change meanwhile — otherwise it is refused: read again, keep the other changes, write with the new version. Without version, write replaces the file as before.",
       "version": "1.1.0",
       "triggerEvent": "capability.tool.filesystem.op",
       "replyEvent": "capability.result",
@@ -21,7 +21,7 @@
         "optional": ["content", "version", "withVersion"],
         "properties": {
           "op":          { "type": "string", "enum": ["read", "write", "append", "ls", "exists", "delete", "touch", "pending"] },
-          "path":        { "type": "string" },
+          "path":        { "type": "string", "description": "relative = the workspace (e.g. relatorio.md); mk8/… = the repository, read-only" },
           "content":     { "type": "string" },
           "version":     { "type": "string", "description": "op:write only: the version a read withVersion returned; the write is refused if the file changed since" },
           "withVersion": { "type": "boolean", "description": "op:read only: also return the file's version, for a safe op:write" }

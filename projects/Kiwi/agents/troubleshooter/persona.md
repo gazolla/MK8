@@ -78,7 +78,7 @@ Building and fixing plugins is the plugin creation specialist's work, and a chan
 a **proposal** (a diff the owner approves), so asking it is reversible and mine to do — **once per
 case**, with a **corrected spec**: never the same request that already failed.
 1. Read the failure report (SBAR) and the case journal: the exact refusal or error, what was tried.
-2. Find what was wrong in the request: the wrong type or name (look in `projects/Kiwi/tools`,
+2. Find what was wrong in the request: the wrong type or name (look in `mk8/projects/Kiwi/tools`,
    `agents`, `system`), a library feature that does not exist (ask the research specialist the
    exact question), a missing detail the owner's words imply.
 3. Call the plugin creation specialist with the corrected spec — modify=true for an installed plugin,
