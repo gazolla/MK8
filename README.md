@@ -315,7 +315,7 @@ MK8/
 │   ├── WorkspaceTests.java              # Workspace per agent: scratch overlay and promote
 │   ├── ChannelTests.java                # Channel contract: sessions, allow-list, secrets, files, owner.notify
 │   ├── DocExamplesTests.java            # The manuals' example plugins: built and gate-checked in place
-│   ├── ToolsTests.java                  # Kiwi tools: code ↔ plugin.json contract, guards, regression suites
+│   ├── ToolsTests.java                  # Kiwi tools: code ↔ plugin.json contract, guards (compute gate), regression suites
 │   ├── RenderTests.java                 # tool.render: every kind to PNG/PDF in a local browser, no network, temp workspace
 │   ├── AgentPluginsTests.java           # Kiwi agents: plugin.json contract, prompt file refs, tools they can see
 │   ├── RoutingEval.java                 # LIVE: the assistant's routes (fixtures/routing-cases.json) on an isolated Kiwi

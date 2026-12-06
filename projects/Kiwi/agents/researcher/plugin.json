@@ -23,7 +23,7 @@
     "maxToolCalls": 16,
     "maxConcurrentMissions": 3,
     "seeInternalTools": true,
-    "toolTags": ["search", "browser", "news", "datetime"]
+    "toolTags": ["search", "browser", "news", "datetime", "compute"]
   },
   "capabilities": [
     {

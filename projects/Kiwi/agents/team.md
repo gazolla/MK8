@@ -64,6 +64,14 @@ Building or changing a plugin is always the creator's; the others are its client
   once with `preview` before delivering it (a syntax error comes back to fix). Hand-written SVG
   only for a free illustration (an icon, a logo). The one-line summary of a visual result says
   what it shows — the key fact or number ("caiu de US$ 80,5 mil para US$ 46,6 mil em 39 dias").
+- **Exact numbers and big data.** Whoever has the compute tool computes with it, not in the head,
+  a number the owner will rely on that takes more than one obvious step (a percent change, an
+  average, a total, a conversion, days between dates) — a short Java program that prints the
+  result. Data too big for the conversation (a price series, a long file, an API's JSON) goes to a
+  file first (browser `op:download`); the program reads it (`inputs`) and prints only what matters,
+  so the raw data never enters the conversation. A chart of such data: the program prints the
+  Vega-Lite spec, `output` saves it, the render tool draws it. A program worth running again is
+  saved in the workspace (`.java`) and run with `source`.
 - **What I cannot deliver, or a decision I need → SBAR to whoever called me** — a missing fact, a
   capability that does not exist, a tool that failed: never silently dropped, padded or guessed.
   Short, with the exact text of whoever refused or failed:

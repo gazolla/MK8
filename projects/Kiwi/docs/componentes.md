@@ -111,6 +111,7 @@ Cada agente mora em `agents/<id>/` com `plugin.json` e seus `.md` (persona, regr
 | `email-sender-tool` | `tool.email.send` | envia um e-mail por SMTP; conta e senha vêm do cofre |
 | `crypto-quote-tool` | `tool.crypto.quote` | cotação de criptomoedas |
 | `tool-render` | `tool.render` | SVG, HTML, Markdown, Mermaid e Vega-Lite → PNG ou PDF no workspace, num navegador local sem rede; `preview` grava sem enviar ao dono; o steward grava no seu scratch |
+| `tool-compute` | `tool.compute` | roda um programa Java curto escrito pelo agente: números exatos e dados grandes lidos de arquivo, só o resultado volta; sem rede nem arquivos além das entradas; bibliotecas só de uma lista fixa; runs guardados 7 dias em `logs/compute/` |
 
 ### 2.4 Papéis próprios do Kiwi (dentro dos tipos do MK8)
 

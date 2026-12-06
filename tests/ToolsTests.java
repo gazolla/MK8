@@ -6,6 +6,7 @@
 //SOURCES ../projects/Kiwi/tools/browser/BrowserTool.java
 //SOURCES ../projects/Kiwi/tools/rss-news-tool/RssNewsTool.java
 //SOURCES ../projects/Kiwi/tools/datetime/DateTimeTool.java
+//SOURCES ../projects/Kiwi/tools/compute/ComputeTool.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayOutputStream;
@@ -25,7 +26,7 @@ import java.util.stream.Stream;
  *      the plugin registers and bids like the others;
  *   2. guards: public-internet-only URLs, the filesystem's private areas, the email attachment and
  *      recipient, the browser's real-browser reading (no private address, not even by a redirect),
- *      the RSS charset, the datetime zone;
+ *      the RSS charset, the datetime zone, the compute gate (only computation) and its runs;
  *   3. regression: each tool's regression.json run by the installer's own gate on an isolated
  *      kernel (copied to tools/_tt-<name>/). These cases reach public APIs; --offline skips them,
  *      and a case that cannot reach its API (timeout, DNS, refused) counts as SKIP, not FAIL.
@@ -56,6 +57,8 @@ public class ToolsTests {
         test("rss: the newest item date is read (RSS and Atom), so a frozen feed shows", ToolsTests::rssNewest);
         test("rss: an unreachable site is a network error, not \"no feed\"",          ToolsTests::rssUnreachable);
         test("datetime: an unknown zone is an error, not the host's time",            ToolsTests::datetimeZone);
+        test("compute: the gate refuses files, network, processes, reflection and unlisted libraries", ToolsTests::computeGate);
+        test("compute: a run reads its inputs, prints, saves, and reports compile errors and timeouts", ToolsTests::computeRun);
 
         if (List.of(args).contains("--offline")) { skipped++; System.out.println("  SKIP  regression suites (--offline)"); }
         else for (Path t : tools) regression(t);
@@ -191,6 +194,76 @@ public class ToolsTests {
                 "an unknown zone was answered");
         check(answer(DateTimeTool::handle, "tool.datetime.now", "{\"timezone\":\"Asia/Tokyo\"}").contains("+09:00"),
                 "Asia/Tokyo not answered");
+    }
+
+    static void computeGate() {
+        String[] refused = {
+            "IO.println(Files.readString(Path.of(\"x\")));",
+            (char) 92 + "u0046iles.size(null);",                       // a unicode escape is read as javac reads it
+            "IO.println(java.net.InetAddress.getLocalHost());",
+            "new java.io.FileWriter(\"x\").write(1);",
+            "Runtime.getRuntime().exec(\"cmd\");",
+            "new ProcessBuilder(\"cmd\").start();",
+            "IO.println(System.getenv(\"OPENROUTER_API_KEY\"));",
+            "IO.println(System.getProperty(\"user.home\"));",
+            "IO.println(String.class.getClassLoader());",
+            "IO.println(Class.forName(\"java.io.File\"));",
+            "IO.println(Object.class.getResource(\"/\"));",
+            "IO.println(In.JSON.getTypeFactory().constructFromCanonical(\"java.io.File\"));",
+            "In.JSON.activateDefaultTyping(null);",
+            "import com.fasterxml.jackson.databind.jsontype.BasicPolymorphicTypeValidator;\nIO.println(1);",
+            "//DEPS org.jsoup:jsoup:1.17.2\nIO.println(1);",
+            "//SOURCES ../x.java\nIO.println(1);",
+            "import module java.net.http;\nIO.println(1);",
+            "Thread.ofVirtual().start(() -> {});",
+        };
+        for (String code : refused)
+            expect(SecurityException.class, () -> ComputeTool.gate(ComputeTool.program(code)), code);
+        for (String code : List.of(
+                "IO.println(new BigDecimal(\"2340\").multiply(new BigDecimal(\"0.15\")));",
+                "// Files, Socket and Runtime in a comment\nIO.println(\"Path and Files in a string\");",
+                "//DEPS org.apache.commons:commons-math3:3.6.1\nimport org.apache.commons.math3.stat.descriptive.DescriptiveStatistics;\nIO.println(new DescriptiveStatistics(new double[]{1}).getMean());",
+                "record P(String d, double v) {}\nvoid main() { IO.println(List.of(new P(\"a\", 1)).size()); }"))
+            ComputeTool.gate(ComputeTool.program(code));
+        check(ComputeTool.program("IO.println(1);").contains("void main() throws Exception {"), "statements are not wrapped");
+        check(!ComputeTool.program("void main() { IO.println(1); }").contains("throws Exception"), "a main was wrapped again");
+    }
+
+    static void computeRun() throws Exception {
+        Path runs = Files.createTempDirectory("compute-runs"), scratch = Files.createTempDirectory("compute-scratch");
+        Path oldDir = ComputeTool.DIR, oldScratch = ComputeTool.SCRATCH;
+        int oldTimeout = ComputeTool.TIMEOUT_S;
+        try {
+            ComputeTool.DIR = runs;
+            ComputeTool.SCRATCH = scratch;                     // the steward reads and writes its scratch: the owner's workspace is untouched
+            Path mine = Files.createDirectories(scratch.resolve("steward/dados"));
+            Files.writeString(mine.resolve("btc.json"), "[[1,\"60500\"],[2,\"51000\"],[3,\"43000\"]]");
+            Files.writeString(mine.resolve("v.csv"), "dia;valor\nseg;3\nter;5\n");
+            String r = ComputeTool.compute(KernelEvent.MAPPER.readTree("""
+                    {"code": "var a = In.json(\\"dados/btc.json\\"); double f = a.get(0).get(1).asDouble(), l = a.get(a.size() - 1).get(1).asDouble();\\nIO.println(String.format(Locale.ROOT, \\"%.2f%%\\", (l - f) / f * 100));\\nIO.println(In.csv(\\"dados/v.csv\\").get(1).get(\\"valor\\"));",
+                     "inputs": ["dados/btc.json", "dados/v.csv"], "output": "res.txt"}"""), "steward");
+            check(r.contains("-28.93%") && r.contains("5") && r.contains("saved what it printed to res.txt"), r);
+            check(Files.readString(scratch.resolve("steward/res.txt")).startsWith("-28.93%"), "output not saved in the scratch");
+            try (var l = Files.list(runs)) { check(l.count() == 1, "the run is not kept in its folder"); }
+
+            String err = message(() -> ComputeTool.compute(KernelEvent.MAPPER.readTree("{\"code\": \"IO.println(1 +);\"}"), "steward"));
+            check(err.startsWith("compile error:") && err.contains("Main.java:2") && !err.contains(runs.toString()), err);
+            err = message(() -> ComputeTool.compute(KernelEvent.MAPPER.readTree("{\"code\": \"IO.println(In.text(\\\"../Main.java\\\"));\"}"), "steward"));
+            check(err.contains("not an input of this run"), err);
+            ComputeTool.TIMEOUT_S = 3;
+            err = message(() -> ComputeTool.compute(KernelEvent.MAPPER.readTree("{\"code\": \"while (true) {}\"}"), "steward"));
+            check(err.startsWith("timed out"), err);
+        } finally {
+            ComputeTool.DIR = oldDir;
+            ComputeTool.SCRATCH = oldScratch;
+            ComputeTool.TIMEOUT_S = oldTimeout;
+            ComputeTool.deleteTree(runs);
+            ComputeTool.deleteTree(scratch);
+        }
+    }
+
+    static String message(Body b) {
+        try { b.run(); return "(no error)"; } catch (Throwable t) { return String.valueOf(t.getMessage()); }
     }
 
     interface Handler { void handle(String json, java.io.OutputStream out) throws Exception; }

@@ -82,6 +82,7 @@ arrives as a PDF. Charts and diagrams are written as text (Vega-Lite, Mermaid) a
 | "Faça um artigo de blog sobre microkernels, com fontes" [Write a blog post about microkernels, with sources] | Same, with the sources at the end |
 | "Gere um gráfico da cotação do bitcoin nos últimos 30 dias" [Chart the bitcoin price over the last 30 days] | The daily series (with its source) becomes a Vega-Lite chart; it arrives as an image, with the change in the answer |
 | "Desenhe um diagrama do fluxo de aprovação de compras" [Draw a diagram of the purchase approval flow] | A Mermaid diagram; it arrives as an image |
+| "Qual foi a variação do bitcoin em 30 dias e a média dos fechamentos? Números exatos" [Bitcoin's change over 30 days and the average close, exact numbers] | The series is downloaded to a file and a short program (`tool.compute`) computes; only the result enters the conversation |
 
 ## 6. Multi-step tasks
 

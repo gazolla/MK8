@@ -34,7 +34,7 @@ public class RenderTests {
         test("request: paths stay inside the workspace", RenderTests::paths);
         test("request: input errors are clear", RenderTests::inputErrors);
         test("page: text is escaped, a broken Vega-Lite spec is refused", RenderTests::pages);
-        test("isolation: the same agents as the filesystem tool", RenderTests::sameIsolated);
+        test("isolation: the same agents as the filesystem tool (render and compute)", RenderTests::sameIsolated);
 
         boolean browser;
         try { Chromium.call(b -> true); browser = true; }
@@ -215,6 +215,8 @@ public class RenderTests {
         var render = Workspace.isolatedAgents(KernelEvent.MAPPER.readTree(Files.readString(tools.resolve("render/plugin.json"))));
         var fs = Workspace.isolatedAgents(KernelEvent.MAPPER.readTree(Files.readString(tools.resolve("filesystem/plugin.json"))));
         check(!render.isEmpty() && render.equals(fs), "render isolates " + render + ", filesystem " + fs);
+        var compute = Workspace.isolatedAgents(KernelEvent.MAPPER.readTree(Files.readString(tools.resolve("compute/plugin.json"))));
+        check(compute.equals(fs), "compute isolates " + compute + ", filesystem " + fs);
     }
 
     /** One tool.render call from {@code source} (optionally on behalf of an agent); what the tool sent. */
