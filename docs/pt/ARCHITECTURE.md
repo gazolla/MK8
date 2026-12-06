@@ -96,7 +96,7 @@ cada cliente UDS aceito.
 - `pluginId`: o id declarado do plugin.
 - `channel`: o `SocketChannel` até o processo do plugin.
 - `writeQueue`: uma `ArrayBlockingQueue<byte[]>` limitada (`-Dmk8.maxWriteQueue`, padrão `4096`) que funciona como buffer FIFO de saída; consumidores lentos que estouram o limite são desconectados.
-- **Thread de escrita**: uma virtual thread dedicada que bloqueia em `writeQueue.take()` e escreve cada frame no socket. Iniciada no construtor; não é iniciada para a conexão sintética `KERNEL_SOURCE`.
+- **Thread de escrita**: uma thread **de plataforma** dedicada (`writer-<pluginId>`) que bloqueia em `writeQueue.take()` e escreve cada frame no socket. Iniciada no construtor; não é iniciada para a conexão sintética `KERNEL_SOURCE`. Não é virtual de propósito: com o leitor da conexão também virtual, um socket esperado por duas virtual threads ao mesmo tempo pode perder o aviso de escrita no Windows (problema do `wepoll` no JDK), e aquele cliente para de receber para sempre; o teste "big frames keep flowing" do `KernelTests` cobre isso.
 - **Sentinela `POISON`**: uma constante estática `byte[0]`. O `shutdown()` a enfileira; quando a thread de escrita a retira, ela termina de forma limpa. Chamado pelo `unregister()` depois que todos os frames enfileirados foram entregues.
 
 #### `PrefixRoute`

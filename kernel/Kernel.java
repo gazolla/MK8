@@ -175,7 +175,12 @@ public class Kernel {
         Connection(String pluginId, SocketChannel channel) {
             this.pluginId = pluginId;
             this.channel  = channel;
-            if (channel != null) Thread.ofVirtual().start(this::runWriter);
+            // A platform thread, not a virtual one: the connection's reader is virtual, and on Windows
+            // a socket waited on by a virtual reader and a virtual writer at once can lose the writer's
+            // wake-up (wepoll registers it twice) — the writer then parks forever and that client stops
+            // receiving. JDK issue (loom-dev, "Potential lost write IO notifications in Windows when
+            // using virtual threads", 2026-02). One OS thread per connection; KernelTests covers it.
+            if (channel != null) Thread.ofPlatform().daemon().name("writer-" + pluginId).start(this::runWriter);
         }
 
         private void runWriter() {

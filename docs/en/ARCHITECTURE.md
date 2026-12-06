@@ -88,7 +88,7 @@ Manages a single plugin's socket channel and outbound write queue. One `Connecti
 - `pluginId` — the plugin's declared ID.
 - `channel` — the `SocketChannel` to the plugin process.
 - `writeQueue` — a bounded `ArrayBlockingQueue<byte[]>` (`-Dmk8.maxWriteQueue`, default `4096`) acting as a FIFO outbound buffer; slow consumers that overflow it are disconnected cleanly.
-- **Writer thread** — a dedicated virtual thread that blocks on `writeQueue.take()` and writes each byte frame to the socket. Started in the constructor; not started for the synthetic `KERNEL_SOURCE` connection.
+- **Writer thread** — a dedicated **platform** thread (`writer-<pluginId>`) that blocks on `writeQueue.take()` and writes each byte frame to the socket. Started in the constructor; not started for the synthetic `KERNEL_SOURCE` connection. Not virtual on purpose: with the connection's reader also virtual, a socket waited on by two virtual threads at once can lose the writer's wake-up on Windows (a JDK wepoll issue), and that client stops receiving for good; `KernelTests` "big frames keep flowing" covers it.
 - **`POISON` sentinel** — a static `byte[0]` constant. `shutdown()` enqueues it; when the writer thread dequeues it, it exits cleanly. Called by `unregister()` after all queued frames have been delivered.
 
 #### `PrefixRoute`

@@ -45,10 +45,11 @@ demanda (ver C0). Vale **por instância**: duas instâncias nunca dividem dados 
 | L5 | Outros escritores do workspace além da gravação da tool: o `promote` (rascunho → workspace) usa `Files.copy` com sobrescrita, não atômico; o browser salva arquivos; o plugin-installer grava | um leitor pode ver um arquivo promovido pela metade | o mesmo |
 
 Estado: L1, L2, L3 e L5 **fechadas** (C1–C4); L4 **medida** — nada a fazer para 10 conversas
-simultâneas (§6); L6 **registrada**:
+simultâneas (§6); L7 **fechada** (achada no RoutingEval de 05/12/2026); L6 **registrada**:
 
 | # | Lacuna | Efeito | Decisão |
 |---|---|---|---|
+| L7 | No Windows, o kernel lia e escrevia cada conexão com duas virtual threads; um socket esperado pelas duas ao mesmo tempo pode perder o aviso "pode escrever" (problema do `wepoll` no JDK, discutido na lista loom-dev em fev/2026; não acontece no Linux/WSL) | a escrita daquela conexão fica parada para sempre: o cliente não recebe mais nada (no RoutingEval, o observador parou no caso 24 com a resposta já dada; o dashboard também é observador) | **fechada:** a thread de escrita de cada conexão é de plataforma (`Kernel.java`). Reprodução isolada: travou 3 de 3 com duas virtual threads, 0 com a escrita de plataforma (2 min, 32 conexões) e 0 no WSL com o código antigo; `KernelTests` "big frames keep flowing" falhou 2 de 2 antes e passa depois. Não veio do C0–C4 |
 | L6 | Um plugin sob demanda desligado por inatividade no mesmo instante em que chega um pedido para ele | o pedido roteado ao processo que morre fica sem resposta até o tempo limite do kernel (45 min no Kiwi) | raro (o plugin precisa estar parado há 5–10 min e o pedido chegar no milissegundo do desligamento); fica registrado. Correção, se aparecer: o kernel responder com erro os pedidos em andamento de um plugin que ele mesmo parou |
 
 **Fora deste plano:** orçamento por pessoa (não existe sem pessoas — family, Fase 2); paralelizar o

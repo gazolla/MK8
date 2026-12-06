@@ -60,6 +60,7 @@ public class KernelTests {
         test("kernel: scanned plugin.json contract reaches callers", KernelTests::scannedContractReachesCallers);
         test("kernel: idempotent capability runs once for two callers", KernelTests::idempotentRunsOnceOverKernel);
         test("kernel: system.plugin.stop stops a boot-launched plugin", KernelTests::stopRequestStopsPlugin);
+        test("kernel: big frames keep flowing while clients also send", KernelTests::deliveryNeverStalls);
         test("socket: a second kernel refuses a live socket",       KernelTests::refusesLiveSocket);
         test("socket: a stale socket file is replaced",             KernelTests::replacesStaleSocket);
         test("socket: -Dmk8.socket, then MK8_SOCKET, then default", KernelTests::socketPathResolution);
@@ -389,6 +390,45 @@ public class KernelTests {
             check(observer.await("system.plugin.stopped", 3_000) != null, "system.plugin.stopped announced");
         } finally {
             sleeper.destroyForcibly();
+        }
+    }
+
+    /**
+     * The kernel reads and writes each connection at once. On Windows, a virtual-thread writer
+     * that has to wait for room on a Unix socket while a virtual-thread reader waits on the same
+     * socket could miss the wake-up and park forever (RoutingEval stalled: an observer stopped
+     * receiving, its reply included). 16 clients take big and small frames while each also sends.
+     */
+    static void deliveryNeverStalls() throws Exception {
+        int clients = 16, frames = 150;
+        try (var k = TestKernel.start(List.of())) {
+            List<Client> workers = new ArrayList<>();
+            for (int i = 0; i < clients; i++) workers.add(k.connect("w" + i, "bulk.data"));
+            var sender = k.connect("sender");
+            var stop = new java.util.concurrent.atomic.AtomicBoolean();
+            for (int i = 0; i < clients; i++) {                 // each client also talks to the kernel
+                Client w = workers.get(i); String id = "w" + i;
+                Thread.ofVirtual().start(() -> {
+                    try { while (!stop.get()) { w.send(KernelEvent.of("chatter.x", "{\"t\":\"" + "c".repeat(1500) + "\"}", id)); Thread.sleep(5); } }
+                    catch (Exception ignored) {}
+                });
+            }
+            Random r = new Random(7);
+            for (int f = 0; f < frames; f++) {
+                int len = r.nextInt(10) < 7 ? 500 : 50_000 + r.nextInt(350_000);
+                sender.send(KernelEvent.of("bulk.data", "{\"n\":" + f + ",\"t\":\"" + "x".repeat(len) + "\"}", "sender"));
+            }
+            long deadline = System.currentTimeMillis() + 60_000;
+            try {
+                for (int i = 0; i < clients; i++) {
+                    int got = 0;
+                    while (got < frames && System.currentTimeMillis() < deadline) {
+                        KernelEvent e = workers.get(i).inbox.poll(500, TimeUnit.MILLISECONDS);
+                        if (e != null && e.type().equals("bulk.data")) got++;
+                    }
+                    check(got == frames, "client w" + i + " received " + got + " of " + frames + " frames (delivery stalled)");
+                }
+            } finally { stop.set(true); }
         }
     }
 
