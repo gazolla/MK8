@@ -33,7 +33,8 @@ import java.util.*;
  *                                                with the version that load returned (an edit
  *                                                made in between is never overwritten);
  *                                                journal: append one dated entry (append-only;
- *                                                with ref, one kind+ref is recorded once)
+ *                                                with ref, one kind+ref is recorded once);
+ *                                                lessons: append one line (the same line once)
  *   context.search {query, k?, kind?}          → the k journal entries most relevant to query
  *                                                (FTS5 index, see MemoryIndex); with kind, only
  *                                                that kind, topped up with its latest entries
@@ -60,7 +61,7 @@ import java.util.*;
 public class ContextPlugin {
 
     static final String SOURCE_ID = "context";
-    static final List<String> SCOPES = List.of("soul", "user", "goal", "journal", "summary");
+    static final List<String> SCOPES = List.of("soul", "user", "goal", "journal", "summary", "lessons");
     static final String RATIFIED_MARK = "<!-- ratified: ";
     static final String ENTRY_PREFIX  = "- [";
     static final String COVERS_MARK   = "<!-- covers: ";
@@ -281,7 +282,7 @@ public class ContextPlugin {
             }
             String now = LocalDateTime.now().format(TS);
             String content = text;
-            if (!scope.equals("journal")) {
+            if (!scope.equals("journal") && !scope.equals("lessons")) {
                 // Optimistic concurrency: a whole-file save must carry the version it was based on,
                 // so an edit made in between (by the owner, or another turn) is never overwritten.
                 String expected = in.path("version").asText("");
@@ -321,6 +322,15 @@ public class ContextPlugin {
                     String current = Files.exists(f) ? read(f) : "# Journal\n";
                     write(f, current.stripTrailing() + "\n" + entry + "\n");
                     idx.add(parse(entry));                 // same lock: file and index move together
+                }
+                case "lessons" -> {
+                    // Append-only, one line per lesson; the same lesson (case and spacing aside) is kept once.
+                    String line = "- " + content.replaceFirst("^[-*]\\s*", "").replaceAll("\\s+", " ");
+                    String current = Files.exists(f) ? read(f) : template("lessons");
+                    String key = line.toLowerCase(Locale.ROOT);
+                    for (String l : current.split("\n"))
+                        if (l.strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT).equals(key)) return "already recorded";
+                    write(f, current.stripTrailing() + "\n" + line + "\n");
                 }
                 case "summary" -> {
                     if (content.length() > summaryMaxChars)

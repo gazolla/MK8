@@ -152,7 +152,7 @@ conhecidas estão em [concorrencia.md](concorrencia.md).
 
 | Dado | Onde | Dono | O que é | Como trava ([concorrência](concorrencia.md)) |
 |---|---|---|---|---|
-| Identidade | `mind/` (`MK8_MIND_DIR`) | `context` | `Soul.md` (quem o Kiwi é), `User.md` (perfil do dono), `goals/<Pasta>.md` (objetivos), `Journal.md` (diário), `memory.db` (índice de busca do diário) | trava no `context` + **versão otimista** nos saves de arquivo inteiro + gravação atômica; `memory.db` em WAL com métodos `synchronized` |
+| Identidade | `mind/` (`MK8_MIND_DIR`) | `context` | `Soul.md` (quem o Kiwi é), `User.md` (perfil do dono), `goals/<Pasta>.md` (objetivos), `Journal.md` (diário), `Lessons.md` (lições da equipe), `memory.db` (índice de busca do diário) | trava no `context` + **versão otimista** nos saves de arquivo inteiro + gravação atômica; `memory.db` em WAL com métodos `synchronized` |
 | Arquivos do dono | `workspace/` (`MK8_WORKSPACE_DIR`) | `tool-filesystem` | o que o dono recebe; `workspace/incidentes/` guarda relatórios de bug | gravação atômica + trava por arquivo; **versão opcional** (`read` com `withVersion` → `write` com `version`: recusa se mudou); o browser baixa para um temporário e renomeia |
 | Rascunhos dos agentes | `scratch/<agente>/` (`MK8_SCRATCH_DIR`) | `tool-filesystem` | o que um agente escreveu e ainda não foi aprovado para o workspace | o mesmo da tool de arquivos (versão do arquivo que o agente leu); o `promote` com sobrescrita é atômico |
 | Segredos | `~/.kiwi/secrets.enc` (`MK8_VAULT_DIR`) | `vault` | chaves e senhas, criptografadas | trava no `vault` + gravação atômica |

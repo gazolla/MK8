@@ -2,7 +2,7 @@
   "id": "context",
   "type": "system",
   "version": "1.0.0",
-  "description": "Owner of Kiwi's identity files (mind/Soul.md, User.md, the goals in mind/goals/<Pasta>.md with their summaries, Journal.md): agents read and write them only through context.*.",
+  "description": "Owner of Kiwi's identity files (mind/Soul.md, User.md, the goals in mind/goals/<Pasta>.md with their summaries, Journal.md, Lessons.md): agents read and write them only through context.*.",
   "lifecycle": { "mode": "on-demand", "idleTimeoutSeconds": 600 },
 
   "context": {
@@ -11,7 +11,8 @@
       "user":    ["assistant"],
       "goal":    ["steward"],
       "journal": ["steward"],
-      "summary": ["steward"]
+      "summary": ["steward"],
+      "lessons": ["creator", "troubleshooter"]
     },
     "statusOwners": ["assistant"],
     "journalTail": 20,
@@ -34,7 +35,7 @@
     },
     {
       "name": "context.load",
-      "description": "Read one identity file. scope: soul (who Kiwi is, values, hard rules), user (the owner's profile and preferences), goal (current objective), journal (the last entries only; limit = how many), summary (the steward's condensed reflection over the whole journal). A missing file returns its template with template:true; template:true returns the template even when the file exists (to review rules a newer template adds).",
+      "description": "Read one identity file. scope: soul (who Kiwi is, values, hard rules), user (the owner's profile and preferences), goal (current objective), journal (the last entries only; limit = how many), summary (the steward's condensed reflection over the whole journal), lessons (what the team learned the hard way: one line per lesson, \"- <plugin or theme>: <what failed> → <what worked>\"). A missing file returns its template with template:true; template:true returns the template even when the file exists (to review rules a newer template adds).",
       "version": "1.0.0",
       "triggerEvent": "capability.context.load",
       "replyEvent": "capability.result",
@@ -42,7 +43,7 @@
         "required": ["scope"],
         "optional": ["limit", "template", "pasta"],
         "properties": {
-          "scope": { "type": "string", "enum": ["soul", "user", "goal", "journal", "summary"], "description": "Which file" },
+          "scope": { "type": "string", "enum": ["soul", "user", "goal", "journal", "summary", "lessons"], "description": "Which file" },
           "limit": { "type": "integer", "description": "journal only: how many recent entries (default 20)" },
           "template": { "type": "boolean", "description": "true: the file's template instead of the file" },
           "pasta": { "type": "string", "description": "Which goal (its Pasta). goal/summary: needed only when there are several goals; journal: only that goal's entries" }
@@ -51,11 +52,11 @@
       "outputSchema": { "properties": { "result": { "type": "object" } } },
       "exclusive": false,
       "bidWeight": 1.0,
-      "tags": ["context"]
+      "tags": ["context", "lessons"]
     },
     {
       "name": "context.save",
-      "description": "Write one identity file. soul/user/goal/summary: replaces the whole file with content; pass the version that context_load returned (a file changed since then is refused: load again and merge). journal: one dated entry; pass ref (e.g. the workflow id) so the same kind+ref is recorded only once. The goal's Status line (ativo/pausado) never changes through a save once set: use context.goal.status. Journal kinds: decisao, tentativa, resultado, reflexao, bloqueio, proposta, aviso (a note sent to the owner). Soul needs ratified:true, which is allowed only after the user explicitly approved the exact text. summary is capped at 4000 characters. Each file has its own writers: soul and user by the assistant, goal, journal and summary by the steward. Several goals: each is named by its Pasta (pass pasta; the Pasta of a goal never changes).",
+      "description": "Write one identity file. soul/user/goal/summary: replaces the whole file with content; pass the version that context_load returned (a file changed since then is refused: load again and merge). journal: one dated entry; pass ref (e.g. the workflow id) so the same kind+ref is recorded only once. The goal's Status line (ativo/pausado) never changes through a save once set: use context.goal.status. Journal kinds: decisao, tentativa, resultado, reflexao, bloqueio, proposta, aviso (a note sent to the owner). lessons: content is one line, \"<plugin or theme>: <what failed> → <what worked>\", appended (the same lesson is kept once; no version). Soul needs ratified:true, which is allowed only after the user explicitly approved the exact text. summary is capped at 4000 characters. Each file has its own writers: soul and user by the assistant, goal, journal and summary by the steward, lessons by the creator and the troubleshooter. Several goals: each is named by its Pasta (pass pasta; the Pasta of a goal never changes).",
       "version": "1.0.0",
       "triggerEvent": "capability.context.save",
       "replyEvent": "capability.result",
@@ -63,7 +64,7 @@
         "required": ["scope", "content"],
         "optional": ["version", "kind", "ref", "ratified", "pasta"],
         "properties": {
-          "scope":    { "type": "string", "enum": ["soul", "user", "goal", "journal", "summary"], "description": "Which file" },
+          "scope":    { "type": "string", "enum": ["soul", "user", "goal", "journal", "summary", "lessons"], "description": "Which file" },
           "content":  { "type": "string", "description": "Full new file content (journal: the entry text)" },
           "version":  { "type": "string", "description": "soul/user/goal/summary: the version from context_load" },
           "kind":     { "type": "string", "description": "journal only: entry kind" },
@@ -75,7 +76,7 @@
       "outputSchema": { "properties": { "result": { "type": "string" } } },
       "exclusive": false,
       "bidWeight": 1.0,
-      "tags": ["context"]
+      "tags": ["context", "lessons"]
     },
     {
       "name": "context.goal.status",

@@ -52,6 +52,7 @@ public class ContextTests {
         test("goals: journal entries carry their goal; load/search filter",  ContextTests::journalPerGoal);
         test("goals: the old Goal.md/Summary.md become the first goal",      ContextTests::migratesOldGoal);
         test("goals: an index from before the goal column is rebuilt",       ContextTests::oldIndexRebuilt);
+        test("lessons: in mind/, everyone reads, two writers, one line each", ContextTests::lessons);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -435,6 +436,22 @@ public class ContextTests {
         return ok(call("load", "steward", "{\"scope\":\"" + scope + "\"}")).path("version").asText();
     }
 
+    static void lessons() throws Exception {
+        fresh();
+        JsonNode r = ok(call("load", "planner", "{\"scope\":\"lessons\"}"));
+        check(r.path("template").asBoolean(), "no lessons yet: the template");
+        ok(call("save", "troubleshooter", "{\"scope\":\"lessons\",\"content\":\"svg: no PNG tool → write an SVG\"}"));
+        ok(call("save", "creator", "{\"scope\":\"lessons\",\"content\":\"- rss:  feed timed out → retry later\"}"));
+        String again = ok(call("save", "creator", "{\"scope\":\"lessons\",\"content\":\"SVG: no PNG  tool → write an SVG\"}")).asText();
+        check(again.contains("already recorded"), "the same lesson is kept once: " + again);
+        String why = error(call("save", "writer", "{\"scope\":\"lessons\",\"content\":\"x: y → z\"}"));
+        check(why != null && why.contains("troubleshooter"), "only the creator and the troubleshooter write lessons: " + why);
+        String t = ok(call("load", "writer", "{\"scope\":\"lessons\"}")).path("content").asText();
+        check(t.startsWith("# Lessons") && t.contains("\n- svg: no PNG tool → write an SVG\n") && t.contains("\n- rss: feed timed out → retry later\n")
+                && t.split("svg:", -1).length == 2, "everyone reads every lesson, one line each: " + t);
+        check(Files.exists(ContextPlugin.mindDir.resolve("Lessons.md")), "kept in mind/, not the workspace");
+    }
+
     static void journalRef() throws Exception {
         fresh();
         ok(call("save", "steward", "{\"scope\":\"journal\",\"kind\":\"resultado\",\"ref\":\"wf-1\",\"content\":\"workflow wf-1: achado A\"}"));
@@ -467,7 +484,7 @@ public class ContextTests {
         if (op.equals("save")) {
             var n = (com.fasterxml.jackson.databind.node.ObjectNode) KernelEvent.MAPPER.readTree(input);
             String scope = n.path("scope").asText();
-            if (!n.has("version") && ContextPlugin.SCOPES.contains(scope) && !scope.equals("journal")) {
+            if (!n.has("version") && ContextPlugin.SCOPES.contains(scope) && !scope.equals("journal") && !scope.equals("lessons")) {
                 // As an agent does: the version context_load returns for that file (goal/summary: that goal).
                 var load = KernelEvent.MAPPER.createObjectNode().put("scope", scope);
                 if (n.has("pasta")) load.put("pasta", n.get("pasta").asText());

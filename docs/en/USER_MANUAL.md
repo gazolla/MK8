@@ -473,7 +473,7 @@ ignored.
 
 | Path | Content | In git? |
 |---|---|---|
-| `projects/Kiwi/mind/` | `Soul.md`, `User.md`, `Journal.md`, `goals/<folder>.md`, `summaries/<folder>.md`, journal index (an old `Goal.md` moves to `goals/` by itself) | no |
+| `projects/Kiwi/mind/` | `Soul.md`, `User.md`, `Journal.md`, `Lessons.md` (the team's lessons), `goals/<folder>.md`, `summaries/<folder>.md`, journal index (an old `Goal.md` moves to `goals/` by itself) | no |
 | `projects/Kiwi/data/` | conversations (`sessions-*.db`), workflows, budget, approvals, incidents (`triage.json`), `mcp.json`, proposals | no |
 | `projects/Kiwi/workspace/` | files the agents produced for you | no |
 | `projects/Kiwi/scratch/` | agents' drafts (steward) | no |

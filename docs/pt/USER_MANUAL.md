@@ -479,7 +479,7 @@ está definida é ignorado.
 
 | Caminho | Conteúdo | No git? |
 |---|---|---|
-| `projects/Kiwi/mind/` | `Soul.md`, `User.md`, `Journal.md`, `goals/<pasta>.md`, `summaries/<pasta>.md`, índice do diário (um `Goal.md` antigo migra sozinho para `goals/`) | não |
+| `projects/Kiwi/mind/` | `Soul.md`, `User.md`, `Journal.md`, `Lessons.md` (lições da equipe), `goals/<pasta>.md`, `summaries/<pasta>.md`, índice do diário (um `Goal.md` antigo migra sozinho para `goals/`) | não |
 | `projects/Kiwi/data/` | conversas (`sessions-*.db`), workflows, orçamento, aprovações, incidentes (`triage.json`), `mcp.json`, propostas | não |
 | `projects/Kiwi/workspace/` | arquivos que os agentes produziram para você | não |
 | `projects/Kiwi/scratch/` | rascunhos dos agentes (steward) | não |

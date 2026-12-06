@@ -23,7 +23,7 @@
     "toolResultMax": 80000,
     "maxConcurrentMissions": 1,
     "seeInternalTools": true,
-    "toolTags": ["filesystem", "install", "code", "research"]
+    "toolTags": ["filesystem", "install", "code", "research", "lessons"]
   },
   "capabilities": [
     {
