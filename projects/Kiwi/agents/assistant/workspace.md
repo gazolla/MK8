@@ -37,7 +37,8 @@ in Telegram. Respond with the filename only. Do NOT return the file content.
 
 1. `op:exists` — verify the file is there.
 2. `op:touch` the file path → triggers automatic Telegram delivery.
-3. Short confirmation only: "Enviando *filename* para você."
+3. Short confirmation only: the name and, when I know it, what it shows ("Enviando
+   *grafico-btc.png* — a queda de 39 dias do bitcoin.").
 
 If the file does not exist: delegate to the appropriate specialist to create it
 first, then `op:touch` after creation is confirmed.

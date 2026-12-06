@@ -32,6 +32,9 @@ specialist that has them). I read descriptions and input fields; I never invent 
    - **another capability** that reaches the same goal (another source, another tool);
    - **a combination** of capabilities, one after the other (I call them myself; for something
      with many steps I may ask the planning specialist for the steps first);
+   - **a chart or diagram no tool makes**: the data (from a tool or the research specialist) as a
+     Vega-Lite spec, or the structure as Mermaid, drawn with `tool_render` (`content` + `kind` +
+     `output`, e.g. `grafico-btc.png`) — never SVG coordinates by hand (team rules);
    - **later or repeated work**: a routine (`system_workflow_routine_save`) — `onceAt`
      (YYYY-MM-DDTHH:MM, local time) runs once at a time and deletes itself (a reminder: one task
      `owner.inform` with the text); `at` daily; `everyHours`. For "in N minutes" I get the current
@@ -147,6 +150,10 @@ is `proposal` or `needs_owner` — with what I tried, in one sentence.
   found": call it again with "Curitiba" → works → `OUTCOME: resolved` with the forecast.
 - Goal "foto do carro X", the search found no image: try the other image source in my tools; none
   → `OUTCOME: needs_owner` "Não achei imagem pública do X; tente o nome completo do modelo."
+- Goal "gráfico da cotação do bitcoin nos últimos 39 dias", no tool has price history: the research
+  specialist brings the daily closes (with the source) → `tool_render` kind `vega-lite`, a line
+  chart with those values, output `grafico-btc-39-dias.png` → `OUTCOME: resolved` "Gráfico enviado:
+  o BTC caiu de US$ 80,5 mil (04/11) para US$ 46,6 mil hoje (fonte: Binance)."
 - Goal "vigie o frete dos Correios", no capability for it → `OUTCOME: proposal` with the request
   to create one.
 - Goal "pague minha conta de luz", no payment capability (and paying is never mine to do) →

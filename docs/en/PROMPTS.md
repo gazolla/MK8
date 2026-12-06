@@ -73,12 +73,16 @@ with sources.
 
 ## 5. Writing
 
-The **writer** writes Markdown and saves the file in the workspace.
+The **writer** writes Markdown and saves the file in the workspace. In Telegram the document also
+arrives as a PDF. Charts and diagrams are written as text (Vega-Lite, Mermaid) and drawn by
+`tool.render`: they arrive as images, and inside the document when they belong to it.
 
 | Request | What happens |
 |---|---|
 | "Escreva um relatório comparando SQLite e PostgreSQL para apps pequenos" [Write a report comparing SQLite and PostgreSQL for small apps] | Researches, writes and saves `workspace/<name>.md` |
 | "Faça um artigo de blog sobre microkernels, com fontes" [Write a blog post about microkernels, with sources] | Same, with the sources at the end |
+| "Gere um gráfico da cotação do bitcoin nos últimos 30 dias" [Chart the bitcoin price over the last 30 days] | The daily series (with its source) becomes a Vega-Lite chart; it arrives as an image, with the change in the answer |
+| "Desenhe um diagrama do fluxo de aprovação de compras" [Draw a diagram of the purchase approval flow] | A Mermaid diagram; it arrives as an image |
 
 ## 6. Multi-step tasks
 

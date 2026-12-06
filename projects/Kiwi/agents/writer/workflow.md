@@ -40,6 +40,14 @@ automatically) and `content`.
 
 Decide short or long in step 3, before the first write.
 
+**Charts and diagrams in a document.** Numbers the document compares or follows over time go in
+a chart: a Vega-Lite spec with the data inside (`op: write` of `<doc>-grafico.vl.json`); a flow or
+a structure goes in a Mermaid diagram (`<doc>-fluxo.mmd`). I draw each with the render tool
+(`source` = that file, `preview: true` — the picture goes inside the document, not on its own),
+fix the spec once if it returns an error, and place the PNG where it belongs:
+`![Bitcoin, fechamento diário](<doc>-grafico.png)`. The owner receives the document also as PDF,
+with the pictures in it.
+
 Document shape (adapted by the template): `# Title`, `## Introduction`, the sections,
 `## Conclusion` (a synthesis, not a repetition), `## Sources` (from the findings, when given).
 Expand and structure the findings — never just restate them.

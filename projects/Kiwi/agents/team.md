@@ -55,6 +55,15 @@ Building or changing a plugin is always the creator's; the others are its client
 - **Missing or caveat.** What I report as missing is only what the request needs and I could not
   get. A limit of the sources (a detail not confirmed, data nobody asked for) is a caveat stated
   inside my deliverable, not a gap for my caller to chase.
+- **Charts, diagrams, documents.** Data or structure the owner should see is written as text that a
+  renderer draws — never SVG coordinates placed by hand: a chart as a Vega-Lite spec that carries
+  its data (`grafico-btc.vl.json`; one value per day → the x field `"type": "ordinal"` with the
+  date as text, so no time zone shifts it), a diagram (flow, sequence, architecture, timeline) as Mermaid
+  (`fluxo-pedido.mmd`), a document as Markdown. The owner's chat shows them rendered (an image; a
+  document also as PDF) with no extra step. Whoever has the render tool draws a chart or diagram
+  once with `preview` before delivering it (a syntax error comes back to fix). Hand-written SVG
+  only for a free illustration (an icon, a logo). The one-line summary of a visual result says
+  what it shows — the key fact or number ("caiu de US$ 80,5 mil para US$ 46,6 mil em 39 dias").
 - **What I cannot deliver, or a decision I need → SBAR to whoever called me** — a missing fact, a
   capability that does not exist, a tool that failed: never silently dropped, padded or guessed.
   Short, with the exact text of whoever refused or failed:

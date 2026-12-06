@@ -72,12 +72,16 @@ responde com as fontes.
 
 ## 5. Escrita
 
-O **writer** escreve em Markdown e salva o arquivo no workspace.
+O **writer** escreve em Markdown e salva o arquivo no workspace. No Telegram o documento chega
+também em PDF. Gráficos e diagramas são escritos como texto (Vega-Lite, Mermaid) e desenhados pelo
+`tool.render`: chegam como imagem, e dentro do documento quando fazem parte dele.
 
 | Pedido | O que acontece |
 |---|---|
 | "Escreva um relatório comparando SQLite e PostgreSQL para apps pequenos" | Pesquisa, escreve e salva `workspace/<nome>.md` |
 | "Faça um artigo de blog sobre microkernels, com fontes" | Idem, com as fontes no fim |
+| "Gere um gráfico da cotação do bitcoin nos últimos 30 dias" | A série diária (com a fonte) vira um gráfico Vega-Lite; chega como imagem, com a variação na resposta |
+| "Desenhe um diagrama do fluxo de aprovação de compras" | Um diagrama Mermaid; chega como imagem |
 
 ## 6. Tarefas de várias etapas
 
