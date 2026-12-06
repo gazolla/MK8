@@ -23,7 +23,7 @@
     "maxToolCalls": 10,
     "maxConcurrentMissions": 2,
     "seeInternalTools": true,
-    "toolTags": ["filesystem", "datetime", "research"]
+    "toolTags": ["filesystem", "datetime", "research", "render"]
   },
   "capabilities": [
     {

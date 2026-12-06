@@ -53,9 +53,13 @@ public class RenderTool {
     static final List<String> KINDS = List.of("svg", "html", "markdown", "mermaid", "vega-lite");
     static final long   MAX_SOURCE_BYTES = 5L * 1024 * 1024;
     static final int    TIMEOUT_MS = 30_000;
+    /** Root of the per-agent scratches; agents of this plugin's workspace.isolated write there. */
+    static Path         SCRATCH  = Workspace.SCRATCH_ROOT;
+    static Set<String>  ISOLATED = Set.of();
 
     public static void main(String[] args) throws Exception {
         System.out.println("[TOOL-RENDER] Starting. Workspace: " + Workspace.ROOT);
+        ISOLATED = Workspace.isolatedAgents(PluginConfig.load("plugin.json").raw());
         Runtime.getRuntime().addShutdownHook(new Thread(RenderTool::closeBrowser));
         PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, RenderTool::handle);
     }
@@ -66,10 +70,18 @@ public class RenderTool {
         try {
             JsonNode payload = KernelEvent.MAPPER.readTree(event.payload());
             JsonNode input = payload.has("input") ? payload.get("input") : KernelEvent.MAPPER.createObjectNode();
-            Path written = render(input);
-            Workspace.announce(written, event, ID, out);
-            String result = "rendered " + Workspace.ROOT.relativize(written).toString().replace('\\', '/')
-                    + " (" + Math.max(1, Files.size(written) / 1024) + " KB)";
+            String caller = Workspace.caller(payload, event);
+            String agent = caller != null && ISOLATED.contains(caller) ? caller : null;
+            Job job = job(input, agent);
+            Path written = render(job);
+            boolean preview = input.path("preview").asBoolean(false);
+            String result = "rendered " + job.outputRel() + " (" + Math.max(1, Files.size(written) / 1024) + " KB)";
+            if (agent != null)
+                result += " in your scratch (scratch/" + agent + "); the owner's workspace is unchanged until it is promoted";
+            else if (preview)
+                result += " — preview: not sent to the owner";
+            else
+                Workspace.announce(written, event, ID, out);
             PluginBase.publish(KernelEvent.withCorrelation("capability.result",
                     KernelEvent.MAPPER.writeValueAsString(Map.of("result", result)), ID,
                     event.correlationId(), event.sessionId()), out);
@@ -84,11 +96,13 @@ public class RenderTool {
 
     // ── The request ───────────────────────────────────────────────────────────
 
-    /** What one render needs: the text, its kind, where relative files resolve, the target. */
-    record Job(String text, String kind, Path baseDir, Path output, String format, int width) {}
+    /**
+     * What one render needs: the text, its kind, the folder its relative files resolve from (relative
+     * to the workspace), the target and the isolated agent it is for (null: the owner's workspace).
+     */
+    record Job(String text, String kind, String baseRel, Path output, String outputRel, String format, int width, String agent) {}
 
-    static Path render(JsonNode in) throws Exception {
-        Job job = job(in);
+    static Path render(Job job) throws Exception {
         byte[] bytes = draw(job);
         Files.createDirectories(job.output().getParent());
         Path tmp = Files.createTempFile(job.output().getParent(), "." + job.output().getFileName(), ".tmp");
@@ -102,7 +116,7 @@ public class RenderTool {
     }
 
     /** Reads and checks the input: a source file or inline content, its kind, format and output. */
-    static Job job(JsonNode in) throws Exception {
+    static Job job(JsonNode in, String agent) throws Exception {
         String source  = in.path("source").asText("").strip();
         String content = in.path("content").asText("");
         if (source.isEmpty() == content.isEmpty())
@@ -113,7 +127,7 @@ public class RenderTool {
         String kind = in.path("kind").asText("").strip().toLowerCase(Locale.ROOT);
         Path src = null;
         if (!source.isEmpty()) {
-            src = inWorkspace(source);
+            src = visible(agent, source);
             if (!Files.isRegularFile(src)) throw new IllegalArgumentException("file not found in the workspace: " + source);
             if (Files.size(src) > MAX_SOURCE_BYTES) throw new IllegalArgumentException(source + " is larger than 5 MB");
             content = Files.readString(src);
@@ -128,10 +142,12 @@ public class RenderTool {
         } else if (!output.toLowerCase(Locale.ROOT).endsWith("." + format)) {
             output = output + "." + format;
         }
-        Path out = inWorkspace(output);
+        String outRel = rel(output);
+        Path out = within(agent == null ? Workspace.ROOT : scratchOf(agent), outRel);
         if (src != null && out.equals(src)) throw new IllegalArgumentException("output would replace the source");
         int width = Math.clamp(in.path("width").asInt(kind.equals("markdown") ? 820 : 1000), 200, 4000);
-        return new Job(content, kind, src != null ? src.getParent() : Workspace.ROOT, out, format, width);
+        String baseRel = source.isEmpty() || !rel(source).contains("/") ? "" : rel(source).substring(0, rel(source).lastIndexOf('/'));
+        return new Job(content, kind, baseRel, out, outRel, format, width, agent);
     }
 
     /** The kind a file name implies; "" when the extension says nothing. */
@@ -153,14 +169,34 @@ public class RenderTool {
     }
 
     /** A relative path inside the workspace; anything that leaves it is refused. */
-    static Path inWorkspace(String rel) {
-        String r = rel.replace('\\', '/');
-        if (r.startsWith("workspace/")) r = r.substring("workspace/".length());
-        Path p = Path.of(r);
-        if (p.isAbsolute() || r.startsWith("/")) throw new SecurityException("use a path relative to the workspace: " + rel);
-        Path abs = Workspace.ROOT.resolve(p).normalize();
-        if (!abs.startsWith(Workspace.ROOT) || abs.equals(Workspace.ROOT)) throw new SecurityException("outside the workspace: " + rel);
+    static Path inWorkspace(String rel) { return within(Workspace.ROOT, rel(rel)); }
+
+    /** The workspace-relative form of a path ("workspace/" prefix dropped, forward slashes). */
+    static String rel(String path) {
+        String r = path.replace('\\', '/').strip();
+        return r.startsWith("workspace/") ? r.substring("workspace/".length()) : r;
+    }
+
+    /** A relative path under root; an absolute path, or one that leaves root, is refused. */
+    static Path within(Path root, String rel) {
+        Path p = Path.of(rel);
+        if (p.isAbsolute() || rel.startsWith("/")) throw new SecurityException("use a path relative to the workspace: " + rel);
+        Path abs = root.resolve(p).normalize();
+        if (!abs.startsWith(root) || abs.equals(root)) throw new SecurityException("outside the workspace: " + rel);
         return abs;
+    }
+
+    static Path scratchOf(String agent) {
+        if (!Workspace.AGENT_ID.matcher(agent).matches()) throw new IllegalArgumentException("invalid agent id: " + agent);
+        return SCRATCH.resolve(agent).normalize();
+    }
+
+    /** The file an agent sees: an isolated agent's own scratch copy first, else the owner's workspace. */
+    static Path visible(String agent, String path) {
+        Path owners = inWorkspace(path);
+        if (agent == null) return owners;
+        Path own = within(scratchOf(agent), rel(path));
+        return Files.exists(own) ? own : owners;
     }
 
     // ── The page ──────────────────────────────────────────────────────────────
@@ -234,10 +270,9 @@ public class RenderTool {
                 .setViewportSize(job.width(), 800).setDeviceScaleFactor(whole ? 1 : 2)     // a drawing: sharp in a chat
                 .setServiceWorkers(ServiceWorkerPolicy.BLOCK))) {
             ctx.routeWebSocket("**", WebSocketRoute::close);
-            ctx.route("**/*", route -> answer(route, html));
+            ctx.route("**/*", route -> answer(route, html, job.agent()));
             Page page = ctx.newPage();
-            String rel = Workspace.ROOT.relativize(job.baseDir()).toString().replace('\\', '/');
-            page.navigate(ORIGIN + (rel.isEmpty() ? "" : rel + "/") + PAGE,
+            page.navigate(ORIGIN + (job.baseRel().isEmpty() ? "" : job.baseRel() + "/") + PAGE,
                     new Page.NavigateOptions().setTimeout(TIMEOUT_MS));
             if (!job.kind().equals("html")) {
                 page.waitForFunction("() => window.__done || window.__error", null,
@@ -253,7 +288,7 @@ public class RenderTool {
     }
 
     /** Every request of the page: the page itself, lib/, workspace files — the rest never leaves. */
-    static void answer(Route route, String html) {
+    static void answer(Route route, String html, String agent) {
         String url = route.request().url();
         try {
             if (!url.startsWith(ORIGIN)) { BLOCKED.incrementAndGet(); log("blocked " + url); route.abort("blockedbyclient"); return; }
@@ -264,7 +299,7 @@ public class RenderTool {
                 route.fulfill(new Route.FulfillOptions().setContentType("text/javascript; charset=utf-8")
                         .setBodyBytes(Files.readAllBytes(LIB.resolve(path.substring(5))))); return;
             }
-            Path f = inWorkspace(path);
+            Path f = visible(agent, path);
             if (Files.isRegularFile(f)) { route.fulfill(new Route.FulfillOptions().setPath(f)); return; }
             route.fulfill(new Route.FulfillOptions().setStatus(404));
         } catch (Exception e) {

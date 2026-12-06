@@ -25,7 +25,7 @@
     "maxToolCalls": 15,
     "maxConcurrentMissions": 2,
     "seeInternalTools": true,
-    "toolTags": ["filesystem"]
+    "toolTags": ["filesystem", "render"]
   },
   "capabilities": [
     {

@@ -23,7 +23,7 @@
     "maxToolCalls": 24,
     "maxConcurrentMissions": 1,
     "seeInternalTools": false,
-    "toolTags": ["context", "planning", "workflow", "budget", "filesystem"]
+    "toolTags": ["context", "planning", "workflow", "budget", "filesystem", "render"]
   },
   "capabilities": [
     {

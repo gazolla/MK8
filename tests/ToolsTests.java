@@ -208,8 +208,11 @@ public class ToolsTests {
             } else {
                 failed++; System.out.println("  FAIL  regression: " + name + " → " + why);
             }
-        } finally {
-            try { PluginInstallerTool.deleteDirectory(dest); } catch (Exception ignored) {}
+        } finally {           // on Windows the stopped plugin may still hold its folder for a moment
+            for (int i = 0; i < 20 && Files.exists(dest); i++) {
+                try { PluginInstallerTool.deleteDirectory(dest); } catch (Exception ignored) {}
+                if (Files.exists(dest)) try { Thread.sleep(250); } catch (InterruptedException e) { break; }
+            }
         }
     }
 

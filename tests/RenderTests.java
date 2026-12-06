@@ -26,11 +26,14 @@ public class RenderTests {
     public static void main(String[] args) throws Exception {
         if (System.getenv("MK8_WORKSPACE_DIR") == null) { System.exit(relaunch()); return; }
         RenderTool.LIB = ROOT.resolve("projects/Kiwi/tools/render/lib");
+        RenderTool.SCRATCH = Files.createTempDirectory("render-scratch");
+        RenderTool.ISOLATED = Set.of("steward");
 
         test("request: kind from the extension, output name from the source", RenderTests::kinds);
         test("request: paths stay inside the workspace", RenderTests::paths);
         test("request: input errors are clear", RenderTests::inputErrors);
         test("page: text is escaped, a broken Vega-Lite spec is refused", RenderTests::pages);
+        test("isolation: the same agents as the filesystem tool", RenderTests::sameIsolated);
 
         boolean browser;
         try { RenderTool.browser(); browser = true; }
@@ -41,8 +44,11 @@ public class RenderTests {
             test("browser: a Mermaid or Vega-Lite mistake is an error", RenderTests::drawErrors);
             test("browser: the page reaches no network", RenderTests::offline);
             test("call: a Markdown file with a relative image → PNG, announced", RenderTests::wholeCall);
+            test("call: preview writes without sending to the owner", RenderTests::preview);
+            test("call: an isolated agent reads and writes its own scratch, unannounced", RenderTests::isolated);
         }
         RenderTool.closeBrowser();
+        PluginDelete.tree(RenderTool.SCRATCH);
         System.out.println("\n" + passed + " passed, " + failed + " failed, " + skipped + " skipped");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -89,12 +95,12 @@ public class RenderTests {
             {"{\"source\":\"nao-existe.md\"}", "file not found"},
         };
         for (String[] c : cases) {
-            try { RenderTool.job(json(c[0])); throw new AssertionError(c[0] + ": accepted"); }
+            try { RenderTool.job(json(c[0]), null); throw new AssertionError(c[0] + ": accepted"); }
             catch (IllegalArgumentException e) { check(e.getMessage().contains(c[1]), c[0] + " → " + e.getMessage()); }
         }
-        var job = RenderTool.job(json("{\"content\":\"x\",\"kind\":\"mermaid\",\"output\":\"d/fluxo\",\"format\":\"pdf\"}"));
+        var job = RenderTool.job(json("{\"content\":\"x\",\"kind\":\"mermaid\",\"output\":\"d/fluxo\",\"format\":\"pdf\"}"), null);
         check(job.output().getFileName().toString().equals("fluxo.pdf") && job.width() == 1000, "output/width: " + job);
-        check(RenderTool.job(json("{\"content\":\"x\",\"kind\":\"markdown\",\"output\":\"a.png\"}")).width() == 820, "markdown width");
+        check(RenderTool.job(json("{\"content\":\"x\",\"kind\":\"markdown\",\"output\":\"a.png\"}"), null).width() == 820, "markdown width");
     }
 
     // ── 2. The page ───────────────────────────────────────────────────────────
@@ -154,7 +160,7 @@ public class RenderTests {
 
     static byte[] draw(String kind, String text, String format) throws Exception {
         Path ws = Path.of(System.getenv("MK8_WORKSPACE_DIR")).toAbsolutePath().normalize();
-        return RenderTool.draw(new RenderTool.Job(text, kind, ws, ws.resolve("x." + format), format, 800));
+        return RenderTool.draw(new RenderTool.Job(text, kind, "", ws.resolve("x." + format), "x." + format, format, 800, null));
     }
 
     // ── 4. The whole call ─────────────────────────────────────────────────────
@@ -164,18 +170,64 @@ public class RenderTests {
         Files.createDirectories(ws.resolve("rel"));
         Files.writeString(ws.resolve("rel/logo.svg"), SVG);
         Files.writeString(ws.resolve("rel/nota.md"), "# Nota\n\n![logo](logo.svg)\n");
-        var out = new java.io.ByteArrayOutputStream();
-        String payload = "{\"name\":\"tool.render\",\"input\":{\"source\":\"rel/nota.md\"}}";
-        RenderTool.handle(KernelEvent.MAPPER.writeValueAsString(KernelEvent.withCorrelation(
-                "capability.tool.render", payload, "test", "c-1", "s-1")), out);
-        String sent = out.toString(java.nio.charset.StandardCharsets.UTF_8);
+        String sent = call("test", null, "{\"source\":\"rel/nota.md\"}");
         check(sent.contains("rendered rel/nota.png"), "result: " + sent);
         check(sent.contains("workspace.file.updated") && sent.contains("nota.png"), "not announced: " + sent);
         check(pngSize(Files.readAllBytes(ws.resolve("rel/nota.png")))[1] > 100, "png too small");
         Files.writeString(ws.resolve("rel/odd.png"), SVG);                // an SVG saved as .png: the output would be itself
-        expect(IllegalArgumentException.class, () -> RenderTool.job(json("{\"source\":\"rel/odd.png\",\"kind\":\"svg\"}")),
+        expect(IllegalArgumentException.class, () -> RenderTool.job(json("{\"source\":\"rel/odd.png\",\"kind\":\"svg\"}"), null),
                 "output over the source");
     }
+
+    static void preview() throws Exception {
+        String sent = call("writer", null,
+                "{\"content\":\"flowchart LR\\n  A-->B\",\"kind\":\"mermaid\",\"output\":\"p/rascunho.png\",\"preview\":true}");
+        check(sent.contains("rendered p/rascunho.png") && sent.contains("preview: not sent"), "result: " + sent);
+        check(!sent.contains("workspace.file.updated"), "a preview was announced: " + sent);
+        check(Files.isRegularFile(workspace().resolve("p/rascunho.png")), "preview not written");
+    }
+
+    static void isolated() throws Exception {
+        Path ws = workspace(), mine = RenderTool.SCRATCH.resolve("steward");
+        Files.createDirectories(mine.resolve("obj"));
+        Files.createDirectories(ws.resolve("obj"));
+        Files.writeString(ws.resolve("obj/meta.md"), "# do dono\n");                          // the owner's version
+        Files.writeString(mine.resolve("obj/meta.md"), "# do steward\n\n![l](logo.svg)\n");   // the steward's draft wins
+        Files.writeString(ws.resolve("obj/logo.svg"), SVG);                                   // an owner's image it links to
+        String sent = call("steward", null, "{\"source\":\"obj/meta.md\"}");
+        check(sent.contains("rendered obj/meta.png") && sent.contains("in your scratch"), "result: " + sent);
+        check(!sent.contains("workspace.file.updated"), "a scratch file was announced: " + sent);
+        check(Files.isRegularFile(mine.resolve("obj/meta.png")), "not in the scratch");
+        check(!Files.exists(ws.resolve("obj/meta.png")), "the owner's workspace was written");
+
+        String writer = call("writer", null, "{\"source\":\"obj/meta.md\",\"output\":\"obj/dono.png\"}");
+        check(writer.contains("workspace.file.updated") && Files.isRegularFile(ws.resolve("obj/dono.png")), "writer: " + writer);
+
+        call("workflow", "steward", "{\"content\":\"<p>x</p>\",\"kind\":\"html\",\"output\":\"obj/t.png\"}");
+        check(Files.isRegularFile(mine.resolve("obj/t.png")) && !Files.exists(ws.resolve("obj/t.png")),
+                "a workflow task on behalf of the steward wrote the owner's workspace");
+        expect(IllegalArgumentException.class, () -> RenderTool.scratchOf("../x"), "agent id");
+    }
+
+    static void sameIsolated() throws Exception {
+        Path tools = ROOT.resolve("projects/Kiwi/tools");
+        var render = Workspace.isolatedAgents(KernelEvent.MAPPER.readTree(Files.readString(tools.resolve("render/plugin.json"))));
+        var fs = Workspace.isolatedAgents(KernelEvent.MAPPER.readTree(Files.readString(tools.resolve("filesystem/plugin.json"))));
+        check(!render.isEmpty() && render.equals(fs), "render isolates " + render + ", filesystem " + fs);
+    }
+
+    /** One tool.render call from {@code source} (optionally on behalf of an agent); what the tool sent. */
+    static String call(String source, String onBehalfOf, String input) throws Exception {
+        var payload = KernelEvent.MAPPER.createObjectNode().put("name", "tool.render");
+        if (onBehalfOf != null) payload.put("onBehalfOf", onBehalfOf);
+        payload.set("input", json(input));
+        var out = new java.io.ByteArrayOutputStream();
+        RenderTool.handle(KernelEvent.MAPPER.writeValueAsString(KernelEvent.withCorrelation(
+                "capability.tool.render", payload.toString(), source, "c-1", "s-1")), out);
+        return out.toString(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    static Path workspace() { return Path.of(System.getenv("MK8_WORKSPACE_DIR")).toAbsolutePath().normalize(); }
 
     // ── helpers ───────────────────────────────────────────────────────────────
 

@@ -41,6 +41,28 @@ public final class Workspace {
 
     private Workspace() {}
 
+    // ── Workspace per agent (the steward writes to its own scratch until the owner approves) ──
+
+    /** An agent id, as a scratch folder name. */
+    public static final java.util.regex.Pattern AGENT_ID = java.util.regex.Pattern.compile("[a-z0-9][a-z0-9_-]{0,63}");
+
+    /** Root of the per-agent scratches (scratch/<agent>/); MK8_SCRATCH_DIR overrides. */
+    public static final Path SCRATCH_ROOT = java.util.Optional.ofNullable(System.getenv("MK8_SCRATCH_DIR")).filter(v -> !v.isBlank())
+            .map(v -> Path.of(v).toAbsolutePath().normalize()).orElse(PROJECT_ROOT.resolve("scratch").normalize());
+
+    /** The agents a plugin's config lists in workspace.isolated: their writes go to their scratch. */
+    public static java.util.Set<String> isolatedAgents(com.fasterxml.jackson.databind.JsonNode pluginConfig) {
+        java.util.Set<String> s = new java.util.TreeSet<>();
+        for (var n : pluginConfig.path("workspace").path("isolated")) if (AGENT_ID.matcher(n.asText()).matches()) s.add(n.asText());
+        return java.util.Set.copyOf(s);
+    }
+
+    /** Who a capability call is for: the payload's onBehalfOf (a workflow task), else the event's source. */
+    public static String caller(com.fasterxml.jackson.databind.JsonNode payload, KernelEvent event) {
+        String c = payload.path("onBehalfOf").asText("");
+        return c.isBlank() ? event.source() : c;
+    }
+
     /** Announces a produced/updated workspace file on behalf of the request {@code origin}. */
     public static void announce(Path file, KernelEvent origin, String source, OutputStream out) {
         try {

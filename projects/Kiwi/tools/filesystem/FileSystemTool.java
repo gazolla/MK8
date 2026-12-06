@@ -50,11 +50,10 @@ public class FileSystemTool {
 
     static final String CAP_OP      = "capability.tool.filesystem.op";
     static final String CAP_PROMOTE = "capability.tool.workspace.promote";
-    static final java.util.regex.Pattern AGENT_ID = java.util.regex.Pattern.compile("[a-z0-9][a-z0-9_-]{0,63}");
+    static final java.util.regex.Pattern AGENT_ID = Workspace.AGENT_ID;
 
     /** Root of the per-agent scratches (scratch/<agent>/); MK8_SCRATCH_DIR overrides. */
-    static Path SCRATCH = Optional.ofNullable(System.getenv("MK8_SCRATCH_DIR")).filter(v -> !v.isBlank())
-            .map(v -> Path.of(v).toAbsolutePath().normalize()).orElse(PROJECT_ROOT.resolve("scratch").normalize());
+    static Path SCRATCH = Workspace.SCRATCH_ROOT;
     /** Agents whose writes go to their scratch (this plugin's workspace.isolated). */
     static Set<String> ISOLATED = Set.of();
 
@@ -77,8 +76,7 @@ public class FileSystemTool {
             JsonNode input   = payload.has("input") ? payload.get("input") : KernelEvent.MAPPER.createObjectNode();
             String op        = input.has("op")   ? input.get("op").asText()   : "";
             String pathStr   = input.has("path") ? input.get("path").asText() : "";
-            String caller    = Optional.ofNullable(payload.path("onBehalfOf").asText(null)).filter(c -> !c.isBlank())
-                    .orElse(event.source());
+            String caller    = Workspace.caller(payload, event);
 
             if (CAP_PROMOTE.equals(event.type())) {
                 Path promoted = promote(caller, payload.has("workflowId"), input);
@@ -142,11 +140,7 @@ public class FileSystemTool {
 
     // ── Workspace per agent ───────────────────────────────────────────────────
 
-    static Set<String> isolatedFrom(JsonNode cfg) {
-        Set<String> s = new TreeSet<>();
-        for (JsonNode n : cfg.path("workspace").path("isolated")) if (AGENT_ID.matcher(n.asText()).matches()) s.add(n.asText());
-        return Set.copyOf(s);
-    }
+    static Set<String> isolatedFrom(JsonNode cfg) { return Workspace.isolatedAgents(cfg); }
 
     static boolean isolated(String caller) { return caller != null && ISOLATED.contains(caller); }
 
