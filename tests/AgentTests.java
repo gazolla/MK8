@@ -357,9 +357,15 @@ public class AgentTests {
     static void catalogInPrompt() throws Exception {
         var planner = config("{\"id\":\"me\",\"type\":\"agent\",\"agent\":{\"catalogInPrompt\":true}}");
         check(planner.agent().catalogInPromptOrDefault(), "flag not read");
-        String section = SkillLoader.catalogSection(planner, CATALOG);
+        String section = SkillLoader.catalogSection(planner, CATALOG, List.of());
         check(section.contains("`tool.wiki.lookup` (tool) — Wikipedia lookup Input: query*."), "entry: " + section);
         check(section.contains("`tool.secret`"), "internal capabilities belong in a plan");
+        // An agent that calls tools sees which listed capabilities are its own (✓) — never an internal one it cannot call.
+        var caller = config("{\"id\":\"me\",\"type\":\"agent\",\"agent\":{\"catalogInPrompt\":true}}");
+        var own = SkillLoader.discoverTools(caller, CATALOG).toolToCapability().values();
+        String marked = SkillLoader.catalogSection(caller, CATALOG, own);
+        check(marked.contains("`tool.wiki.lookup` (tool) ✓ — "), "own tool not marked: " + marked);
+        check(marked.contains("`tool.secret` (system) — "), "internal marked as its own: " + marked);
         check(!section.contains("`agent.me`"), "its own capability listed");
         check(!config("{\"id\":\"x\",\"type\":\"agent\",\"agent\":{}}").agent().catalogInPromptOrDefault(), "default must be off");
     }

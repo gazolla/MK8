@@ -272,19 +272,22 @@ public class SkillLoader {
     /** Reloads the skill files and rebuilds the tools from a fresh kernel catalog. */
     void refresh(String catalogJson) throws Exception {
         String prompt = loadSystemPrompt(instanceSkillsDir, instanceConfig);
+        DiscoveredTools tools = discoverTools(instanceConfig, catalogJson);
         if (instanceConfig.agent() != null && instanceConfig.agent().catalogInPromptOrDefault())
-            prompt += "\n\n" + catalogSection(instanceConfig, catalogJson);
-        this.snapshot = new Snapshot(prompt, discoverTools(instanceConfig, catalogJson), true);
+            prompt += "\n\n" + catalogSection(instanceConfig, catalogJson, tools.toolToCapability().values());
+        this.snapshot = new Snapshot(prompt, tools, true);
     }
 
     /**
      * agent.catalogInPrompt: every capability of the kernel catalog (but this agent's own), as text —
      * name, kind, description and input fields (* = required). For an agent that names
-     * capabilities it does not call itself, e.g. the planner writing a DAG.
+     * capabilities it does not call itself, e.g. the planner writing a DAG. The agent's own tools
+     * are marked ✓, so it does not call one it only sees listed (an internal one, another tag).
      */
-    static String catalogSection(AgentConfig self, String catalogJson) {
+    static String catalogSection(AgentConfig self, String catalogJson, Collection<String> ownTools) {
         StringBuilder s = new StringBuilder("## Capabilities in the system\n\n"
-                + "Every capability a plan may use (dot-notation names). You do not call these yourself.\n\n");
+                + "Every capability in the system (dot-notation names). Those marked ✓ are your own tools; "
+                + "reach the others through the specialist that has them, or name them in a plan.\n\n");
         try {
             for (JsonNode cap : KernelEvent.MAPPER.readTree(catalogJson == null ? "[]" : catalogJson)) {
                 String name = cap.path("capability").asText("");
@@ -294,7 +297,7 @@ public class SkillLoader {
                 List<String> fields = new ArrayList<>();
                 cap.path("inputSchema").path("properties").fieldNames()
                         .forEachRemaining(f -> fields.add(required.contains(f) ? f + "*" : f));
-                s.append("- `").append(name).append("` (").append(cap.path("type").asText("?")).append(") — ")
+                s.append("- `").append(name).append("` (").append(cap.path("type").asText("?")).append(ownTools.contains(name) ? ") ✓ — " : ") — ")
                  .append(cap.path("description").asText("").strip().replace('\n', ' '));
                 if (!fields.isEmpty()) s.append(" Input: ").append(String.join(", ", fields)).append(".");
                 s.append("\n");

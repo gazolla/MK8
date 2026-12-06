@@ -1157,7 +1157,7 @@ revisar e chama o installer com um smoke test.
 | `toolResultMax` | 12000 (caracteres de uma saída de tool guardados na conversa; o resto é cortado — aumente para um agente que precisa ver arquivos inteiros, como o creator) |
 | `toolTags` | todas |
 | `seeInternalTools` | false |
-| `catalogInPrompt` | false (`true`: o catálogo inteiro do kernel como texto no prompt, para um agente que nomeia capabilities sem chamá-las, como o planner) |
+| `catalogInPrompt` | false (`true`: o catálogo inteiro do kernel como texto no prompt, para um agente que nomeia capabilities sem chamá-las, como o planner; as tools do próprio agente vêm marcadas com ✓) |
 
 **`eventTriggers[]`**: `event`, `filterField`, `filterEquals` (`$self`), `sessionField`
 (`sessionId`), `respondToChat` (true), `promptTemplate`.
