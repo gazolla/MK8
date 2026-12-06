@@ -500,6 +500,7 @@ Faça backup de `mind/`, `data/` e `~/.kiwi/` para preservar a memória do Kiwi.
 | `MK8_DASHBOARD_AUTH` / `MK8_DASHBOARD_CORS` | Modo de autenticação do dashboard (`required`\|`none`, automático se exposto além de loopback) e origem CORS permitida |
 | `MK8_KERNEL_TOKEN` / `MK8_BOOTSTRAP_SHA256` | Token opcional para registro UDS no Kernel; SHA-256 opcional para o zip de bootstrap |
 | `MK8_HEARTBEAT_SECONDS` | De quanto em quanto tempo o heartbeat confere se é hora de um ciclo do steward (padrão 900, mínimo 10) |
+| `MK8_RENDER_BROWSER` | O navegador com que o `tool.render` desenha: um canal (`msedge`, `chrome`) ou o caminho de um executável Chromium (padrão: Edge, depois Chrome) |
 | `MK8_NET_ALLOW_PRIVATE` | `true` deixa as tools de navegador e RSS acessarem `localhost` e redes privadas (só para testar contra um servidor local) |
 | `MK8_MIND_DIR`, `MK8_WORKFLOW_DB`, `MK8_BUDGET_FILE`, `MK8_TRIAGE_FILE`, `MK8_MCP_CONFIG`, `MK8_WORKSPACE_DIR`, `MK8_SCRATCH_DIR`, `MK8_SESSIONS_DIR`, `MK8_VAULT_DIR`, `MK8_LOGS_DIR` | Mudam de lugar os arquivos do Kiwi (útil para uma instância de teste) |
 

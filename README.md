@@ -316,6 +316,7 @@ MK8/
 │   ├── ChannelTests.java                # Channel contract: sessions, allow-list, secrets, files, owner.notify
 │   ├── DocExamplesTests.java            # The manuals' example plugins: built and gate-checked in place
 │   ├── ToolsTests.java                  # Kiwi tools: code ↔ plugin.json contract, guards, regression suites
+│   ├── RenderTests.java                 # tool.render: every kind to PNG/PDF in a local browser, no network, temp workspace
 │   ├── AgentPluginsTests.java           # Kiwi agents: plugin.json contract, prompt file refs, tools they can see
 │   ├── RoutingEval.java                 # LIVE: the assistant's routes (fixtures/routing-cases.json) on an isolated Kiwi
 │   ├── LoadEval.java                    # LIVE: memory, prompt order and parallel load on an isolated Kiwi (concorrencia.md)
@@ -341,6 +342,7 @@ jbang tests/WorkspaceTests.java # Kiwi workspace per agent: scratch writes, over
 jbang tests/ChannelTests.java   # Kiwi channel contract (helpers/Channel.java) with a recording surface
 jbang tests/DocExamplesTests.java # docs/examples: each plugin built in place, its regression cases run, manuals in sync
 jbang tests/ToolsTests.java    # Kiwi tools: code ↔ plugin.json contract, security guards, regression suites (--offline skips them)
+jbang tests/RenderTests.java   # tool.render: svg/html/markdown/mermaid/vega-lite → PNG/PDF, offline page, temp workspace
 jbang tests/AgentPluginsTests.java # Kiwi agents: plugin.json contract, files and tools their prompts name
 jbang tests/RoutingEval.java   # LIVE (real LLM, minutes): where the assistant sends each message, on an isolated Kiwi
 jbang tests/LoadEval.java      # LIVE (real LLM, minutes): instance memory, prompt order, 1/5/10 parallel conversations

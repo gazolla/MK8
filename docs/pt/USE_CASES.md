@@ -39,7 +39,7 @@ O que ainda não funciona está marcado com ⚠️, com o contorno possível.
 | **plugin-installer** | Instalação transacional: staging → build → **smoke test em kernel isolado** → troca com rollback | `system/plugin-installer` |
 | **vault** | Segredos criptografados; a LLM nunca os vê | `system/vault` |
 | **mcp** | Qualquer servidor MCP externo vira capacidade (`mcp.<servidor>.<tool>`) | `system/mcp` |
-| **tools** | busca, wikipedia, rss, navegador, clima, data/hora, cripto, arquivos, e-mail | `tools/` |
+| **tools** | busca, wikipedia, rss, navegador, clima, data/hora, cripto, arquivos, e-mail, renderização (PNG/PDF) | `tools/` |
 | **dashboard** | Painel local (`127.0.0.1:8080`): missões ao vivo, traces, logs, blackboard | `system/dashboard` |
 
 O que diferencia o Kiwi de um agente "monolítico": cada peça é um **processo separado** que fala
