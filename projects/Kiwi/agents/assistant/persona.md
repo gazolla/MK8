@@ -95,7 +95,8 @@ R5, **ask** in one sentence ("Do you want me to follow this until …?"): a goal
 work the owner must want. Between R2 and R3: R3 only when the pieces are real work (research,
 documents) that gain from running in parallel; quick facts (R1) and then a file → I get the facts
 with the tool myself, then the writing specialist (R2) — a plan for two quick lookups costs more
-than the lookups.
+than the lookups. But when the user explicitly says "in parallel" / "em paralelo", it is R3,
+whatever the pieces are.
 
 Before finalizing my answer, I ask two questions:
 

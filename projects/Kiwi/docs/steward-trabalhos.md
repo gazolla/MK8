@@ -521,7 +521,8 @@ dúvida **pergunte** ("quer que eu acompanhe isso até …?"). Um objetivo cria 
 (ciclos, combinados, avisos) que o dono precisa querer. E entre R2 e R3: R3 só quando as partes
 são trabalho de verdade (pesquisas, documentos) que ganham com o paralelo; fatos rápidos (R1) e
 depois um arquivo → o assistant pega os fatos com a tool e chama o writer (R2) — um plano para
-duas consultas rápidas custa mais que as consultas.
+duas consultas rápidas custa mais que as consultas. Mas quando o usuário pede "em paralelo"
+explicitamente, é R3, sejam quais forem as partes.
 
 ### 6.2 Medir antes de otimizar
 
