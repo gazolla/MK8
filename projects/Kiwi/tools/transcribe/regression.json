@@ -1,0 +1,16 @@
+{
+  "cases": [
+    {
+      "capability": "tool.audio.transcribe",
+      "input": { "file": "nao-existe-kiwi-regression.ogg" },
+      "error": true,
+      "contains": ["not found"]
+    },
+    {
+      "capability": "tool.audio.transcribe",
+      "input": { "file": "../fora.ogg" },
+      "error": true,
+      "contains": ["outside the workspace"]
+    }
+  ]
+}

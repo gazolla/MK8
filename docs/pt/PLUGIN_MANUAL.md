@@ -598,6 +598,13 @@ O que o contrato faz por você: uma sessão por conversa (`<canal>-<conversa>`, 
 enviados com a resposta; captura de segredo direto para o vault; `owner.notify` em toda conversa
 do dono.
 
+**Mensagens de voz.** Um chat que recebe áudio dá ao canal um transcritor e passa cada mensagem a
+`channel.voice(conversation, user, seconds, download)` — `download` baixa o áudio para um arquivo
+só depois da allow-list. O canal transcreve, ecoa "🎤 <texto>" e envia como texto digitado (nunca
+um comando, nunca um segredo), e apaga o áudio. O transcritor do Kiwi chama `tool.audio.transcribe`
+(`ChatRender.transcribeViaTool(Workspace.ROOT)`; grave o áudio em `workspace/.chat/voice/`). Acima de
+10 minutos é recusado antes de baixar.
+
 Assine `chat.response`, `chat.thinking`, `chat.typing`, `workspace.file.updated`,
 `secret.elicit` e `owner.notify`; publique `chat.prompt` e `capability.invoke`. O canal Console
 (`system/console/ConsolePlugin.java`, cerca de 100 linhas) é uma referência completa.

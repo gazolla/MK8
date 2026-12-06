@@ -35,6 +35,7 @@ public class ChannelTests {
         test("files: delivered with the answer, kept for a background notice; never equipe/", ChannelTests::filesWithAnswer);
         test("files: rendered for the chat — drawing as PNG, document as PDF + original", ChannelTests::filesRendered);
         test("secret: next message goes to the vault, redacted, nudge",  ChannelTests::secretCapture);
+        test("voice: transcribed, echoed, prompted; audio deleted; limits, deny, secret", ChannelTests::voice);
         test("owner.notify: allowed users' and seen conversations",     ChannelTests::ownerNotify);
         test("system.error: shown to the owner, except its own",         ChannelTests::systemError);
         test("send: to one session or to every conversation",           ChannelTests::send);
@@ -180,6 +181,39 @@ public class ChannelTests {
         bus.reset();
         ch.inbound("1", "1", "/cancel", null);
         check(published().isEmpty() && rec.last().contains("cancelada"), "/cancel sends nothing");
+    }
+
+    static void voice() throws Exception {
+        Path dir = Files.createTempDirectory("mk8voz");
+        List<String> heard = new ArrayList<>();
+        Channel.Download rec1 = () -> Files.writeString(dir.resolve("v.ogg"), "audio");
+        var ch = channel("1");
+        ch.voice("1", "1", 5, rec1);
+        check(published().isEmpty() && rec.last().contains("estão disponíveis"), "no transcriber: told, nothing sent: " + rec.shown);
+        ch.transcribeWith(f -> { heard.add(Files.readString(f)); return "  /reset qual a previsão?  "; });
+        ch.voice("1", "1", 5, rec1);
+        var ev = published().get(0);
+        check(ev.path("type").asText().equals("chat.prompt") && payload(ev).path("text").asText().equals("/reset qual a previsão?")
+                && ev.path("sessionId").asText().equals("cx-1"), "prompted as typed, never a command: " + ev);
+        check(rec.last().equals("text:1:🎤 /reset qual a previsão?") && heard.equals(List.of("audio")), "echoed: " + rec.shown);
+        check(!Files.exists(dir.resolve("v.ogg")), "audio deleted after");
+        bus.reset();
+        ch.voice("1", "1", Channel.MAX_VOICE_SECONDS + 1, () -> { throw new AssertionError("must not download"); });
+        check(published().isEmpty() && rec.last().contains("10 min"), "too long, not downloaded: " + rec.last());
+        ch.transcribeWith(f -> { throw new IllegalStateException("HTTP 401"); });
+        ch.voice("1", "1", 5, rec1);
+        check(published().isEmpty() && rec.last().contains("HTTP 401") && rec.shown.contains("idle:1") && !Files.exists(dir.resolve("v.ogg")),
+                "failure told, typing stopped, audio deleted: " + rec.shown);
+        ch.transcribeWith(f -> " ");
+        ch.voice("1", "1", 5, rec1);
+        check(published().isEmpty() && rec.last().contains("Não entendi"), "silence: " + rec.last());
+        ch.voice("1", "9", 5, () -> { throw new AssertionError("must not download"); });
+        check(published().isEmpty() && rec.last().contains("CHATX_ALLOWED_USERS"), "denied before download: " + rec.last());
+        ch.handle(KernelEvent.of("secret.elicit", "{\"sessionId\":\"cx-1\",\"key\":\"K\"}", "vault"));
+        ch.voice("1", "1", 5, () -> { throw new AssertionError("must not download"); });
+        check(published().isEmpty() && rec.last().contains("como texto"), "no secret by voice: " + rec.last());
+        ch.inbound("1", "1", "s3cr3t", null);
+        check(payload(published().get(0)).path("name").asText().equals("secret.set"), "the capture still waits for the typed secret");
     }
 
     static void ownerNotify() throws Exception {

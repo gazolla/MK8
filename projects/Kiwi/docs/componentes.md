@@ -111,6 +111,7 @@ Cada agente mora em `agents/<id>/` com `plugin.json` e seus `.md` (persona, regr
 | `email-sender-tool` | `tool.email.send` | envia um e-mail por SMTP; conta e senha vêm do cofre |
 | `crypto-quote-tool` | `tool.crypto.quote` | cotação de criptomoedas |
 | `tool-render` | `tool.render` | SVG, HTML, Markdown, Mermaid e Vega-Lite → PNG ou PDF no workspace, num navegador local sem rede; `preview` grava sem enviar ao dono; o steward grava no seu scratch |
+| `tool-transcribe` | `tool.audio.transcribe` | fala → texto de um áudio do workspace (ogg/opus, mp3, wav, m4a, flac, webm; até 25 MB) via OpenRouter `openai/gpt-transcribe`, com a mesma `OPENROUTER_API_KEY`; o canal usa para as mensagens de voz |
 | `tool-compute` | `tool.compute` | roda um programa Java curto escrito pelo agente: números exatos e dados grandes lidos de arquivo, só o resultado volta; sem rede nem arquivos além das entradas; bibliotecas só de uma lista fixa; runs guardados 7 dias em `logs/compute/` |
 
 ### 2.4 Papéis próprios do Kiwi (dentro dos tipos do MK8)
@@ -134,7 +135,7 @@ a mesma lógica nem conhecer as convenções dos outros.
 
 | Helper | Quem usa | O que resolve |
 |---|---|---|
-| `Channel` | canais (telegram, console) | o contrato de canal: sessões, allow-list, captura de segredos, comandos, avisos ao dono |
+| `Channel` | canais (telegram, console) | o contrato de canal: sessões, allow-list, captura de segredos, comandos, avisos ao dono, mensagens de voz (transcritas e enviadas como texto) |
 | `KernelClient` | quem precisa de uma pergunta/resposta avulsa ao kernel | abre uma conexão curta, invoca uma capability e espera a resposta |
 | `SecretClient` | tools que usam chaves | lê um segredo do cofre (por cima do `KernelClient`) |
 | `Workspace` | plugins que produzem arquivos | onde fica o workspace e o caminho para entregar arquivos ao dono |

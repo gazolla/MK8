@@ -177,7 +177,8 @@ public class TelegramPlugin {
         }
         channel = new Channel(pluginId, "tg", System.getenv(Channel.allowListEnv(pluginId)), SURFACE, () -> globalOut)
                 .restrictFilesTo(Workspace.ROOT)
-                .renderWith(ChatRender.viaTool(Workspace.ROOT));   // a chart, diagram or report arrives as PNG/PDF
+                .renderWith(ChatRender.viaTool(Workspace.ROOT))    // a chart, diagram or report arrives as PNG/PDF
+                .transcribeWith(ChatRender.transcribeViaTool(Workspace.ROOT));   // a voice message arrives as text
 
         PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, TelegramPlugin::handle, TelegramPlugin::connected);
     }
@@ -292,7 +293,11 @@ public class TelegramPlugin {
     static void handleUpdate(Update update) {
         try {
             Message msg = update.message();
-            if (msg == null || msg.text() == null) return;
+            if (msg == null) return;
+            if (msg.text() == null) {
+                if (msg.voice() != null || msg.audio() != null) handleVoice(msg);
+                return;
+            }
             long chatId = msg.chat().id();
             long userId = msg.from() != null ? msg.from().id() : chatId;
             String text = msg.text().trim();
@@ -306,6 +311,41 @@ public class TelegramPlugin {
         } catch (Exception e) {
             log("handleUpdate error: " + e.getMessage());
         }
+    }
+
+    /** Bots download files of at most 20 MB (getFile). */
+    static final long MAX_DOWNLOAD = 20L * 1024 * 1024;
+
+    /**
+     * A voice note or an audio file: the channel transcribes it (helpers/Channel.java, Voice) and it
+     * goes on as if typed. The audio is downloaded only for an allowed user, under .chat/voice/.
+     */
+    static void handleVoice(Message msg) {
+        long chatId = msg.chat().id();
+        long userId = msg.from() != null ? msg.from().id() : chatId;
+        String fileId   = msg.voice() != null ? msg.voice().fileId()   : msg.audio().fileId();
+        Integer seconds = msg.voice() != null ? msg.voice().duration() : msg.audio().duration();
+        Long size       = msg.voice() != null ? msg.voice().fileSize() : msg.audio().fileSize();
+        boolean allowed = channel.allowed(String.valueOf(userId));
+        if (allowed) {
+            lastUserMsgId.put(chatId, msg.messageId());
+            reactAsync(chatId, msg.messageId(), "👀");
+            startTypingLoop(chatId);
+        }
+        channel.voice(String.valueOf(chatId), String.valueOf(userId), seconds == null ? 0 : seconds, () -> {
+            if (size != null && size > MAX_DOWNLOAD)
+                throw new IllegalStateException("arquivo de " + size / (1024 * 1024) + " MB; o Telegram só entrega até 20 MB a bots");
+            var got = bot.execute(new GetFile(fileId));
+            if (!got.isOk() || got.file() == null) throw new IllegalStateException("o Telegram não entregou o arquivo: " + got.description());
+            String path = String.valueOf(got.file().filePath());
+            String ext = path.contains(".") ? path.substring(path.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT) : "ogg";
+            Path dir = Workspace.ROOT.resolve(ChatRender.VOICE_DIR);
+            Files.createDirectories(dir);
+            Path f = dir.resolve(chatId + "-" + msg.messageId() + "." + ext);
+            Files.write(f, bot.getFileContent(got.file()));
+            return f;
+        });
+        log("→ voice chatId=" + chatId + " " + seconds + " s");
     }
 
     // ── system.telegram.send capability ───────────────────────────────────────

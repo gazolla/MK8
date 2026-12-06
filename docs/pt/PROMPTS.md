@@ -82,6 +82,7 @@ também em PDF. Gráficos e diagramas são escritos como texto (Vega-Lite, Merma
 | "Gere um gráfico da cotação do bitcoin nos últimos 30 dias" | A série diária (com a fonte) vira um gráfico Vega-Lite; chega como imagem, com a variação na resposta |
 | "Desenhe um diagrama do fluxo de aprovação de compras" | Um diagrama Mermaid; chega como imagem |
 | "Qual foi a variação do bitcoin em 30 dias e a média dos fechamentos? Números exatos" | A série é baixada para um arquivo e um programa curto (`tool.compute`) calcula; só o resultado entra na conversa |
+| (uma mensagem de voz no Telegram) | Transcrita (`tool.audio.transcribe`), ecoada como "🎤 …" e tratada como se fosse digitada |
 
 ## 6. Tarefas de várias etapas
 

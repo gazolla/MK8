@@ -3,7 +3,8 @@
 //
 // A channel's Channel.Renderer backed by tool.render: the rendered file is written to the
 // workspace's .chat/ folder (never over an owner's file), with preview=true so it is not announced
-// again — the channel sends it itself.
+// again — the channel sends it itself. Also a channel's Channel.Transcriber backed by
+// tool.audio.transcribe (a voice message saved under .chat/voice/).
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -40,6 +41,25 @@ public final class ChatRender {
             }
             Path out = root.resolve(output).normalize();
             return out.startsWith(root) && Files.isRegularFile(out) ? out : null;
+        };
+    }
+
+    /** A voice message's audio is saved here (inside the workspace) until it is transcribed. */
+    public static final String VOICE_DIR = DIR + "/voice";
+    /** A long voice message takes a while to transcribe. */
+    static final long TRANSCRIBE_TIMEOUT_MS = 180_000;
+
+    /** Transcribes audio files of {@code workspace} with tool.audio.transcribe; throws with the tool's reason. */
+    public static Channel.Transcriber transcribeViaTool(Path workspace) {
+        return audio -> {
+            Path root = workspace.toAbsolutePath().normalize(), src = audio.toAbsolutePath().normalize();
+            if (!src.startsWith(root)) throw new SecurityException("audio outside the workspace");
+            String rel = root.relativize(src).toString().replace('\\', '/');
+            var reply = KernelClient.invoke("tool.audio.transcribe", Map.of("file", rel), TRANSCRIBE_TIMEOUT_MS);
+            if (reply == null) throw new IllegalStateException("sem resposta em " + TRANSCRIBE_TIMEOUT_MS / 1000 + " s");
+            var p = KernelEvent.MAPPER.readTree(reply.payload());
+            if (!reply.ok()) throw new IllegalStateException(p.path("reason").asText(p.path("error").asText(reply.payload())));
+            return p.path("result").asText("");
         };
     }
 }

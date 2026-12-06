@@ -588,6 +588,13 @@ a new one after `/reset`); only your sessions' events reach your surface; deny-b
 (`MYCHAT_ALLOWED_USERS`); `/help`, `/reset`, `/cancel`; files announced during a request sent with
 its answer; secret capture straight to the vault; `owner.notify` in every owner conversation.
 
+**Voice messages.** A chat that receives voice notes gives the channel a transcriber and passes
+each one to `channel.voice(conversation, user, seconds, download)` — `download` fetches the audio
+to a file only after the allow-list check. The channel transcribes it, echoes "🎤 <text>" and
+prompts it like typed text (never a command, never a secret), and deletes the audio. Kiwi's
+transcriber calls `tool.audio.transcribe` (`ChatRender.transcribeViaTool(Workspace.ROOT)`; save the
+audio under `workspace/.chat/voice/`). Over 10 minutes it is refused before downloading.
+
 Subscribe to `chat.response`, `chat.thinking`, `chat.typing`, `workspace.file.updated`,
 `secret.elicit`, `owner.notify`; publish `chat.prompt` and `capability.invoke`. The Console
 channel (`system/console/ConsolePlugin.java`, about 100 lines) is a complete reference.

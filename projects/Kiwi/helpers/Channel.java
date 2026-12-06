@@ -13,6 +13,10 @@
 //              Deny-by-default: only allowed users reach the bus (<CHANNEL>_ALLOWED_USERS,
 //              comma-separated; "*" opens it). Built-in commands: /help, /reset (new session),
 //              /cancel; any other "/…" goes to the assistant as text.
+//   Voice      voice(conversation, user, seconds, download): a voice/audio message (≤ 10 min) is
+//              downloaded, transcribed by the channel's Transcriber (transcribeWith; Telegram uses
+//              tool.audio.transcribe), echoed as "🎤 <text>" and prompted like typed text; the
+//              audio is deleted after. No model sees the audio; a secret is never taken by voice.
 //   Outbound   chat.thinking {status}, chat.typing {text}, chat.response {response} for its sessions;
 //              workspace.file.updated {path} files announced during a request are sent together
 //              with its chat.response (a background notice — "segundo plano" — keeps them for the
@@ -236,12 +240,7 @@ public final class Channel {
     public void inbound(String conversation, String user, String text, Object ref) {
         if (text == null) return;
         text = text.strip();
-        if (!allowed(user)) {
-            // Code spans keep the id and the variable name intact where messages are Markdown (Telegram).
-            surface.text(conversation, "Access denied. Your user id here is `" + user + "` — add it to `"
-                    + allowListEnv(id) + "` to enable access.");
-            return;
-        }
+        if (!allowed(user)) { deny(conversation, user); return; }
         String key = awaitingSecret.remove(conversation);
         if (key != null) {
             if (text.equalsIgnoreCase("/cancel")) { surface.text(conversation, "Captura de segredo cancelada."); return; }
@@ -270,6 +269,69 @@ public final class Channel {
             case "/cancel" -> surface.text(conversation, "Nothing to cancel.");
             default -> prompt(conversation, text);
         }
+    }
+
+    // ── Voice ─────────────────────────────────────────────────────────────────
+
+    /** Speech to text (e.g. tool.audio.transcribe): a recorded file → what was said. */
+    public interface Transcriber { String transcribe(Path audio) throws Exception; }
+
+    /** Fetches a voice message's audio to a local file (the channel's download). */
+    public interface Download { Path fetch() throws Exception; }
+
+    /** The longest voice message transcribed (10 minutes). */
+    public static final int MAX_VOICE_SECONDS = 600;
+
+    volatile Transcriber transcriber = null;
+
+    /** A channel that receives voice messages turns them into text with {@code t}. */
+    public Channel transcribeWith(Transcriber t) {
+        this.transcriber = t;
+        return this;
+    }
+
+    /**
+     * A voice or audio message: downloaded, transcribed, echoed ("🎤 …") and sent as the user's
+     * prompt — the same as typed text, but never a command and never a secret. The audio file is
+     * deleted once read. Same allow-list as {@link #inbound}.
+     */
+    public void voice(String conversation, String user, int seconds, Download download) {
+        if (!allowed(user)) { deny(conversation, user); return; }
+        if (awaitingSecret.containsKey(conversation)) {
+            surface.text(conversation, "🔐 Envie o segredo como texto (ou /cancel); áudio não é aceito para segredos.");
+            return;
+        }
+        String said = null, problem = null;
+        if (transcriber == null) problem = "mensagens de voz não estão disponíveis aqui; escreva o texto.";
+        else if (seconds > MAX_VOICE_SECONDS) problem = "o áudio tem " + seconds / 60 + " min; o limite é "
+                + MAX_VOICE_SECONDS / 60 + " min. Envie um mais curto ou escreva o texto.";
+        else {
+            Path audio = null;
+            try {
+                audio = download.fetch();
+                said = transcriber.transcribe(audio);
+                if (said == null || said.isBlank()) problem = "não entendi nada no áudio; pode repetir ou escrever?";
+            } catch (Exception e) {
+                problem = "não consegui transcrever o áudio (" + e.getMessage() + ").";
+                System.err.println("[CHANNEL] voice in " + conversation + " failed: " + e.getMessage());
+            } finally {
+                if (audio != null) try { Files.deleteIfExists(audio); } catch (Exception ignored) {}
+            }
+        }
+        if (problem != null) {
+            surface.idle(conversation);
+            surface.text(conversation, "🎤 " + problem.substring(0, 1).toUpperCase(Locale.ROOT) + problem.substring(1));
+            return;
+        }
+        said = said.strip();
+        surface.text(conversation, "🎤 " + said);
+        prompt(conversation, said);
+    }
+
+    void deny(String conversation, String user) {
+        // Code spans keep the id and the variable name intact where messages are Markdown (Telegram).
+        surface.text(conversation, "Access denied. Your user id here is `" + user + "` — add it to `"
+                + allowListEnv(id) + "` to enable access.");
     }
 
     void prompt(String conversation, String text) {
