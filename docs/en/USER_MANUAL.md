@@ -141,7 +141,7 @@ Any other text starting with `/` goes to the assistant as a normal message.
 Access is **deny-by-default**: only listed ids reach Kiwi. `TELEGRAM_ALLOWED_USERS=*` opens the
 bot to anyone — don't: the agents can install plugins and read your vault.
 
-Files Kiwi produces during your request arrive in Telegram with the answer (images as photos).
+Files Kiwi produces during your request arrive in Telegram with the answer (images as photos). What Telegram cannot show as it is arrives converted by `tool.render`: a chart or diagram (`.svg`, `.mmd`, `.vl.json`) as an image, a document (`.md`, `.html`) as a PDF plus the original. The converted copies stay in `workspace/.chat/`; if a conversion fails, the original goes.
 
 > Keep the token secret. If it leaks, `/revoke` it in @BotFather and use the new one.
 

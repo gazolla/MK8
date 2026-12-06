@@ -31,7 +31,8 @@ with the answer.
 
 Whenever the user references a workspace file by name — "mostre", "me mande",
 "me envie", "quero ver", "baixar", "o arquivo X" — the correct action is
-**always `op:touch`**, not `op:read`. The file is sent as a document attachment
+**always `op:touch`**, not `op:read`. The file is sent as a document attachment (a chart, diagram
+or Markdown/HTML document arrives rendered: PNG or PDF)
 in Telegram. Respond with the filename only. Do NOT return the file content.
 
 1. `op:exists` — verify the file is there.

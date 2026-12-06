@@ -146,7 +146,10 @@ abre o bot para qualquer pessoa — não faça isso: os agentes podem instalar p
 vault.
 
 Os arquivos que o Kiwi produz durante o seu pedido chegam no Telegram junto com a resposta
-(imagens como foto).
+(imagens como foto). O que o Telegram não mostra como está chega convertido pelo `tool.render`: um
+gráfico ou diagrama (`.svg`, `.mmd`, `.vl.json`) como imagem, um documento (`.md`, `.html`) como PDF
+junto com o original. As cópias convertidas ficam em `workspace/.chat/`; se a conversão falhar, vai o
+original.
 
 > Mantenha o token em segredo. Se vazar, use `/revoke` no @BotFather e passe a usar o novo.
 

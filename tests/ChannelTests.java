@@ -33,6 +33,7 @@ public class ChannelTests {
         test("commands: /help local, /reset new session, others to the assistant", ChannelTests::commands);
         test("outbound: only its own sessions reach the surface",       ChannelTests::ownSessionsOnly);
         test("files: delivered with the answer, kept for a background notice; never equipe/", ChannelTests::filesWithAnswer);
+        test("files: rendered for the chat — drawing as PNG, document as PDF + original", ChannelTests::filesRendered);
         test("secret: next message goes to the vault, redacted, nudge",  ChannelTests::secretCapture);
         test("owner.notify: allowed users' and seen conversations",     ChannelTests::ownerNotify);
         test("system.error: shown to the owner, except its own",         ChannelTests::systemError);
@@ -127,6 +128,35 @@ public class ChannelTests {
         ch.handle(KernelEvent.withSession("chat.response", "{\"response\":\"Aqui está.\"}", "assistant", "cx-1"));
         check(rec.last().equals("file:1:relatorio.md") && rec.shown.stream().filter(s -> s.startsWith("file:")).count() == 1,
                 "only the real, visible file: " + rec.shown);
+    }
+
+    static void filesRendered() throws Exception {
+        var ch = channel("1");
+        ch.session("1");
+        Path dir = Files.createTempDirectory("mk8ch");
+        List<String> asked = new ArrayList<>();
+        ch.renderWith((src, format) -> {
+            asked.add(src.getFileName() + ">" + format);
+            if (src.getFileName().toString().startsWith("quebrado")) return null;          // the render failed
+            try { return Files.writeString(dir.resolve(Channel.baseName(src.getFileName().toString()) + "." + format), "r"); }
+            catch (Exception e) { throw new RuntimeException(e); }
+        });
+        for (String n : List.of("grafico.vl.json", "fluxo.mmd", "artigo.md", "quebrado.svg", "foto.png", "dados.csv", "logo.svg", "logo.png")) {
+            Path f = Files.writeString(dir.resolve(n), "x");
+            ch.handle(KernelEvent.withSession("workspace.file.updated", "{\"path\":" + KernelEvent.MAPPER.writeValueAsString(f.toString()) + "}", "tool-x", "cx-1"));
+        }
+        ch.handle(KernelEvent.withSession("chat.response", "{\"response\":\"Pronto.\"}", "assistant", "cx-1"));
+        List<String> files = rec.shown.stream().filter(x -> x.startsWith("file:1:")).map(x -> x.substring(7)).toList();
+        check(files.equals(List.of("grafico.png", "fluxo.png", "artigo.pdf", "artigo.md", "quebrado.svg", "foto.png", "dados.csv", "logo.png")),
+                "sent: " + files);
+        check(asked.equals(List.of("grafico.vl.json>png", "fluxo.mmd>png", "artigo.md>pdf", "quebrado.svg>png")),
+                "logo.svg came with its PNG, so it is not rendered again: " + asked);
+        var plain = channel("1");                                                  // no renderer: as before
+        plain.session("1");
+        plain.handle(KernelEvent.withSession("workspace.file.updated", "{\"path\":" + KernelEvent.MAPPER.writeValueAsString(dir.resolve("fluxo.mmd").toString()) + "}", "tool-x", "cx-1"));
+        plain.handle(KernelEvent.withSession("chat.response", "{\"response\":\"ok\"}", "assistant", "cx-1"));
+        check(rec.last().equals("file:1:fluxo.mmd"), "without a renderer the original goes: " + rec.shown);
+        check(Channel.renderedAs("A.SVG").equals("png") && Channel.renderedAs("r.html").equals("pdf") && Channel.renderedAs("x.json") == null, "renderedAs");
     }
 
     static void secretCapture() throws Exception {

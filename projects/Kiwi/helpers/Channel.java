@@ -16,7 +16,8 @@
 //   Outbound   chat.thinking {status}, chat.typing {text}, chat.response {response} for its sessions;
 //              workspace.file.updated {path} files announced during a request are sent together
 //              with its chat.response (a background notice — "segundo plano" — keeps them for the
-//              final answer).
+//              final answer). A channel given a Renderer (renderWith) sends a drawing (.svg .mmd
+//              .vl.json) as its PNG and a document (.md .html) as its PDF plus the original.
 //   Secrets    secret.elicit {sessionId, key, prompt} for one of its sessions: the user's next
 //              message goes straight to the vault (secret.set), never to the model; the channel may
 //              erase it (Surface.redact); then the assistant is nudged to retry.
@@ -87,6 +88,68 @@ public final class Channel {
     public Channel privateConversations(java.util.function.Predicate<String> filter) {
         if (filter != null) this.privateConversationFilter = filter;
         return this;
+    }
+
+    /**
+     * Turns a file the chat cannot show as it is into one it can (e.g. tool.render: a chart's SVG or
+     * Vega-Lite → PNG, a Markdown report → PDF); null when it could not.
+     */
+    public interface Renderer { Path render(Path source, String format); }
+
+    volatile Renderer renderer = null;
+
+    /**
+     * A channel whose chat shows images and PDFs but not their source sends, for a file of
+     * {@link #renderedAs}, the rendered one instead: a drawing only as its PNG, a document as its PDF
+     * plus the original (the editable one). A file already rendered in the same answer is not
+     * rendered again; a render that fails sends the original, as before.
+     */
+    public Channel renderWith(Renderer r) {
+        this.renderer = r;
+        return this;
+    }
+
+    /** What a chat shows instead of a file: "png" (a drawing), "pdf" (a document), null (as it is). */
+    public static String renderedAs(String fileName) {
+        String n = fileName.toLowerCase(Locale.ROOT);
+        if (n.endsWith(".svg") || n.endsWith(".mmd") || n.endsWith(".mermaid") || n.endsWith(".vl.json")) return "png";
+        if (n.endsWith(".md") || n.endsWith(".markdown") || n.endsWith(".html") || n.endsWith(".htm")) return "pdf";
+        return null;
+    }
+
+    /** The file name without its extension (".vl.json" counts as one). */
+    public static String baseName(String fileName) {
+        String n = fileName.toLowerCase(Locale.ROOT).endsWith(".vl.json") ? fileName.substring(0, fileName.length() - 8) : fileName;
+        int dot = n.lastIndexOf('.');
+        return dot > 0 ? n.substring(0, dot) : n;
+    }
+
+    /** Sends the files of one answer, rendered where the chat needs it. */
+    void deliver(String c, Collection<Path> files) {
+        List<Path> all = new ArrayList<>(files);
+        for (Path f : all) {
+            if (f.getFileName().toString().startsWith(".") || !Files.isRegularFile(f)) continue;
+            String format = renderer == null ? null : renderedAs(f.getFileName().toString());
+            if (format == null) { surface.file(c, f); continue; }
+            if (alreadyRendered(all, f, format)) {                    // its PNG/PDF is in this answer too
+                if (format.equals("pdf")) surface.file(c, f);          // a document's original still goes
+                continue;
+            }
+            Path shown = null;
+            try { shown = renderer.render(f, format); } catch (Exception e) {
+                System.err.println("[CHANNEL] render of " + f.getFileName() + " failed: " + e.getMessage());
+            }
+            if (shown != null && Files.isRegularFile(shown)) surface.file(c, shown);
+            if (shown == null || format.equals("pdf")) surface.file(c, f);
+        }
+    }
+
+    /** The answer already carries this file rendered (same folder and name, the format's extension). */
+    static boolean alreadyRendered(List<Path> files, Path f, String format) {
+        String want = baseName(f.getFileName().toString()) + "." + format;
+        for (Path o : files)
+            if (o != f && Objects.equals(o.getParent(), f.getParent()) && o.getFileName().toString().equalsIgnoreCase(want)) return true;
+        return false;
     }
 
     /** Restricts workspace.file.updated deliveries strictly inside {@code root}. */
@@ -263,10 +326,7 @@ public final class Channel {
                 surface.response(c, text);
                 if (!text.contains(BACKGROUND_MARK)) {
                     Set<Path> files = pendingFiles.remove(c);
-                    if (files != null) synchronized (files) {
-                        for (Path f : files)
-                            if (!f.getFileName().toString().startsWith(".") && Files.isRegularFile(f)) surface.file(c, f);
-                    }
+                    if (files != null) synchronized (files) { deliver(c, files); }
                 }
             }
             case "workspace.file.updated" -> {

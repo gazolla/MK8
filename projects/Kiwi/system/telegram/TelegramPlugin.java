@@ -9,6 +9,8 @@
 //SOURCES ../../../../kernel/interceptors/plugin/PluginBase.java
 //SOURCES ../../helpers/Channel.java
 //SOURCES ../../helpers/Workspace.java
+//SOURCES ../../helpers/KernelClient.java
+//SOURCES ../../helpers/ChatRender.java
 //SOURCES TelegramRichText.java
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -174,7 +176,8 @@ public class TelegramPlugin {
             return;
         }
         channel = new Channel(pluginId, "tg", System.getenv(Channel.allowListEnv(pluginId)), SURFACE, () -> globalOut)
-                .restrictFilesTo(Workspace.ROOT);
+                .restrictFilesTo(Workspace.ROOT)
+                .renderWith(ChatRender.viaTool(Workspace.ROOT));   // a chart, diagram or report arrives as PNG/PDF
 
         PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, TelegramPlugin::handle, TelegramPlugin::connected);
     }
