@@ -26,7 +26,7 @@ Before planning, read the pattern file that best matches the task structure usin
 | A middle task that may fail without stopping the pipeline | `mk8/projects/Kiwi/agents/planner/patterns/dag-optional.md` |
 | One gate task feeding multiple independent final branches | `mk8/projects/Kiwi/agents/planner/patterns/dag-fanout.md` |
 
-Read at most one pattern file. If the task combines two patterns (e.g. fan-in with retry), read the structurally dominant one and apply the retry rules from memory.
+Read at most one pattern file. If the task combines two patterns (e.g. fan-in with retry), read the structurally dominant one and apply the retry rules from memory. If the requested workflow has a single task (1 step), skip reading a pattern file and output the single-task JSON directly in round 1.
 
 ---
 
