@@ -240,10 +240,23 @@ public class TelegramPlugin {
 
     // ── Long-poll loop (Telegram → kernel) ────────────────────────────────────
 
+    static final int TRANSIENT_POLL_ERRORS_BEFORE_ALERT = 3;
+
+    /**
+     * Escalates a non-fatal polling failure to ERROR (which wakes Triage) only after
+     * {@link #TRANSIENT_POLL_ERRORS_BEFORE_ALERT} consecutive failed polls, so an isolated
+     * 502/timeout recovers quietly on the next 3 s retry.
+     */
+    static boolean shouldAlertPollError(int consecutiveProblems, String problem, String lastProblem) {
+        if (consecutiveProblems == TRANSIENT_POLL_ERRORS_BEFORE_ALERT) return true;
+        return consecutiveProblems > TRANSIENT_POLL_ERRORS_BEFORE_ALERT && !problem.equals(lastProblem);
+    }
+
     static void pollLoop(OutputStream out) {
         var executor = Executors.newVirtualThreadPerTaskExecutor();
         int[] offset = {0};
         String lastProblem = null;                       // log a problem when it starts, not on every retry
+        int consecutiveProblems = 0;
         while (!Thread.currentThread().isInterrupted()) {
             String problem = null;
             try {
@@ -266,8 +279,11 @@ public class TelegramPlugin {
             }
             if (problem == null) {
                 if (lastProblem != null) log("Polling works again.");
+                consecutiveProblems = 0;
             } else {
-                if (!problem.equals(lastProblem)) error(problem);
+                consecutiveProblems++;
+                if (shouldAlertPollError(consecutiveProblems, problem, lastProblem)) error(problem);
+                else if (!problem.equals(lastProblem)) log("Transient poll issue (" + consecutiveProblems + "/" + TRANSIENT_POLL_ERRORS_BEFORE_ALERT + "): " + problem);
                 try { Thread.sleep(3_000); } catch (InterruptedException ie) { break; }
             }
             lastProblem = problem;

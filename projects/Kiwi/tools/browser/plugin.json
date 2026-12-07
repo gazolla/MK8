@@ -19,7 +19,8 @@
           "op":       { "type": "string", "enum": ["read", "fetch", "download"], "description": "read=page in a real browser, as Markdown; fetch=raw HTML; download=save binary to workspace/" },
           "url":      { "type": "string", "description": "URL to fetch or download" },
           "dest":     { "type": "string", "description": "Filename in workspace/ for download op (optional — inferred from URL if omitted)" },
-          "maxChars": { "type": "integer", "description": "Max chars to return for read/fetch op (default 8000, max 100000)" }
+          "maxChars": { "type": "integer", "description": "Max chars to return for read/fetch op (default 8000, max 100000)" },
+          "preview":  { "type": "boolean", "description": "For download op: save to workspace/ without sending to the user chat (default false — use true for raw data downloaded for tool.compute)" }
         }
       },
       "outputSchema": {

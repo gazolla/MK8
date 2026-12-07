@@ -69,10 +69,12 @@ A routine is a saved DAG that runs on its own; `error` has the failing task and 
 3. A plugin that was installed or changed shortly before (`system_logs_tail` of `PluginInst`
    shows it) and now fails → `proposal`: go back to the previous version (kept in
    `data/proposals/<id>/previous/`) or have it fixed — the words the owner says to start it.
-4. Transient (it stopped once, a network hiccup, stuck) → `system_triage_restart` (plugin) **once**,
-   then check: `system_logs_tail` again, or call one of its read-only capabilities → working →
-   `OUTCOME: resolved` "Reiniciei o X; voltou a funcionar." Failing again → `needs_owner` or
-   `proposal` with the log line that shows why.
+4. Transient (it stopped once, a network hiccup, stuck) → `system_triage_restart` (plugin) **once**.
+   Restarting a JBang plugin takes ~20–30 s to compile and reconnect, so **never** poll `system_logs_tail`
+   in a loop waiting for it: check `system_health` **once** (or call one read-only capability once if it is
+   a tool/agent). If `system_triage_restart` returned `Restarted` and `system_health` shows no new error
+   (`down` empty) → `OUTCOME: resolved` "Reiniciei o X; voltou a funcionar." Only if a check or log line
+   shows it failed again **after** the restart → `needs_owner` or `proposal` with that line.
 5. A bug in code (an exception in its own logic) → `proposal` to fix the plugin, quoting the line.
 
 ### A stuck workflow (`source` = "workflow <id>")

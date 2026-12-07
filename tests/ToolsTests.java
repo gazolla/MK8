@@ -154,6 +154,16 @@ public class ToolsTests {
         check(ua.contains("Chrome/158.0.0.0") && !ua.contains("Headless"), ua);
         expect(SecurityException.class, () -> BrowserTool.opRead("http://127.0.0.1:9/", 100), "localhost read");
         expect(SecurityException.class, () -> BrowserTool.opRead("http://169.254.169.254/latest/meta-data/", 100), "metadata read");
+        try {
+            Path tmp = Files.createTempFile("mk8-dl-", ".csv");
+            Files.writeString(tmp, "a;b\n1;2\n");
+            List<Path> announced = new ArrayList<>();
+            String previewRes = BrowserTool.finishDownload("dados/s.csv", tmp, null);
+            check(previewRes.contains("preview: not sent") && announced.isEmpty(), "preview skips announce: " + previewRes);
+            String normalRes = BrowserTool.finishDownload("dados/s.csv", tmp, announced::add);
+            check(!normalRes.contains("preview:") && announced.size() == 1, "normal announces once: " + normalRes);
+            Files.deleteIfExists(tmp);
+        } catch (Exception e) { throw new AssertionError(e); }
     }
 
     /** Playwright's route does not see a redirect hop: the tool follows them itself and checks each. */

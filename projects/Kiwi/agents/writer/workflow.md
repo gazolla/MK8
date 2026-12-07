@@ -57,7 +57,7 @@ Expand and structure the findings — never just restate them.
 Only after the last write or append is confirmed:
 
 ```markdown
-**File:** <filename>.md
+**File:** <filename>.md (plus <filename>.pdf only if I already rendered it)
 **Summary:** <one sentence describing what was written>
 **Missing:** <only what the document needed and I could not get — omit if nothing>
 ```

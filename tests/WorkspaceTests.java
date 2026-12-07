@@ -40,6 +40,7 @@ public class WorkspaceTests {
         test("promote: overwrite is atomic for a reader (T9)",                WorkspaceTests::promoteAtomic);
         test("version: an isolated agent edits the file it read",            WorkspaceTests::isolatedVersion);
         test("contract: one relative path for every op; mk8/ reads the repo, never writes", WorkspaceTests::pathContract);
+        test("ls details: includes subfolders, timestamps, newest-first, skips hidden/internal", WorkspaceTests::lsDetails);
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -294,6 +295,41 @@ public class WorkspaceTests {
         check(op("steward", null, "pending", "", null).text.equals("[\"dois.md\",\"x/um.md\"]"), "own pending");
         String all = op("assistant", null, "pending", "", null).text;
         check(all.equals("{\"steward\":[\"dois.md\",\"x/um.md\"]}"), "per agent for others: " + all);
+    }
+
+    static void lsDetails() throws Exception {
+        fresh();
+        Files.createDirectories(ws.resolve("dados"));
+        Files.createDirectories(ws.resolve(".chat"));
+        Files.createDirectories(ws.resolve("_regression"));
+        Files.writeString(ws.resolve("antigo.md"), "old");
+        Files.writeString(ws.resolve("dados/serie.csv"), "a;b\n1;2\n");
+        Files.writeString(ws.resolve(".chat/skip.pdf"), "x");
+        Files.writeString(ws.resolve("_regression/skip.png"), "x");
+        Files.setLastModifiedTime(ws.resolve("antigo.md"),
+                java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() - 120_000));
+
+        // Default op:ls stays unchanged (flat list, alphabetical)
+        String plain = op("assistant", null, "ls", "", null).text;
+        check(plain.contains("\"antigo.md\"") && plain.contains("\"dados/\"") && !plain.contains("serie.csv"),
+                "plain ls unchanged: " + plain);
+
+        // details=true returns depth-2 non-hidden files newest-first with sizeKB and updatedAt
+        var det = opIn("assistant", json("op", "ls", "path", "", "details", true));
+        check(det.type.equals("capability.result"), "details ok: " + det.text);
+        JsonNode arr = KernelEvent.MAPPER.readTree(det.text);
+        check(arr.size() == 2, "hidden/internal skipped, got: " + det.text);
+        check(arr.get(0).path("path").asText().equals("dados/serie.csv"), "newest first: " + det.text);
+        check(arr.get(0).path("sizeKB").asLong() >= 1 && !arr.get(0).path("updatedAt").asText().isBlank(),
+                "has metadata: " + det.text);
+        check(arr.get(1).path("path").asText().equals("antigo.md"), "older second: " + det.text);
+
+        // Isolated overlay shadows owner's file when details=true
+        op("steward", null, "write", "antigo.md", "new scratch copy");
+        var iso = opIn("steward", json("op", "ls", "path", "", "details", true));
+        JsonNode isoArr = KernelEvent.MAPPER.readTree(iso.text);
+        check(isoArr.size() == 2 && isoArr.get(0).path("path").asText().equals("antigo.md"),
+                "isolated newest scratch copy shadows owner: " + iso.text);
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────

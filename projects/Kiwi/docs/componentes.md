@@ -102,8 +102,8 @@ Cada agente mora em `agents/<id>/` com `plugin.json` e seus `.md` (persona, regr
 
 | Tool | Capability | O que faz |
 |---|---|---|
-| `tool-filesystem` | `tool.filesystem.op`, `tool.workspace.promote` | arquivos: escreve só no workspace; agentes escrevem no seu scratch até o dono aprovar |
-| `tool-browser` | `tool.browser.fetch` | busca páginas e arquivos públicos da internet; `op:read` abre a página num navegador de verdade (Edge/Chrome) e devolve Markdown |
+| `tool-filesystem` | `tool.filesystem.op`, `tool.workspace.promote` | arquivos: escreve só no workspace (`op:ls` com `details: true` lista arquivos recentes com data e tamanho); agentes escrevem no seu scratch até o dono aprovar |
+| `tool-browser` | `tool.browser.fetch` | busca páginas e arquivos públicos da internet; `op:read` abre a página num navegador de verdade (Edge/Chrome) e devolve Markdown; `op:download` aceita `preview: true` para dados intermediários |
 | `tool-search` | `tool.search.query` | busca na web, imagens e notícias (Brave) |
 | `rss-news-tool` | `tool.rss.fetch` | notícias via RSS/Atom |
 | `tool-weather` | `tool.weather.get` | previsão do tempo (Open-Meteo) |

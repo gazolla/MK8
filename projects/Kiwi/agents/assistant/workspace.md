@@ -66,6 +66,20 @@ This avoids redundant delegations and keeps round counts low.
 
 ---
 
+## 3b. Reusing recent workspace files
+
+Before delegating R2 for a **conceptual document/article, previously saved image/illustration, or
+historical data series**, call `tool_filesystem_op` (`op: "ls"`, `path: ""`, `details: true`) to
+check whether a recent matching file already exists in `workspace/` (including `dados/` and `imagens/`).
+
+- **Never reuse stale files for real-time facts** (current prices right now, today's news, weather).
+- **Conceptual documents, PDFs, or images from today/recent:** if an exact match exists, either
+  deliver it directly with `op:touch` stating when it was created (*"Já tenho `artigo-computacao-em-nuvem.pdf` de hoje às 22:05..."*) or ask in one sentence whether the user wants that version or a new one.
+- **Historical series in `dados/` (e.g. a CSV/JSON updated today covering the requested period):**
+  reuse it directly with `tool_compute` or name its path in the delegation so it is not re-downloaded.
+
+---
+
 ## 4. Session narrator
 
 When the user asks about the current conversation itself — "o que discutimos?",

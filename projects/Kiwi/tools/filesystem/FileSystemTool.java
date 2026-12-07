@@ -11,6 +11,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.*;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -93,8 +96,9 @@ public class FileSystemTool {
                 log("op=read path=" + pathStr + " withVersion", out);
                 return;
             }
+            boolean details  = input.path("details").asBoolean(false);
             if (isolated(caller)) {
-                String r = isolatedOp(caller, op, pathStr, input.path("content").asText(""), input.path("version").asText(""));
+                String r = isolatedOp(caller, op, pathStr, input.path("content").asText(""), input.path("version").asText(""), details);
                 reply(event, "capability.result", Map.of("result", r), out);
                 log("op=" + op + " path=" + pathStr + " scratch=" + caller, out);
                 return;
@@ -105,7 +109,7 @@ public class FileSystemTool {
                 case "write"  -> opWrite(pathStr, input.has("content") ? input.get("content").asText() : "",
                         input.path("version").asText(""));
                 case "append" -> opAppend(pathStr, input.has("content") ? input.get("content").asText() : "");
-                case "ls"     -> opLs(pathStr);
+                case "ls"     -> details ? opLsDetailed(pathStr) : opLs(pathStr);
                 case "exists" -> opExists(pathStr);
                 case "delete" -> opDelete(pathStr);
                 case "touch"  -> opTouch(pathStr);
@@ -173,6 +177,10 @@ public class FileSystemTool {
      * workspace. A path outside the workspace (e.g. kernel/…) is still readable as for anyone.
      */
     static String isolatedOp(String agent, String op, String pathStr, String content, String version) throws IOException {
+        return isolatedOp(agent, op, pathStr, content, version, false);
+    }
+
+    static String isolatedOp(String agent, String op, String pathStr, String content, String version, boolean details) throws IOException {
         Path mine = scratchOf(agent);
         if (isRepo(pathStr) && !op.equals("read") && !op.equals("exists") && !op.equals("ls")) throw readOnly(pathStr);
         String r = rel(pathStr);
@@ -221,7 +229,8 @@ public class FileSystemTool {
                 return op.equals("read") ? readPath(found, pathStr) : String.valueOf(Files.exists(found));
             }
             case "ls" -> {
-                if (!workspacePath && !Files.isDirectory(own)) return opLs(pathStr);
+                if (!workspacePath && !Files.isDirectory(own)) return details ? opLsDetailed(pathStr) : opLs(pathStr);
+                if (details) return lsDetails(List.of(own, owners), pathStr);
                 Set<String> entries = new TreeSet<>();
                 for (Path dir : List.of(own, owners))
                     if (Files.isDirectory(dir)) try (var st = Files.list(dir)) {
@@ -356,19 +365,65 @@ public class FileSystemTool {
     }
 
     static String opLs(String pathStr) throws IOException {
-        Path target;
-        if (pathStr.isBlank() || ".".equals(pathStr) || "/".equals(pathStr)) {
-            target = WORKSPACE;
-        } else {
-            target = resolveReadable(pathStr);
-        }
-        if (!Files.isDirectory(target)) throw new IOException("Not a directory: " + pathStr);
+        Path target = lsTarget(pathStr);
         try (var st = Files.list(target)) {
             List<String> entries = st.map(p -> p.getFileName().toString() + (Files.isDirectory(p) ? "/" : ""))
                     .sorted()
                     .collect(Collectors.toList());
             return KernelEvent.MAPPER.writeValueAsString(entries);
         }
+    }
+
+    static String opLsDetailed(String pathStr) throws IOException {
+        return lsDetails(List.of(lsTarget(pathStr)), pathStr);
+    }
+
+    static Path lsTarget(String pathStr) throws IOException {
+        Path target = (pathStr.isBlank() || ".".equals(pathStr) || "/".equals(pathStr))
+                ? WORKSPACE : resolveReadable(pathStr);
+        if (!Files.isDirectory(target)) throw new IOException("Not a directory: " + pathStr);
+        return target;
+    }
+
+    record LsEntry(String path, long sizeKB, String updatedAt) {}
+
+    static final int LS_DETAILS_LIMIT = 80;
+
+    /** Lists regular files (up to depth 2, excluding dot/underscore internal entries), newest first. */
+    static String lsDetails(List<Path> roots, String pathStr) throws IOException {
+        Map<String, LsEntry> byRel = new LinkedHashMap<>();
+        boolean anyDir = false;
+        ZoneId zone = ZoneId.systemDefault();
+        for (Path root : roots) {
+            if (!Files.isDirectory(root)) continue;
+            anyDir = true;
+            try (var walk = Files.walk(root, 2)) {
+                for (Path p : walk.filter(Files::isRegularFile).toList()) {
+                    Path relPath = root.relativize(p);
+                    if (isHiddenOrInternal(relPath)) continue;
+                    String rel = relPath.toString().replace('\\', '/');
+                    if (byRel.containsKey(rel)) continue;
+                    long kb = (Files.size(p) + 1023) / 1024;
+                    String updated = LocalDateTime.ofInstant(Files.getLastModifiedTime(p).toInstant(), zone)
+                            .truncatedTo(ChronoUnit.SECONDS).toString();
+                    byRel.put(rel, new LsEntry(rel, kb, updated));
+                }
+            }
+        }
+        if (!anyDir) throw new IOException("Not a directory: " + pathStr);
+        List<LsEntry> out = byRel.values().stream()
+                .sorted(Comparator.comparing(LsEntry::updatedAt).reversed().thenComparing(LsEntry::path))
+                .limit(LS_DETAILS_LIMIT)
+                .toList();
+        return KernelEvent.MAPPER.writeValueAsString(out);
+    }
+
+    static boolean isHiddenOrInternal(Path rel) {
+        for (Path seg : rel) {
+            String n = seg.toString();
+            if (n.startsWith(".") || n.startsWith("_")) return true;
+        }
+        return false;
     }
 
     static String opExists(String pathStr) throws IOException {

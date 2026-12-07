@@ -80,12 +80,13 @@ public class BrowserTool {
             if (!url.startsWith("http://") && !url.startsWith("https://"))
                 throw new IllegalArgumentException("Only http/https URLs are supported");
             int maxChars = Math.clamp(input.path("maxChars").asInt(DEFAULT_MAX_CHARS), 1, MAX_CHARS_LIMIT);
+            boolean preview = input.path("preview").asBoolean(false);
 
             String result = switch (op) {
                 case "read"     -> opRead(url, maxChars);
                 case "fetch"    -> opFetch(url, maxChars);
                 case "download" -> opDownload(url, input.path("dest").asText(""),
-                        saved -> Workspace.announce(saved, event, "tool-browser", out));
+                        preview ? null : saved -> Workspace.announce(saved, event, "tool-browser", out));
                 default         -> throw new IllegalArgumentException(
                         "Unknown op: '" + op + "'. Use 'read' (JS-rendered Markdown), " +
                         "'fetch' (raw HTML), or 'download' (binary to workspace/)");
@@ -280,10 +281,16 @@ public class BrowserTool {
             throw e;
         }
 
+        return finishDownload(filename, target, onSaved);
+    }
+
+    static String finishDownload(String filename, Path target,
+                                 java.util.function.Consumer<Path> onSaved) throws java.io.IOException {
         long size = Files.size(target);
-        onSaved.accept(target);
-        log("download → workspace/" + filename + " (" + size + " bytes)", null);
-        return "saved " + filename + " (" + humanSize(size) + ") → workspace/" + filename;
+        if (onSaved != null) onSaved.accept(target);
+        log("download → workspace/" + filename + " (" + size + " bytes)" + (onSaved == null ? " [preview]" : ""), null);
+        return "saved " + filename + " (" + humanSize(size) + ") → workspace/" + filename
+                + (onSaved == null ? " — preview: not sent to the owner" : "");
     }
 
     /** Copies the body to {@code temp}, refusing anything larger than MAX_DOWNLOAD_BYTES. */

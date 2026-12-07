@@ -55,9 +55,19 @@ public class TelegramTests {
                 TelegramTests::pluginHelpersAndManifest);
         test("updates of one chat handled in order, chats in parallel (concorrencia C3)",
                 TelegramTests::updatesInOrderPerChat);
+        test("transient poll errors escalate to ERROR only after 3 consecutive failures",
+                TelegramTests::transientPollEscalation);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
+    }
+
+    static void transientPollEscalation() {
+        check(!TelegramPlugin.shouldAlertPollError(1, "502", null), "1st transient poll error stays warning");
+        check(!TelegramPlugin.shouldAlertPollError(2, "timeout", "502"), "2nd consecutive error (even different) waits");
+        check(TelegramPlugin.shouldAlertPollError(3, "timeout", "timeout"), "3rd consecutive error alerts Triage");
+        check(!TelegramPlugin.shouldAlertPollError(4, "timeout", "timeout"), "same ongoing error does not spam every 3s");
+        check(TelegramPlugin.shouldAlertPollError(4, "503", "timeout"), "new error after threshold alerts once");
     }
 
     static void updatesInOrderPerChat() throws Exception {

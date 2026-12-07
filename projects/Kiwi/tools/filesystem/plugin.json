@@ -18,13 +18,14 @@
       "replyEvent": "capability.result",
       "inputSchema": {
         "required": ["op", "path"],
-        "optional": ["content", "version", "withVersion"],
+        "optional": ["content", "version", "withVersion", "details"],
         "properties": {
           "op":          { "type": "string", "enum": ["read", "write", "append", "ls", "exists", "delete", "touch", "pending"] },
           "path":        { "type": "string", "description": "relative = the workspace (e.g. relatorio.md); mk8/… = the repository, read-only" },
           "content":     { "type": "string" },
           "version":     { "type": "string", "description": "op:write only: the version a read withVersion returned; the write is refused if the file changed since" },
-          "withVersion": { "type": "boolean", "description": "op:read only: also return the file's version, for a safe op:write" }
+          "withVersion": { "type": "boolean", "description": "op:read only: also return the file's version, for a safe op:write" },
+          "details":     { "type": "boolean", "description": "op:ls only: return recent files (including 1-level subfolders like dados/, imagens/) with sizeKB and updatedAt, newest first" }
         }
       },
       "outputSchema": {
