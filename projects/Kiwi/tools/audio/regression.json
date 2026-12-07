@@ -11,6 +11,12 @@
       "input": { "file": "../fora.ogg" },
       "error": true,
       "contains": ["outside the workspace"]
+    },
+    {
+      "capability": "tool.audio.speak",
+      "input": { "text": "olá", "output": "fala.wav" },
+      "error": true,
+      "contains": [".mp3"]
     }
   ]
 }

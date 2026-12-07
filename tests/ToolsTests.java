@@ -7,6 +7,7 @@
 //SOURCES ../projects/Kiwi/tools/rss-news-tool/RssNewsTool.java
 //SOURCES ../projects/Kiwi/tools/datetime/DateTimeTool.java
 //SOURCES ../projects/Kiwi/tools/compute/ComputeTool.java
+//SOURCES ../projects/Kiwi/tools/audio/AudioTool.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayOutputStream;
@@ -59,6 +60,7 @@ public class ToolsTests {
         test("datetime: an unknown zone is an error, not the host's time",            ToolsTests::datetimeZone);
         test("compute: the gate refuses files, network, processes, reflection and unlisted libraries", ToolsTests::computeGate);
         test("compute: a run reads its inputs, prints, saves, and reports compile errors and timeouts", ToolsTests::computeRun);
+        test("audio: language codes, formats and paths are checked before any request", ToolsTests::audioInputs);
 
         if (List.of(args).contains("--offline")) { skipped++; System.out.println("  SKIP  regression suites (--offline)"); }
         else for (Path t : tools) regression(t);
@@ -204,6 +206,17 @@ public class ToolsTests {
                 "an unknown zone was answered");
         check(answer(DateTimeTool::handle, "tool.datetime.now", "{\"timezone\":\"Asia/Tokyo\"}").contains("+09:00"),
                 "Asia/Tokyo not answered");
+    }
+
+    static void audioInputs() {
+        check(AudioTool.iso639("pt-br").equals("pt") && AudioTool.iso639("pt_BR").equals("pt") && AudioTool.iso639("EN").equals("en")
+                && AudioTool.iso639("").isEmpty() && AudioTool.iso639("xyz").isEmpty() && AudioTool.iso639(null).isEmpty(), "language codes");
+        check(AudioTool.format(Path.of("v.oga")).equals("ogg") && AudioTool.format(Path.of("a.MP3")).equals("mp3")
+                && AudioTool.format(Path.of("r.m4a")).equals("m4a"), "formats");
+        for (Runnable bad : List.<Runnable>of(() -> AudioTool.format(Path.of("x.txt")), () -> AudioTool.within("../x.mp3", "output"),
+                () -> AudioTool.within("C:/x.mp3", "output"), () -> AudioTool.target("fala.wav"), () -> AudioTool.within(" ", "file")))
+            try { bad.run(); check(false, "should refuse"); } catch (IllegalArgumentException | SecurityException expected) {}
+        check(AudioTool.target("workspace/resumo.mp3").endsWith("resumo.mp3"), "workspace/ prefix accepted");
     }
 
     static void computeGate() {

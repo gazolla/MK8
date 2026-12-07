@@ -36,6 +36,8 @@ public class ChannelTests {
         test("files: rendered for the chat — drawing as PNG, document as PDF + original", ChannelTests::filesRendered);
         test("secret: next message goes to the vault, redacted, nudge",  ChannelTests::secretCapture);
         test("voice: transcribed, echoed, prompted; audio deleted; limits, deny, secret", ChannelTests::voice);
+        test("voice: answers spoken while the user talks by voice; typed text stops it", ChannelTests::spokenAnswers);
+        test("voice: an answer as read aloud — no Markdown, no addresses, long ones cut", ChannelTests::speakable);
         test("owner.notify: allowed users' and seen conversations",     ChannelTests::ownerNotify);
         test("system.error: shown to the owner, except its own",         ChannelTests::systemError);
         test("send: to one session or to every conversation",           ChannelTests::send);
@@ -47,7 +49,7 @@ public class ChannelTests {
 
     /** Records what the channel showed: "<kind>:<conversation>:<text>". */
     static final class Rec implements Channel.Surface {
-        final List<String> shown = new ArrayList<>();
+        final List<String> shown = java.util.Collections.synchronizedList(new ArrayList<>());   // a spoken answer arrives from another thread
         @Override public void text(String c, String t)     { shown.add("text:" + c + ":" + t); }
         @Override public void thinking(String c, String s) { shown.add("thinking:" + c + ":" + s); }
         @Override public void response(String c, String t) { shown.add("response:" + c + ":" + t); }
@@ -55,6 +57,7 @@ public class ChannelTests {
         @Override public void file(String c, Path f)       { shown.add("file:" + c + ":" + f.getFileName()); }
         @Override public void redact(String c, Object r)   { shown.add("redact:" + c + ":" + r); }
         @Override public void idle(String c)               { shown.add("idle:" + c); }
+        @Override public void voice(String c, Path f)      { shown.add("voice:" + c + ":" + f.getFileName() + ":" + Files.exists(f)); }
         String last() { return shown.isEmpty() ? "" : shown.get(shown.size() - 1); }
     }
 
@@ -188,32 +191,74 @@ public class ChannelTests {
         List<String> heard = new ArrayList<>();
         Channel.Download rec1 = () -> Files.writeString(dir.resolve("v.ogg"), "audio");
         var ch = channel("1");
-        ch.voice("1", "1", 5, rec1);
+        ch.voice("1", "1", "pt-br", 5, rec1);
         check(published().isEmpty() && rec.last().contains("estão disponíveis"), "no transcriber: told, nothing sent: " + rec.shown);
-        ch.transcribeWith(f -> { heard.add(Files.readString(f)); return "  /reset qual a previsão?  "; });
-        ch.voice("1", "1", 5, rec1);
+        ch.transcribeWith((f, lang) -> { heard.add(Files.readString(f) + "@" + lang); return "  /reset qual a previsão?  "; });
+        ch.voice("1", "1", "pt-br", 5, rec1);
         var ev = published().get(0);
         check(ev.path("type").asText().equals("chat.prompt") && payload(ev).path("text").asText().equals("/reset qual a previsão?")
                 && ev.path("sessionId").asText().equals("cx-1"), "prompted as typed, never a command: " + ev);
-        check(rec.last().equals("text:1:🎤 /reset qual a previsão?") && heard.equals(List.of("audio")), "echoed: " + rec.shown);
+        check(rec.last().equals("text:1:🎤 /reset qual a previsão?") && heard.equals(List.of("audio@pt-br")), "echoed: " + rec.shown);
         check(!Files.exists(dir.resolve("v.ogg")), "audio deleted after");
         bus.reset();
-        ch.voice("1", "1", Channel.MAX_VOICE_SECONDS + 1, () -> { throw new AssertionError("must not download"); });
+        ch.voice("1", "1", "pt-br", Channel.MAX_VOICE_SECONDS + 1, () -> { throw new AssertionError("must not download"); });
         check(published().isEmpty() && rec.last().contains("10 min"), "too long, not downloaded: " + rec.last());
-        ch.transcribeWith(f -> { throw new IllegalStateException("HTTP 401"); });
-        ch.voice("1", "1", 5, rec1);
+        ch.transcribeWith((f, lang) -> { throw new IllegalStateException("HTTP 401"); });
+        ch.voice("1", "1", "pt-br", 5, rec1);
         check(published().isEmpty() && rec.last().contains("HTTP 401") && rec.shown.contains("idle:1") && !Files.exists(dir.resolve("v.ogg")),
                 "failure told, typing stopped, audio deleted: " + rec.shown);
-        ch.transcribeWith(f -> " ");
-        ch.voice("1", "1", 5, rec1);
+        ch.transcribeWith((f, lang) -> " ");
+        ch.voice("1", "1", "pt-br", 5, rec1);
         check(published().isEmpty() && rec.last().contains("Não entendi"), "silence: " + rec.last());
-        ch.voice("1", "9", 5, () -> { throw new AssertionError("must not download"); });
+        ch.voice("1", "9", "pt-br", 5, () -> { throw new AssertionError("must not download"); });
         check(published().isEmpty() && rec.last().contains("CHATX_ALLOWED_USERS"), "denied before download: " + rec.last());
         ch.handle(KernelEvent.of("secret.elicit", "{\"sessionId\":\"cx-1\",\"key\":\"K\"}", "vault"));
-        ch.voice("1", "1", 5, () -> { throw new AssertionError("must not download"); });
+        ch.voice("1", "1", "pt-br", 5, () -> { throw new AssertionError("must not download"); });
         check(published().isEmpty() && rec.last().contains("como texto"), "no secret by voice: " + rec.last());
         ch.inbound("1", "1", "s3cr3t", null);
         check(payload(published().get(0)).path("name").asText().equals("secret.set"), "the capture still waits for the typed secret");
+    }
+
+    static void spokenAnswers() throws Exception {
+        Path dir = Files.createTempDirectory("mk8fala");
+        List<String> said = java.util.Collections.synchronizedList(new ArrayList<>());
+        var ch = channel("1");
+        ch.transcribeWith((f, lang) -> "que horas são?");
+        ch.speakWith((text, lang) -> { said.add(lang + ":" + text); return Files.writeString(dir.resolve("r" + said.size() + ".mp3"), "mp3"); });
+        ch.handle(KernelEvent.withSession("chat.response", "{\"response\":\"antes\"}", "assistant", ch.session("1")));
+        check(said.isEmpty(), "typed conversation: text only");
+        ch.voice("1", "1", "pt-br", 2, () -> Files.writeString(dir.resolve("v.ogg"), "a"));
+        ch.handle(KernelEvent.withSession("chat.response", "{\"response\":\"São **20h42** — [fonte](https://x.y)\"}", "assistant", "cx-1"));
+        waitFor(() -> rec.shown.stream().anyMatch(s -> s.startsWith("voice:")));
+        check(said.equals(List.of("pt-br:São 20h42 — fonte")), "spoken in the user's language, plain: " + said);
+        check(rec.shown.contains("response:1:São **20h42** — [fonte](https://x.y)") && rec.shown.contains("voice:1:r1.mp3:true"),
+                "text first, then voice: " + rec.shown);
+        waitFor(() -> !Files.exists(dir.resolve("r1.mp3")));
+        check(!Files.exists(dir.resolve("r1.mp3")), "spoken file deleted after sending");
+        ch.inbound("1", "1", "agora por texto", null);
+        ch.handle(KernelEvent.withSession("chat.response", "{\"response\":\"ok\"}", "assistant", "cx-1"));
+        Thread.sleep(200);
+        check(said.size() == 1, "typed text switches back to text only: " + said);
+        ch.voice("1", "1", "en", 2, () -> Files.writeString(dir.resolve("v.ogg"), "a"));
+        ch.speakWith((text, lang) -> { throw new IllegalStateException("HTTP 402"); });
+        int before = rec.shown.size();
+        ch.handle(KernelEvent.withSession("chat.response", "{\"response\":\"ok\"}", "assistant", "cx-1"));
+        Thread.sleep(200);
+        check(rec.shown.subList(before, rec.shown.size()).equals(List.of("idle:1", "response:1:ok")), "a failed voice leaves the text alone: " + rec.shown);
+    }
+
+    static void speakable() throws Exception {
+        String md = "## Previsão\n\n- **Amanhã**: chuva leve, `26 °C`\n- Fonte: [Open-Meteo](https://open-meteo.com) https://a.b/c\n\n```json\n{}\n```\n![img](x.png)";
+        check(Channel.speakable(md).equals("Previsão\nAmanhã: chuva leve, 26 °C\nFonte: Open-Meteo"), "plain: [" + Channel.speakable(md) + "]");
+        String longText = "Frase número um bem comprida. ".repeat(80);
+        String s = Channel.speakable(longText);
+        check(s.length() <= Channel.MAX_SPOKEN_CHARS + 40 && s.endsWith("O resto está na mensagem escrita.") && s.contains("comprida.\nO resto"),
+                "long answer cut at a sentence: " + s.length());
+        check(Channel.speakable("") .isEmpty() && Channel.speakable(null).isEmpty(), "empty");
+    }
+
+    static void waitFor(java.util.function.BooleanSupplier cond) throws InterruptedException {
+        for (int i = 0; i < 100 && !cond.getAsBoolean(); i++) Thread.sleep(20);
     }
 
     static void ownerNotify() throws Exception {

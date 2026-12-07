@@ -599,11 +599,15 @@ enviados com a resposta; captura de segredo direto para o vault; `owner.notify` 
 do dono.
 
 **Mensagens de voz.** Um chat que recebe áudio dá ao canal um transcritor e passa cada mensagem a
-`channel.voice(conversation, user, seconds, download)` — `download` baixa o áudio para um arquivo
-só depois da allow-list. O canal transcreve, ecoa "🎤 <texto>" e envia como texto digitado (nunca
-um comando, nunca um segredo), e apaga o áudio. O transcritor do Kiwi chama `tool.audio.transcribe`
-(`ChatRender.transcribeViaTool(Workspace.ROOT)`; grave o áudio em `workspace/.chat/voice/`). Acima de
-10 minutos é recusado antes de baixar.
+`channel.voice(conversation, user, language, seconds, download)` — `language` é o do usuário
+(Telegram: `from.languageCode`, ex. `pt-br`), `download` baixa o áudio para um arquivo só depois da
+allow-list. O canal transcreve, ecoa "🎤 <texto>" e envia como texto digitado (nunca um comando,
+nunca um segredo), e apaga o áudio. Acima de 10 minutos é recusado antes de baixar. Um chat que
+envia voz também dá um falante (`speakWith`) e implementa `Surface.voice(conversation, audio)`:
+enquanto o usuário fala por voz, cada resposta também é falada (`Channel.speakable`: sem Markdown nem
+endereços, cortada numa frase depois de 1200 caracteres) e enviada como voz; uma mensagem digitada
+volta ao texto. Os do Kiwi são `ChatRender.transcribeViaTool` e `ChatRender.speakViaTool`
+(`tool.audio.*`, o áudio em `workspace/.chat/voice/`).
 
 Assine `chat.response`, `chat.thinking`, `chat.typing`, `workspace.file.updated`,
 `secret.elicit` e `owner.notify`; publique `chat.prompt` e `capability.invoke`. O canal Console

@@ -3,8 +3,8 @@
 //
 // A channel's Channel.Renderer backed by tool.render: the rendered file is written to the
 // workspace's .chat/ folder (never over an owner's file), with preview=true so it is not announced
-// again — the channel sends it itself. Also a channel's Channel.Transcriber backed by
-// tool.audio.transcribe (a voice message saved under .chat/voice/).
+// again — the channel sends it itself. Also a channel's Channel.Transcriber and Channel.Speaker backed by
+// tool.audio.transcribe / tool.audio.speak (the audio kept under .chat/voice/ until sent or read).
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -51,15 +51,29 @@ public final class ChatRender {
 
     /** Transcribes audio files of {@code workspace} with tool.audio.transcribe; throws with the tool's reason. */
     public static Channel.Transcriber transcribeViaTool(Path workspace) {
-        return audio -> {
+        return (audio, language) -> {
             Path root = workspace.toAbsolutePath().normalize(), src = audio.toAbsolutePath().normalize();
             if (!src.startsWith(root)) throw new SecurityException("audio outside the workspace");
             String rel = root.relativize(src).toString().replace('\\', '/');
-            var reply = KernelClient.invoke("tool.audio.transcribe", Map.of("file", rel), TRANSCRIBE_TIMEOUT_MS);
-            if (reply == null) throw new IllegalStateException("sem resposta em " + TRANSCRIBE_TIMEOUT_MS / 1000 + " s");
-            var p = KernelEvent.MAPPER.readTree(reply.payload());
-            if (!reply.ok()) throw new IllegalStateException(p.path("reason").asText(p.path("error").asText(reply.payload())));
-            return p.path("result").asText("");
+            return audioTool("tool.audio.transcribe", Map.of("file", rel, "language", language));
         };
+    }
+
+    /** Says an answer with tool.audio.speak into .chat/voice/ (not announced: the channel sends it as voice). */
+    public static Channel.Speaker speakViaTool(Path workspace) {
+        return (text, language) -> {
+            String rel = VOICE_DIR + "/resposta-" + java.util.UUID.randomUUID().toString().substring(0, 8) + ".mp3";
+            audioTool("tool.audio.speak", Map.of("text", text, "language", language, "output", rel, "preview", true));
+            Path out = workspace.toAbsolutePath().normalize().resolve(rel);
+            return Files.isRegularFile(out) ? out : null;
+        };
+    }
+
+    static String audioTool(String capability, Map<String, ?> input) throws Exception {
+        var reply = KernelClient.invoke(capability, input, TRANSCRIBE_TIMEOUT_MS);
+        if (reply == null) throw new IllegalStateException("sem resposta em " + TRANSCRIBE_TIMEOUT_MS / 1000 + " s");
+        var p = KernelEvent.MAPPER.readTree(reply.payload());
+        if (!reply.ok()) throw new IllegalStateException(p.path("reason").asText(p.path("error").asText(reply.payload())));
+        return p.path("result").asText("");
     }
 }

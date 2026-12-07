@@ -91,7 +91,7 @@ Flags combine (`--dev --clean`). Environment:
 
 | Variable | Purpose |
 |---|---|
-| `OPENROUTER_API_KEY` | LLM access for the agents (required for real answers). Agents may name another `llm.provider` (`openai`, `anthropic`, `gemini`, `nvidia`, `groq`, `mistral`, `deepseek`, `ollama`) and `llm.fallbacks`; each provider reads its own key variable (e.g. `GEMINI_API_KEY`). Also pays for voice-message transcription (`tool.audio.transcribe`) |
+| `OPENROUTER_API_KEY` | LLM access for the agents (required for real answers). Agents may name another `llm.provider` (`openai`, `anthropic`, `gemini`, `nvidia`, `groq`, `mistral`, `deepseek`, `ollama`) and `llm.fallbacks`; each provider reads its own key variable (e.g. `GEMINI_API_KEY`). Also pays for voice messages: transcription and spoken answers (`tool-audio`) |
 | `TELEGRAM_BOT_TOKEN` | Enables the Telegram gateway (optional) |
 | `TELEGRAM_ALLOWED_USERS` | Comma-separated Telegram user ids allowed to talk to the bot — **deny-by-default**; `*` opens it to anyone (not recommended) |
 | `MK8_SOCKET` | Kernel socket path; set it to run a second system side by side |

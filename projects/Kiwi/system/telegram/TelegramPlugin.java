@@ -140,6 +140,13 @@ public class TelegramPlugin {
             if (!thinkingMsg.containsKey(chatId)) startTypingLoop(chatId);
         }
         @Override public void file(String c, Path f) { sendFile(Long.parseLong(c), f); }
+        @Override public void voice(String c, Path audio) {
+            long chatId = Long.parseLong(c);
+            try { bot.execute(new SendChatAction(chatId, ChatAction.upload_voice)); } catch (Exception ignored) {}
+            var resp = bot.execute(new SendVoice(chatId, audio.toFile()));
+            if (resp.isOk()) log("sendVoice OK: " + audio.getFileName());
+            else { log("sendVoice failed (" + resp.errorCode() + " " + resp.description() + "), sending as a file"); sendFile(chatId, audio); }
+        }
         @Override public void redact(String c, Object ref) {
             if (ref instanceof Integer id) try { bot.execute(new DeleteMessage(Long.parseLong(c), id)); } catch (Exception ignored) {}
         }
@@ -178,7 +185,8 @@ public class TelegramPlugin {
         channel = new Channel(pluginId, "tg", System.getenv(Channel.allowListEnv(pluginId)), SURFACE, () -> globalOut)
                 .restrictFilesTo(Workspace.ROOT)
                 .renderWith(ChatRender.viaTool(Workspace.ROOT))    // a chart, diagram or report arrives as PNG/PDF
-                .transcribeWith(ChatRender.transcribeViaTool(Workspace.ROOT));   // a voice message arrives as text
+                .transcribeWith(ChatRender.transcribeViaTool(Workspace.ROOT))    // a voice message arrives as text
+                .speakWith(ChatRender.speakViaTool(Workspace.ROOT));             // and is answered by voice too
 
         PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, TelegramPlugin::handle, TelegramPlugin::connected);
     }
@@ -332,7 +340,9 @@ public class TelegramPlugin {
             reactAsync(chatId, msg.messageId(), "👀");
             startTypingLoop(chatId);
         }
-        channel.voice(String.valueOf(chatId), String.valueOf(userId), seconds == null ? 0 : seconds, () -> {
+        // The language of the user's Telegram app ("pt-br"): what the transcription and the spoken answer use.
+        String language = msg.from() != null && msg.from().languageCode() != null ? msg.from().languageCode() : "";
+        channel.voice(String.valueOf(chatId), String.valueOf(userId), language, seconds == null ? 0 : seconds, () -> {
             if (size != null && size > MAX_DOWNLOAD)
                 throw new IllegalStateException("arquivo de " + size / (1024 * 1024) + " MB; o Telegram só entrega até 20 MB a bots");
             var got = bot.execute(new GetFile(fileId));
@@ -412,6 +422,11 @@ public class TelegramPlugin {
             var resp = bot.execute(new SendPhoto(chatId, f).caption(caption).parseMode(ParseMode.HTML));
             if (resp.isOk()) { log("sendFile OK (photo): " + fname); return; }
             log("sendFile photo failed (" + resp.errorCode() + "), falling back to document");
+        }
+        if (name.endsWith(".mp3") || name.endsWith(".m4a") || name.endsWith(".ogg") || name.endsWith(".oga")) {
+            var resp = bot.execute(new SendAudio(chatId, f).caption(caption).parseMode(ParseMode.HTML));
+            if (resp.isOk()) { log("sendFile OK (audio): " + fname); return; }
+            log("sendFile audio failed (" + resp.errorCode() + "), falling back to document");
         }
         try { bot.execute(new SendChatAction(chatId, ChatAction.upload_document)); } catch (Exception ignored) {}
         var resp = bot.execute(new SendDocument(chatId, f).caption(caption).parseMode(ParseMode.HTML));

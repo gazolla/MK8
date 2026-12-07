@@ -13,10 +13,12 @@
 //              Deny-by-default: only allowed users reach the bus (<CHANNEL>_ALLOWED_USERS,
 //              comma-separated; "*" opens it). Built-in commands: /help, /reset (new session),
 //              /cancel; any other "/…" goes to the assistant as text.
-//   Voice      voice(conversation, user, seconds, download): a voice/audio message (≤ 10 min) is
-//              downloaded, transcribed by the channel's Transcriber (transcribeWith; Telegram uses
-//              tool.audio.transcribe), echoed as "🎤 <text>" and prompted like typed text; the
-//              audio is deleted after. No model sees the audio; a secret is never taken by voice.
+//   Voice      voice(conversation, user, language, seconds, download): a voice/audio message
+//              (≤ 10 min) is downloaded, transcribed by the channel's Transcriber in the user's
+//              language (transcribeWith; Telegram uses tool.audio.transcribe), echoed as "🎤 <text>"
+//              and prompted like typed text; the audio is deleted after. No model sees the audio; a
+//              secret is never taken by voice. While the user talks by voice, each answer also comes
+//              spoken (speakWith; Surface.voice) — typed text switches back to text only.
 //   Outbound   chat.thinking {status}, chat.typing {text}, chat.response {response} for its sessions;
 //              workspace.file.updated {path} files announced during a request are sent together
 //              with its chat.response (a background notice — "segundo plano" — keeps them for the
@@ -63,6 +65,8 @@ public final class Channel {
         default void file(String conversation, Path file) { text(conversation, "📎 " + file.getFileName() + " — " + file); }
         /** Erase the message that carried a captured secret (ref = what inbound was given). */
         default void redact(String conversation, Object ref) {}
+        /** An answer spoken (an audio file); by default sent as a file. */
+        default void voice(String conversation, Path audio) { file(conversation, audio); }
         /** The request is over (stop typing indicators and the like). */
         default void idle(String conversation) {}
     }
@@ -251,6 +255,7 @@ public final class Channel {
             return;
         }
         if (text.isEmpty()) return;
+        voiceMode.remove(conversation);
         String cmd = text.split("\\s+", 2)[0].toLowerCase(Locale.ROOT);
         switch (cmd) {
             case "/help", "/start" -> surface.text(conversation, "Kiwi — send any message to talk to the assistant.\n"
@@ -273,8 +278,11 @@ public final class Channel {
 
     // ── Voice ─────────────────────────────────────────────────────────────────
 
-    /** Speech to text (e.g. tool.audio.transcribe): a recorded file → what was said. */
-    public interface Transcriber { String transcribe(Path audio) throws Exception; }
+    /** Speech to text (e.g. tool.audio.transcribe): a recorded file → what was said; language may be "". */
+    public interface Transcriber { String transcribe(Path audio, String language) throws Exception; }
+
+    /** Text to speech (e.g. tool.audio.speak): what to say → an audio file the surface can send as voice. */
+    public interface Speaker { Path speak(String text, String language) throws Exception; }
 
     /** Fetches a voice message's audio to a local file (the channel's download). */
     public interface Download { Path fetch() throws Exception; }
@@ -283,6 +291,15 @@ public final class Channel {
     public static final int MAX_VOICE_SECONDS = 600;
 
     volatile Transcriber transcriber = null;
+    volatile Speaker speaker = null;
+    /** Conversations whose user last spoke by voice → their language: the answers go spoken too. */
+    final Map<String, String> voiceMode = new ConcurrentHashMap<>();
+
+    /** A channel that can send voice answers them by voice while the user talks by voice. */
+    public Channel speakWith(Speaker s) {
+        this.speaker = s;
+        return this;
+    }
 
     /** A channel that receives voice messages turns them into text with {@code t}. */
     public Channel transcribeWith(Transcriber t) {
@@ -295,7 +312,7 @@ public final class Channel {
      * prompt — the same as typed text, but never a command and never a secret. The audio file is
      * deleted once read. Same allow-list as {@link #inbound}.
      */
-    public void voice(String conversation, String user, int seconds, Download download) {
+    public void voice(String conversation, String user, String language, int seconds, Download download) {
         if (!allowed(user)) { deny(conversation, user); return; }
         if (awaitingSecret.containsKey(conversation)) {
             surface.text(conversation, "🔐 Envie o segredo como texto (ou /cancel); áudio não é aceito para segredos.");
@@ -309,7 +326,7 @@ public final class Channel {
             Path audio = null;
             try {
                 audio = download.fetch();
-                said = transcriber.transcribe(audio);
+                said = transcriber.transcribe(audio, language == null ? "" : language);
                 if (said == null || said.isBlank()) problem = "não entendi nada no áudio; pode repetir ou escrever?";
             } catch (Exception e) {
                 problem = "não consegui transcrever o áudio (" + e.getMessage() + ").";
@@ -324,8 +341,55 @@ public final class Channel {
             return;
         }
         said = said.strip();
+        voiceMode.put(conversation, language == null ? "" : language);
         surface.text(conversation, "🎤 " + said);
         prompt(conversation, said);
+    }
+
+    /** The longest answer spoken; a longer one is cut at a sentence and points to the text. */
+    public static final int MAX_SPOKEN_CHARS = 1200;
+
+    /** In voice mode, the answer also goes as a voice message (in the background; text already sent). */
+    void speakAnswer(String c, String text) {
+        String language = voiceMode.get(c);
+        Speaker s = speaker;
+        if (language == null || s == null) return;
+        String said = speakable(text);
+        if (said.isBlank()) return;
+        Thread.ofVirtual().start(() -> {
+            Path audio = null;
+            try {
+                audio = s.speak(said, language);
+                if (audio != null) surface.voice(c, audio);
+            } catch (Exception e) {
+                System.err.println("[CHANNEL] spoken answer in " + c + " failed: " + e.getMessage());
+            } finally {
+                if (audio != null) try { Files.deleteIfExists(audio); } catch (Exception ignored) {}
+            }
+        });
+    }
+
+    /**
+     * An answer as it is read aloud: Markdown marks, code and links' addresses dropped (a link says
+     * its text), one sentence per line; past {@link #MAX_SPOKEN_CHARS} cut at a sentence, pointing
+     * to the written answer.
+     */
+    public static String speakable(String markdown) {
+        if (markdown == null) return "";
+        String t = markdown.replaceAll("(?s)```.*?```", " ")
+                .replaceAll("!\\[[^\\]]*\\]\\([^)]*\\)", " ")
+                .replaceAll("\\[([^\\]]+)\\]\\([^)]*\\)", "$1")
+                .replaceAll("https?://\\S+", " ")
+                .replaceAll("`([^`]*)`", "$1")
+                .replaceAll("(?m)^\\s{0,3}(#{1,6}|>|[-*+]|\\d+[.)])\\s+", "")
+                .replaceAll("[*_~|]+", "")
+                .replaceAll("[ \\t]+", " ")
+                .replaceAll("\\s*\\n\\s*", "\n")
+                .strip();
+        if (t.length() <= MAX_SPOKEN_CHARS) return t;
+        String cut = t.substring(0, MAX_SPOKEN_CHARS);
+        int end = Math.max(Math.max(cut.lastIndexOf(". "), cut.lastIndexOf('\n')), Math.max(cut.lastIndexOf("! "), cut.lastIndexOf("? ")));
+        return (end > MAX_SPOKEN_CHARS / 2 ? cut.substring(0, end + 1) : cut).strip() + "\nO resto está na mensagem escrita.";
     }
 
     void deny(String conversation, String user) {
@@ -386,6 +450,7 @@ public final class Channel {
                 String text = p.isObject() && p.has("response") ? p.path("response").asText("") : ev.payload();
                 surface.idle(c);
                 surface.response(c, text);
+                speakAnswer(c, text);
                 if (!text.contains(BACKGROUND_MARK)) {
                     Set<Path> files = pendingFiles.remove(c);
                     if (files != null) synchronized (files) { deliver(c, files); }
