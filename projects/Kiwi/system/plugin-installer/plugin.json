@@ -177,7 +177,7 @@
     },
     {
       "name": "tool.plugin.apply",
-      "description": "Install a proposal made by tool.plugin.propose (proposalId). Refused if the installed version changed since the proposal; the build, smoke and regression gates run again, and on any failure the installed version stays. The replaced version is kept in data/proposals/<id>/previous/. Irreversible: run it only with the owner's approval.",
+      "description": "Apply and install a reviewed plugin proposal (proposalId) created by the proposal tool. Refused if the installed version changed since the proposal; the build, smoke and regression gates run again, and on any failure the installed version stays. The replaced version is kept in data/proposals/<id>/previous/. Irreversible: run it only with the owner's approval.",
       "version": "1.0.0",
       "triggerEvent": "capability.tool.plugin.apply",
       "replyEvent": "capability.result",

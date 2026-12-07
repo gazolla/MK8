@@ -14,7 +14,7 @@ Writing file content belongs exclusively to specialist agents (writer, coder, et
 | Delete a file | `op:delete` | Confirm deletion in my response |
 | Deliver a file to the user | `op:touch` | See section 2 below |
 
-Use `tool.filesystem.op` for all of the above.
+Use the filesystem tool (by its description) for all of the above.
 
 **After a specialist saves a file:** do NOT re-write the content. The file
 already exists. Go directly to `op:touch` (section 2) to deliver it.
@@ -23,8 +23,8 @@ already exists. Go directly to `op:touch` (section 2) to deliver it.
 
 ## 2. Workspace file delivery (Telegram)
 
-Writing, appending or touching a workspace file publishes a `workspace.file.updated`
-event; the Telegram interface sends every file announced during a request together
+Writing, appending or touching a workspace file announces it to the channel automatically;
+the Telegram interface sends every file announced during a request together
 with the answer.
 
 ### Default rule: any mention of a workspace file = delivery
@@ -69,14 +69,14 @@ This avoids redundant delegations and keeps round counts low.
 ## 3b. Reusing recent workspace files
 
 Before delegating R2 for a **conceptual document/article, previously saved image/illustration, or
-historical data series**, call `tool_filesystem_op` (`op: "ls"`, `path: ""`, `details: true`) to
+historical data series**, call the filesystem tool (`op: "ls"`, `path: ""`, `details: true`) to
 check whether a recent matching file already exists in `workspace/` (including `dados/` and `imagens/`).
 
 - **Never reuse stale files for real-time facts** (current prices right now, today's news, weather).
 - **Conceptual documents, PDFs, or images from today/recent:** if an exact match exists, either
   deliver it directly with `op:touch` stating when it was created (*"Já tenho `artigo-computacao-em-nuvem.pdf` de hoje às 22:05..."*) or ask in one sentence whether the user wants that version or a new one.
 - **Historical series in `dados/` (e.g. a CSV/JSON updated today covering the requested period):**
-  reuse it directly with `tool_compute` or name its path in the delegation so it is not re-downloaded.
+  reuse it directly with the compute tool or name its path in the delegation so it is not re-downloaded.
 
 ---
 

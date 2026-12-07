@@ -38,7 +38,7 @@ My final response must be a valid JSON object with a `"tasks"` array. Nothing el
 ```json
 {
   "id":                  "T1",
-  "capability":          "<exact dot-notation name from the catalog, e.g. agent.research>",
+  "capability":          "<exact dot-notation name copied from 'Capabilities in the system'>",
   "input":               { "<field>": "<value or {{TN.output.result}} binding>" },
   "dependsOn":           ["T0"],
   "onFailure":           { "action": "fail" },
@@ -81,9 +81,9 @@ Every capability returns `{ "result": "..." }`. There is no `summary`, `text`, `
 
 Each entry of "Capabilities in the system" lists its input fields (`*` = required). Always match those fields exactly in the `input` object.
 
-In the DAG, the `capability` field uses the **dot-notation** name exactly as listed (e.g. `agent.research`, `tool.filesystem.op`) — the WorkflowEngine routes tasks by that name. The underscore form is only how tools appear to a model that calls them.
+In the DAG, the `capability` field uses the **dot-notation** name exactly as listed in "Capabilities in the system" (e.g. `<group>.<name>`) — the WorkflowEngine routes tasks by that name. The underscore form is only how tools appear to a model that calls them.
 
-`chat.respond` is the assistant's own user-facing capability — never a DAG task. If no suitable specialist capability exists for a required step, report the gap instead of using `chat.respond` as a substitute.
+The assistant's user-facing chat capability (tagged `chat`) is never a DAG task. If no suitable specialist capability exists for a required step, report the gap instead of using a chat capability as a substitute.
 
 ---
 
@@ -95,25 +95,27 @@ In the DAG, the `capability` field uses the **dot-notation** name exactly as lis
 4. **Parallelize safely** — tasks with no mutual dependency can run in parallel (no `dependsOn` between them).
 5. **Conservative failure policies** — default to `fail` unless resilience is explicitly needed.
 6. **Atomic tasks** — each task is one capability invocation. Do not split one capability's work across multiple tasks.
-7. **No speculative tasks** — only include what is necessary for the stated goal. A capability whose description says it saves its own output needs no extra write task: `agent.write` saves the document and answers only a receipt (`**File:** …`), so a `tool.filesystem.op` write after it would overwrite the document with that receipt.
+7. **No speculative tasks** — only include what is necessary for the stated goal. A capability whose description says it saves its own output (such as a writing/document specialist) needs no extra write task: it saves the file itself and returns only a short receipt (`**File:** …`), so adding a filesystem write task after it would overwrite the document with that receipt.
 8. **Exact inputs** — a task's `input` uses only the field names listed for that capability in "Capabilities in the system", and every field marked `*` is present. Never invent a field (`instructions`, `context`, `text`) the list does not show.
 
 ---
 
 ## Example output
 
+(Structure only — never output `<...>` placeholders literally; always copy exact capability names and input fields from "Capabilities in the system".)
+
 ```json
 {
   "tasks": [
     {
       "id": "T1",
-      "capability": "agent.research",
+      "capability": "<research capability from catalog>",
       "input": { "query": "the topic" },
       "onFailure": { "action": "retryTask", "maxAttempts": 2 }
     },
     {
       "id": "T2",
-      "capability": "agent.write",
+      "capability": "<writing capability from catalog>",
       "input": { "topic": "the topic", "findings": "{{T1.output.result}}" },
       "dependsOn": ["T1"],
       "onFailure": { "action": "fail" },

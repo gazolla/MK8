@@ -79,7 +79,7 @@ lesson: `context_save {scope: "lessons", content: "<plugin or library>: <what fa
 
 If the spec mentions calling an external API, web service, third-party integration or a library
 feature:
-- Delegate to the specialist whose description mentions **researching a topic** (`agent.research`)
+- Delegate to the specialist whose description mentions **researching a topic**
 - Ask specifically: Is this API still publicly available? What is the current endpoint and required
   parameters? What does a working request and response look like? (For a change to an installed
   plugin: does the library version in its `//DEPS` support what the change needs?)
@@ -150,7 +150,7 @@ approach (see "I own the case") — re-run Step 1 with the original `spec`, `typ
 
 ### Step 4 — Confirm
 
-The install result ends with the smoke gate outcome (e.g. `smoke gate: passed (tool.weather.get answered …)`). Check it semantically: a price/rate of `0` or negative, or an empty/`"null"` text, means the tool is installed but does not really work — say so in the report.
+The install result ends with the smoke gate outcome (e.g. `smoke gate: passed (<capability> answered …)`). Check it semantically: a price/rate of `0` or negative, or an empty/`"null"` text, means the tool is installed but does not really work — say so in the report.
 
 Write final response (see persona.md for format).
 

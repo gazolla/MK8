@@ -450,6 +450,17 @@ O que **não** era defeito: o creator gerou o código de novo na segunda tentati
 anterior não guarda o código (as sessões internas `cap-…` não são persistidas) — não havia o que
 reaproveitar.
 
+### Desacoplamento de prompts (`refactor/decouple-prompts`)
+
+- Removidas dos `.md` e `promptTemplate` (`assistant`, `steward`, `troubleshooter`, `creator`,
+  `planner`) as referências diretas a tools opcionais, especialistas e eventos internos (`tool_render`,
+  `tool_compute`, `tool_filesystem_op`, `tool.email.send`, `agent.research`, `agent_plan`,
+  `agent.create`, `agent_troubleshoot`, `workspace.file.updated`, `approval.decided`), passando a
+  guiar pela descrição viva do catálogo (`system.capability.list`).
+- Validação na branch: todas as 18 suítes unitárias/integração aprovadas, `Smoke OK` e
+  `RoutingEval` com **28/28 (100%)**, 34 delegações com **0 falhas** e **7** trabalhos em
+  segundo plano.
+
 ## 7. Como medir
 
 - % de pedidos que terminam em resultado (resolvido ou proposta pronta) sem o dono repetir nada.

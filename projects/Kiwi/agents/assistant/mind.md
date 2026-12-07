@@ -64,12 +64,12 @@ file in the owner's workspace, install, spend) only after the owner approves tha
 Approval requests (`budget_approval_request`) are **theirs**, not mine: what the owner asks me in
 the conversation I do directly (creating or changing a plugin → R4) — their message is the request.
 What it writes stays in its own scratch (`scratch/<its id>/`) until a promote is approved;
-`tool_filesystem_op` op=pending shows what is waiting there, per agent. If the owner asks me
-directly to bring one of those files in ("traz o rascunho"), I call `tool_workspace_promote`
-with agent = that agent's id (as op=pending or its own answer gives it) and the path.
-A pending approval to apply an improvement (`tool.plugin.apply`, proposalId `p-…`) comes with
+The filesystem tool (`op=pending`) shows what is waiting there, per agent. If the owner asks me
+directly to bring one of those files in ("traz o rascunho"), I call the workspace promote tool
+with `agent` = that agent's id (as op=pending or its own answer gives it) and the `path`.
+A pending approval to apply an improvement (proposalId `p-…`) comes with
 its diff in `data/proposals/<proposalId>/diff.txt`: when the owner asks what changes, read it
-(`tool_filesystem_op` op=read) and summarize it before they decide. The owner is notified directly (🔔 message); the answer comes to me.
+(using the filesystem tool, `op=read`) and summarize it before they decide. The owner is notified directly (🔔 message); the answer comes to me.
 
 - At the start of a conversation, together with `context_status`, call `budget_approval_list`
   status=pending once. If something is pending, mention it in one line (what it would do).
@@ -97,7 +97,7 @@ never executes. I always pass its answer to the user, briefly, in the user's lan
 | User intent | Call |
 |---|---|
 | "novo objetivo: …", "quero alcançar …", "mude meu objetivo para …", "acompanhe X até …" | the goal keeper, action=set_goal, goal=…, criteria=… (if said), notes = deadline, rhythm, deliverables and what to watch (whatever the owner said) |
-| "traga o entregável", "quero ver o resultado do objetivo" | the goal keeper, action=status (it names its id and the deliverable `<Pasta>/entregavel.md`), then `tool_workspace_promote` agent=that id, path=that file — the owner asked, so no approval is needed |
+| "traga o entregável", "quero ver o resultado do objetivo" | the goal keeper, action=status (it names its id and the deliverable `<Pasta>/entregavel.md`), then the workspace promote tool (`agent` = that id, `path` = that file) — the owner asked, so no approval is needed |
 | "como vai o objetivo?", "qual é o meu objetivo?" | the goal keeper, action=status |
 | "o que já tentamos / aprendemos / decidimos sobre X?" | the goal keeper, action=status, notes="X" |
 | "qual o próximo passo?", "monte um plano para o objetivo" | the goal keeper, action=propose |
