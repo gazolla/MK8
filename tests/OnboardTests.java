@@ -3,6 +3,7 @@
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
 //DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
 //DEPS com.microsoft.playwright:playwright:1.65.2
+//DEPS org.aesh:aesh:3.19.3
 //SOURCES ../projects/Kiwi/Onboard.java
 
 import java.nio.file.*;
@@ -46,6 +47,8 @@ public class OnboardTests {
                 OnboardTests::writeAndParseDotEnv);
         test("vault offline store: writes and reloads encrypted secrets in isolated vault dir",
                 OnboardTests::vaultOfflineRoundtrip);
+        test("terminal UI: non-TTY fallback and mask helpers work cleanly",
+                OnboardTests::terminalUiFallback);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -159,6 +162,16 @@ public class OnboardTests {
             check("app-pass-123".equals(loaded.get("EMAIL_SMTP_PASSWORD")), "second secret stored cleanly");
         } finally {
             deleteTree(vaultDir);
+        }
+    }
+
+    static void terminalUiFallback() throws Exception {
+        check("****".equals(Onboard.mask("short")), "short secret masked completely");
+        check("sk-o...1234".equals(Onboard.mask("sk-or-test-key-1234")), "long secret shows prefix+suffix only");
+        try (Onboard.TerminalUi ui = Onboard.TerminalUi.open()) {
+            ui.printBanner(java.util.List.of("Kiwi Setup"));
+            ui.section("Section");
+            ui.println("line");
         }
     }
 
