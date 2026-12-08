@@ -357,7 +357,7 @@ html, body {
 /* ── Compact KPI Ribbon ──────────────────────────────────────────────────── */
 .kpi-bar {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
   gap: 8px;
   padding: 8px 16px;
   background: var(--surf);
@@ -430,6 +430,7 @@ html, body {
 }
 
 .panel-inner {
+  container: main-panel / inline-size;
   padding: 14px 16px 24px;
   display: flex;
   flex-direction: column;
@@ -483,8 +484,9 @@ html, body {
 
 /* Overview Asymmetric Grid */
 .overview-top-grid {
+  --overview-top-h: clamp(290px, 44dvh, 460px);
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
   gap: 14px;
   align-items: stretch;
 }
@@ -506,14 +508,18 @@ html, body {
   position: relative;
   display: flex;
   flex-direction: column;
-  height: 100%;
-  min-height: 310px;
+  height: var(--overview-top-h);
+  min-height: 260px;
 }
 
 .topology-stage {
   position: relative;
   flex: 1;
-  min-height: 250px;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
   background:
     radial-gradient(circle at 50% 50%, color-mix(in oklab, var(--accent) 5%, transparent), transparent 72%),
     var(--bg);
@@ -521,8 +527,6 @@ html, body {
 
 #topology-svg {
   width: 100%;
-  height: 100%;
-  min-height: 250px;
   display: block;
 }
 
@@ -621,11 +625,13 @@ html, body {
 .stream-card {
   display: flex;
   flex-direction: column;
-  max-height: 410px;
+  height: var(--overview-top-h);
+  min-height: 260px;
 }
 
 .stream-list {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
@@ -816,7 +822,7 @@ html, body {
 /* ── Inline SVG Sparklines & Distribution Bars ───────────────────────────── */
 .svg-chart-box {
   width: 100%;
-  height: 112px;
+  height: clamp(78px, 12dvh, 112px);
   display: block;
 }
 
@@ -1293,6 +1299,105 @@ dialog.inspector::backdrop {
   font-size: 12px;
 }
 
+/* ── Adaptive Laptop / Low-Height Viewports (e.g. 13"-14" screens) ──────── */
+@media (max-height: 860px) and (min-width: 721px) {
+  .topbar,
+  .tab-bar {
+    min-height: 42px;
+    height: 42px;
+  }
+  .kpi-bar {
+    padding: 6px 14px;
+    gap: 6px;
+  }
+  .kpi-item {
+    padding: 4px 9px;
+  }
+  .kpi-value {
+    font-size: 0.92rem;
+  }
+  .panel-inner {
+    padding: 10px 14px 18px;
+    gap: 10px;
+  }
+  .overview-top-grid {
+    --overview-top-h: clamp(270px, 41dvh, 365px);
+    gap: 10px;
+  }
+  .overview-mid-grid,
+  .charts-pair {
+    gap: 10px;
+  }
+  .card-head {
+    padding: 7px 12px;
+  }
+  .card-body {
+    padding: 9px 12px;
+  }
+  .topology-footer {
+    padding: 5px 10px;
+    font-size: 11px;
+  }
+  .chart-summary {
+    margin-top: 5px;
+    gap: 10px;
+  }
+}
+
+@media (max-width: 1040px) {
+  .brand-sub {
+    display: none;
+  }
+  .topbar {
+    gap: 8px;
+    padding: 0 10px;
+  }
+  .tab {
+    padding: 0 9px;
+  }
+}
+
+@media (max-width: 900px) and (min-width: 721px) {
+  .topbar {
+    flex-wrap: wrap;
+    min-height: 40px;
+    height: auto;
+    padding: 4px 10px;
+    row-gap: 2px;
+  }
+  .tab-bar {
+    order: 3;
+    width: 100%;
+    height: 36px;
+    border-top: 1px solid var(--border);
+    overflow-x: auto;
+  }
+}
+
+/* ── Container-Aware Stacking (split-screen & narrow panels) ─────────────── */
+@supports (container-type: inline-size) {
+  @container main-panel (max-width: 900px) {
+    .overview-top-grid,
+    .overview-mid-grid,
+    .charts-pair,
+    .analytics-grid,
+    .trace-split {
+      grid-template-columns: 1fr;
+    }
+    .topology-wrap {
+      height: auto;
+      min-height: 280px;
+    }
+    .topology-stage {
+      max-height: clamp(260px, 44dvh, 380px);
+    }
+    .stream-card {
+      height: auto;
+      max-height: 360px;
+    }
+  }
+}
+
 /* ── Mobile Navigation ───────────────────────────────────────────────────── */
 .bottom-nav {
   display: none;
@@ -1305,6 +1410,17 @@ dialog.inspector::backdrop {
   .analytics-grid,
   .trace-split {
     grid-template-columns: 1fr;
+  }
+  .topology-wrap {
+    height: auto;
+    min-height: 280px;
+  }
+  .topology-stage {
+    max-height: clamp(260px, 44dvh, 380px);
+  }
+  .stream-card {
+    height: auto;
+    max-height: 360px;
   }
   .kpi-bar {
     grid-template-columns: repeat(3, minmax(0, 1fr));

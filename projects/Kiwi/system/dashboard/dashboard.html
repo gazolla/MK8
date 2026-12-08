@@ -74,7 +74,7 @@
             </div>
             <div class="topology-stage" id="topology-stage">
               <svg id="topology-svg" role="img" aria-label="Mapa de topologia entre canais, agentes, kernel bus e ferramentas"></svg>
-              <div id="topo-pulse-layer" style="position:absolute;inset:0;pointer-events:none;overflow:hidden" aria-hidden="true"></div>
+              <div id="topo-pulse-layer" style="position:absolute;top:0;left:0;right:0;height:100%;pointer-events:none;overflow:hidden" aria-hidden="true"></div>
             </div>
             <div class="topology-footer">
               <span class="ticker-text" id="canvas-ticker">Aguardando eventos do kernel...</span>
@@ -706,9 +706,11 @@ function scheduleTopologyRender() {
 function renderTopology() {
   const stage = document.getElementById('topology-stage');
   const svg = document.getElementById('topology-svg');
+  const pulseLayer = document.getElementById('topo-pulse-layer');
   if (!stage || !svg) return;
 
-  const W = Math.max(540, stage.clientWidth || 740);
+  const W = Math.max(420, stage.clientWidth || 740);
+  const availH = Math.max(220, stage.clientHeight || 340);
   const cols = [[], [], ['kernel'], []];
   const ids = new Set(Object.keys(state.plugins));
   Object.keys(state.agents).forEach(id => ids.add(id));
@@ -720,37 +722,77 @@ function renderTopology() {
     cols[layer].push(id);
   });
 
-  const maxPerCol = Math.max(cols[0].length, cols[1].length, cols[3].length, 3);
-  const rowStep = 44;
-  const H = Math.max(255, 56 + maxPerCol * rowStep);
+  // Choose subcolumns dynamically from stage dimensions so nodes fit without vertical overflow on laptops
+  const tight = availH < 275;
+  const compact = tight || availH < 390 || W < 620;
+  const nodeH = compact ? 25 : 28;
+  const rowStep = tight ? 29 : (compact ? 31 : 38);
+  const headerTop = tight ? 28 : 34;
+  const maxFitRows = Math.max(4, Math.floor((availH - headerTop - 6) / rowStep));
+
+  const rightSubCols = cols[3].length > maxFitRows && W >= 600
+    ? (W >= 800 && cols[3].length > maxFitRows * 2 ? 3 : 2)
+    : 1;
+  const agentSubCols = cols[1].length >= maxFitRows && (W >= 820 || (W >= 680 && rightSubCols <= 2)) ? 2 : 1;
+
+  const rows0 = cols[0].length;
+  const rows1 = Math.ceil(cols[1].length / agentSubCols);
+  const rows3 = Math.ceil(cols[3].length / rightSubCols);
+  const maxPerCol = Math.max(rows0, rows1, rows3, 3);
+
+  const naturalH = headerTop + maxPerCol * rowStep + 6;
+  const H = Math.max(availH, naturalH);
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.style.height = H + 'px';
+  if (pulseLayer) pulseLayer.style.height = H + 'px';
 
-  const colX = [Math.round(W * 0.11), Math.round(W * 0.34), Math.round(W * 0.56), Math.round(W * 0.83)];
-  const nodeW = Math.min(132, Math.max(92, Math.round(W * 0.16)));
-  const nodeH = 30;
-  const kernelW = 104, kernelH = 44;
-  const kx = colX[2], ky = Math.round(H / 2) + 8;
+  // Compute lane X centers cleanly for current column topology
+  const totalCols = 1 + agentSubCols + 1 + rightSubCols;
+  const laneSlot = i => Math.round(W * ((i + 0.5) / totalCols));
+  const c0X = laneSlot(0);
+  const agentXs = Array.from({ length: agentSubCols }, (_, i) => laneSlot(1 + i));
+  const kx = laneSlot(1 + agentSubCols);
+  const rightXs = Array.from({ length: rightSubCols }, (_, i) => laneSlot(2 + agentSubCols + i));
+  const ky = Math.round(Math.min(H, availH) / 2) + 8;
 
-  const colLabels = ['Canais', 'Agentes', 'Kernel Bus', 'Tools & System'];
-  const headerSvg = colLabels.map((lbl, idx) =>
-    `<text class="topo-lane-title" x="${colX[idx]}" y="18" text-anchor="middle">${lbl}</text>`
+  const colSpacing = W / totalCols;
+  const nodeW = Math.min(156, Math.max(82, Math.floor(colSpacing - 18)));
+  const kernelW = Math.min(110, Math.max(88, Math.floor(colSpacing - 16)));
+  const kernelH = compact ? 38 : 44;
+
+  const headerLabels = [
+    { x: c0X, label: 'Canais' },
+    { x: agentSubCols > 1 ? Math.round((agentXs[0] + agentXs[agentSubCols - 1]) / 2) : agentXs[0], label: 'Agentes' },
+    { x: kx, label: 'Kernel Bus' },
+    { x: rightSubCols > 1 ? Math.round((rightXs[0] + rightXs[rightSubCols - 1]) / 2) : rightXs[0], label: 'Tools & System' }
+  ];
+  const headerSvg = headerLabels.map(h =>
+    `<text class="topo-lane-title" x="${h.x}" y="17" text-anchor="middle">${h.label}</text>`
   ).join('');
 
   Object.keys(topoEdgePaths).forEach(k => delete topoEdgePaths[k]);
   const nodePositions = { kernel: { x: kx, y: ky, w: kernelW, h: kernelH } };
 
-  [0, 1, 3].forEach(cIdx => {
-    const list = cols[cIdx];
-    const totalH = list.length * rowStep;
-    const startY = Math.max(46, Math.round((H + 22 - totalH) / 2) + rowStep / 2);
-    list.forEach((id, i) => {
-      nodePositions[id] = { x: colX[cIdx], y: startY + i * rowStep, w: nodeW, h: nodeH, layer: cIdx };
-    });
-  });
+  const placeColumnGroup = (list, xs, cIdx) => {
+    if (!list.length) return;
+    const perCol = Math.ceil(list.length / xs.length);
+    for (let s = 0; s < xs.length; s++) {
+      const slice = list.slice(s * perCol, (s + 1) * perCol);
+      const totalH = slice.length * rowStep;
+      const startY = Math.max(headerTop + nodeH / 2, Math.round((H + 18 - totalH) / 2) + rowStep / 2);
+      slice.forEach((id, i) => {
+        nodePositions[id] = { x: xs[s], y: startY + i * rowStep, w: nodeW, h: nodeH, layer: cIdx };
+      });
+    }
+  };
+
+  placeColumnGroup(cols[0], [c0X], 0);
+  placeColumnGroup(cols[1], agentXs, 1);
+  placeColumnGroup(cols[3], rightXs, 3);
 
   const now = Date.now();
   const sel = state.activeNodeFilter;
+  const maxChars = Math.max(10, Math.floor((nodeW - 18) / 6.3));
 
   const edgesSvg = [];
   const nodesSvg = [];
@@ -760,7 +802,7 @@ function renderTopology() {
     const onLeft = pos.x < kx;
     const sx = onLeft ? pos.x + pos.w / 2 : pos.x - pos.w / 2;
     const tx = onLeft ? kx - kernelW / 2 : kx + kernelW / 2;
-    const dx = Math.abs(tx - sx) * 0.48;
+    const dx = Math.abs(tx - sx) * 0.45;
     const c1x = onLeft ? sx + dx : sx - dx;
     const c2x = onLeft ? tx - dx : tx + dx;
 
@@ -774,18 +816,22 @@ function renderTopology() {
     const plug = state.plugins[id] || state.agents[id] || {};
     const st = plug.status || (id === 'user' ? 'canal' : 'ready');
     const isBusy = BUSY_STATES.has(st) || (plug.lastTs && now - plug.lastTs < 4000);
-    const shortName = id.length > 14 ? id.slice(0, 12) + '…' : id;
+    const shortName = id.length > maxChars ? id.slice(0, maxChars - 1) + '…' : id;
     const nCls = `topo-node${sel === id ? ' is-selected' : sel ? ' is-dimmed' : ''}${isBusy ? ' is-active' : ''}`;
+    const labelY = compact ? pos.y - 1 : pos.y - 1;
+    const metaY = compact ? pos.y + 9 : pos.y + 10;
 
     nodesSvg.push(`<g class="${nCls}" data-node="${esc(id)}" tabindex="0" role="button" aria-label="Filtrar por ${esc(id)}">
+      <title>${esc(id)} (${esc(String(st).toLowerCase())})</title>
       <rect class="topo-node-box" x="${pos.x - pos.w / 2}" y="${pos.y - pos.h / 2}" width="${pos.w}" height="${pos.h}" rx="7"/>
-      <text class="topo-node-label" x="${pos.x - pos.w / 2 + 10}" y="${pos.y - 1}">${esc(shortName)}</text>
-      <text class="topo-node-meta" x="${pos.x - pos.w / 2 + 10}" y="${pos.y + 10}">${esc(String(st).toLowerCase())}</text>
+      <text class="topo-node-label" x="${pos.x - pos.w / 2 + 9}" y="${labelY}">${esc(shortName)}</text>
+      <text class="topo-node-meta" x="${pos.x - pos.w / 2 + 9}" y="${metaY}">${esc(String(st).toLowerCase())}</text>
     </g>`);
   });
 
   // Central Kernel Hub
   nodesSvg.push(`<g class="topo-node${sel ? '' : ' is-selected'}" data-node="kernel" tabindex="0" role="button" aria-label="Limpar filtro no Kernel Bus">
+    <title>Kernel Bus (UDS Router)</title>
     <rect class="topo-node-box" x="${kx - kernelW / 2}" y="${ky - kernelH / 2}" width="${kernelW}" height="${kernelH}" rx="9"/>
     <text class="topo-node-label" x="${kx}" y="${ky - 2}" text-anchor="middle">Kernel Bus</text>
     <text class="topo-node-meta" x="${kx}" y="${ky + 11}" text-anchor="middle">UDS Router</text>
