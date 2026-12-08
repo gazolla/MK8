@@ -5,6 +5,13 @@
   "description": "Audio: speech to text of a recorded file (a voice note, a meeting, a podcast) and text to speech as an MP3. Uses OpenRouter's audio API with the owner's OPENROUTER_API_KEY.",
   "lifecycle": { "mode": "on-demand", "idleTimeoutSeconds": 300 },
   "envFrom": ["OPENROUTER_API_KEY"],
+  "envMeta": {
+    "OPENROUTER_API_KEY": {
+      "prompt": "OpenRouter API key (shared with LLM agents for audio transcription and speech)",
+      "secret": true,
+      "optional": false
+    }
+  },
 
   "capabilities": [
     {

@@ -139,6 +139,7 @@ public class Boot {
         Files.createDirectories(SOCKET.toAbsolutePath().getParent());
         Files.writeString(KernelSocket.pidFile(SOCKET), Long.toString(ProcessHandle.current().pid()));
 
+        dotEnv = maybeRunOnboard(argList, dev, root, projectDir, dotEnv);
         Map<String, List<String>> missingKeys = missingLlmKeys(projectDir, dotEnv);
         logMissingLlmKeys(logsDir.toPath(), missingKeys);       // before the kernel writes there: the triage reads it back
 
@@ -255,6 +256,34 @@ public class Boot {
             if (n.startsWith(".") || n.startsWith("_") || SCAN_EXCLUDE.contains(n)) return true;
         }
         return false;
+    }
+
+    /**
+     * When starting interactively without a .env file and with missing primary LLM keys,
+     * offers to launch Onboard.java before starting the kernel, then reloads .env.
+     */
+    static Map<String, String> maybeRunOnboard(List<String> args, boolean dev,
+                                               Path root, Path projectDir,
+                                               Map<String, String> currentDotEnv) throws Exception {
+        if (dev || args.contains("--no-onboard") || System.console() == null) return currentDotEnv;
+        if (Files.isRegularFile(projectDir.resolve(".env"))) return currentDotEnv;
+        if (missingLlmKeys(projectDir, currentDotEnv).isEmpty()) return currentDotEnv;
+
+        System.out.println("[BOOT] No .env file found and required LLM key(s) are not set.");
+        System.out.print("[BOOT] Run interactive onboarding (Onboard.java) now? [Y/n]: ");
+        System.out.flush();
+        String ans = System.console().readLine();
+        if (ans != null && !ans.isBlank()) {
+            String t = ans.strip().toLowerCase(Locale.ROOT);
+            if (!t.startsWith("y") && !t.startsWith("s")) return currentDotEnv;
+        }
+        int code = new ProcessBuilder(Jbang.cmd("jbang", "Onboard.java", "--from-boot"))
+                .directory(projectDir.toFile())
+                .inheritIO()
+                .start()
+                .waitFor();
+        if (code != 0) System.err.println("[BOOT] Onboarding exited with code " + code + "; continuing.");
+        return BootHelper.loadDotEnv(root, projectDir);
     }
 
     /**

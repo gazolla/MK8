@@ -5,6 +5,13 @@
   "description": "Web, image and news search via the Brave Search API. Needs the secret BRAVE_API_KEY (vault, or an environment variable).",
   "lifecycle": { "mode": "on-demand", "idleTimeoutSeconds": 300 },
   "envFrom": ["BRAVE_API_KEY"],
+  "envMeta": {
+    "BRAVE_API_KEY": {
+      "prompt": "Brave Search API key for web, image, and news search (optional; https://api.search.brave.com/)",
+      "secret": true,
+      "optional": true
+    }
+  },
 
   "capabilities": [
     {

@@ -61,7 +61,13 @@ git clone https://github.com/gazolla/MK8.git
 cd MK8
 ```
 
-Defina a chave no seu shell (nunca a escreva em um arquivo do repositório):
+Rode o assistente de configuração inicial (ele lê os plugins dinamicamente para configurar a chave da LLM, o Telegram com detecção automática do seu ID, o Chromium do Playwright se não houver Edge/Chrome e, se quiser, segredos do Vault no `.env` / `~/.kiwi/`):
+
+```bash
+jbang projects/Kiwi/Onboard.java            # configuração interativa (--check só verifica, --all inclui Vault sem perguntar)
+```
+
+Você também pode definir a chave manualmente no seu shell (nunca a escreva em um arquivo do repositório):
 
 ```bash
 export OPENROUTER_API_KEY=sk-or-...          # Linux / macOS
@@ -70,7 +76,7 @@ export OPENROUTER_API_KEY=sk-or-...          # Linux / macOS
 $env:OPENROUTER_API_KEY = "sk-or-..."        # Windows PowerShell
 ```
 
-A primeira execução baixa as dependências e compila; as seguintes iniciam rápido.
+Ao iniciar com `jbang projects/Kiwi/Start.java` sem `.env` e sem chave no ambiente, o Kiwi também oferece rodar o `Onboard.java` automaticamente antes de subir (`--no-onboard` pula essa pergunta). A primeira execução baixa as dependências e compila; as seguintes iniciam rápido.
 
 ## 3. Os projetos de demonstração
 

@@ -7,7 +7,8 @@ Kiwi is a multi-agent system built on the MK8 event-driven microkernel. Componen
 ## Directory Layout
 
 * `Boot.java`: Orchestrates the system startup process, launching the kernel and configured plugins.
-* `Start.java`: Serves as the interactive entry point, starting the system and handing control to the terminal console.
+* `Onboard.java`: Interactive setup wizard (`--all`, `--check`) that scans plugin manifests dynamically to configure LLM keys, `envFrom` variables, Playwright Chromium (when no system Edge/Chrome is installed), and optional Vault `secrets` into `.env` / `~/.kiwi/`.
+* `Start.java`: Serves as the interactive entry point, starting the system (offering `Onboard.java` on a first unconfigured boot) and handing control to the terminal console.
 * `agents/`: Contains configuration files and instruction documents for autonomous agents.
 * `data/`: Stores database files for sessions.
 * `dev/`: Contains utilities for health checks, command-line invocation, and system shutdown.
@@ -106,6 +107,16 @@ Tools are plugins that run on-demand to provide specific capabilities. They comp
 * OpenRouter API key configured in the environment (`OPENROUTER_API_KEY`) — the agents use `"provider": "openrouter"`; any agent can switch to another OpenAI-compatible provider (`openai`, `anthropic`, `gemini`, `nvidia`, `groq`, `mistral`, `deepseek`, `ollama`) or add `llm.fallbacks`, tried in order when one fails (a failed provider is skipped for 60 s; a fallback whose key is not set is left out)
 * Brave API key (`BRAVE_API_KEY`, environment or vault) for web search
 * Telegram Token (`TELEGRAM_BOT_TOKEN`) for Telegram bot functionality (optional), plus `TELEGRAM_ALLOWED_USERS` with your Telegram user id
+
+### Onboarding & Setup
+
+Run the setup wizard (or pass `--check` for a read-only status report) to configure `.env`, Playwright Chromium if needed, and optional plugin Vault secrets:
+```bash
+jbang Onboard.java            # interactive setup (--all prompts all Vault secret groups)
+jbang Onboard.java --check    # read-only environment & browser check
+```
+
+If you run `jbang Start.java` interactively with no `.env` file and missing LLM keys, `Boot` offers to run `Onboard.java` automatically before starting (skip with `--no-onboard`).
 
 ### Booting the System
 

@@ -34,6 +34,11 @@ public final class Chromium {
     static Playwright playwright;
     static Browser browser;
 
+    /** Result of checking whether a headless Chromium browser can launch on this machine. */
+    public record ProbeResult(boolean ok, String channel, String version, String error) {}
+
+    static volatile String activeChannel;
+
     /** Runs work with the browser (started, or restarted if it crashed, on demand). */
     public static <T> T call(Work<T> work) throws Exception {
         try {
@@ -41,6 +46,19 @@ public final class Chromium {
         } catch (ExecutionException e) {
             if (e.getCause() instanceof Exception x) throw x;
             throw new IllegalStateException(e.getCause());
+        }
+    }
+
+    /** Tests launching a headless browser and closes it cleanly afterwards. */
+    public static ProbeResult probe() {
+        try {
+            String ver = call(Browser::version);
+            String ch = activeChannel != null ? activeChannel : "chromium";
+            close();
+            return new ProbeResult(true, ch, ver, null);
+        } catch (Exception e) {
+            close();
+            return new ProbeResult(false, null, null, e.getMessage());
         }
     }
 
@@ -62,17 +80,24 @@ public final class Chromium {
                 .setEnv(Map.of("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", "1")));
         String configured = Optional.ofNullable(System.getenv("MK8_BROWSER"))
                 .or(() -> Optional.ofNullable(System.getenv("MK8_RENDER_BROWSER"))).orElse("").strip();
-        List<String> tries = configured.isEmpty() ? List.of("msedge", "chrome", "chromium") : List.of(configured);
+        List<String> tries = configured.isEmpty()
+                ? List.of("msedge", "chrome", "chromium", "")
+                : List.of(configured);
         List<String> failures = new ArrayList<>();
         for (String t : tries) {
+            String label = t.isEmpty() ? "playwright-chromium" : t;
             try {
                 var opts = new BrowserType.LaunchOptions().setHeadless(true);
-                if (t.contains("/") || t.contains("\\")) opts.setExecutablePath(Path.of(t)); else opts.setChannel(t);
+                if (!t.isEmpty()) {
+                    if (t.contains("/") || t.contains("\\")) opts.setExecutablePath(Path.of(t));
+                    else opts.setChannel(t);
+                }
                 browser = playwright.chromium().launch(opts);
-                System.out.println("[CHROMIUM] browser: " + t + " " + browser.version());
+                activeChannel = label;
+                System.out.println("[CHROMIUM] browser: " + label + " " + browser.version());
                 return browser;
             } catch (PlaywrightException e) {
-                failures.add(t + ": " + e.getMessage().lines().findFirst().orElse(""));
+                failures.add(label + ": " + e.getMessage().lines().findFirst().orElse(""));
             }
         }
         shut();
@@ -84,5 +109,6 @@ public final class Chromium {
         try { if (playwright != null) playwright.close(); } catch (Exception ignored) {}
         playwright = null;
         browser = null;
+        activeChannel = null;
     }
 }
