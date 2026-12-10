@@ -67,6 +67,7 @@ public class AgentTests {
         test("llm: fallbacks without a key are left out",                AgentTests::llmBuildSkipsKeyless);
         test("llm: failover order, cooldown and all-failed error",       AgentTests::llmFailover);
         test("llm: HTTP 500 on the primary falls over to the next",      AgentTests::llmFailoverOverHttp);
+        test("cleanup: cached config views, hallucinated tool call & neutral cache", AgentTests::cleanupInvariants);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -244,9 +245,9 @@ public class AgentTests {
 
     // ── llm providers ─────────────────────────────────────────────────────────
 
-    static List<LlmProviders.Endpoint> chain(String llm) throws Exception {
+    static List<LlmEndpoints.Endpoint> chain(String llm) throws Exception {
         AgentConfig c = config("{\"id\":\"x\",\"type\":\"agent\",\"llm\":" + llm + "}");
-        return LlmProviders.endpoints(c.raw().path("llm"), c.plugin());
+        return LlmEndpoints.endpoints(c.raw().path("llm"), c.plugin());
     }
 
     static void llmChainResolution() throws Exception {
@@ -488,6 +489,27 @@ public class AgentTests {
         check(!AgentCore.normalizeQueryKey(generate).equals(AgentCore.normalizeQueryKey(review)), "a review must not reuse the generation's answer");
         check(AgentCore.normalizeQueryKey(review).equals(AgentCore.normalizeQueryKey(review)), "same request, same key");
         check(AgentCore.normalizeQueryKey("Qual a capital do Peru?").equals("qual_a_capital_do_peru"), "short keys stay readable");
+    }
+
+    static void cleanupInvariants() throws Exception {
+        AgentConfig c = config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{\"maxRounds\":4},\"llm\":{\"model\":\"m\"},"
+                + "\"capabilities\":[{\"name\":\"agent.t\"}],\"eventTriggers\":[{\"event\":\"e\"}]}");
+        check(c.agent() == c.agent() && c.llm() == c.llm(), "AgentConfig caches agent/llm views");
+        check(c.eventTriggers() == c.eventTriggers() && c.capabilitiesOrEmpty() == c.capabilitiesOrEmpty(),
+                "AgentConfig caches triggers and capabilities lists");
+        check(MissionRunner.looksLikeHallucinatedToolCall("{\"type\":\"function\",\"name\":\"x\"}"),
+                "detects raw function-call JSON");
+        check(!MissionRunner.looksLikeHallucinatedToolCall("Resposta normal em texto."),
+                "normal text is not a hallucinated tool call");
+        String promptJson = "{\"type\":\"chat.prompt\",\"sessionId\":\"s1\"}";
+        check("s1".equals(Agent.promptSession(promptJson))
+                && "s1".equals(Agent.promptSession(Agent.parseEvent(promptJson))),
+                "promptSession String and KernelEvent overloads match");
+        check(Agent.promptSession("{\"type\":\"capability.result\",\"sessionId\":\"s1\"}") == null,
+                "non-prompt fast-path returns null");
+        check(BlackboardClient.TAG_CONTEXT.equals("context")
+                && AgentCore.BB_KEY_CAPABILITY_CACHE_PREFIX.equals("capability.cache."),
+                "neutral runtime blackboard tag and cache prefix");
     }
 
     static AgentConfig config(String json) throws Exception {

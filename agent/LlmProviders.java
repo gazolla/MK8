@@ -29,7 +29,7 @@ import java.util.function.LongSupplier;
  * With more than one entry the model is a {@link Failover}: each call tries the entries in order;
  * an entry that fails is skipped for {@link #COOLDOWN_MS} while another one is available.
  */
-final class LlmProviders extends LlmEndpoints {
+final class LlmProviders {
 
     static final String NO_KEY = "no-key";
     static final long COOLDOWN_MS = 60_000;
@@ -38,13 +38,13 @@ final class LlmProviders extends LlmEndpoints {
      * The model for a chain. Fallbacks without their key are dropped (logged); the primary is
      * always kept so a missing key fails at call time, not at boot.
      */
-    static ChatLanguageModel build(List<Endpoint> chain, Function<String, String> env,
-                                   Function<Endpoint, ChatLanguageModel> factory, java.util.function.Consumer<String> log) {
-        List<Endpoint> usable = new ArrayList<>();
+    static ChatLanguageModel build(List<LlmEndpoints.Endpoint> chain, Function<String, String> env,
+                                   Function<LlmEndpoints.Endpoint, ChatLanguageModel> factory, java.util.function.Consumer<String> log) {
+        List<LlmEndpoints.Endpoint> usable = new ArrayList<>();
         List<ChatLanguageModel> models = new ArrayList<>();
         for (int i = 0; i < chain.size(); i++) {
-            Endpoint e = chain.get(i);
-            if (i > 0 && !e.apiKeyEnv().isEmpty() && isBlank(env.apply(e.apiKeyEnv()))) {
+            LlmEndpoints.Endpoint e = chain.get(i);
+            if (i > 0 && !e.apiKeyEnv().isEmpty() && LlmEndpoints.isBlank(env.apply(e.apiKeyEnv()))) {
                 log.accept("llm fallback " + e.label() + " skipped: env var '" + e.apiKeyEnv() + "' not set");
                 continue;
             }
@@ -55,9 +55,9 @@ final class LlmProviders extends LlmEndpoints {
     }
 
     /** The real model for one endpoint (OpenAI-compatible); with fallbacks each entry tries once. */
-    static ChatLanguageModel openAi(Endpoint e, String apiKey, int maxRetries, int timeoutSeconds) {
+    static ChatLanguageModel openAi(LlmEndpoints.Endpoint e, String apiKey, int maxRetries, int timeoutSeconds) {
         return OpenAiChatModel.builder()
-                .apiKey(isBlank(apiKey) ? NO_KEY : apiKey)
+                .apiKey(LlmEndpoints.isBlank(apiKey) ? NO_KEY : apiKey)
                 .baseUrl(e.baseUrl())
                 .modelName(e.model())
                 .temperature(e.temperature())
@@ -70,14 +70,14 @@ final class LlmProviders extends LlmEndpoints {
 
     /** Tries the entries in order; a failed one cools down so the next calls go straight to the others. */
     static final class Failover implements ChatLanguageModel {
-        final List<Endpoint> endpoints;
+        final List<LlmEndpoints.Endpoint> endpoints;
         final List<ChatLanguageModel> models;
         final long[] coolUntil;
         final LongSupplier clock;
         final java.util.function.Consumer<String> log;
         volatile String lastUsed;
 
-        Failover(List<Endpoint> endpoints, List<ChatLanguageModel> models, LongSupplier clock,
+        Failover(List<LlmEndpoints.Endpoint> endpoints, List<ChatLanguageModel> models, LongSupplier clock,
                  java.util.function.Consumer<String> log) {
             this.endpoints = endpoints;
             this.models = models;
@@ -113,13 +113,12 @@ final class LlmProviders extends LlmEndpoints {
                 } catch (RuntimeException e) {
                     last = e;
                     coolUntil[i] = clock.getAsLong() + COOLDOWN_MS;
-                    log.accept("llm " + endpoints.get(i).label() + " failed (" + cut(e.getMessage()) + ")"
+                    String err = e.getMessage() == null ? "?" : AgentCore.truncate(e.getMessage(), 200);
+                    log.accept("llm " + endpoints.get(i).label() + " failed (" + err + ")"
                             + (i == order.get(order.size() - 1) ? "" : " — trying the next provider"));
                 }
             }
             throw new RuntimeException("all " + models.size() + " llm providers failed; last: " + (last != null ? last.getMessage() : "?"), last);
         }
-
-        private static String cut(String s) { return s == null ? "?" : s.length() > 200 ? s.substring(0, 200) + "…" : s; }
     }
 }

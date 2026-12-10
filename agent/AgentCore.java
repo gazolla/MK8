@@ -51,10 +51,8 @@ public class AgentCore {
     static final String PREFIX_CHAT                = "chat.";
     static final String PREFIX_BLACKBOARD_UPDATED  = "blackboard.updated.";
 
-    // ── Blackboard keys & scopes ────────────────────────────────────────────────
-    static final String SCOPE_SESSION                = "session";
-    static final String BB_KEY_TASK_CONTEXT          = "task.context";
-    static final String BB_KEY_RESEARCH_CACHE_PREFIX = "research.cache.";
+    // ── Blackboard keys ─────────────────────────────────────────────────────────
+    static final String BB_KEY_CAPABILITY_CACHE_PREFIX = "capability.cache.";
 
     // ── Tuning ──────────────────────────────────────────────────────────────────
     static final int    MAX_HISTORY                = 40;
@@ -65,7 +63,6 @@ public class AgentCore {
     static int llmTimeoutSeconds(com.fasterxml.jackson.databind.JsonNode llm) { return llm.path("timeoutSeconds").asInt(LLM_TIMEOUT_SECONDS); }
     static final int    SESSION_TTL_DAYS           = 90;
     static final int    MAX_SESSIONS               = 1000;
-    static final long   RESEARCH_CACHE_TTL_SECONDS = 1800;
     static final int    LOG_PAYLOAD_MAX            = 80;
     static final int    LOG_PAYLOAD_MAX_ERROR      = 1000;
 
@@ -78,7 +75,7 @@ public class AgentCore {
     final String agentDir;
     final String skillsDir;
     final ChatLanguageModel llm;
-    final List<LlmProviders.Endpoint> llmChain;
+    final List<LlmEndpoints.Endpoint> llmChain;
     /** The primary LLM key variable when it is not set (calls fail until it is); null otherwise. */
     volatile String missingKeyEnv;
     final AtomicInteger activeMissions = new AtomicInteger(0);
@@ -107,8 +104,8 @@ public class AgentCore {
         if (config.llm() != null) {
             // Primary plus optional fallbacks (LlmProviders). A missing primary key is tolerated at
             // boot: the agent still connects and registers, and only an actual call fails.
-            llmChain = LlmProviders.endpoints(config.raw().path("llm"), config.plugin());
-            missingKeyEnv = LlmProviders.missingPrimaryKey(config.raw().path("llm"), config.plugin(), System::getenv);
+            llmChain = LlmEndpoints.endpoints(config.raw().path("llm"), config.plugin());
+            missingKeyEnv = LlmEndpoints.missingPrimaryKey(config.raw().path("llm"), config.plugin(), System::getenv);
             if (missingKeyEnv != null)
                 logError("env var '" + missingKeyEnv + "' not set — LLM calls will fail until provided.");
             int retries = llmChain.size() > 1 ? 1 : LLM_MAX_RETRIES;
@@ -117,7 +114,7 @@ public class AgentCore {
                             : Optional.ofNullable(System.getenv(e.apiKeyEnv())).orElse(MISSING_API_KEY), retries, llmTimeoutSeconds(config.raw().path("llm"))),
                     this::log);
             if (model instanceof LlmProviders.Failover f)
-                log("LLM chain: " + f.endpoints.stream().map(LlmProviders.Endpoint::label).toList());
+                log("LLM chain: " + f.endpoints.stream().map(LlmEndpoints.Endpoint::label).toList());
         } else {
             llmChain = List.of();
         }
@@ -163,7 +160,7 @@ public class AgentCore {
             ready.put("agentId", config.id());
             if (!llmChain.isEmpty()) {
                 ready.put("model", llmChain.get(0).model());
-                if (llmChain.size() > 1) ready.put("fallbacks", llmChain.subList(1, llmChain.size()).stream().map(LlmProviders.Endpoint::label).toList());
+                if (llmChain.size() > 1) ready.put("fallbacks", llmChain.subList(1, llmChain.size()).stream().map(LlmEndpoints.Endpoint::label).toList());
             }
             if (spawnCorrId != null && !spawnCorrId.isBlank()) ready.put("correlationId", spawnCorrId);
             PluginBase.publish(KernelEvent.withCorrelation(EVT_AGENT_READY,
@@ -194,7 +191,14 @@ public class AgentCore {
 
     void dispatch(String json, OutputStream out) {
         try {
-            KernelEvent event = KernelEvent.MAPPER.readValue(json, KernelEvent.class);
+            dispatch(KernelEvent.MAPPER.readValue(json, KernelEvent.class), out);
+        } catch (Exception e) {
+            logError("Handle error: " + e.getMessage());
+        }
+    }
+
+    void dispatch(KernelEvent event, OutputStream out) {
+        try {
             if (event.traceId() != null) KernelEvent.CURRENT_TRACE_ID.set(event.traceId());
             if (event.spanId()  != null) KernelEvent.CURRENT_SPAN_ID.set(event.spanId());
             String type = event.type();
@@ -350,20 +354,20 @@ public class AgentCore {
         });
     }
 
-    private String runActualMission(KernelEvent event, OutputStream out) throws Exception {
+    private void runActualMission(KernelEvent event, OutputStream out) throws Exception {
         JsonNode p     = KernelEvent.MAPPER.readTree(event.payload());
         String userMsg = buildCapabilityQuery(p);
         String corrId  = event.correlationId();
         String sessionId = event.sessionId();
 
         if (sessionId != null) {
-            String cached = blackboard.read(researchCacheKey(userMsg), SCOPE_SESSION, sessionId, out);
+            String cached = blackboard.read(capabilityCacheKey(userMsg), BlackboardClient.SCOPE_SESSION, sessionId, out);
             if (cached != null) {
                 log("← blackboard cache hit for: " + truncate(userMsg, 60));
                 String resultPayload = KernelEvent.MAPPER.writeValueAsString(Map.of("result", cached));
                 PluginBase.publish(KernelEvent.withCorrelation(EVT_CAPABILITY_RESULT, resultPayload,
                         config.id(), corrId, sessionId), out);
-                return cached;
+                return;
             }
         }
 
@@ -371,14 +375,14 @@ public class AgentCore {
 
         String missionQuery = userMsg;
         if (sessionId != null) {
-            String context = blackboard.read(BB_KEY_TASK_CONTEXT, SCOPE_SESSION, sessionId, out);
+            String context = blackboard.read(BlackboardClient.BB_KEY_TASK_CONTEXT, BlackboardClient.SCOPE_SESSION, sessionId, out);
             if (context != null) {
                 log("← context loaded for session " + sessionId);
                 missionQuery = "Conversation context (recent discussion — use this to resolve pronouns "
-                        + "and avoid re-researching facts already known):\n"
-                        + context + "\n\nResearch query: " + userMsg;
+                        + "and avoid redoing work already known):\n"
+                        + context + "\n\nTask: " + userMsg;
             }
-            String journal = blackboard.read(BlackboardClient.BB_KEY_CASE_JOURNAL, SCOPE_SESSION, sessionId, out);
+            String journal = blackboard.read(BlackboardClient.BB_KEY_CASE_JOURNAL, BlackboardClient.SCOPE_SESSION, sessionId, out);
             if (journal != null) {
                 log("← case journal loaded for session " + sessionId);
                 missionQuery = BlackboardClient.CASE_JOURNAL_INTRO + journal + "\n\n" + missionQuery;
@@ -387,7 +391,7 @@ public class AgentCore {
         memory.add(UserMessage.from(missionQuery));
 
         String internalSession = corrId != null ? "cap-" + corrId : UUID.randomUUID().toString();
-        return new MissionRunner(this, router, blackboard)
+        new MissionRunner(this, router, blackboard)
                 .run(memory, internalSession, corrId, sessionId, userMsg, out);
     }
 
@@ -431,7 +435,7 @@ public class AgentCore {
     // ── Answer / error publishing (MK8 console JSON contract) ─────────────────
 
     void publishAnswer(String text, boolean chatMode, String correlationId,
-                       String originalSession, String originalQuery, OutputStream out) throws Exception {
+                       String originalSession, OutputStream out) throws Exception {
         if (chatMode) {
             String payload = KernelEvent.MAPPER.writeValueAsString(Map.of("response", text));
             PluginBase.publish(
@@ -479,9 +483,9 @@ public class AgentCore {
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    /** Blackboard key for a cached research result of the given query (shared by chat + capability paths). */
-    String researchCacheKey(String query) {
-        return BB_KEY_RESEARCH_CACHE_PREFIX + normalizeQueryKey(query);
+    /** Blackboard key for a cached capability result of the given query (shared by chat + capability paths). */
+    String capabilityCacheKey(String query) {
+        return BB_KEY_CAPABILITY_CACHE_PREFIX + normalizeQueryKey(query);
     }
 
     static String buildCapabilityQuery(JsonNode payload) throws Exception {
@@ -490,16 +494,6 @@ public class AgentCore {
         if (input.has("query") && input.size() == 1) return input.get("query").asText();   // other fields (e.g. depth) must reach the model
         if (input.isTextual()) return input.asText();
         return KernelEvent.MAPPER.writeValueAsString(input);
-    }
-
-    // Detects when an open-source model (e.g. Llama) emits a function-call JSON object
-    // as plain text instead of using the native tool calling API.
-    boolean looksLikeHallucinatedToolCall(String text) {
-        if (text == null || text.isBlank()) return false;
-        String t = text.strip();
-        return t.startsWith("{")
-            && (t.contains("\"type\"") || t.contains("\"name\""))
-            && (t.contains("\"function\"") || t.contains("\"parameters\""));
     }
 
     static String normalizeQueryKey(String query) {
@@ -513,7 +507,7 @@ public class AgentCore {
         return norm.substring(0, 60) + "_" + Integer.toHexString(query.hashCode()) + Integer.toHexString(query.length());
     }
 
-    String truncate(String s, int max) {
+    static String truncate(String s, int max) {
         return s != null && s.length() > max ? s.substring(0, max) + "…" : s;
     }
 

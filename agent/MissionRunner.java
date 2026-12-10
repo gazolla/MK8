@@ -31,12 +31,11 @@ public class MissionRunner {
             + " answer now with what you already have and say in one line what is still missing.";
 
     // ── Tuning ──────────────────────────────────────────────────────────────────
-    static final String PREFIX_AGENT_TOOL      = "agent_";   // delegations vs. plain tools
-    static final String SCOPE_SESSION          = "session";
-    static final int    DEDUP_THRESHOLD        = 3;           // identical call count that triggers a stop
-    static final int    DELEGATION_RESULT_MAX  = 64_000;      // truncate sub-agent outputs
-    static final long   RESEARCH_CACHE_TTL_SECONDS = 1_800;   // cache a successful researched answer
-    static final String EMPTY_RESPONSE         = "[Empty response]";
+    static final String PREFIX_AGENT_TOOL            = "agent_";   // delegations vs. plain tools
+    static final int    DEDUP_THRESHOLD              = 3;           // identical call count that triggers a stop
+    static final int    DELEGATION_RESULT_MAX        = 64_000;      // truncate sub-agent outputs
+    static final long   CAPABILITY_CACHE_TTL_SECONDS = 1_800;       // cache a successful capability answer
+    static final String EMPTY_RESPONSE               = "[Empty response]";
 
     private final AgentCore core;
     private final CapabilityRouter router;
@@ -170,7 +169,7 @@ public class MissionRunner {
                 String text = ai.text() != null ? ai.text() : "";
                 // Fix 5: Llama/open-source models sometimes emit function-call JSON as plain text
                 // when no tools are available (budgetExhausted). Detect and force another round.
-                if (core.looksLikeHallucinatedToolCall(text) && round < maxRounds) {
+                if (looksLikeHallucinatedToolCall(text) && round < maxRounds) {
                     core.log("⚠ Hallucinated function call in text output — injecting error to force convergence");
                     memory.add(SystemMessage.from(
                         "Your last response contained raw JSON resembling a function call, but no tool was invoked. " +
@@ -179,11 +178,11 @@ public class MissionRunner {
                     continue;
                 }
                 if (originalSession != null && originalQuery != null && hadSuccessfulTool
-                        && !core.looksLikeHallucinatedToolCall(text)) {
-                    blackboard.write(core.researchCacheKey(originalQuery), SCOPE_SESSION,
-                            originalSession, text, RESEARCH_CACHE_TTL_SECONDS, out);
+                        && !looksLikeHallucinatedToolCall(text)) {
+                    blackboard.write(core.capabilityCacheKey(originalQuery), BlackboardClient.SCOPE_SESSION,
+                            originalSession, text, CAPABILITY_CACHE_TTL_SECONDS, out);
                 }
-                if (respond) core.publishAnswer(text, chatMode, correlationId, originalSession, originalQuery, out);
+                if (respond) core.publishAnswer(text, chatMode, correlationId, originalSession, out);
                 return text;
             }
 
@@ -270,8 +269,17 @@ public class MissionRunner {
             .reduce((a, b) -> b)
             .map(m -> ((AiMessage) m).text())
             .orElse("Max rounds reached without a final answer.");
-        if (respond) core.publishAnswer(last, chatMode, correlationId, originalSession, originalQuery, out);
+        if (respond) core.publishAnswer(last, chatMode, correlationId, originalSession, out);
         return last;
+    }
+
+    /** Detects when an open-source model emits a function-call JSON object as plain text. */
+    static boolean looksLikeHallucinatedToolCall(String text) {
+        if (text == null || text.isBlank()) return false;
+        String t = text.strip();
+        return t.startsWith("{")
+            && (t.contains("\"type\"") || t.contains("\"name\""))
+            && (t.contains("\"function\"") || t.contains("\"parameters\""));
     }
 
     // ── Team indicators (KPIs): one [TEAM] line per delegation, read by projects/Kiwi/dev/TeamReport ──

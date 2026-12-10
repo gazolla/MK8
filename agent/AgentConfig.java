@@ -7,24 +7,38 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * AgentConfig — Adapter that re-exposes the flat MK8 {@link PluginConfig} accessors
- * in the nested shape the ported MK7 agent stack expects:
+ * AgentConfig — Adapter around the kernel's {@link PluginConfig} for the agent layer.
  *
- *   config.agent().maxRoundsOrDefault()    config.llm().modelOrDefault()
- *   config.thinkingStatus()                config.capabilitiesOrEmpty()
- *
- * Lives in the agent layer only — the kernel's PluginConfig is untouched and shared
- * unchanged by tools and system plugins (Open/Closed: extension via adapter, zero
- * modification of the shared class).
- *
- * It does NO parsing of its own: every accessor delegates to PluginConfig, so JSON
- * handling and safe defaults stay in exactly one place (DRY).
+ * Shared manifest fields (id, type, lifecycle, llm defaults, core agent limits) are
+ * delegated to PluginConfig (single source of truth, kernel untouched). Agent-only
+ * extensions (toolResultMax, delegationTimeoutSeconds, background, briefing, include,
+ * skillsDir, eventTriggers) live here. Views and lists are built once at construction.
  */
 public final class AgentConfig {
 
     private final PluginConfig pc;
+    private final AgentView agentView;
+    private final LlmView llmView;
+    private final List<EventTrigger> triggers;
+    private final List<CapabilityDecl> capabilities;
 
-    private AgentConfig(PluginConfig pc) { this.pc = pc; }
+    private AgentConfig(PluginConfig pc) {
+        this.pc = pc;
+        this.agentView = pc.raw().has("agent") ? new AgentView(pc) : null;
+        this.llmView = pc.raw().has("llm") ? new LlmView(pc) : null;
+        List<EventTrigger> tr = new ArrayList<>();
+        for (JsonNode t : pc.raw().path("eventTriggers")) {
+            String filterEquals = t.path("filterEquals").asText(null);
+            if (SELF.equals(filterEquals)) filterEquals = pc.id();
+            tr.add(new EventTrigger(t.path("event").asText(""), t.path("filterField").asText(null), filterEquals,
+                    t.path("respondToChat").asBoolean(true), t.path("sessionField").asText("sessionId"),
+                    t.path("promptTemplate").asText("")));
+        }
+        this.triggers = List.copyOf(tr);
+        List<CapabilityDecl> caps = new ArrayList<>();
+        for (JsonNode c : pc.capabilities()) caps.add(new CapabilityDecl(c));
+        this.capabilities = List.copyOf(caps);
+    }
 
     public static AgentConfig of(PluginConfig pc)        { return new AgentConfig(pc); }
     public static AgentConfig load(String jsonPath) throws Exception {
@@ -39,24 +53,14 @@ public final class AgentConfig {
     public JsonNode     raw()         { return pc.raw(); }
     public PluginConfig plugin()      { return pc; }   // underlying config for PluginBoot
 
-    // ── Nested views (null when the block is absent, mirroring MK7 semantics) ──
-    public AgentView agent()    { return pc.raw().has("agent") ? new AgentView(pc) : null; }
-    public LlmView   llm()      { return pc.raw().has("llm")   ? new LlmView(pc)   : null; }
+    // ── Cached nested views (null when the block is absent) ───────────────────
+    public AgentView agent()          { return agentView; }
+    public LlmView   llm()            { return llmView; }
     /** thinking.status — shown to the user while a chat message is being answered; null when absent. */
     public String    thinkingStatus() { return pc.thinkingStatus(); }
 
     /** eventTriggers[] — bus events that start a conversation turn; empty when absent. */
-    public List<EventTrigger> eventTriggers() {
-        List<EventTrigger> out = new ArrayList<>();
-        for (JsonNode t : pc.raw().path("eventTriggers")) {
-            String filterEquals = t.path("filterEquals").asText(null);
-            if (SELF.equals(filterEquals)) filterEquals = pc.id();
-            out.add(new EventTrigger(t.path("event").asText(""), t.path("filterField").asText(null), filterEquals,
-                    t.path("respondToChat").asBoolean(true), t.path("sessionField").asText("sessionId"),
-                    t.path("promptTemplate").asText("")));
-        }
-        return out;
-    }
+    public List<EventTrigger> eventTriggers() { return triggers; }
 
     /** filterEquals value that stands for this agent's own id. */
     static final String SELF = "$self";
@@ -95,11 +99,7 @@ public final class AgentConfig {
         }
     }
 
-    public List<CapabilityDecl> capabilitiesOrEmpty() {
-        List<CapabilityDecl> out = new ArrayList<>();
-        for (JsonNode c : pc.capabilities()) out.add(new CapabilityDecl(c));
-        return out;
-    }
+    public List<CapabilityDecl> capabilitiesOrEmpty() { return capabilities; }
 
     // ── agent.* view ──────────────────────────────────────────────────────────
     public static final class AgentView {

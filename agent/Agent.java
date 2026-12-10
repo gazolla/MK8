@@ -53,7 +53,8 @@ public class Agent {
             String json;
             while ((json = KernelEvent.readFrame(in)) != null) {
                 final String j = json;
-                inOrder(promptSession(j), () -> handle(j, out), executor);
+                final KernelEvent ev = parseEvent(j);
+                inOrder(promptSession(ev), () -> handle(ev, j, out), executor);
             }
         });
     }
@@ -81,24 +82,31 @@ public class Agent {
         mine.get().whenComplete((r, e) -> turns.remove(session, mine.get()));
     }
 
+    static KernelEvent parseEvent(String json) {
+        try { return KernelEvent.MAPPER.readValue(json, KernelEvent.class); }
+        catch (Exception e) { return null; }
+    }
+
     /** The session of a chat.prompt (a conversation turn); null for every other event, which never waits. */
+    static String promptSession(KernelEvent ev) {
+        if (ev == null || !AgentCore.EVT_CHAT_PROMPT.equals(ev.type())) return null;
+        String s = ev.sessionId();
+        return (s == null || s.isBlank()) ? AgentCore.DEFAULT_SESSION : s;
+    }
+
+    /** String overload kept for unit tests and direct JSON checks (fast-path skips non-prompt frames). */
     static String promptSession(String json) {
-        try {
-            var n = KernelEvent.MAPPER.readTree(json);
-            if (!"chat.prompt".equals(n.path("type").asText())) return null;
-            String s = n.path("sessionId").asText("");
-            return s.isBlank() ? AgentCore.DEFAULT_SESSION : s;
-        } catch (Exception e) {
-            return null;
-        }
+        if (json == null || !json.contains("\"chat.prompt\"")) return null;
+        return promptSession(parseEvent(json));
     }
 
     /** One event. Nothing that escapes it may vanish: the executor's Future would swallow it unseen. */
-    static void handle(String json, OutputStream out) {
+    static void handle(KernelEvent ev, String json, OutputStream out) {
         try {
-            core.dispatch(json, out);
+            if (ev != null) core.dispatch(ev, out);
+            else core.dispatch(json, out);
         } catch (Throwable t) {
-            core.logError("event dropped by " + t + " — event: " + core.truncate(json, 200));
+            core.logError("event dropped by " + t + " — event: " + AgentCore.truncate(json, 200));
             t.printStackTrace();
         }
     }

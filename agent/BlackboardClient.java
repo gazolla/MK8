@@ -24,7 +24,7 @@ public class BlackboardClient {
     // ── Keys / scopes / tuning ──────────────────────────────────────────────────
     static final String SCOPE_SESSION             = "session";
     static final String BB_KEY_TASK_CONTEXT       = "task.context";
-    static final String TAG_RESEARCH              = "research";
+    static final String TAG_CONTEXT               = "context";
     static final int    REPLY_TIMEOUT_SECONDS     = 2;
     static final long   TASK_CONTEXT_TTL_SECONDS  = 600;
     static final int    CONTEXT_LINE_MAX          = 300;   // truncate each captured line
@@ -132,7 +132,7 @@ public class BlackboardClient {
         try {
             var payload = KernelEvent.MAPPER.writeValueAsString(Map.of(
                     "key", key, "scope", scope, "scopeId", scopeId,
-                    "value", value, "ttl", ttlSeconds, "tags", List.of(TAG_RESEARCH)));
+                    "value", value, "ttl", ttlSeconds, "tags", List.of(TAG_CONTEXT)));
             PluginBase.publishSafe(KernelEvent.of(EVT_BLACKBOARD_WRITE, payload, config.id()), out);
         } catch (Exception e) {
             core.logWarn("blackboard write failed: " + e.getMessage());
@@ -145,7 +145,7 @@ public class BlackboardClient {
             KernelEvent reply = requestReply(EVT_BLACKBOARD_WRITE, Map.of(
                     "key", key, "scope", scope, "scopeId", scopeId,
                     "value", value, "ttl", ttlSeconds, "expectedVersion", expectedVersion,
-                    "tags", List.of(TAG_RESEARCH)), out);
+                    "tags", List.of(TAG_CONTEXT)), out);
             JsonNode result = KernelEvent.MAPPER.readTree(reply.payload());
             if (EVT_BLACKBOARD_WRITE_CONFLICT.equals(reply.type())) {
                 return new WriteResult(false, result.path("currentVersion").asLong(0), result.path("reason").asText("conflict"));

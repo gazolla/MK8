@@ -19,7 +19,6 @@ public class SkillLoader {
 
     public record DiscoveredTools(List<ToolSpecification> specs, Map<String, String> toolToCapability) {}
 
-    static final int       DEFAULT_MAX_TOOL_CALLS = 10;           // fallback when config.agent() is absent
     static final String    PERSONA_FILE           = "persona.md"; // loaded first
 
     /** persona.md, every other *.md of skillsDir (subfolders are read on demand), the shared files of agent.include, then the runtime identity. */
@@ -116,7 +115,7 @@ public class SkillLoader {
 
         if (config == null) return s.toString();
 
-        int maxTC = config.agent() != null ? config.agent().maxToolCallsOrDefault() : DEFAULT_MAX_TOOL_CALLS;
+        int maxTC = config.agent() != null ? config.agent().maxToolCallsOrDefault() : MissionRunner.DEFAULT_MAX_TOOL_CALLS;
         int maxR  = config.agent() != null ? config.agent().maxRoundsOrDefault() : Integer.MAX_VALUE;
         if (round > 1 && round >= maxR) {
             s.append("\n**→ Final round**: no tools are available now. Produce your final answer from what")
