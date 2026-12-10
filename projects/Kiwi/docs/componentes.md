@@ -93,6 +93,7 @@ Cada agente mora em `agents/<id>/` com `plugin.json` e seus `.md` (persona, regr
 | `budget` | limites diários, listas de capabilities permitidas, **aprovações** do dono e combinados |
 | `workflow` | executa planos (DAGs) e **rotinas** agendadas |
 | `heartbeat` | o **relógio**: acorda o steward para os objetivos ativos, dentro do orçamento |
+| `gmail-watch` | o **vigia do Gmail**: uma conexão IMAP IDLE à caixa de entrada avisa o dono (`owner.notify`) na hora em que chega e-mail que importa (padrão: `category:primary` escrito por pessoas), com remetente, assunto, um trecho e o id; horário de silêncio e `mute` seguram os avisos e mandam um resumo depois; sem os segredos, espera calado; controlado pelo chat (`system.gmail.watch.status`, `.mute`, `.config`) |
 | `triage` | primeira linha para problemas, sem LLM: cada erro vira um **incidente** `#N` |
 | `mcp` | liga servidores MCP externos: cada tool deles vira a capability `mcp.<servidor>.<tool>` |
 | `plugin-installer` | instala/atualiza plugins com validação, compilação e teste num kernel isolado |
@@ -109,7 +110,7 @@ Cada agente mora em `agents/<id>/` com `plugin.json` e seus `.md` (persona, regr
 | `tool-weather` | `tool.weather.get` | previsão do tempo (Open-Meteo) |
 | `tool-datetime` | `tool.datetime.now` | data e hora em qualquer fuso |
 | `email-sender-tool` | `tool.email.send` | envia um e-mail por SMTP; conta e senha vêm do cofre |
-| `gmail` | `tool.gmail.search`, `.read`, `.send`, `.reply`, `.forward`, `.organize`, `.labels`, `.attachments`, `.digest`, `.unsubscribe` | o Gmail do dono por IMAP (extensões X-GM: busca com a sintaxe do Gmail, labels, threads) + SMTP; rascunhos, resposta na thread, encaminhar com anexos, organizar em lote (nunca apaga de vez), anexos salvos no workspace, resumo da caixa, descadastro one-click; usa a mesma conta e senha de app do `email-sender-tool` ([README](../tools/gmail/README.md)) |
+| `gmail` | `tool.gmail.search`, `.read`, `.send`, `.reply`, `.forward`, `.organize`, `.labels`, `.attachments`, `.digest`, `.unsubscribe` | o Gmail do dono por IMAP (extensões X-GM: busca com a sintaxe do Gmail, labels, threads) + SMTP; rascunhos, resposta na thread, encaminhar com anexos, organizar em lote (nunca apaga de vez), anexos salvos no workspace, resumo da caixa, descadastro one-click; usa a mesma conta e senha de app do `email-sender-tool` (código comum em `helpers/Gmail.java`, também usado pelo `gmail-watch`; [README](../tools/gmail/README.md)) |
 | `crypto-quote-tool` | `tool.crypto.quote` | cotação de criptomoedas |
 | `tool-render` | `tool.render` | SVG, HTML, Markdown, Mermaid e Vega-Lite → PNG ou PDF no workspace, num navegador local sem rede; `preview` grava sem enviar ao dono; o steward grava no seu scratch |
 | `tool-audio` | `tool.audio.transcribe`, `tool.audio.speak` | fala → texto de um áudio do workspace (ogg/opus, mp3, wav, m4a, flac, webm; até 25 MB; `openai/whisper-large-v3-turbo`) e texto → MP3 falado (`microsoft/mai-voice-2.1-flash`, voz do idioma); via OpenRouter, com a mesma `OPENROUTER_API_KEY`; o canal usa para as mensagens de voz |

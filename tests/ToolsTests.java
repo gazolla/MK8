@@ -330,13 +330,13 @@ public class ToolsTests {
         o.to = GmailTool.addresses(KernelEvent.MAPPER.getNodeFactory().textNode(many.toString()));
         expect(IllegalArgumentException.class, () -> GmailTool.checkRecipients(o), "21 recipients");
         expect(Exception.class, () -> GmailTool.addresses(KernelEvent.MAPPER.getNodeFactory().textNode("not an address")), "invalid address");
-        check(GmailTool.address("  me@gmail.com\u200b ").equals("me@gmail.com"), "hidden character in the secret not cleaned");
-        check(message(() -> GmailTool.address("me@gmail.com abcd")).contains("EMAIL_SMTP_USERNAME") && !message(() -> GmailTool.address("me@gmail.com abcd")).contains("abcd"), "the error shows the secret's value");
+        check(Gmail.address("  me@gmail.com\u200b ").equals("me@gmail.com"), "hidden character in the secret not cleaned");
+        check(message(() -> Gmail.address("me@gmail.com abcd")).contains("EMAIL_SMTP_USERNAME") && !message(() -> Gmail.address("me@gmail.com abcd")).contains("abcd"), "the error shows the secret's value");
     }
 
     static void gmailCompose() throws Exception {
         var session = jakarta.mail.Session.getInstance(new Properties());
-        var me = new GmailTool.Account("me@gmail.com", "x");
+        var me = new Gmail.Account("me@gmail.com", "x");
         // A received message: from Ana, to me and Bob, cc Carol, with a Reply-To.
         var orig = new jakarta.mail.internet.MimeMessage(session);
         orig.setFrom(new jakarta.mail.internet.InternetAddress("Ana <ana@example.com>"));
@@ -384,15 +384,15 @@ public class ToolsTests {
         var bytes = new ByteArrayOutputStream();
         fwd.writeTo(bytes);
         var back = new jakarta.mail.internet.MimeMessage(session, new java.io.ByteArrayInputStream(bytes.toByteArray()));
-        var c = GmailTool.content(back);
+        var c = Gmail.content(back);
         check(c.text.equals("Hello there"), "text of an HTML message: '" + c.text + "'");
         check(c.attachments.size() == 1 && c.attachments.get(0).getFileName().equals("data.csv"), "forwarded attachment lost");
     }
 
     static void gmailParsing() throws Exception {
-        String t = GmailTool.htmlToText("<html><head><style>p{}</style></head><body><p>Hi&nbsp;Ana,</p><div>line one<br>line two</div><script>x()</script><table><tr><td>a</td><td>b</td></tr></table></body></html>");
+        String t = Gmail.htmlToText("<html><head><style>p{}</style></head><body><p>Hi&nbsp;Ana,</p><div>line one<br>line two</div><script>x()</script><table><tr><td>a</td><td>b</td></tr></table></body></html>");
         check(t.equals("Hi Ana,\nline one\nline two\na b"),"html to text: '" + t + "'");
-        check(GmailTool.htmlToText("").isEmpty(), "empty html");
+        check(Gmail.htmlToText("").isEmpty(), "empty html");
 
         var u = GmailTool.Unsubscribe.parse(new String[]{"<mailto:leave@list.example.com?subject=stop%20please>,\r\n <https://list.example.com/u/123>"},
                 new String[]{"List-Unsubscribe=One-Click"});
@@ -408,7 +408,7 @@ public class ToolsTests {
         check(GmailTool.safeFileName("a<b>:c?.txt", 0).equals("a_b__c_.txt"), "reserved characters");
         check(GmailTool.safeFileName(null, 2).equals("attachment-3"), "no name");
         check(GmailTool.safeFileName("x".repeat(200) + ".pdf", 0).length() == 120 && GmailTool.safeFileName("x".repeat(200) + ".pdf", 0).endsWith(".pdf"), "long name keeps its extension");
-        String snip = GmailTool.snippet("( https://x.example.com/abc ) Hello,   Ana. " + "word ".repeat(60));
+        String snip = Gmail.snippet("( https://x.example.com/abc ) Hello,   Ana. " + "word ".repeat(60));
         check(snip.startsWith("Hello, Ana. word") && snip.endsWith("…") && snip.length() <= 181 && !snip.contains("more characters"), "snippet: " + snip);
         check(GmailTool.Normalizer.slug("Relatório: Março/2026!").equals("relatorio-marco-2026"), "slug");
     }

@@ -42,6 +42,13 @@ delegação), que o `organize` com `query` substitui sob demanda.
 | `tool.gmail.digest` | "como está meu e-mail hoje?" → contagens por categoria, quem mais mandou, importantes não lidos, mensagens de pessoas |
 | `tool.gmail.unsubscribe` | "me descadastre dessa newsletter e arquive o resto dela" → `{id, archiveAll: true}` |
 
+## Avisos de e-mail novo
+
+O plugin de sistema [`gmail-watch`](../../system/gmail-watch/) avisa no chat, na hora, quando chega
+e-mail que importa (por padrão: categoria Principal, escrito por uma pessoa), com o id para você
+pedir "leia" ou "responda". Peça "silencie os avisos de e-mail até as 18h", "me avise também do
+banco" ou "desligue os avisos de e-mail". Usa a mesma conta, sem configuração extra.
+
 ## Segurança
 
 - Nada é apagado de vez: o máximo é a lixeira (o Gmail guarda 30 dias, `untrash` traz de volta).
