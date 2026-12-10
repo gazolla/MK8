@@ -131,7 +131,13 @@ final class ConsoleTheme {
     String ghostOff() { return colorEnabled ? RESET : ""; }
 
     String statusLineStyle(String text, int width) {
-        String padded = padRightVisible(truncateVisible(text, Math.max(20, width)), Math.max(20, width));
+        // Æsh Readline computes status-line row count via String.length(), so wide/emoji glyphs
+        // (e.g. ⏳, 2 terminal columns, length 1) or writing into the exact last column cause
+        // auto-wrap and duplicate status lines on every spinner tick. Keep strictly single-width
+        // glyphs and cap at width - 1 columns.
+        int safeW = Math.max(20, width - 1);
+        String clean = singleWidthOnly(text);
+        String padded = padRightVisible(truncateVisible(clean, safeW), safeW);
         if (!colorEnabled) return padded;
         if (trueColor) {
             return (isDark() ? "\u001b[48;2;24;32;48m\u001b[38;2;203;213;225m"
@@ -139,6 +145,36 @@ final class ConsoleTheme {
                     + padded + RESET;
         }
         return "\u001b[7m" + padded + RESET;
+    }
+
+    /** Strips wide/emoji/zero-width glyphs so Java char length matches terminal column width (1:1). */
+    static String singleWidthOnly(String s) {
+        if (s == null || s.isEmpty()) return "";
+        StringBuilder out = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            i += Character.charCount(cp);
+            if (isNonSingleWidth(cp)) continue;
+            if (cp == ' ' && out.length() > 0 && out.charAt(out.length() - 1) == ' '
+                    && out.length() >= 2 && out.charAt(out.length() - 2) == ' ') continue;
+            out.appendCodePoint(cp);
+        }
+        return out.toString().replace("  |   ", "  |  ").replaceAll("(?<=\\p{InBraillePatterns}) {2,}", " ");
+    }
+
+    private static boolean isNonSingleWidth(int cp) {
+        return cp > 0xFFFF
+                || cp == 0x200D
+                || (cp >= 0xFE00 && cp <= 0xFE0F)
+                || (cp >= 0x2300 && cp <= 0x23FF)
+                || (cp >= 0x2600 && cp <= 0x27BF)
+                || (cp >= 0x2B00 && cp <= 0x2BFF)
+                || (cp >= 0x1100 && cp <= 0x115F)
+                || (cp >= 0x2E80 && cp <= 0xA4CF)
+                || (cp >= 0xAC00 && cp <= 0xD7A3)
+                || (cp >= 0xF900 && cp <= 0xFAFF)
+                || (cp >= 0xFF00 && cp <= 0xFF60)
+                || (cp >= 0xFFE0 && cp <= 0xFFE6);
     }
 
     String link(String label, String url) {

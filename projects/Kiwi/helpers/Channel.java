@@ -535,7 +535,7 @@ public final class Channel {
 
     // ── helpers ───────────────────────────────────────────────────────────────
 
-    boolean hasPendingSecret(String conversation) {
+    public boolean hasPendingSecret(String conversation) {
         synchronized (awaitingSecret) {
             Deque<PendingSecret> q = awaitingSecret.get(conversation);
             return q != null && !q.isEmpty();

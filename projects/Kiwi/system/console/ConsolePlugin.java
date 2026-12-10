@@ -79,7 +79,6 @@ public class ConsolePlugin {
     final ConsoleTheme theme = new ConsoleTheme();
     final AtomicBoolean started        = new AtomicBoolean(false);
     final AtomicBoolean closing        = new AtomicBoolean(false);
-    final AtomicBoolean awaitingSecret = new AtomicBoolean(false);
     final AtomicBoolean multilineMode  = new AtomicBoolean(false);
     final StringBuilder multilineDraft = new StringBuilder();
 
@@ -138,6 +137,10 @@ public class ConsolePlugin {
 
     final Channel channel = new Channel(SOURCE_ID, OWNER, surface, () -> bus).restrictFilesTo(Workspace.ROOT);
 
+    boolean isAwaitingSecret() {
+        return channel.hasPendingSecret(CONVERSATION);
+    }
+
     public static void main(String[] args) throws Exception {
         System.setProperty("mk8.logging.redirected", "true");
         new ConsolePlugin().start();
@@ -177,7 +180,6 @@ public class ConsolePlugin {
             case "workflow.dag", "workflow.dag.task.start", "workflow.dag.task.done",
                  "workflow.dag.task.failed", "workflow.dag.result", "workflow.dag.error",
                  "workflow.dag.cancelled" -> { onWorkflowEvent(event); return; }
-            case "secret.elicit" -> awaitingSecret.set(true);
         }
         channel.handle(event);
     }
@@ -348,7 +350,7 @@ public class ConsolePlugin {
         FileHistory fh = new FileHistory(histPath.toFile(), HISTORY_MAX, true) {
             @Override
             public void push(int[] entry) {
-                if (awaitingSecret.get() || entry == null) return;
+                if (isAwaitingSecret() || entry == null) return;
                 String s = new String(entry, 0, entry.length);
                 if (!shouldPersistHistory(s)) return;
                 super.push(entry);
@@ -385,7 +387,7 @@ public class ConsolePlugin {
     void requestNextLine() {
         if (closing.get() || connection == null) return;
         Readline rl = readlines.get(editMode);
-        boolean secret = awaitingSecret.get();
+        boolean secret = isAwaitingSecret();
         EnumMap<ReadlineFlag, Integer> flags = new EnumMap<>(ReadlineFlag.class);
         flags.put(ReadlineFlag.IGNORE_EOF, 1);
 
@@ -410,7 +412,7 @@ public class ConsolePlugin {
 
     Prompt buildPrompt() {
         String sess = channel.session(CONVERSATION);
-        if (awaitingSecret.get()) {
+        if (isAwaitingSecret()) {
             String plain = "🔐 segredo [" + sess + "]> ";
             String ansi  = theme.warn("🔐 segredo ") + theme.muted("[" + sess + "]") + theme.warn("> ");
             return Prompt.builder().line(plain).ansi(ansi).mask('*').build();
@@ -442,7 +444,7 @@ public class ConsolePlugin {
     // ── Ghost Text Suggestions & Context-Aware Tab Completion ──
 
     String suggestLine(String buffer) {
-        if (buffer == null || buffer.isEmpty() || awaitingSecret.get() || multilineMode.get()) return null;
+        if (buffer == null || buffer.isEmpty() || isAwaitingSecret() || multilineMode.get()) return null;
         if (buffer.startsWith("/") && !buffer.contains(" ")) {
             String low = buffer.toLowerCase(Locale.ROOT);
             for (CmdMeta c : COMMANDS) {
@@ -549,7 +551,7 @@ public class ConsolePlugin {
             shutdown(0);
             return;
         }
-        boolean wasSecret = awaitingSecret.getAndSet(false);
+        boolean wasSecret = isAwaitingSecret();
         String line = raw.trim();
 
         if (!wasSecret && multilineMode.get()) {
@@ -820,7 +822,7 @@ public class ConsolePlugin {
 
     void handleSignal(Signal sig) {
         if (sig == Signal.INT) {
-            if (awaitingSecret.getAndSet(false)) {
+            if (isAwaitingSecret()) {
                 channel.inbound(CONVERSATION, OWNER, "/cancel", null);
                 refreshStatusLine();
                 return;
@@ -897,7 +899,7 @@ public class ConsolePlugin {
             System.out.print("> ");
             System.out.flush();
             for (String raw; (raw = reader.readLine()) != null; ) {
-                boolean wasSecret = awaitingSecret.getAndSet(false);
+                boolean wasSecret = isAwaitingSecret();
                 String line = raw.trim();
                 if (!wasSecret && line.startsWith("/") && handleSlashCommand(line)) {
                     System.out.print("> ");

@@ -429,6 +429,19 @@ public class SecurityTests {
 
         check(!ConsolePlugin.shouldPersistHistory("/invoke secret.set EMAIL_SMTP_PASSWORD=abc"), "secret invocation persisted to history");
         check(ConsolePlugin.shouldPersistHistory("/status"), "normal command blocked from history");
+
+        String status = theme.statusLineStyle(" ● kiwi  sessão console-local  |  ⠋ ⏳ Working on it... (1s)", 80);
+        String plainStatus = ConsoleTheme.stripAnsi(status);
+        check(!plainStatus.contains("⏳"), "wide emoji not stripped from status line: " + plainStatus);
+        check(plainStatus.contains("⠋ Working on it..."), "spinner/status mangled: " + plainStatus);
+        check(plainStatus.length() == 79, "status line must stay strictly below terminal width (79): len=" + plainStatus.length());
+
+        ConsolePlugin cp = new ConsolePlugin();
+        cp.channel.session(ConsolePlugin.CONVERSATION);
+        cp.channel.handle(KernelEvent.of("secret.elicit", "{\"sessionId\":\"tg-219345020\",\"key\":\"EMAIL_SMTP_PASSWORD\",\"prompt\":\"?\"}", "vault"));
+        check(!cp.isAwaitingSecret(), "console must ignore secret.elicit from another channel session");
+        cp.channel.handle(KernelEvent.of("secret.elicit", "{\"sessionId\":\"console-local\",\"key\":\"API_KEY\",\"prompt\":\"?\"}", "vault"));
+        check(cp.isAwaitingSecret(), "console must track secret.elicit for its own session");
     }
 
     // ── Wave 2 Tests ──────────────────────────────────────────────────────────
