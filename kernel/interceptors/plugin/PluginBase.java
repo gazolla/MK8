@@ -103,8 +103,7 @@ public class PluginBase {
             JsonNode tags = cap.path("tags");
             if (tags.isArray() && !tags.isEmpty())
                 reg.put("tags", tags);
-            KernelEvent.writeFrame(out, KernelEvent.MAPPER.writeValueAsString(
-                    KernelEvent.of("capability.register", KernelEvent.MAPPER.writeValueAsString(reg), config.id())));
+            publish(KernelEvent.of("capability.register", KernelEvent.MAPPER.writeValueAsString(reg), config.id()), out);
         }
     }
 
@@ -171,12 +170,10 @@ class PluginBoot {
             var node = (ObjectNode) config.raw().deepCopy();
             node.put("pid", pid);
 
-            KernelEvent.writeFrame(out, KernelEvent.MAPPER.writeValueAsString(
-                    KernelEvent.of("plugin.register", KernelEvent.MAPPER.writeValueAsString(node), config.id())));
+            PluginBase.publish(KernelEvent.of("plugin.register", KernelEvent.MAPPER.writeValueAsString(node), config.id()), out);
 
-            KernelEvent.writeFrame(out, KernelEvent.MAPPER.writeValueAsString(
-                    KernelEvent.of("plugin.ready", KernelEvent.MAPPER.writeValueAsString(
-                            Map.of("id", config.id(), "pid", pid)), config.id())));
+            PluginBase.publish(KernelEvent.of("plugin.ready", KernelEvent.MAPPER.writeValueAsString(
+                    Map.of("id", config.id(), "pid", pid)), config.id()), out);
 
             logic.run(in, out);
 

@@ -67,6 +67,7 @@ public class KernelTests {
         test("process tree: stopping a shim stops its child JVM",   KernelTests::processTreeStopsChildren);
         test("scan: skips '.'/'_' dirs and --scan-exclude names",   KernelTests::scanSkipsExcludedDirs);
         test("jbang: launches paced across processes (stamp file)", KernelTests::jbangPacesAcrossProcesses);
+        test("cleanup: interceptor contracts, cached subscribes & lifecycle", KernelTests::cleanupContracts);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -543,6 +544,23 @@ public class KernelTests {
                 for (String pid : pids) ProcessHandle.of(Long.parseLong(pid.trim())).ifPresent(ProcessHandle::destroyForcibly);
             }
         }
+    }
+
+    static void cleanupContracts() throws Exception {
+        var bus = new FakeBus();
+        var cap = new CapabilityInterceptor(bus, 60_000);
+        check(cap.publishes().contains("capability.query.result"), "CapabilityInterceptor publishes query.result");
+        check(!cap.publishes().contains("system.catalog.refresh"), "CapabilityInterceptor does not publish unused catalog.refresh");
+        check(!cap.subscribes().contains("capability.query.result"), "CapabilityInterceptor does not subscribe to query.result");
+
+        var idem = new IdempotencyInterceptor(bus, 60_000, 60_000);
+        check(idem.subscribes() == idem.subscribes(), "IdempotencyInterceptor reuses static subscribed set");
+        check(idem.handles("capability.invoke") && !idem.handles("chat.prompt"), "IdempotencyInterceptor handles exact subscribed events");
+
+        var bb = new BlackboardInterceptor(bus);
+        check(bb instanceof InterceptorLifecycle, "BlackboardInterceptor starts cleaner via InterceptorLifecycle");
+        bb.onStart();
+        bb.onStart(); // idempotent start
     }
 
     static void scanSkipsExcludedDirs() throws Exception {

@@ -33,7 +33,7 @@ import java.util.concurrent.*;
  * handles() filters to blackboard.* event types, which are disjoint from the
  * capability.* flow — so this interceptor's position in the chain is irrelevant.
  */
-class BlackboardInterceptor implements EventInterceptor {
+class BlackboardInterceptor implements EventInterceptor, InterceptorLifecycle {
 
     // ── Event types ───────────────────────────────────────────────────────────
     private static final String EVT_WRITE  = "blackboard.write";
@@ -53,14 +53,20 @@ class BlackboardInterceptor implements EventInterceptor {
     private final ConcurrentSkipListMap<String, Entry> store = new ConcurrentSkipListMap<>();
 
     private final KernelBus bus;
-
-    private final ScheduledExecutorService cleaner =
-            Executors.newSingleThreadScheduledExecutor(
-                    Thread.ofPlatform().name("blackboard-ttl").daemon(true).factory());
+    private final java.util.concurrent.atomic.AtomicBoolean started = new java.util.concurrent.atomic.AtomicBoolean(false);
+    private volatile ScheduledExecutorService cleaner;
 
     BlackboardInterceptor(KernelBus bus) {
         this.bus = bus;
-        cleaner.scheduleAtFixedRate(this::cleanExpired, 60, 60, TimeUnit.SECONDS);
+    }
+
+    @Override
+    public void onStart() {
+        if (started.compareAndSet(false, true)) {
+            this.cleaner = Executors.newSingleThreadScheduledExecutor(
+                    Thread.ofPlatform().name("blackboard-ttl").daemon(true).factory());
+            cleaner.scheduleAtFixedRate(this::cleanExpired, 60, 60, TimeUnit.SECONDS);
+        }
     }
 
     @Override public Set<String> publishes()  {
@@ -128,13 +134,11 @@ class BlackboardInterceptor implements EventInterceptor {
         });
 
         if (outcome.conflict) {
-            if (expVersion >= 0) {
-                String payload = KernelEvent.MAPPER.writeValueAsString(Map.of(
-                        "key", key, "currentVersion", outcome.currentVersion,
-                        "expectedVersion", expVersion, "reason", outcome.reason));
-                bus.sendTo(event.source(), KernelEvent.MAPPER.writeValueAsString(
-                        KernelEvent.reply(event, "blackboard.write.conflict", payload, SOURCE)));
-            }
+            String payload = KernelEvent.MAPPER.writeValueAsString(Map.of(
+                    "key", key, "currentVersion", outcome.currentVersion,
+                    "expectedVersion", expVersion, "reason", outcome.reason));
+            bus.sendTo(event.source(), KernelEvent.MAPPER.writeValueAsString(
+                    KernelEvent.reply(event, "blackboard.write.conflict", payload, SOURCE)));
             log("write CONFLICT " + sk + " current=" + outcome.currentVersion
                     + " expected=" + expVersion + " (" + outcome.reason + ")");
             return true;

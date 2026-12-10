@@ -450,10 +450,13 @@ MK8/
 │   ├── Log.java                     ← logging API (plugin SDK)
 │   └── interceptors/
 │       ├── CatalogView.java             ← staged/swapped view of the scanned catalog (shared helper)
+│       ├── CatalogEntry.java            ← shared capability catalog record (Plugin → Capability)
+│       ├── PluginScanner.java           ← shared plugin.json walker (Plugin + Security)
 │       ├── capability/CapabilityInterceptor.java   ← registry, auctions, routing
 │       ├── idempotency/IdempotencyInterceptor.java ← cache, single-flight collapsing
 │       ├── blackboard/BlackboardInterceptor.java   ← shared KV store, scopes, TTL, versioning
 │       ├── log/LogInterceptor.java                 ← consolidated system.log
+│       ├── security/SecurityInterceptor.java       ← declarative capability ACL enforcement
 │       └── plugin/
 │           ├── PluginBase.java          ← plugin connection framework (plugin SDK)
 │           ├── PluginConfig.java        ← plugin.json typed accessor (plugin SDK)

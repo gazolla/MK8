@@ -39,6 +39,8 @@ class IdempotencyInterceptor implements EventInterceptor {
     private static final String EVT_ERROR         = "capability.error";
     private static final String EVT_CATALOG_ENTRY = "system.catalog.entry";
     private static final String EVT_CATALOG_READY = "system.catalog.ready";
+    private static final Set<String> SUBSCRIBED   =
+            Set.of(EVT_INVOKE, EVT_RESULT, EVT_ERROR, EVT_CATALOG_ENTRY, EVT_CATALOG_READY);
 
     // ── Configuração
     private static final long   CACHE_TTL_MS      = 5 * 60_000L;
@@ -78,6 +80,7 @@ class IdempotencyInterceptor implements EventInterceptor {
     private final KernelBus bus;
     private final long      cacheTtlMs;
     private final long      inFlightTtlMs;
+    private final Set<String> privatePrefixes;
 
     private final ScheduledExecutorService scheduler =
             Executors.newSingleThreadScheduledExecutor(
@@ -89,21 +92,20 @@ class IdempotencyInterceptor implements EventInterceptor {
 
     /** Explicit TTLs — used by tests to keep timeouts short. */
     IdempotencyInterceptor(KernelBus bus, long cacheTtlMs, long inFlightTtlMs) {
-        this.bus           = bus;
-        this.cacheTtlMs    = cacheTtlMs;
-        this.inFlightTtlMs = inFlightTtlMs;
+        this.bus             = bus;
+        this.cacheTtlMs      = cacheTtlMs;
+        this.inFlightTtlMs   = inFlightTtlMs;
+        this.privatePrefixes = Kernel.parsePrefixes(System.getProperty("mk8.privatePrefixes", "secret."));
     }
 
     @Override public Set<String> publishes()  { return Set.of(); }
-    @Override public Set<String> subscribes() {
-        return Set.of(EVT_INVOKE, EVT_RESULT, EVT_ERROR, EVT_CATALOG_ENTRY, EVT_CATALOG_READY);
-    }
+    @Override public Set<String> subscribes() { return SUBSCRIBED; }
 
     // ── EventInterceptor ──────────────────────────────────────────────────────
 
     @Override
     public boolean handles(String type) {
-        return subscribes().contains(type);
+        return SUBSCRIBED.contains(type);
     }
 
     @Override
@@ -132,10 +134,8 @@ class IdempotencyInterceptor implements EventInterceptor {
     private boolean isSensitiveOrPrivate(String capName) {
         if (capName == null || capName.isBlank()) return false;
         if (Boolean.TRUE.equals(sensitiveCaps.get(capName))) return true;
-        String raw = System.getProperty("mk8.privatePrefixes", "secret.");
-        if (raw == null || raw.isBlank() || "none".equalsIgnoreCase(raw.strip())) return false;
-        for (String p : raw.split(",")) {
-            if (!p.isBlank() && capName.startsWith(p.strip())) return true;
+        for (String p : privatePrefixes) {
+            if (capName.startsWith(p)) return true;
         }
         return false;
     }

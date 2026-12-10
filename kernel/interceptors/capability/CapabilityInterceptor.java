@@ -8,34 +8,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
-/**
- * CatalogEntry — one entry per capability declaration found in plugin.json.
- *
- * Besides routing/lifecycle data it carries the capability's public contract
- * (pluginType, description, inputSchema, tags, internal, idempotent), so consumers such as
- * agents discover tools through system.capability.list instead of reading other
- * plugins' plugin.json files from disk.
- */
-record CatalogEntry(
-        String       pluginId,
-        String       pluginDir,
-        String       capabilityName,
-        String       triggerEvent,       // null for agents (no triggerEvent field)
-        boolean      onDemand,           // lifecycle.mode == "on-demand"
-        boolean      persistent,         // lifecycle.mode == "persistent"
-        double       bidWeight,
-        int          idleTimeoutSeconds,
-        String[]     launchCommand,      // full launch.command array (e.g. ["jbang", "Tool.java"])
-        String       pluginType,         // "tool" | "agent" | "system"
-        String       description,
-        JsonNode     inputSchema,        // null when not declared
-        List<String> tags,
-        boolean      internal,
-        int          idempotentTtlSeconds // > 0 when the capability declared "idempotent": true
-) {
-    boolean idempotent() { return idempotentTtlSeconds > 0; }
-}
-
 /** Checked-exception-safe handler for built-in capability invocations. */
 @FunctionalInterface
 interface BuiltInHandler {
@@ -57,9 +29,9 @@ class CapabilityInterceptor implements EventInterceptor {
     private static final String EVT_RESULT          = "capability.result";
     private static final String EVT_ERROR           = "capability.error";
     private static final String EVT_BID_REQUEST     = "capability.bid.request";
+    private static final String EVT_QUERY_RESULT    = "capability.query.result";
     private static final String EVT_PLUGIN_SPAWN    = "system.plugin.spawn";
     private static final String EVT_PLUGIN_USAGE    = "system.plugin.usage";
-    private static final String EVT_CATALOG_REFRESH = "system.catalog.refresh";
 
     // ── Eventos que subscreve ─────────────────────────────────────────────────
     private static final String EVT_INVOKE         = "capability.invoke";
@@ -67,7 +39,6 @@ class CapabilityInterceptor implements EventInterceptor {
     private static final String EVT_UNREGISTER     = "capability.unregister";
     private static final String EVT_BID_RESPONSE   = "capability.bid.response";
     private static final String EVT_QUERY          = "capability.query";
-    private static final String EVT_QUERY_RESULT   = "capability.query.result";
     private static final String EVT_CATALOG_ENTRY  = "system.catalog.entry";
     private static final String EVT_CATALOG_READY  = "system.catalog.ready";
     private static final String EVT_PLUGIN_DIED    = "system.plugin.died";
@@ -78,7 +49,7 @@ class CapabilityInterceptor implements EventInterceptor {
     private static final String MSG_PREFIX = "message.";
     private static final String CAP_LIST   = "system.capability.list";
 
-    // JSON field keys — eventos de capability
+    // JSON field keys — eventos de capability & system.catalog.entry
     private static final String F_NAME             = "name";
     private static final String F_PLUGIN_ID        = "pluginId";
     private static final String F_AGENT_ID         = "agentId";
@@ -88,15 +59,9 @@ class CapabilityInterceptor implements EventInterceptor {
     private static final String F_CORR_ID          = "correlationId";
     private static final String F_SCORE            = "score";
     private static final String F_LOAD             = "load";
-
-    // JSON field keys — payload de system.catalog.entry
-    private static final String FC_PLUGIN_ID       = "pluginId";
     private static final String FC_PLUGIN_DIR      = "pluginDir";
-    private static final String FC_CAP_NAME        = "capabilityName";
-    private static final String FC_TRIGGER         = "triggerEvent";
     private static final String FC_ON_DEMAND       = "onDemand";
     private static final String FC_PERSISTENT      = "persistent";
-    private static final String FC_BID_WEIGHT      = "bidWeight";
     private static final String FC_IDLE_TIMEOUT    = "idleTimeoutSeconds";
     private static final String FC_LAUNCH_CMD      = "launchCommand";
     private static final String FC_PLUGIN_TYPE     = "pluginType";
@@ -180,12 +145,12 @@ class CapabilityInterceptor implements EventInterceptor {
 
     @Override public Set<String> publishes() {
         return Set.of(EVT_RESULT, EVT_ERROR, EVT_BID_REQUEST,
-                      EVT_PLUGIN_SPAWN, EVT_PLUGIN_USAGE, EVT_CATALOG_REFRESH);
+                      EVT_QUERY_RESULT, EVT_PLUGIN_SPAWN, EVT_PLUGIN_USAGE);
     }
 
     @Override public Set<String> subscribes() {
         return Set.of(EVT_INVOKE, EVT_REGISTER, EVT_UNREGISTER, EVT_BID_RESPONSE,
-                      EVT_QUERY, EVT_QUERY_RESULT, EVT_CATALOG_ENTRY,
+                      EVT_QUERY, EVT_CATALOG_ENTRY,
                       EVT_CATALOG_READY, EVT_PLUGIN_DIED, EVT_PLUGIN_STOPPED);
     }
 
@@ -226,13 +191,13 @@ class CapabilityInterceptor implements EventInterceptor {
                                .map(JsonNode::asText).toArray(String[]::new)
                 : null;
         var entry = new CatalogEntry(
-                p.path(FC_PLUGIN_ID).asText(),
+                p.path(F_PLUGIN_ID).asText(),
                 p.path(FC_PLUGIN_DIR).asText(),
-                p.path(FC_CAP_NAME).asText(),
-                p.path(FC_TRIGGER).asText(null),
+                p.path(F_CAP_NAME).asText(),
+                p.path(F_TRIGGER).asText(null),
                 p.path(FC_ON_DEMAND).asBoolean(),
                 p.path(FC_PERSISTENT).asBoolean(),
-                p.path(FC_BID_WEIGHT).asDouble(1.0),
+                p.path(F_BID_WEIGHT).asDouble(1.0),
                 p.path(FC_IDLE_TIMEOUT).asInt(300),
                 cmd,
                 p.path(FC_PLUGIN_TYPE).asText(null),

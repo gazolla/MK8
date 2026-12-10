@@ -523,11 +523,14 @@ MK8/
 │   ├── ProcessTree.java / Jbang.java← stopping process trees, portable jbang command
 │   ├── Log.java                     ← logging API (plugin SDK)
 │   └── interceptors/
-│       ├── CatalogView.java             ← staged/swapped view of the scanned catalog (shared helper)
+│       ├── CatalogView.java             ← visão isolada/atômica do catálogo (helper compartilhado)
+│       ├── CatalogEntry.java            ← registro compartilhado de capability no catálogo
+│       ├── PluginScanner.java           ← varredura compartilhada de plugin.json (Plugin + Security)
 │       ├── capability/CapabilityInterceptor.java   ← registry, auctions, routing
 │       ├── idempotency/IdempotencyInterceptor.java ← cache, single-flight collapsing
 │       ├── blackboard/BlackboardInterceptor.java   ← shared KV store, scopes, TTL, versioning
 │       ├── log/LogInterceptor.java                 ← consolidated system.log
+│       ├── security/SecurityInterceptor.java       ← controle de acesso declarativo de capabilities
 │       └── plugin/
 │           ├── PluginBase.java          ← plugin connection framework (plugin SDK)
 │           ├── PluginConfig.java        ← plugin.json typed accessor (plugin SDK)

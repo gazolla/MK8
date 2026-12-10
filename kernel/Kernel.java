@@ -7,6 +7,9 @@
 //SOURCES ProcessTree.java
 //SOURCES SystemError.java
 //SOURCES interceptors/CatalogView.java
+//SOURCES interceptors/CatalogEntry.java
+//SOURCES interceptors/PluginScanner.java
+//SOURCES interceptors/plugin/PluginConfig.java
 //SOURCES interceptors/plugin/PluginInterceptor.java
 //SOURCES interceptors/capability/CapabilityInterceptor.java
 //SOURCES interceptors/idempotency/IdempotencyInterceptor.java

@@ -44,7 +44,6 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
     private static final long   RESTART_WINDOW_MS   = 60_000L;
     private static final int    RESTART_MAX         = 3;
     private static final int    DEFAULT_IDEMPOTENT_TTL_S = 300;
-    private static final Set<String> DEFAULT_SCAN_EXCLUDE = Set.of("workspace", "data", "logs", "scratch");
     private static final Set<String> BASE_ENV = Set.of(
             "PATH", "Path", "HOME", "USERPROFILE", "HOMEPATH", "HOMEDRIVE", "TEMP", "TMP",
             "SystemRoot", "ComSpec", "WINDIR", "OS", "PATHEXT", "SYSTEMDRIVE",
@@ -102,11 +101,8 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
     private final Map<String, Supervision>    supervised  = new ConcurrentHashMap<>();
     private final Set<String>                 recovering  = ConcurrentHashMap.newKeySet();
     private volatile boolean                   shuttingDown = false;
-    private final ScheduledExecutorService    scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
-        Thread t = new Thread(r, "pluginmgr-timer");
-        t.setDaemon(true);
-        return t;
-    });
+    private final java.util.concurrent.atomic.AtomicBoolean started = new java.util.concurrent.atomic.AtomicBoolean(false);
+    private volatile ScheduledExecutorService  scheduler;
 
     // ── Construction ──────────────────────────────────────────────────────────
 
@@ -118,13 +114,20 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
                 ? config.logsOverride()
                 : config.scanRoot().resolve("logs")).toFile();
         this.logsDir.mkdirs();
-        scheduler.scheduleAtFixedRate(this::checkIdlePlugins, 60, 60, TimeUnit.SECONDS);
-        // Suppress auto-restart while the kernel is tearing down, so we don't spawn orphans.
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> shuttingDown = true));
     }
 
     @Override
     public void onStart() {
+        if (started.compareAndSet(false, true)) {
+            this.scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "pluginmgr-timer");
+                t.setDaemon(true);
+                return t;
+            });
+            scheduler.scheduleAtFixedRate(this::checkIdlePlugins, 60, 60, TimeUnit.SECONDS);
+            // Suppress auto-restart while the kernel is tearing down, so we don't spawn orphans.
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> shuttingDown = true));
+        }
         Thread.ofVirtual().start(this::scan);
     }
 
@@ -184,23 +187,17 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
 
             for (Path pf : pluginFiles) {
                 try {
-                    JsonNode json    = KernelEvent.MAPPER.readTree(pf.toFile());
-                    String pluginId  = json.path("id").asText("");
-                    String type      = json.path("type").asText("");
+                    JsonNode json      = KernelEvent.MAPPER.readTree(pf.toFile());
+                    PluginConfig cfg   = new PluginConfig(json);
+                    String pluginId    = cfg.id();
+                    String type        = cfg.type();
                     if (pluginId.isBlank()) continue;
                     if (!"tool".equals(type) && !"agent".equals(type) && !"system".equals(type)) continue;
 
-                    String  lifecycleMode = json.path("lifecycle").path("mode").asText("persistent");
-                    boolean onDemand      = "on-demand".equals(lifecycleMode);
-                    boolean persistent    = "persistent".equals(lifecycleMode);
-                    int     idleTimeout   = json.path("lifecycle").path("idleTimeoutSeconds").asInt(300);
-
-                    String[] launchCommand = null;
-                    JsonNode cmdNode = json.path("launch").path("command");
-                    if (cmdNode.isArray() && !cmdNode.isEmpty()) {
-                        launchCommand = new String[cmdNode.size()];
-                        for (int i = 0; i < cmdNode.size(); i++) launchCommand[i] = cmdNode.get(i).asText();
-                    }
+                    boolean onDemand       = cfg.onDemand();
+                    boolean persistent     = cfg.persistent();
+                    int     idleTimeout    = cfg.idleTimeoutSeconds();
+                    String[] launchCommand = cfg.launchCommand();
 
                     String pluginDir = pf.getParent().toAbsolutePath().toString();
 
@@ -213,8 +210,8 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
                                 pluginId, Path.of(pluginDir), launchCommand, persistent, autoRestart));
                     }
 
-                    JsonNode caps = json.path("capabilities");
-                    if (!caps.isArray() || caps.isEmpty()) continue;
+                    List<JsonNode> caps = cfg.capabilities();
+                    if (caps.isEmpty()) continue;
                     pluginCount++;
 
                     for (JsonNode cap : caps) {
@@ -285,30 +282,10 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
     }
 
     /**
-     * Every plugin.json under the scan root. Never enters the kernel's own directory, directories
-     * whose name starts with "." or "_" (VCS, IDE, an installer's staging/backup copies), or the
-     * names given with --scan-exclude. Generic rules only — no project layout is known here.
+     * Every plugin.json under the scan root (delegated to shared PluginScanner).
      */
     List<Path> findPluginFiles() throws java.io.IOException {
-        List<Path> found = new ArrayList<>();
-        Path kernelDir = mk8Root.resolve("kernel");
-        Files.walkFileTree(mk8Root, new SimpleFileVisitor<>() {
-            @Override
-            public FileVisitResult preVisitDirectory(Path dir, java.nio.file.attribute.BasicFileAttributes a) {
-                if (dir.equals(mk8Root)) return FileVisitResult.CONTINUE;
-                String name = dir.getFileName().toString();
-                boolean skip = dir.equals(kernelDir) || name.startsWith(".") || name.startsWith("_")
-                        || DEFAULT_SCAN_EXCLUDE.contains(name) || scanExclude.contains(name);
-                return skip ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
-            }
-            @Override
-            public FileVisitResult visitFile(Path file, java.nio.file.attribute.BasicFileAttributes a) {
-                if (file.getFileName().toString().equals("plugin.json")) found.add(file);
-                return FileVisitResult.CONTINUE;
-            }
-        });
-        found.sort(Comparator.naturalOrder());
-        return found;
+        return PluginScanner.findPluginFiles(mk8Root, scanExclude);
     }
 
     // ── Intercept handlers ────────────────────────────────────────────────────

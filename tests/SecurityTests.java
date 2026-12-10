@@ -747,8 +747,20 @@ public class SecurityTests {
                     "a tool's SecretClient connection should reach secret.get");
             check(sec.intercept(KernelEvent.withCorrelation("capability.invoke", "{\"name\":\"secret.get\"}", "untrusted.client-1a2b3c4d", "c9", null), "{}"),
                     "an agent's helper connection must not reach secret.get");
+            check(bus.sent.stream().anyMatch(s -> s.startsWith("untrusted.client-1a2b3c4d->") && s.contains("\"c9\"")),
+                    "denied error must reply to the ephemeral caller connection, not its owner id: " + bus.sent);
             check(sec.intercept(KernelEvent.withCorrelation("capability.invoke", "{\"name\":\"secret.get\"}", "kernel-client-1a2b3c4d", "c10", null), "{}"),
                     "an unknown caller must not reach secret.get");
+
+            // 5. runtime catalog policies commit and evict cleanly via CatalogView on system.catalog.ready
+            String dynEntry = "{\"capabilityName\":\"dynamic.cap\",\"pluginType\":\"system\",\"allowedCallerTypes\":[\"system\"]}";
+            sec.intercept(KernelEvent.of("system.catalog.entry", dynEntry, "plugin-lifecycle"), "{}");
+            sec.intercept(KernelEvent.of("system.catalog.ready", "{}", "plugin-lifecycle"), "{}");
+            check(sec.intercept(KernelEvent.withCorrelation("capability.invoke", "{\"name\":\"dynamic.cap\"}", "untrusted", "c11", null), "{}"),
+                    "committed runtime catalog policy should block untrusted agent");
+            sec.intercept(KernelEvent.of("system.catalog.ready", "{}", "plugin-lifecycle"), "{}");
+            check(!sec.intercept(KernelEvent.withCorrelation("capability.invoke", "{\"name\":\"dynamic.cap\"}", "untrusted", "c12", null), "{}"),
+                    "stale runtime policy must be evicted after a fresh system.catalog.ready");
         } finally {
             deleteTree(tmp);
         }
