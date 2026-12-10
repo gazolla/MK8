@@ -58,7 +58,13 @@ git clone https://github.com/gazolla/MK8.git
 cd MK8
 ```
 
-Set the key in your shell (never write it into a file of the repository):
+Run the interactive onboarding wizard (it dynamically scans plugins to configure your LLM key, Telegram with automatic user-ID detection, Playwright Chromium if no Edge/Chrome is installed, and optional Vault secrets into `.env` / `~/.kiwi/`):
+
+```bash
+jbang projects/Kiwi/Onboard.java            # interactive setup (--check verifies only, --all prompts all Vault secrets)
+```
+
+Or set the key directly in your shell (never write it into a tracked file):
 
 ```bash
 export OPENROUTER_API_KEY=sk-or-...          # Linux / macOS
@@ -67,7 +73,7 @@ export OPENROUTER_API_KEY=sk-or-...          # Linux / macOS
 $env:OPENROUTER_API_KEY = "sk-or-..."        # Windows PowerShell
 ```
 
-The first run downloads dependencies and compiles; later runs start fast.
+When running `jbang projects/Kiwi/Start.java` interactively with no `.env` file and missing LLM keys, Kiwi also offers to run `Onboard.java` before booting (`--no-onboard` skips the prompt). The first run downloads dependencies and compiles; later runs start fast.
 
 ## 3. The demo projects
 

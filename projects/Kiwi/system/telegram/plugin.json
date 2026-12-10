@@ -5,6 +5,17 @@
   "description": "Telegram channel (helpers/Channel.java contract) — long-polling; the owner's chats become sessions tg-<chatId>.",
   "lifecycle": { "mode": "persistent" },
   "envFrom": ["TELEGRAM_BOT_TOKEN", "TELEGRAM_ALLOWED_USERS"],
+  "envMeta": {
+    "TELEGRAM_BOT_TOKEN": {
+      "prompt": "Telegram bot token from @BotFather (optional; leaves Telegram idle if unset)",
+      "secret": true,
+      "optional": true
+    },
+    "TELEGRAM_ALLOWED_USERS": {
+      "prompt": "Comma-separated Telegram user/chat IDs allowed to message the bot",
+      "optional": true
+    }
+  },
 
   "capabilities": [
     {

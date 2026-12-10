@@ -248,15 +248,21 @@ public class VaultPlugin {
         return override != null && !override.isBlank() ? Path.of(override) : Path.of(System.getProperty("user.home"), ".kiwi");
     }
 
-    /** 32-byte AES key from env KIWI_VAULT_KEY (base64) or an auto-generated ~/.kiwi/vault.key (0600). */
+    /** 32-byte AES key from env KIWI_VAULT_KEY (base64) or an auto-generated key file (0600). */
     static byte[] key() throws Exception {
+        return key(KEY_FILE);
+    }
+
+    static byte[] key(Path keyFile) throws Exception {
         String env = System.getenv("KIWI_VAULT_KEY");
         if (env != null && !env.isBlank()) return Base64.getDecoder().decode(env.trim());
-        if (Files.exists(KEY_FILE)) return Base64.getDecoder().decode(Files.readString(KEY_FILE).trim());
+        if (Files.exists(keyFile)) return Base64.getDecoder().decode(Files.readString(keyFile).trim());
+        Files.createDirectories(keyFile.getParent());
+        restrict(keyFile.getParent());
         byte[] k = new byte[32];
         RNG.nextBytes(k);
-        Files.writeString(KEY_FILE, Base64.getEncoder().encodeToString(k));
-        restrict(KEY_FILE);
+        Files.writeString(keyFile, Base64.getEncoder().encodeToString(k));
+        restrict(keyFile);
         return k;
     }
 
