@@ -617,7 +617,8 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
                 if (managed.containsKey(id)) { terminatePlugin(id, "requested-stop"); return; }
                 Supervision s = supervised.get(id);
                 if (s == null || s.pid <= 0) {
-                    System.out.println("[PLUGIN-MGR] Stop requested for unknown plugin: " + id);
+                    boolean known = byPluginId.containsKey(id) || launchables.containsKey(id);
+                    System.out.println("[PLUGIN-MGR] Stop requested for " + (known ? "plugin not running: " : "unknown plugin: ") + id);
                     return;
                 }
                 s.stopping = true; // intentional stop → no auto-restart on the ensuing disconnect

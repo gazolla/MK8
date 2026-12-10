@@ -30,6 +30,7 @@ public class InstallerTests {
         test("build: broken code keeps the installed version",           InstallerTests::brokenBuildKeepsOld);
         test("smoke gate: working tool is installed",                    InstallerTests::smokePassInstalls);
         test("smoke gate: tool answering an error is not installed",     InstallerTests::smokeFailBlocks);
+        test("smoke gate: expected-error case hides raw refusal text",   InstallerTests::smokeExpectedErrorHidesRawRefusal);
         test("regression: replacing a tool keeps capabilities and needs a case", InstallerTests::regressionPreconditions);
         test("regression: old cases must pass, the new case joins the suite", InstallerTests::regressionGate);
         test("proposal: gated, diff kept, nothing installed; apply installs once", InstallerTests::proposeAndApply);
@@ -115,6 +116,16 @@ public class InstallerTests {
                 () -> install(kiwi, req("tool", "echo-tool", toolJson("echo-tool", "EchoTool"), echoTool(true), "", false, smoke)));
         check(e.getMessage().contains("smoke gate failed"), "smoke failure reported: " + e.getMessage());
         check(emptyDir(kiwi.resolve("tools")), "tool not installed, staging removed");
+    }
+
+    static void smokeExpectedErrorHidesRawRefusal() throws Exception {
+        Path kiwi = kiwiTree();
+        JsonNode smoke = KernelEvent.MAPPER.readTree(
+                "{\"capability\":\"tool.echo\",\"input\":{\"text\":\"hi\"},\"error\":true,\"contains\":[\"boom\"]}");
+        String result = install(kiwi, req("tool", "echo-tool", toolJson("echo-tool", "EchoTool"), echoTool(true), "", false, smoke));
+        check(result.contains("smoke gate: passed") && result.contains("refused as expected in isolated check"),
+                "expected refusal summary: " + result);
+        check(!result.contains("boom"), "raw error payload must not leak into success summary: " + result);
     }
 
     // ── Regression suite and proposals (D4) ───────────────────────────────────

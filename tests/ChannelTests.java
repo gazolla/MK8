@@ -35,6 +35,7 @@ public class ChannelTests {
         test("files: delivered with the answer, kept for a background notice; never equipe/", ChannelTests::filesWithAnswer);
         test("files: rendered for the chat — drawing as PNG, document as PDF + original", ChannelTests::filesRendered);
         test("secret: next message goes to the vault, redacted, nudge",  ChannelTests::secretCapture);
+        test("secret: concurrent elicitations queue FIFO without overwriting", ChannelTests::secretQueueFifo);
         test("voice: transcribed, echoed, prompted; audio deleted; limits, deny, secret", ChannelTests::voice);
         test("voice: answers spoken while the user talks by voice; typed text stops it", ChannelTests::spokenAnswers);
         test("voice: an answer as read aloud — no Markdown, no addresses, long ones cut", ChannelTests::speakable);
@@ -184,6 +185,41 @@ public class ChannelTests {
         bus.reset();
         ch.inbound("1", "1", "/cancel", null);
         check(published().isEmpty() && rec.last().contains("cancelada"), "/cancel sends nothing");
+    }
+
+    static void secretQueueFifo() throws Exception {
+        var ch = channel("1");
+        ch.session("1");
+        ch.handle(KernelEvent.of("secret.elicit", "{\"sessionId\":\"cx-1\",\"key\":\"K1\",\"prompt\":\"Informe K1:\"}", "vault"));
+        ch.handle(KernelEvent.of("secret.elicit", "{\"sessionId\":\"cx-1\",\"key\":\"K2\",\"prompt\":\"Informe K2:\"}", "vault"));
+        ch.handle(KernelEvent.of("secret.elicit", "{\"sessionId\":\"cx-1\",\"key\":\"K2\",\"prompt\":\"Dup K2:\"}", "vault"));
+        check(rec.shown.size() == 1 && rec.last().contains("Informe K1:"), "only first prompt shown initially: " + rec.shown);
+
+        ch.inbound("1", "1", "val1", 10);
+        List<JsonNode> evs1 = published();
+        check(evs1.size() == 1, "only secret.set for K1, no premature nudge: " + evs1);
+        check(payload(evs1.get(0)).path("input").path("key").asText().equals("K1")
+                && payload(evs1.get(0)).path("input").path("value").asText().equals("val1"), "K1 saved first: " + evs1);
+        check(rec.last().contains("Informe K2:"), "second prompt shown after K1 saved: " + rec.shown);
+
+        bus.reset();
+        ch.inbound("1", "1", "val2", 11);
+        List<JsonNode> evs2 = published();
+        check(evs2.size() == 2, "secret.set for K2 then nudge: " + evs2);
+        check(payload(evs2.get(0)).path("input").path("key").asText().equals("K2")
+                && payload(evs2.get(0)).path("input").path("value").asText().equals("val2"), "K2 saved second: " + evs2);
+        check(evs2.get(1).path("type").asText().equals("chat.prompt")
+                && payload(evs2.get(1)).path("text").asText().equals(Channel.SECRET_NUDGE), "nudge after queue drains: " + evs2);
+
+        // /cancel clears the whole queue
+        ch.handle(KernelEvent.of("secret.elicit", "{\"sessionId\":\"cx-1\",\"key\":\"A\",\"prompt\":\"A?\"}", "vault"));
+        ch.handle(KernelEvent.of("secret.elicit", "{\"sessionId\":\"cx-1\",\"key\":\"B\",\"prompt\":\"B?\"}", "vault"));
+        bus.reset();
+        ch.inbound("1", "1", "/cancel", null);
+        check(published().isEmpty() && rec.last().contains("cancelada"), "/cancel clears queue");
+        ch.inbound("1", "1", "normal msg", null);
+        check(published().size() == 1 && published().get(0).path("type").asText().equals("chat.prompt")
+                && payload(published().get(0)).path("text").asText().equals("normal msg"), "no leftover secret after /cancel");
     }
 
     static void voice() throws Exception {

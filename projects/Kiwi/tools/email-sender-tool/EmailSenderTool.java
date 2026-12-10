@@ -16,10 +16,14 @@ import jakarta.activation.FileDataSource;
 import jakarta.mail.*;
 import jakarta.mail.internet.*;
 import java.io.OutputStream;
+import java.net.SocketTimeoutException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 
 /**
  * EmailSenderTool — sends one email over SMTP (Gmail by default), with an optional attachment.
@@ -37,7 +41,8 @@ public class EmailSenderTool {
 
     static final String EVT_TRIGGER = "capability.tool.email.send";
     static final String SOURCE_ID   = "email-sender-tool";
-    static final String TIMEOUT_MS  = "20000";
+    static final String CONNECT_TIMEOUT_MS = "20000";
+    static final String TIMEOUT_MS  = "120000";
     static PluginConfig config;
 
     public static void main(String[] args) throws Exception {
@@ -107,8 +112,39 @@ public class EmailSenderTool {
                     + "EMAIL_SMTP_PASSWORD must be an app password (Google account → Security → 2-Step "
                     + "Verification → App passwords), not the account password; set it again via the vault", out);
         } catch (Exception e) {
-            fail(event, String.valueOf(e.getMessage()), out);
+            if (e instanceof MessagingException && isSmtpReadTimeout(e)) {
+                String reason = "Email delivery unconfirmed: timed out waiting for an SMTP response. "
+                        + "A large attachment or a slow server response may have contributed. "
+                        + "If this happened after DATA, the server may already have accepted the message. "
+                        + "Check delivery status before retrying.";
+                System.out.println("[EMAIL-SENDER-TOOL] " + reason);
+                reply(event, "capability.error", Map.of("reason", reason), out);
+            } else {
+                fail(event, describeError(e), out);
+            }
         }
+    }
+
+    static String describeError(Throwable e) {
+        String msg = String.valueOf(e.getMessage());
+        Throwable cause = e.getCause();
+        if (cause != null && cause != e) {
+            String detail = cause.getClass().getSimpleName() + (cause.getMessage() != null ? ": " + firstLine(cause.getMessage()) : "");
+            if (!msg.contains(detail)) return msg + " (" + detail + ")";
+        }
+        return msg;
+    }
+
+    static boolean isSmtpReadTimeout(Throwable error) {
+        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        // MessagingException.getCause() exposes its next exception.
+        for (Throwable cause = error; cause != null && seen.add(cause); cause = cause.getCause()) {
+            if (cause instanceof SocketTimeoutException
+                    && "Read timed out".equalsIgnoreCase(firstLine(cause.getMessage()))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Logs why (never a secret's value: messages name the secret, not what it holds) and replies. */
@@ -166,7 +202,7 @@ public class EmailSenderTool {
         props.put("mail.smtp.ssl.checkserveridentity", "true");
         props.put("mail.smtp.host", host);
         props.put("mail.smtp.port", port);
-        props.put("mail.smtp.connectiontimeout", TIMEOUT_MS);
+        props.put("mail.smtp.connectiontimeout", CONNECT_TIMEOUT_MS);
         props.put("mail.smtp.timeout", TIMEOUT_MS);
         props.put("mail.smtp.writetimeout", TIMEOUT_MS);
         return props;

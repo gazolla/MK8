@@ -243,6 +243,8 @@ public class BudgetPlugin {
      * pending DAG asked twice returns the existing request.
      */
     static Map<String, Object> requestApproval(String caller, JsonNode in, OutputStream out) throws Exception {
+        if (grantors.contains(caller))
+            throw new IllegalArgumentException(caller + " is an approval grantor and does not request approvals for itself — submit the workflow directly when the owner asked in conversation");
         if (in.hasNonNull("standing") && !in.hasNonNull("dag")) return requestStanding(caller, in, out);
         JsonNode dag = in.path("dag");
         if (dag.isTextual()) dag = KernelEvent.MAPPER.readTree(dag.asText());

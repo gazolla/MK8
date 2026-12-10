@@ -82,11 +82,14 @@ public class VaultPlugin {
         if (key.isEmpty()) { error(event, "key is required", out); return; }
 
         String session = event.sessionId() == null ? "" : event.sessionId();
+        boolean alreadySet = false;
+        try { synchronized (LOCK) { alreadySet = loadOrThrow().containsKey(key); } } catch (Exception ignored) {}
         String elicit = KernelEvent.MAPPER.writeValueAsString(Map.of(
                 "sessionId", session, "key", key, "prompt", prompt));
         PluginBase.publish(KernelEvent.withSession(EVT_ELICIT, elicit, SOURCE_ID, event.sessionId()), out);
-        Log.rawInfo("[VAULT] elicit requested key=" + key + " session=" + session);
-        result(event, "elicitation requested for " + key, out);
+        Log.rawInfo("[VAULT] elicit requested key=" + key + " session=" + session + (alreadySet ? " (already set)" : ""));
+        result(event, "elicitation requested for " + key
+                + (alreadySet ? " (already set in vault; wait for user reply)" : ""), out);
     }
 
     static JsonNode input(KernelEvent e) throws Exception {

@@ -151,6 +151,13 @@ public class BudgetTests {
 
     static void approvalGrantors() throws Exception {
         fresh();
+        JsonNode grantorReq = callAs("approval.request", "assistant",
+                "{\"dag\":" + MAIL_DAG + ",\"summary\":\"self request\"}", null);
+        check(grantorReq.path("type").asText().equals("capability.error")
+                && grantorReq.toString().contains("grantor"), "grantor cannot request approval for itself: " + grantorReq);
+        JsonNode grantorStanding = callAs("approval.request", "assistant", AGREEMENT, null);
+        check(grantorStanding.path("type").asText().equals("capability.error")
+                && grantorStanding.toString().contains("grantor"), "grantor cannot request standing agreement: " + grantorStanding);
         String id = request(MAIL_DAG);
         JsonNode self = callAs("approval.decide", "steward", "{\"approvalId\":\"" + id + "\",\"decision\":\"grant\"}", null);
         check(self.path("type").asText().equals("capability.error"), "the steward cannot approve itself: " + self);

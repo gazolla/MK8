@@ -724,7 +724,12 @@ public class PluginInstallerTool {
                             throw new IllegalStateException("answer lacks \"" + must + "\": " + truncate(r.payload(), 300));
                     if (c.matches() != null && !java.util.regex.Pattern.compile(c.matches()).matcher(r.payload()).find())
                         throw new IllegalStateException("answer does not match /" + c.matches() + "/: " + truncate(r.payload(), 300));
-                    last = c.capability() + " answered " + truncate(r.payload(), 200);
+                    // Expected-error cases run in an isolated kernel without vault secrets; do not echo
+                    // their simulated refusal text ("secret ... is not set") into the success summary,
+                    // where an orchestrator LLM could mistake it for a missing secret in production.
+                    last = c.error()
+                            ? c.capability() + " refused as expected in isolated check"
+                            : c.capability() + " answered " + truncate(r.payload(), 200);
                 } catch (Exception e) {
                     throw new IllegalStateException(which + " (" + c.label() + "): " + e.getMessage(), e);
                 }
@@ -932,10 +937,12 @@ public class PluginInstallerTool {
     }
 
     static void deleteDirectory(Path dir) throws Exception {
-        if (!Files.exists(dir)) return;
-        try (var walk = Files.walk(dir)) {
-            walk.sorted(Comparator.reverseOrder())
-                .forEach(p -> { try { Files.delete(p); } catch (Exception ignored) {} });
+        for (int attempt = 0; attempt < 6 && Files.exists(dir); attempt++) {
+            if (attempt > 0) Thread.sleep(150); // Windows may hold the killed child's CWD handle briefly
+            try (var walk = Files.walk(dir)) {
+                walk.sorted(Comparator.reverseOrder())
+                    .forEach(p -> { try { Files.deleteIfExists(p); } catch (Exception ignored) {} });
+            }
         }
     }
 

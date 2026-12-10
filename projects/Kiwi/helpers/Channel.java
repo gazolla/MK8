@@ -82,10 +82,12 @@ public final class Channel {
     final boolean allowAll;
     final Supplier<OutputStream> bus;
 
+    record PendingSecret(String key, String prompt) {}
+
     final Map<String, String> sessionOf      = new ConcurrentHashMap<>();   // conversation → session
     final Map<String, String> conversationOf = new ConcurrentHashMap<>();   // session → conversation
     final Map<String, Set<Path>> pendingFiles = new ConcurrentHashMap<>();  // conversation → files
-    final Map<String, String> awaitingSecret = new ConcurrentHashMap<>();   // conversation → key
+    final Map<String, Deque<PendingSecret>> awaitingSecret = new ConcurrentHashMap<>(); // conversation → FIFO queue
     volatile Path allowedFileRoot = null;
     static final String TRIAGE = "triage", TRIAGE_ALIVE = "triage.alive";
     /** Until when the triage counts as alive (its last triage.alive + 2.5 intervals). */
@@ -245,13 +247,28 @@ public final class Channel {
         if (text == null) return;
         text = text.strip();
         if (!allowed(user)) { deny(conversation, user); return; }
-        String key = awaitingSecret.remove(conversation);
-        if (key != null) {
-            if (text.equalsIgnoreCase("/cancel")) { surface.text(conversation, "Captura de segredo cancelada."); return; }
-            invoke("secret.set", Map.of("key", key, "value", text));
+        PendingSecret current = null, next = null;
+        boolean cancelled = false;
+        synchronized (awaitingSecret) {
+            Deque<PendingSecret> q = awaitingSecret.get(conversation);
+            if (q != null && !q.isEmpty()) {
+                if (text.equalsIgnoreCase("/cancel")) {
+                    awaitingSecret.remove(conversation);
+                    cancelled = true;
+                } else {
+                    current = q.pollFirst();
+                    next = q.peekFirst();
+                    if (q.isEmpty()) awaitingSecret.remove(conversation);
+                }
+            }
+        }
+        if (cancelled) { surface.text(conversation, "Captura de segredo cancelada."); return; }
+        if (current != null) {
+            invoke("secret.set", Map.of("key", current.key(), "value", text));
             surface.redact(conversation, ref);
-            surface.text(conversation, "✅ Segredo salvo com segurança.");
-            prompt(conversation, SECRET_NUDGE);
+            surface.text(conversation, "✅ Segredo `" + current.key() + "` salvo com segurança.");
+            if (next != null) promptSecret(conversation, next);
+            else prompt(conversation, SECRET_NUDGE);
             return;
         }
         if (text.isEmpty()) return;
@@ -314,7 +331,7 @@ public final class Channel {
      */
     public void voice(String conversation, String user, String language, int seconds, Download download) {
         if (!allowed(user)) { deny(conversation, user); return; }
-        if (awaitingSecret.containsKey(conversation)) {
+        if (hasPendingSecret(conversation)) {
             surface.text(conversation, "🔐 Envie o segredo como texto (ou /cancel); áudio não é aceito para segredos.");
             return;
         }
@@ -436,9 +453,20 @@ public final class Channel {
                 surface.text(c, "🔐 O segredo só pode ser configurado em conversa privada (DM), nunca em grupo.");
                 return true;
             }
-            awaitingSecret.put(c, p.path("key").asText());
-            surface.text(c, "🔐 " + p.path("prompt").asText("Envie o segredo:")
-                    + "\n(será apagado após salvar e não será enviado ao modelo; /cancel para desistir)");
+            String key = p.path("key").asText("").strip();
+            if (key.isEmpty()) return true;
+            PendingSecret item = new PendingSecret(key, p.path("prompt").asText("Envie o segredo:"));
+            boolean showNow = false;
+            synchronized (awaitingSecret) {
+                Deque<PendingSecret> q = awaitingSecret.computeIfAbsent(c, k -> new ArrayDeque<>());
+                boolean dup = false;
+                for (PendingSecret existing : q) if (existing.key().equals(key)) { dup = true; break; }
+                if (!dup) {
+                    showNow = q.isEmpty();
+                    q.addLast(item);
+                }
+            }
+            if (showNow) promptSecret(c, item);
             return true;
         }
         String c = conversation(ev.sessionId());
@@ -506,6 +534,18 @@ public final class Channel {
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────
+
+    boolean hasPendingSecret(String conversation) {
+        synchronized (awaitingSecret) {
+            Deque<PendingSecret> q = awaitingSecret.get(conversation);
+            return q != null && !q.isEmpty();
+        }
+    }
+
+    void promptSecret(String conversation, PendingSecret item) {
+        surface.text(conversation, "🔐 " + item.prompt()
+                + "\n(será apagado após salvar e não será enviado ao modelo; /cancel para desistir)");
+    }
 
     void publish(KernelEvent ev) {
         OutputStream out = bus.get();
