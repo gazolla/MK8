@@ -142,10 +142,16 @@ public class TelegramPlugin {
         @Override public void file(String c, Path f) { sendFile(Long.parseLong(c), f); }
         @Override public void voice(String c, Path audio) {
             long chatId = Long.parseLong(c);
+            Integer userMsgId = lastUserMsgId.remove(chatId);
+            Integer msgId = thinkingMsg.remove(chatId);
+            if (msgId != null) {
+                try { bot.execute(new DeleteMessage(chatId, msgId)); } catch (Exception ignored) {}
+            }
             try { bot.execute(new SendChatAction(chatId, ChatAction.upload_voice)); } catch (Exception ignored) {}
             var resp = bot.execute(new SendVoice(chatId, audio.toFile()));
             if (resp.isOk()) log("sendVoice OK: " + audio.getFileName());
             else { log("sendVoice failed (" + resp.errorCode() + " " + resp.description() + "), sending as a file"); sendFile(chatId, audio); }
+            if (userMsgId != null) reactAsync(chatId, userMsgId, "👍");
         }
         @Override public void redact(String c, Object ref) {
             if (ref instanceof Integer id) try { bot.execute(new DeleteMessage(Long.parseLong(c), id)); } catch (Exception ignored) {}

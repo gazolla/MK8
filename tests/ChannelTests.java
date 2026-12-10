@@ -36,7 +36,7 @@ public class ChannelTests {
         test("files: rendered for the chat — drawing as PNG, document as PDF + original", ChannelTests::filesRendered);
         test("secret: next message goes to the vault, redacted, nudge",  ChannelTests::secretCapture);
         test("secret: concurrent elicitations queue FIFO without overwriting", ChannelTests::secretQueueFifo);
-        test("voice: transcribed, echoed, prompted; audio deleted; limits, deny, secret", ChannelTests::voice);
+        test("voice: transcribed, prompted; audio deleted; limits, deny, secret", ChannelTests::voice);
         test("voice: answers spoken while the user talks by voice; typed text stops it", ChannelTests::spokenAnswers);
         test("voice: an answer as read aloud — no Markdown, no addresses, long ones cut", ChannelTests::speakable);
         test("owner.notify: allowed users' and seen conversations",     ChannelTests::ownerNotify);
@@ -234,7 +234,7 @@ public class ChannelTests {
         var ev = published().get(0);
         check(ev.path("type").asText().equals("chat.prompt") && payload(ev).path("text").asText().equals("/reset qual a previsão?")
                 && ev.path("sessionId").asText().equals("cx-1"), "prompted as typed, never a command: " + ev);
-        check(rec.last().equals("text:1:🎤 /reset qual a previsão?") && heard.equals(List.of("audio@pt-br")), "echoed: " + rec.shown);
+        check(rec.shown.stream().noneMatch(s -> s.contains("/reset qual a previsão?")) && heard.equals(List.of("audio@pt-br")), "no transcription echo: " + rec.shown);
         check(!Files.exists(dir.resolve("v.ogg")), "audio deleted after");
         bus.reset();
         ch.voice("1", "1", "pt-br", Channel.MAX_VOICE_SECONDS + 1, () -> { throw new AssertionError("must not download"); });
@@ -264,23 +264,28 @@ public class ChannelTests {
         ch.handle(KernelEvent.withSession("chat.response", "{\"response\":\"antes\"}", "assistant", ch.session("1")));
         check(said.isEmpty(), "typed conversation: text only");
         ch.voice("1", "1", "pt-br", 2, () -> Files.writeString(dir.resolve("v.ogg"), "a"));
-        ch.handle(KernelEvent.withSession("chat.response", "{\"response\":\"São **20h42** — [fonte](https://x.y)\"}", "assistant", "cx-1"));
+        ch.handle(KernelEvent.withSession("chat.response", "{\"response\":\"Hoje faz **20 °C** em Brasília.\"}", "assistant", "cx-1"));
         waitFor(() -> rec.shown.stream().anyMatch(s -> s.startsWith("voice:")));
-        check(said.equals(List.of("pt-br:São 20h42 — fonte")), "spoken in the user's language, plain: " + said);
-        check(rec.shown.contains("response:1:São **20h42** — [fonte](https://x.y)") && rec.shown.contains("voice:1:r1.mp3:true"),
-                "text first, then voice: " + rec.shown);
+        check(said.equals(List.of("pt-br:Hoje faz 20 °C em Brasília.")), "spoken in the user's language, plain: " + said);
+        check(rec.shown.stream().noneMatch(s -> s.startsWith("response:1:Hoje")) && rec.shown.contains("voice:1:r1.mp3:true"),
+                "voice only for plain/short reply: " + rec.shown);
         waitFor(() -> !Files.exists(dir.resolve("r1.mp3")));
         check(!Files.exists(dir.resolve("r1.mp3")), "spoken file deleted after sending");
+        ch.handle(KernelEvent.withSession("chat.response", "{\"response\":\"São **20h42** — [fonte](https://x.y)\"}", "assistant", "cx-1"));
+        waitFor(() -> rec.shown.stream().anyMatch(s -> s.contains("r2.mp3")));
+        check(rec.shown.contains("response:1:São **20h42** — [fonte](https://x.y)") && rec.shown.contains("voice:1:r2.mp3:true"),
+                "links keep written text alongside voice: " + rec.shown);
+        waitFor(() -> !Files.exists(dir.resolve("r2.mp3")));
         ch.inbound("1", "1", "agora por texto", null);
         ch.handle(KernelEvent.withSession("chat.response", "{\"response\":\"ok\"}", "assistant", "cx-1"));
         Thread.sleep(200);
-        check(said.size() == 1, "typed text switches back to text only: " + said);
+        check(said.size() == 2, "typed text switches back to text only: " + said);
         ch.voice("1", "1", "en", 2, () -> Files.writeString(dir.resolve("v.ogg"), "a"));
         ch.speakWith((text, lang) -> { throw new IllegalStateException("HTTP 402"); });
         int before = rec.shown.size();
         ch.handle(KernelEvent.withSession("chat.response", "{\"response\":\"ok\"}", "assistant", "cx-1"));
-        Thread.sleep(200);
-        check(rec.shown.subList(before, rec.shown.size()).equals(List.of("idle:1", "response:1:ok")), "a failed voice leaves the text alone: " + rec.shown);
+        waitFor(() -> rec.shown.size() >= before + 2);
+        check(rec.shown.subList(before, rec.shown.size()).equals(List.of("idle:1", "response:1:ok")), "a failed voice falls back to text: " + rec.shown);
     }
 
     static void speakable() throws Exception {

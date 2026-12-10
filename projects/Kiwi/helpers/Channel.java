@@ -359,31 +359,66 @@ public final class Channel {
         }
         said = said.strip();
         voiceMode.put(conversation, language == null ? "" : language);
-        surface.text(conversation, "🎤 " + said);
         prompt(conversation, said);
     }
 
     /** The longest answer spoken; a longer one is cut at a sentence and points to the text. */
     public static final int MAX_SPOKEN_CHARS = 1200;
 
-    /** In voice mode, the answer also goes as a voice message (in the background; text already sent). */
-    void speakAnswer(String c, String text) {
+    /**
+     * In voice mode, sends the spoken answer; also sends the written text only if the answer has
+     * content that cannot be heard (links, code blocks, tables, or truncated past MAX_SPOKEN_CHARS)
+     * or if speech synthesis fails.
+     */
+    void deliverResponse(String c, String text) {
         String language = voiceMode.get(c);
         Speaker s = speaker;
-        if (language == null || s == null) return;
+        if (language == null || s == null) {
+            surface.idle(c);
+            surface.response(c, text);
+            return;
+        }
         String said = speakable(text);
-        if (said.isBlank()) return;
+        if (said.isBlank()) {
+            surface.idle(c);
+            surface.response(c, text);
+            return;
+        }
+        boolean writtenNeeded = needsWrittenCopy(text, said);
+        if (writtenNeeded) {
+            surface.idle(c);
+            surface.response(c, text);
+        }
         Thread.ofVirtual().start(() -> {
             Path audio = null;
             try {
                 audio = s.speak(said, language);
-                if (audio != null) surface.voice(c, audio);
+                if (audio != null) {
+                    if (!writtenNeeded) surface.idle(c);
+                    surface.voice(c, audio);
+                } else if (!writtenNeeded) {
+                    surface.idle(c);
+                    surface.response(c, text);
+                }
             } catch (Exception e) {
                 System.err.println("[CHANNEL] spoken answer in " + c + " failed: " + e.getMessage());
+                if (!writtenNeeded) {
+                    surface.idle(c);
+                    surface.response(c, text);
+                }
             } finally {
                 if (audio != null) try { Files.deleteIfExists(audio); } catch (Exception ignored) {}
             }
         });
+    }
+
+    static boolean needsWrittenCopy(String markdown, String spoken) {
+        if (markdown == null) return false;
+        if (spoken.endsWith("O resto está na mensagem escrita.")) return true;
+        return markdown.contains("```")
+                || markdown.contains("http://")
+                || markdown.contains("https://")
+                || markdown.contains("\n|");
     }
 
     /**
@@ -476,9 +511,7 @@ public final class Channel {
             case "chat.typing"   -> surface.typing(c, p.path("text").asText(""));
             case "chat.response" -> {
                 String text = p.isObject() && p.has("response") ? p.path("response").asText("") : ev.payload();
-                surface.idle(c);
-                surface.response(c, text);
-                speakAnswer(c, text);
+                deliverResponse(c, text);
                 if (!text.contains(BACKGROUND_MARK)) {
                     Set<Path> files = pendingFiles.remove(c);
                     if (files != null) synchronized (files) { deliver(c, files); }
