@@ -3,6 +3,7 @@
 //SOURCES ../projects/Kiwi/system/plugin-installer/PluginInstallerTool.java
 //SOURCES ../projects/Kiwi/tools/filesystem/FileSystemTool.java
 //SOURCES ../projects/Kiwi/tools/email-sender-tool/EmailSenderTool.java
+//SOURCES ../projects/Kiwi/tools/gmail/GmailTool.java
 //SOURCES ../projects/Kiwi/tools/browser/BrowserTool.java
 //SOURCES ../projects/Kiwi/tools/rss-news-tool/RssNewsTool.java
 //SOURCES ../projects/Kiwi/tools/datetime/DateTimeTool.java
@@ -51,6 +52,9 @@ public class ToolsTests {
         test("net: localhost, private, link-local and metadata addresses are refused", ToolsTests::netGuard);
         test("filesystem: runtime state is not readable, the repository is",           ToolsTests::filesystemPrivate);
         test("email: attachment only from workspace/, exactly one recipient",          ToolsTests::emailGuards);
+        test("gmail: ids, links, search folders, labels and input checks",                ToolsTests::gmailInputs);
+        test("gmail: composed mail, reply threading and recipients, forwarded parts",       ToolsTests::gmailCompose);
+        test("gmail: HTML to text, unsubscribe headers, file names",                          ToolsTests::gmailParsing);
         test("browser: read announces a normal browser and refuses a private URL",     ToolsTests::browserGuards);
         if (!List.of(args).contains("--offline"))
             test("browser: read in a real browser refuses a redirect to a private address, from any thread", ToolsTests::browserRedirect);
@@ -293,6 +297,120 @@ public class ToolsTests {
             ComputeTool.deleteTree(runs);
             ComputeTool.deleteTree(scratch);
         }
+    }
+
+    // ── Gmail ─────────────────────────────────────────────────────────────────
+
+    static void gmailInputs() throws Exception {
+        check(GmailTool.messageId("18c2f0a1b2c3d4e5") == Long.parseUnsignedLong("18c2f0a1b2c3d4e5", 16), "hex id");
+        check(GmailTool.messageId("https://mail.google.com/mail/u/0/#inbox/18C2F0A1B2C3D4E5") == Long.parseUnsignedLong("18c2f0a1b2c3d4e5", 16), "id from a pasted link");
+        check(GmailTool.hex(GmailTool.messageId("ffffffffffffffff")).equals("ffffffffffffffff"), "unsigned round trip");
+        for (String bad : List.of("", "not-an-id", "12345", "zz2f0a1b2c3d4e5z"))
+            expect(IllegalArgumentException.class, () -> GmailTool.messageId(bad), "id '" + bad + "'");
+        check(GmailTool.folderFor("in:trash from:x").equals("\\Trash"), "in:trash searches the bin");
+        check(GmailTool.folderFor("IN:SPAM").equals("\\Junk"), "in:spam searches spam");
+        check(GmailTool.folderFor("is:unread in:inbox").equals("\\All"), "default: All Mail");
+        check(GmailTool.folderFor("subject:\"in:trashcan\"").equals("\\All"), "a word that only starts like in:trash");
+        for (String bad : List.of("\\Inbox", "[Gmail]/Trash", "INBOX", "a*b", "x%"))
+            expect(IllegalArgumentException.class, () -> GmailTool.userLabel(bad), "label " + bad);
+        check(GmailTool.userLabel("Finance/Bills").equals("Finance/Bills"), "nested user label refused");
+        check(GmailTool.list(KernelEvent.MAPPER.readTree("\"a, b ,,c\"")).equals(List.of("a", "b", "c")), "comma list");
+        check(GmailTool.list(KernelEvent.MAPPER.readTree("[\"a\",\" \",\"b\"]")).equals(List.of("a", "b")), "array list");
+        JsonNode none = KernelEvent.MAPPER.readTree("{}");
+        check(GmailTool.number(none, "max", 15, 1, 50) == 15 && GmailTool.number(KernelEvent.MAPPER.readTree("{\"max\":999}"), "max", 15, 1, 50) == 50, "max clamped");
+        // organize validates everything before touching the account (no vault here)
+        check(message(() -> GmailTool.organize(KernelEvent.MAPPER.readTree("{\"action\":\"archive\"}"), null, null)).contains("either 'ids' or 'query'"), "neither ids nor query");
+        check(message(() -> GmailTool.organize(KernelEvent.MAPPER.readTree("{\"query\":\"x\",\"action\":\"delete\"}"), null, null)).contains("unknown action"), "permanent delete is not an action");
+        check(message(() -> GmailTool.organize(KernelEvent.MAPPER.readTree("{\"query\":\"x\"}"), null, null)).contains("nothing to do"), "no change asked");
+        check(message(() -> GmailTool.organize(KernelEvent.MAPPER.readTree("{\"query\":\"x\",\"addLabels\":[\"\\\\Inbox\"]}"), null, null)).contains("not a user label"), "system label as a user label");
+        expect(SecurityException.class, () -> GmailTool.workspaceFiles(KernelEvent.MAPPER.readTree("[\"../README.md\"]")), "attachment outside workspace/");
+        StringBuilder many = new StringBuilder();
+        for (int i = 0; i < 21; i++) many.append("p").append(i).append("@example.com,");
+        GmailTool.Outgoing o = new GmailTool.Outgoing();
+        o.to = GmailTool.addresses(KernelEvent.MAPPER.getNodeFactory().textNode(many.toString()));
+        expect(IllegalArgumentException.class, () -> GmailTool.checkRecipients(o), "21 recipients");
+        expect(Exception.class, () -> GmailTool.addresses(KernelEvent.MAPPER.getNodeFactory().textNode("not an address")), "invalid address");
+        check(GmailTool.address("  me@gmail.com\u200b ").equals("me@gmail.com"), "hidden character in the secret not cleaned");
+        check(message(() -> GmailTool.address("me@gmail.com abcd")).contains("EMAIL_SMTP_USERNAME") && !message(() -> GmailTool.address("me@gmail.com abcd")).contains("abcd"), "the error shows the secret's value");
+    }
+
+    static void gmailCompose() throws Exception {
+        var session = jakarta.mail.Session.getInstance(new Properties());
+        var me = new GmailTool.Account("me@gmail.com", "x");
+        // A received message: from Ana, to me and Bob, cc Carol, with a Reply-To.
+        var orig = new jakarta.mail.internet.MimeMessage(session);
+        orig.setFrom(new jakarta.mail.internet.InternetAddress("Ana <ana@example.com>"));
+        orig.setRecipients(jakarta.mail.Message.RecipientType.TO, "Me <ME@gmail.com>, bob@example.com");
+        orig.setRecipients(jakarta.mail.Message.RecipientType.CC, "carol@example.com");
+        orig.setSubject("Plans");
+        orig.setHeader("Message-ID", "<m2@example.com>");
+        orig.setHeader("References", "<m0@example.com>\r\n <m1@example.com>");
+        orig.setText("See you at 8.\nBring the map.");
+        orig.saveChanges();
+        orig.setHeader("Message-ID", "<m2@example.com>");
+
+        var r = GmailTool.replyTo(orig, me, false);
+        check(r.to.size() == 1 && r.to.get(0).getAddress().equals("ana@example.com") && r.cc.isEmpty(), "reply goes to the sender only: " + r.to);
+        var all = GmailTool.replyTo(orig, me, true);
+        check(all.cc.stream().map(a -> a.getAddress()).toList().equals(List.of("bob@example.com", "carol@example.com")), "reply-all keeps the others, never me: " + all.cc);
+        orig.setReplyTo(jakarta.mail.internet.InternetAddress.parse("list@example.com"));
+        check(GmailTool.replyTo(orig, me, false).to.get(0).getAddress().equals("list@example.com"), "Reply-To wins");
+        var mine = new jakarta.mail.internet.MimeMessage(session);
+        mine.setFrom(new jakarta.mail.internet.InternetAddress("me@gmail.com"));
+        mine.setRecipients(jakarta.mail.Message.RecipientType.TO, "dan@example.com");
+        check(GmailTool.replyTo(mine, me, false).to.get(0).getAddress().equals("dan@example.com"), "replying to my own message goes to its recipients");
+
+        GmailTool.threading(orig, r);
+        check(r.inReplyTo.equals("<m2@example.com>") && r.references.equals("<m0@example.com> <m1@example.com> <m2@example.com>"), "threading headers: " + r.references);
+        check(GmailTool.prefixed("Re: ", "RE: Plans").equals("RE: Plans") && GmailTool.prefixed("Re: ", "Plans").equals("Re: Plans"), "Re: prefix");
+        check(GmailTool.quote("a\nb").equals("> a\n> b"), "quote");
+
+        r.subject = "Re: Plans";
+        r.text = "ok";
+        var msg = GmailTool.compose(session, me, r);
+        check(msg.getHeader("In-Reply-To")[0].equals("<m2@example.com>"), "In-Reply-To missing");
+        check(msg.getContent() instanceof String s && s.equals("ok"), "plain reply is a single text part");
+
+        // HTML + a carried attachment (as forward does): mixed[alternative[plain, html], file]
+        var part = new jakarta.mail.internet.MimeBodyPart();
+        part.setText("col1;col2", "UTF-8");
+        part.setFileName("data.csv");
+        var f = new GmailTool.Outgoing();
+        f.to = r.to;
+        f.subject = "Fwd: Plans";
+        f.html = "<p>Hello <b>there</b></p>";
+        f.carried = List.of(part);
+        var fwd = GmailTool.compose(session, me, f);
+        var bytes = new ByteArrayOutputStream();
+        fwd.writeTo(bytes);
+        var back = new jakarta.mail.internet.MimeMessage(session, new java.io.ByteArrayInputStream(bytes.toByteArray()));
+        var c = GmailTool.content(back);
+        check(c.text.equals("Hello there"), "text of an HTML message: '" + c.text + "'");
+        check(c.attachments.size() == 1 && c.attachments.get(0).getFileName().equals("data.csv"), "forwarded attachment lost");
+    }
+
+    static void gmailParsing() throws Exception {
+        String t = GmailTool.htmlToText("<html><head><style>p{}</style></head><body><p>Hi&nbsp;Ana,</p><div>line one<br>line two</div><script>x()</script><table><tr><td>a</td><td>b</td></tr></table></body></html>");
+        check(t.equals("Hi Ana,\nline one\nline two\na b"),"html to text: '" + t + "'");
+        check(GmailTool.htmlToText("").isEmpty(), "empty html");
+
+        var u = GmailTool.Unsubscribe.parse(new String[]{"<mailto:leave@list.example.com?subject=stop%20please>,\r\n <https://list.example.com/u/123>"},
+                new String[]{"List-Unsubscribe=One-Click"});
+        check(u.oneClick() && u.https().equals("https://list.example.com/u/123") && u.mailto().startsWith("mailto:leave@"), "unsubscribe header: " + u);
+        var m = GmailTool.Unsubscribe.mailto(u.mailto());
+        check(m.to.get(0).getAddress().equals("leave@list.example.com") && m.subject.equals("stop please"), "mailto: " + m.subject);
+        var plain = GmailTool.Unsubscribe.parse(new String[]{"<http://insecure.example.com/u>"}, null);
+        check(plain.https() == null && plain.mailto() == null && !plain.oneClick(), "an http (not https) link is never used");
+        check(!GmailTool.Unsubscribe.parse(new String[]{"<https://x.example.com/u>"}, null).oneClick(), "one-click needs List-Unsubscribe-Post");
+
+        check(GmailTool.safeFileName("../../etc/passwd", 0).equals("passwd"), "folders in a file name");
+        check(GmailTool.safeFileName("=?UTF-8?Q?relat=C3=B3rio.pdf?=", 0).equals("relatório.pdf"), "encoded file name");
+        check(GmailTool.safeFileName("a<b>:c?.txt", 0).equals("a_b__c_.txt"), "reserved characters");
+        check(GmailTool.safeFileName(null, 2).equals("attachment-3"), "no name");
+        check(GmailTool.safeFileName("x".repeat(200) + ".pdf", 0).length() == 120 && GmailTool.safeFileName("x".repeat(200) + ".pdf", 0).endsWith(".pdf"), "long name keeps its extension");
+        String snip = GmailTool.snippet("( https://x.example.com/abc ) Hello,   Ana. " + "word ".repeat(60));
+        check(snip.startsWith("Hello, Ana. word") && snip.endsWith("…") && snip.length() <= 181 && !snip.contains("more characters"), "snippet: " + snip);
+        check(GmailTool.Normalizer.slug("Relatório: Março/2026!").equals("relatorio-marco-2026"), "slug");
     }
 
     static String message(Body b) {

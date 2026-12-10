@@ -109,6 +109,7 @@ Cada agente mora em `agents/<id>/` com `plugin.json` e seus `.md` (persona, regr
 | `tool-weather` | `tool.weather.get` | previsão do tempo (Open-Meteo) |
 | `tool-datetime` | `tool.datetime.now` | data e hora em qualquer fuso |
 | `email-sender-tool` | `tool.email.send` | envia um e-mail por SMTP; conta e senha vêm do cofre |
+| `gmail` | `tool.gmail.search`, `.read`, `.send`, `.reply`, `.forward`, `.organize`, `.labels`, `.attachments`, `.digest`, `.unsubscribe` | o Gmail do dono por IMAP (extensões X-GM: busca com a sintaxe do Gmail, labels, threads) + SMTP; rascunhos, resposta na thread, encaminhar com anexos, organizar em lote (nunca apaga de vez), anexos salvos no workspace, resumo da caixa, descadastro one-click; usa a mesma conta e senha de app do `email-sender-tool` ([README](../tools/gmail/README.md)) |
 | `crypto-quote-tool` | `tool.crypto.quote` | cotação de criptomoedas |
 | `tool-render` | `tool.render` | SVG, HTML, Markdown, Mermaid e Vega-Lite → PNG ou PDF no workspace, num navegador local sem rede; `preview` grava sem enviar ao dono; o steward grava no seu scratch |
 | `tool-audio` | `tool.audio.transcribe`, `tool.audio.speak` | fala → texto de um áudio do workspace (ogg/opus, mp3, wav, m4a, flac, webm; até 25 MB; `openai/whisper-large-v3-turbo`) e texto → MP3 falado (`microsoft/mai-voice-2.1-flash`, voz do idioma); via OpenRouter, com a mesma `OPENROUTER_API_KEY`; o canal usa para as mensagens de voz |
