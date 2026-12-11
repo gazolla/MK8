@@ -28,8 +28,9 @@ links use) and the localized special-use folders (`\All`, `\Trash`…) — with 
 Only account settings are left out (filters, vacation auto-reply, delegation); `organize` with a
 `query` stands in for filters on demand.
 
-The account, connection, message-text and "written by a person?" code lives in
-[`helpers/Gmail.java`](../../helpers/Gmail.java), shared with the `gmail-watch` system plugin.
+The account, connection, message-text and "written by a person?" code lives in `Gmail.java`,
+shared with the [`gmail-watch`](https://mk8.tools/plugins/gmail-watch) system plugin (in the MK8
+repository: [`projects/Kiwi/helpers/Gmail.java`](https://github.com/gazolla/MK8/blob/main/projects/Kiwi/helpers/Gmail.java); the mk8.tools bundle carries its own copy).
 
 ## What you can ask for
 
@@ -48,7 +49,7 @@ The account, connection, message-text and "written by a person?" code lives in
 
 ## New-mail alerts
 
-The [`gmail-watch`](../../system/gmail-watch/README.md) system plugin tells you in the chat, the moment it
+The [`gmail-watch`](https://mk8.tools/plugins/gmail-watch) system plugin tells you in the chat, the moment it
 arrives, about mail that matters (by default: the Primary category, written by a person), with the
 id so you can ask "read it" or "reply". Ask "mute email alerts until 18:00", "also tell me about my
 bank" or "turn off email alerts". It uses the same account, with no extra setup.
@@ -67,7 +68,7 @@ bank" or "turn off email alerts". It uses the same account, with no extra setup.
 
 ## Tests
 
-`jbang tests/ToolsTests.java` (the contract with `plugin.json`, ids, reply threading, recipients,
+In the [MK8 repository](https://github.com/gazolla/MK8): `jbang tests/ToolsTests.java` (the contract with `plugin.json`, ids, reply threading, recipients,
 HTML → text, unsubscribe, file names) and `regression.json`, run by the installer's gate on an
 isolated kernel (no vault: it covers the refusals). The watcher has its own suite,
 `jbang tests/GmailWatchTests.java`.

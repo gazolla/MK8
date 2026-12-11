@@ -11,13 +11,13 @@ Shall we meet at 8? I booked the usual place…
 (id 1a25cd2ce9fc5a5a)
 ```
 
-The id works with the [Gmail tool](../../tools/gmail/): "read it", "reply that I'll be there",
+The id works with the [Gmail tool](https://mk8.tools/plugins/gmail) (companion plugin, recommended): "read it", "reply that I'll be there",
 "archive it".
 
 ## Setup
 
 None beyond the Gmail tool's: it uses the same vault account (`EMAIL_SMTP_USERNAME` +
-`EMAIL_SMTP_PASSWORD`, a Google app password — see the [Gmail tool's setup](../../tools/gmail/README.md#setup-two-steps-once)).
+`EMAIL_SMTP_PASSWORD`, a Google app password — see the [Gmail tool's setup](https://mk8.tools/plugins/gmail)).
 It starts with Kiwi. Without the secrets it waits quietly: one log line, then a new try every
 `retryMinutes`, never an error.
 
@@ -80,12 +80,13 @@ Changes made from the chat are kept across restarts (in the state file) and take
 - **Failures**: a lost connection comes back with backoff (5 s doubling to 5 min); a refused login
   waits 15 min and the status says `login-refused`; a changed account in the vault restarts the
   watch. Status changes are logged once, not on every retry.
-- Shared with the Gmail tool: [`helpers/Gmail.java`](../../helpers/Gmail.java) (account, connection,
-  message text, "written by a person?").
+- Shared with the Gmail tool: `Gmail.java` (account, connection, message text, "written by a
+  person?"; in the MK8 repository [`projects/Kiwi/helpers/Gmail.java`](https://github.com/gazolla/MK8/blob/main/projects/Kiwi/helpers/Gmail.java); the mk8.tools
+  bundle carries its own copy).
 
 ## Tests
 
-`jbang tests/GmailWatchTests.java` — quiet hours, the alert decision (query, people only, already
+In the [MK8 repository](https://github.com/gazolla/MK8): `jbang tests/GmailWatchTests.java` — quiet hours, the alert decision (query, people only, already
 announced, mute, quiet hours), mute parsing, the bounded memory of ids, alerts and catch-up
 summaries, held alerts flushed after a silence, a failed send held, the state file across a
 restart, chat settings, the `plugin.json` contract, and `regression.json` run by the installer's
