@@ -29,7 +29,7 @@
   "capabilities": [
     {
       "name": "agent.research",
-      "description": "Research a topic and return structured findings. Team card — owns: finding facts and files on the web; delivers: findings with sources, or the file in the workspace; a consultation (depth shallow): one short answer with its source; does not: write documents or code, delegate; ask it for: a fact, a source, a file, one exact question.",
+      "description": "Research a topic and return structured findings. Team card — owns: finding facts and files on the web — anything that may have changed (who holds a role, recent events, versions) and downloading a file (image, PDF, any file) into the workspace; delivers: findings with sources, or the saved file; a consultation (depth shallow): one short answer with its source; ask it for: anything that needs searching and sources, a fact that may have changed, fetching or downloading a file from the internet (even when the owner says \"baixe / salve\"), one exact question from a colleague; not for: a value one tool answers directly (the time, the weather, a price) — call that tool; writing the document — the colleague who writes documents; a plugin to download things; how to call: query = the request in the owner's words, with names, dates and places; depth deep only when the findings feed a long document; when my result comes back: its findings are verified fact — relay them, never correct them from memory; does not: write documents or code, delegate.",
       "version": "1.1.0",
       "replyEvent": "capability.result",
       "inputSchema": {

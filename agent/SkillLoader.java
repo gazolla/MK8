@@ -338,7 +338,7 @@ public class SkillLoader {
                 cap.path("inputSchema").path("properties").fieldNames()
                         .forEachRemaining(f -> fields.add(required.contains(f) ? f + "*" : f));
                 s.append("- `").append(name).append("` (").append(cap.path("type").asText("?")).append(ownTools.contains(name) ? ") ✓ — " : ") — ")
-                 .append(cap.path("description").asText("").strip().replace('\n', ' '));
+                 .append(withoutCard(cap.path("description").asText("")).replace('\n', ' '));   // the card is in "The team"
                 if (!fields.isEmpty()) s.append(" Input: ").append(String.join(", ", fields)).append(".");
                 s.append("\n");
             }

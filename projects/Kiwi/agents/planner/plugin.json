@@ -29,7 +29,7 @@
   "capabilities": [
     {
       "name": "agent.plan",
-      "description": "Analyze a complex multi-step task and return an executable DAG. The DAG maps sub-tasks to available capabilities with dependencies and failure policies. Team card — owns: the plan; delivers: a DAG of real capabilities, a missing one named; does not: execute or wait for results; ask it for: a plan of several steps.",
+      "description": "Analyze a complex multi-step task and return an executable DAG. The DAG maps sub-tasks to available capabilities with dependencies and failure policies. Team card — owns: the plan; delivers: a DAG of real capabilities, a missing one named; ask it for: work with clear steps done today — the owner says \"in parallel / em paralelo\", or names two or more independent pieces of real work (research, documents) and then something that combines them; not for: one or two quick lookups and then a file — call those tools, then the colleague who writes; follow-up over weeks or \"until <date>\" — the colleague who keeps long-term goals (when unsure between the two, ask the owner in one sentence); how to call: task = the owner's request in full, context = what is already known; then submit the DAG it returns, unchanged, with the workflow submission tool, tell the owner once that it is running, and stop; when my result comes back: the workflow's result arrives as a new message — summarize it; does not: execute or wait for results.",
       "version": "1.1.0",
       "replyEvent": "capability.result",
       "inputSchema": {

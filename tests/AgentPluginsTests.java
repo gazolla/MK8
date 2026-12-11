@@ -62,6 +62,7 @@ public class AgentPluginsTests {
         test("card: fields parsed; the tool list shows the description without the card", () -> cardOutOfTools(catalog));
         test("team: summary for colleagues, full cards + route table for the front door", () -> teamModes(catalog));
         test("background: a capability tagged background runs in the background",  () -> backgroundTag(catalog));
+        test("cards: owns, delivers, ask it for; at most 1200 chars; colleagues by role, never by name", () -> cardRules());
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -142,6 +143,26 @@ public class AgentPluginsTests {
         for (String id : agentIds()) if (!id.equals("assistant") && !full.contains("| **" + id + "**"))
             throw new AssertionError("route table misses " + id);
         if (full.contains("| **assistant**")) throw new AssertionError("the front door does not route to itself");
+    }
+
+    static final int CARD_MAX = 1200;
+
+    static void cardRules() throws Exception {
+        List<String> ids = agentIds(), problems = new ArrayList<>();
+        for (String id : ids) {
+            if (id.equals("assistant")) continue;                       // the front door: nobody routes to it
+            String d = KernelEvent.MAPPER.readTree(Files.readString(AGENTS.resolve(id).resolve("plugin.json")))
+                    .path("capabilities").path(0).path("description").asText();
+            var f = SkillLoader.cardFields(d);
+            for (String k : List.of("owns", "delivers", "ask it for"))
+                if (f.get(k) == null || f.get(k).isBlank()) problems.add(id + ": no '" + k + "'");
+            String card = d.substring(d.indexOf(SkillLoader.CARD_MARK) + SkillLoader.CARD_MARK.length()).strip();
+            if (card.length() > CARD_MAX) problems.add(id + ": card " + card.length() + " chars (max " + CARD_MAX + ")");
+            for (String other : ids)
+                if (!other.equals(id) && Pattern.compile("\\b" + other + "\\b").matcher(card).find())
+                    problems.add(id + ": names the colleague " + other + " (name the role instead)");
+        }
+        if (!problems.isEmpty()) throw new AssertionError(String.join("; ", problems));
     }
 
     static void backgroundTag(String catalog) throws Exception {

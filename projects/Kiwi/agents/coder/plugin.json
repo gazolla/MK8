@@ -31,7 +31,7 @@
   "capabilities": [
     {
       "name": "agent.code.generate",
-      "description": "Generate a complete MK8 plugin: plugin.json + Java source (+ persona.md if agent type). Returns delimited sections: -- plugin.json --, -- java --, optionally -- persona.md --. Team card — owns: the code; delivers: plugin.json + source (+ assumptions), or a review with only what blocks; does not: install, run, search the web; ask it for: generating or reviewing plugin code.",
+      "description": "Generate a complete MK8 plugin: plugin.json + Java source (+ persona.md if agent type). Returns delimited sections: -- plugin.json --, -- java --, optionally -- persona.md --. Team card — owns: the code; delivers: plugin.json + source (+ assumptions), or a review with only what blocks; ask it for: generating or reviewing MK8 plugin code, as a step of building a plugin; not for: an owner's request to create or change a plugin — that goes to the colleague who creates plugins, which also tests and installs; how to call: generate: spec, type, name, context (reference code, the API facts); review: code, pluginJson, spec; does not: install, run, search the web.",
       "version": "1.1.0",
       "replyEvent": "capability.result",
       "inputSchema": {

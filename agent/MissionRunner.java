@@ -59,6 +59,11 @@ public class MissionRunner {
     /** Runs the mission without publishing its answer or error (the caller uses the return value). */
     MissionRunner silent() { respond = false; return this; }
 
+    /** Whether this agent hears how a background workflow ended (an eventTrigger on workflow.dag.result). */
+    boolean receivesBackgroundResults() {
+        return core.config.eventTriggers().stream().anyMatch(t -> "workflow.dag.result".equals(t.event()));
+    }
+
     // ── Main mission loop ─────────────────────────────────────────────────────
 
     String run(ChatMemory memory, String internalSession,
@@ -233,8 +238,9 @@ public class MissionRunner {
                 } else {
                     boolean shared = isDelegation && originalSession != null;    // a colleague, for the owner's request
                     if (shared) core.publishStatus(originalSession, "🔄 " + core.config.id() + " → " + originalCap, out);
-                    // in the background when the callee declares it (tag "background") or this caller lists it (agent.background)
-                    boolean background = shared && (localBackground.contains(originalCap)
+                    // in the background when this caller lists it (agent.background), or when the callee declares it
+                    // (tag "background") and this caller can receive the result (a workflow.dag.result trigger)
+                    boolean background = shared && ((localBackground.contains(originalCap) && receivesBackgroundResults())
                             || (core.config.agent() != null && core.config.agent().backgroundOrEmpty().contains(originalCap)));
                     long started = System.currentTimeMillis();
                     result = background

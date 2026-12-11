@@ -105,6 +105,9 @@ does not: … .
 - **Pelo papel, nunca pelo nome.** "o colega que cria plugins", "quem fala com o dono". Assim um
   agente de terceiros com outro nome encaixa sem mudar nada.
 - **Tamanho:** até 1.200 caracteres por cartão (um teste mede).
+- **Segundo plano só para quem ouve a volta.** A tag `background` vale apenas para um chamador com
+  o gatilho `workflow.dag.result` (hoje, o assistant e o steward). Os outros chamam direto e esperam
+  a resposta; assim um resultado nunca se perde.
 - **Cartão completo só para a porta de entrada** (mitigação do risco 5, §7). `agent.teamInPrompt`
   passa a aceitar `"full"`, que só a porta usa: ela vê todos os campos. Os outros agentes (`true`,
   o padrão) veem só `owns`, `delivers` e `ask it for`, o bastante para saber a quem pedir.
@@ -231,7 +234,7 @@ continua valendo.
 |---|---|---|
 | F0 | Referência: bateria com 11 casos e RoutingEval atual | — (só medir) |
 | F1 ✅ | Runtime: cartão fora da descrição da tool; tag `background` vale como `agent.background`; `teamInPrompt: "full"` com a tabela de rotas gerada dos cartões; os outros agentes veem o cartão resumido | `agent/SkillLoader.java`, `agent/AgentConfig.java`, `agent/MissionRunner.java` |
-| F2 | Cartões completos dos 6 especialistas (S1–S8, D2–D4, B1–B2) + tag `background` no creator e no troubleshooter | `agents/*/plugin.json` |
+| F2 ✅ | Cartões completos dos 6 especialistas (S1–S8, D2–D4, B1–B2) + tag `background` no creator e no troubleshooter | `agents/*/plugin.json` |
 | F3 | Porta de entrada: tabela R0/R1/RT/RF, fallback, gatilhos genéricos, `agent.background` removido, §5 do `mind.md` sem as linhas do steward | `agents/assistant/*` |
 | F4 | Personas sem o nome do assistant: "quem fala com o dono" (steward, troubleshooter, coder…) | `agents/*/persona.md` |
 | F5 | Rotas de plugin: P1 na descrição do `routine.save`, P2 na do `tool.plugin.apply` | `system/workflow`, `system/plugin-installer` |

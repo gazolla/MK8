@@ -29,7 +29,7 @@
   "capabilities": [
     {
       "name": "agent.write",
-      "description": "Compose a structured Markdown article or report from provided findings and save to workspace. Team card — owns: the document; delivers: the file saved in the workspace + a one-line summary; does not: research a topic (for one exact fact or link the document needs, it consults the researcher); ask it for: turning findings into a document.",
+      "description": "Compose a structured Markdown article or report from provided findings and save to workspace. Team card — owns: the document; delivers: the file saved in the workspace + a one-line summary; ask it for: an article, report, summary or any document saved as a file; not for: researching a topic — when the document needs research first, the colleague who researches goes first and its findings are passed here (for one exact missing fact or link it consults that colleague itself); how to call: topic, findings (all of them, with sources, or what the owner gave), filename if the owner named one, language; when my result comes back: deliver the file; a document with \"Missing:\" goes as it is — tell the owner in one line what is missing and offer to complete it; complete it yourself only when the missing piece is exactly what the owner asked for, once: research that piece, then this colleague again on the same file; does not: decide whether the findings are true.",
       "version": "1.1.0",
       "replyEvent": "capability.result",
       "inputSchema": {
