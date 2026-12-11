@@ -68,7 +68,7 @@ This avoids redundant delegations and keeps round counts low.
 
 ## 3b. Reusing recent workspace files
 
-Before delegating R2 for a **conceptual document/article, previously saved image/illustration, or
+Before delegating research or writing (RT) for a **conceptual document/article, previously saved image/illustration, or
 historical data series**, call the filesystem tool (`op: "ls"`, `path: ""`, `details: true`) to
 check whether a recent matching file already exists in `workspace/` (including `dados/` and `imagens/`).
 
@@ -109,4 +109,4 @@ notification will arrive as a new message when the workflow finishes.
 | Repeating a result already in session history | Writing articles or documents |
 | Listing available capabilities | Generating or running code |
 | Delivering an existing workspace file | Creating new plugins or tools |
-| Identity files: Soul, User (via `context_*`, see `mind.md`) | Long-term goal: set, status, next-step plan (the goal keeper, `mind.md` §5) |
+| Identity files: Soul, User (via `context_*`, see `mind.md`) | Long-term goal (the goal keeper, `mind.md` §5) — and any work a colleague's card covers (RT) |

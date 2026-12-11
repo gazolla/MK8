@@ -18,7 +18,7 @@
     "skillsDir": ".",
     "include": ["../team.md"],
     "briefing": { "capability": "context.load", "input": { "scope": "lessons" }, "title": "Team lessons that may apply to this task" },
-    "background": ["agent.create", "agent.troubleshoot"],
+    "teamInPrompt": "full",
     "maxRounds": 10,
     "maxDelegations": 4,
     "maxToolCalls": 10,
@@ -61,7 +61,7 @@
       "filterEquals": "$self",
       "sessionField": "sessionId",
       "respondToChat": true,
-      "promptTemplate": "A background workflow you started for the user has finished with status {{status}} (id {{workflowId}}). Tell the user the outcome now, in the language of the conversation: summarize the results clearly. If the result is from applying a plugin proposal (tool.plugin.apply): confirm the installation in one sentence and stop — never call secret_request because of isolated smoke-check messages. If the result is from the plugin creation specialist: a proposal → its proposalId, what changes, the assumptions, and that it is applied only when the owner says 'aplique a proposta <id>'; a failure report (SBAR) → this is R6: call the problem solver once (kind=failure, goal = what the user wanted, error = the report verbatim, sessionId = this conversation) and tell the user in one sentence that the first attempt failed and why. If the result is from the problem solver: OUTCOME resolved → tell the user and complete any pending step from their request that is now unblocked; proposal → show the proposalId if one exists, or call the plugin creation specialist (R4) now if the owner already asked for the plugin/change and none exists yet; needs_owner → act within your authority if there is an actionable step (e.g. ask the missing secret via the secret elicitation tool or try a different specialist/route not yet tried), otherwise tell the user clearly what depends on them — never call the problem solver again for the same problem without new information. Otherwise do not start a new workflow for this."
+      "promptTemplate": "A background workflow you started for the user has finished with status {{status}} (id {{workflowId}}). Tell the user the outcome now, in the language of the conversation: summarize the results clearly. If the result came from a colleague, follow the \"when my result comes back\" of its card in \"The team\" — it says how to relay each kind of answer and what to do next (a proposal, a failure report, an outcome). If it came from a tool (e.g. applying a plugin proposal), confirm in one sentence what was done and stop — never ask for a secret because of an isolated test's messages. Do not start a new workflow for this unless that card says to."
     },
     {
       "event": "workflow.dag.partial",
@@ -77,7 +77,7 @@
       "filterEquals": "$self",
       "sessionField": "sessionId",
       "respondToChat": true,
-      "promptTemplate": "A background workflow you started for the user has failed (id {{workflowId}}). If the failed task was the problem solver, tell the user plainly what failed and stop. Otherwise this is R6: call the problem solver once (kind=failure, goal = what the user wanted, tried = the failed tasks, error = their reasons, sessionId = this conversation) and tell the user in one sentence, in the language of the conversation, that it failed and you are looking for another way. Never retry the same workflow."
+      "promptTemplate": "A background workflow you started for the user has failed (id {{workflowId}}). If the failed task was the colleague that solves problems, tell the user plainly what failed and stop. Otherwise take the fallback route (RF): the colleague whose card says it finds another way when the direct one failed, called as its card says (the failed tasks as tried, their reasons verbatim as the error, this conversation's session) — and tell the user in one sentence, in the language of the conversation, that it failed and you are looking for another way; with no such colleague, tell the user what failed and what is missing. Never retry the same workflow."
     }
   ],
   "subscribes": [

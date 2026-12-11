@@ -63,6 +63,7 @@ public class AgentPluginsTests {
         test("team: summary for colleagues, full cards + route table for the front door", () -> teamModes(catalog));
         test("background: a capability tagged background runs in the background",  () -> backgroundTag(catalog));
         test("cards: owns, delivers, ask it for; at most 1200 chars; colleagues by role, never by name", () -> cardRules());
+        test("front door: routes from the cards; no specialist's protocol in its own files",       () -> frontDoorGeneric());
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -163,6 +164,26 @@ public class AgentPluginsTests {
                     problems.add(id + ": names the colleague " + other + " (name the role instead)");
         }
         if (!problems.isEmpty()) throw new AssertionError(String.join("; ", problems));
+    }
+
+    /** What only a specialist's card may say: how to call it and what to do with its answer. */
+    static final List<String> SPECIALIST_PROTOCOL = List.of("action=set_goal", "action=status", "action=propose",
+            "action=close", "modify=true", "kind=", "OUTCOME", "Missing:");
+
+    static void frontDoorGeneric() throws Exception {
+        Path door = AGENTS.resolve("assistant");
+        JsonNode pj = KernelEvent.MAPPER.readTree(Files.readString(door.resolve("plugin.json")));
+        if (!"full".equals(pj.path("agent").path("teamInPrompt").asText()))
+            throw new AssertionError("the front door sees the full cards and the route table (teamInPrompt \"full\")");
+        if (pj.path("agent").has("background"))
+            throw new AssertionError("who runs in the background is the callee's to declare (tag background), not a list in the front door");
+        StringBuilder text = new StringBuilder();
+        for (String f : List.of("persona.md", "mind.md", "workspace.md")) text.append(Files.readString(door.resolve(f)));
+        pj.path("eventTriggers").forEach(t -> text.append(t.path("promptTemplate").asText()));
+        List<String> found = SPECIALIST_PROTOCOL.stream().filter(k -> text.toString().contains(k)).toList();
+        if (!found.isEmpty()) throw new AssertionError("the front door describes a specialist's protocol " + found + ": it belongs in that card");
+        if (!Files.readString(door.resolve("persona.md")).contains("**RT Team**"))
+            throw new AssertionError("the persona routes to the team through the cards (RT)");
     }
 
     static void backgroundTag(String catalog) throws Exception {
