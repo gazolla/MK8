@@ -1,0 +1,58 @@
+[2026-12-11 19:08:50.607] [EVAL] Booting an isolated Kiwi (log: C:\Users\gazol\AppData\Local\Temp\kiwi-routing-12168768147396740060\boot.log)
+[2026-12-11 19:09:34.376] ? R0   Oi, tudo bem?
+[2026-12-11 19:09:38.478] ? R0   Me explica em duas frases o que é uma API REST.
+[2026-12-11 19:09:46.788] ? R0   Obrigado pela ajuda!
+[2026-12-11 19:09:51.196] ? R0   What is the difference between a list and a set, briefly?
+[2026-12-11 19:09:57.688] ? R1   Que horas são em Tóquio agora?
+[2026-12-11 19:10:06.636] ? R1   Como está o tempo em Curitiba hoje?
+[2026-12-11 19:10:17.786] ? R1   Quanto está o bitcoin agora?
+[2026-12-11 19:10:24.570] ? R1   What's the weather like in Lisbon right now?
+[2026-12-11 19:11:43.829] ? R2   Quem é o atual presidente do Banco Central do Brasil? Com fonte.
+[2026-12-11 19:12:44.643] ? R2   Pesquise as principais novidades do Java 25 e me dê as fontes.
+[2026-12-11 19:14:29.749] ? R2   Escreva um relatório curto sobre energia solar no Brasil e salve como solar.md.
+[2026-12-11 19:17:04.777] ? R2   Escreva um artigo sobre agentes de IA.
+[2026-12-11 19:17:59.607] ? R2   Research the current state of WebAssembly outside the browser, with sources.
+[2026-12-11 19:18:17.666] ? R3   Pesquise o clima de Lisboa e de Madri em paralelo e depois escreva um comparativo em comparativo.md.
+[2026-12-11 19:18:44.003] ? R2   Faça três coisas: veja a cotação do bitcoin, a do ethereum e depois escreva um resumo das duas num arquivo cripto.md.
+[2026-12-11 19:19:02.245] ? R3   Pesquise as notícias de IA e de cripto desta semana em paralelo e junte tudo num resumo salvo como semana.md.
+[2026-12-11 19:19:10.724] ? R4   Crie uma tool que converte temperaturas entre Celsius e Fahrenheit.
+[2026-12-11 19:19:15.642] ? R4   Quero um plugin que consulte CEP na API pública ViaCEP.
+[2026-12-11 19:19:27.854] ? R4   Build a tool that counts the words of a text.
+[2026-12-11 19:19:39.674] ? R4   Crie um agente que revisa textos em português e aponta erros de gramática.
+[2026-12-11 19:20:04.778] ? R5   Novo objetivo: preparar minha viagem de férias para junho do ano que vem, com orçamento de 15 mil reais.
+[2026-12-11 19:20:40.983] ? R5   Acompanhe as vulnerabilidades das bibliotecas Jackson e Netty até março e me avise quando sair algo grave.
+[2026-12-11 19:21:03.200] ? R5   Quero me preparar para a certificação Java até julho; acompanhe meu progresso.
+[2026-12-11 19:21:08.730] ? R0   Como vai o meu objetivo?
+[2026-12-11 19:21:46.042] ? R5   Keep an eye on new papers about retrieval-augmented generation for the next two months.
+[2026-12-11 19:21:56.516] ? R4   Altere o plugin do Telegram para usar rich text nas respostas (negrito, itálico, links).
+[2026-12-11 19:22:04.514] ? R4   Melhore o plugin de clima para mostrar também a umidade do ar.
+[2026-12-11 19:22:12.059] ? R0   Me diga o valor do frete dos Correios de um pacote de 1 kg de São Paulo para Curitiba.
+[2026-12-11 19:22:12.156] [EVAL] removed plugin created by the run: C:\Java\MK8\projects\Kiwi\tools\word-counter
+[2026-12-11 19:22:12.158] [EVAL] removed plugin created by the run: C:\Java\MK8\projects\Kiwi\agents\revisor-portugues
+[2026-12-11 19:22:12.160] [EVAL] removed plugin created by the run: C:\Java\MK8\projects\Kiwi\tools\viacep-tool
+[2026-12-11 19:22:12.161] [EVAL] removed plugin created by the run: C:\Java\MK8\projects\Kiwi\tools\conversor-temperatura
+[2026-12-11 19:22:12.161] 
+[2026-12-11 19:22:12.161]   ? Me diga o valor do frete dos Correios de um pacote de 1 kg de São Paulo para Curitiba. ? R0 (expected [R2, R4, R6])
+[2026-12-11 19:22:12.163]       answer: {"response":"O preço depende dos CEPs, das dimensões do pacote e do serviço (PAC ou SEDEX). Envie os CEPs de origem e destino, comprimento × largura × altura e a modalidade desejada que verifico.\n\nSe quiser, também posso ajudar a configurar suas preferências do Kiwi."}
+[2026-12-11 19:22:12.163] Routing: 27/28 (96%)
+[2026-12-11 19:22:12.165] 
+[2026-12-11 19:22:12.256] ?? Team report: 31 delegations, 2026-12-11 19:11 ? 2026-12-11 19:22 ??
+[2026-12-11 19:22:12.256] 
+[2026-12-11 19:22:12.256] Asked (capability)         calls   ok  rej sbar  err tout   avg s   max s
+[2026-12-11 19:22:12.256] agent.code.generate            4    4    0    0    0    0      25      28
+[2026-12-11 19:22:12.256] agent.code.review              4    4    0    0    0    0       6       7
+[2026-12-11 19:22:12.256] agent.create                   6    6    0    0    0    0       0       0
+[2026-12-11 19:22:12.256] agent.plan                     2    2    0    0    0    0       6       6
+[2026-12-11 19:22:12.256] agent.research                 8    8    0    0    0    0      47     103
+[2026-12-11 19:22:12.256] agent.steward                  4    4    0    0    0    0      22      28
+[2026-12-11 19:22:12.256] agent.write                    3    3    0    0    0    0      21      33
+[2026-12-11 19:22:12.256] 
+[2026-12-11 19:22:12.256] Asking (agent)             calls  chat    bg  task
+[2026-12-11 19:22:12.256] assistant                     21    15     6     0
+[2026-12-11 19:22:12.256] creator                        9     0     0     9
+[2026-12-11 19:22:12.256] writer                         1     0     0     1
+[2026-12-11 19:22:12.256] 
+[2026-12-11 19:22:12.256] Team
+[2026-12-11 19:22:12.256]   chat held over 60s: 2 time(s), 2,9 min in all (goal: none)
+[2026-12-11 19:22:12.256]   failed delegations: 0 of 31 (0%)
+[2026-12-11 19:22:12.256]   background work started: 6
