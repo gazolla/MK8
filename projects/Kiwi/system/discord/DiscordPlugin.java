@@ -8,6 +8,7 @@
 //SOURCES ../../../../kernel/interceptors/plugin/PluginBase.java
 //SOURCES ../../helpers/Channel.java
 //SOURCES ../../helpers/ChatRender.java
+//SOURCES ../../helpers/Pairing.java
 //SOURCES ../../helpers/Workspace.java
 //SOURCES ../../helpers/KernelClient.java
 //SOURCES ../../helpers/SecretClient.java
@@ -23,7 +24,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.*;
-import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.*;
@@ -129,34 +129,6 @@ public class DiscordPlugin {
         }
     }
 
-    /** The one-time code that links the owner's Discord account. */
-    static final class Pairing {
-        static final int MAX_WRONG = 5;
-        static final SecureRandom RANDOM = new SecureRandom();
-        String code;
-        long expiresAt;
-        int wrong;
-
-        enum Result { OK, BAD, LOCKED, NONE }
-
-        String fresh(long now, long ttlMs) {
-            code = String.format("%06d", RANDOM.nextInt(1_000_000));
-            expiresAt = now + ttlMs;
-            wrong = 0;
-            return code;
-        }
-
-        boolean valid(long now) { return code != null && now < expiresAt; }
-
-        Result check(String given, long now) {
-            if (!valid(now)) return Result.NONE;
-            if (code.equals(given == null ? "" : given.strip())) { code = null; expiresAt = 0; wrong = 0; return Result.OK; }
-            if (++wrong >= MAX_WRONG) { code = null; expiresAt = 0; return Result.LOCKED; }
-            return Result.BAD;
-        }
-    }
-
-    static final java.util.regex.Pattern PAIR = java.util.regex.Pattern.compile("(?i)^/?(?:pair|parear)\\s+(\\d{6})$");
 
     // ══ Main ═════════════════════════════════════════════════════════════════
 
@@ -473,9 +445,9 @@ public class DiscordPlugin {
         String text = DiscordText.withoutMention(d.path("content").asText(""), botId);
         MsgRef ref = new MsgRef(channelId, d.path("id").asText());
         inOrder(conv, () -> {
-            var m = PAIR.matcher(text);
-            if (m.matches()) {
-                pair(conv, userId, d.path("author").path("username").asText(userId), m.group(1),
+            String code = Pairing.codeIn(text);
+            if (code != null) {
+                pair(conv, userId, d.path("author").path("username").asText(userId), code,
                         say -> { if (say != null) post(channelId, Map.of("content", say)); });
                 return;
             }

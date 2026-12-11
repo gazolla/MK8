@@ -11,9 +11,12 @@
 //SOURCES ../../helpers/Workspace.java
 //SOURCES ../../helpers/KernelClient.java
 //SOURCES ../../helpers/ChatRender.java
+//SOURCES ../../helpers/SecretClient.java
+//SOURCES ../../helpers/Pairing.java
 //SOURCES TelegramRichText.java
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.pengrad.telegrambot.TelegramBot;
 import com.pengrad.telegrambot.model.BotCommand;
 import com.pengrad.telegrambot.model.LinkPreviewOptions;
@@ -42,13 +45,17 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Markdown messages split at 4000 chars, the status message edited into the answer, the typing
  * indicator, photos/documents, deleting a captured secret. Sessions keep the "tg-<chatId>" form.
  *
- * Required env: TELEGRAM_BOT_TOKEN
- * Access env:   TELEGRAM_ALLOWED_USERS — comma-separated Telegram user IDs (deny-by-default;
- *               "*" deliberately opens it to anyone). A private chat's id is the user id.
+ * Token: TELEGRAM_BOT_TOKEN — the environment variable (.env) first, else the vault. Without it the
+ *        plugin waits quietly; system.telegram.setup tells the assistant how the owner gets one, and
+ *        a token stored later (or changed) is picked up within a minute.
+ * Access: accounts linked with a one-time pairing code (data/telegram.json; the owner opens
+ *        t.me/<bot>?start=<code> or sends /pair <code>), plus TELEGRAM_ALLOWED_USERS — comma-separated
+ *        Telegram user IDs (deny-by-default; "*" deliberately opens it to anyone).
  */
 public class TelegramPlugin {
 
-    static final String BOT_TOKEN = System.getenv("TELEGRAM_BOT_TOKEN");
+    static final String KEY = "TELEGRAM_BOT_TOKEN";
+    static volatile String apiUrl = "https://api.telegram.org/bot";   // a fake Telegram in the tests
 
     static final Map<Long, TypingLoop> typingLoops = new ConcurrentHashMap<>();
     static final Map<Long, Integer>    thinkingMsg = new ConcurrentHashMap<>(); // chatId → status messageId
@@ -86,6 +93,14 @@ public class TelegramPlugin {
     static volatile boolean      effectsEnabled = !"false".equalsIgnoreCase(System.getenv("MK8_TELEGRAM_EFFECTS"));
     static final ThreadLocal<SendOptions> pendingSendOpts = new ThreadLocal<>();
     static final AtomicBoolean   polling = new AtomicBoolean(false);
+    static final AtomicBoolean   restartPolling = new AtomicBoolean(false);
+    static volatile String       token;                 // the token in use
+    static volatile String       refusedToken;          // a token Telegram refused (not retried)
+    static volatile String       botUsername;           // without the @
+    static volatile String       state = "starting";
+    static volatile int          pairingMinutes = 30;
+    static volatile boolean      pt = Locale.getDefault().getLanguage().equals("pt");
+    static final Object          wake = new Object();
 
     record TypingLoop(Thread thread, AtomicBoolean cancelled) {
         void stop() { cancelled.set(true); thread.interrupt(); }
@@ -165,44 +180,127 @@ public class TelegramPlugin {
         var cfg = PluginConfig.load("plugin.json");
         pluginId = cfg.id();
         loadVisualConfig(cfg.raw());
+        configure(cfg.raw().path("config"));
         Log.configure(pluginId.toUpperCase(), null);               // stdout until connected (then also the bus)
+        load();
+        channel = newChannel();
+        // Connected even without a token: the plugin waits for one (from .env or the vault) and
+        // system.telegram.setup guides the owner — the boot watch never sees it die.
+        PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, TelegramPlugin::handle, TelegramPlugin::connected);
+    }
 
-        if (BOT_TOKEN == null || BOT_TOKEN.isBlank()) {
-            // Stay connected but idle so the boot watch doesn't tear the system down when the
-            // token is absent — Telegram is opt-in via TELEGRAM_BOT_TOKEN.
-            System.err.println("[TELEGRAM] TELEGRAM_BOT_TOKEN not set — running idle (no polling).");
-            PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, (json, out) -> { /* idle */ });
-            return;
-        }
+    static void configure(JsonNode c) {
+        pairingMinutes = Math.max(5, c.path("pairingMinutes").asInt(30));
+        String lang = c.path("language").asText("auto");
+        if (lang.equals("pt") || lang.equals("en")) pt = lang.equals("pt");
+    }
 
+    /** The channel with today's allow-list: linked accounts plus TELEGRAM_ALLOWED_USERS, if set. */
+    static Channel newChannel() {
+        String env = System.getenv(Channel.allowListEnv(pluginId));
+        String list = env != null && env.strip().equals("*") ? "*"
+                : String.join(",", st.paired) + (env == null || env.isBlank() ? "" : "," + env);
+        return new Channel(pluginId, "tg", list, SURFACE, () -> globalOut)
+                .restrictFilesTo(Workspace.ROOT)
+                .renderWith(ChatRender.viaTool(Workspace.ROOT))    // a chart, diagram or report arrives as PNG/PDF
+                .transcribeWith(ChatRender.transcribeViaTool(Workspace.ROOT))    // a voice message arrives as text
+                .speakWith(ChatRender.speakViaTool(Workspace.ROOT));             // and is answered by voice too
+    }
+
+    /** Nobody may talk to this bot yet: no linked account and no TELEGRAM_ALLOWED_USERS. */
+    static boolean nobodyAllowed() {
+        String env = System.getenv(Channel.allowListEnv(pluginId));
+        return st.paired.isEmpty() && (env == null || env.isBlank());
+    }
+
+    /** The token: the environment (.env) first, else the vault; null when neither has it. */
+    static String currentToken() {
+        String t = System.getenv(KEY);
+        if (t == null || t.isBlank()) t = SecretClient.get(KEY);
+        return t == null || t.isBlank() ? null : t.strip();
+    }
+
+    static TelegramBot newBot(String t) {
         // OkHttp read timeout must exceed the long-poll timeout (30 s)
         var okHttp = new okhttp3.OkHttpClient.Builder()
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(35, TimeUnit.SECONDS)
                 .writeTimeout(60, TimeUnit.SECONDS)
                 .build();
-        bot = new TelegramBot.Builder(BOT_TOKEN).okHttpClient(okHttp).build();
-        if (!tokenAccepted()) {
-            // A refused token does not get better by retrying: say so once and stay idle (exiting would
-            // only make the kernel restart us in a loop). Boot shows ERROR lines in the terminal.
-            PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, (json, out) -> { /* idle */ }, TelegramPlugin::connected);
-            return;
-        }
-        channel = new Channel(pluginId, "tg", System.getenv(Channel.allowListEnv(pluginId)), SURFACE, () -> globalOut)
-                .restrictFilesTo(Workspace.ROOT)
-                .renderWith(ChatRender.viaTool(Workspace.ROOT))    // a chart, diagram or report arrives as PNG/PDF
-                .transcribeWith(ChatRender.transcribeViaTool(Workspace.ROOT))    // a voice message arrives as text
-                .speakWith(ChatRender.speakViaTool(Workspace.ROOT));             // and is answered by voice too
-
-        PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, TelegramPlugin::handle, TelegramPlugin::connected);
+        return new TelegramBot.Builder(t).okHttpClient(okHttp).apiUrl(apiUrl).build();
     }
+
+    // ── Life: wait for a token, check it, poll; a new token restarts the polling ──
+
+    static void lifeLoop() {
+        while (true) {
+            try {
+                String t = currentToken();
+                if (t == null) {
+                    state = "waiting-token";
+                    if (!st.toldMissingToken && nobodyAllowed()) {
+                        st.toldMissingToken = true;
+                        save();
+                        notifyOwner("✈️", pt ? "Telegram instalado. Para ligar, diga \"conectar o Telegram\" — eu explico os passos (leva 1 minuto)."
+                                             : "Telegram installed. To turn it on, say \"connect Telegram\" — I will walk you through it (1 minute).");
+                    }
+                    pause(30_000);
+                    continue;
+                }
+                if (t.equals(refusedToken)) { state = "token-refused"; pause(60_000); continue; }
+                token = t;
+                bot = newBot(t);
+                if (!tokenAccepted()) {
+                    refusedToken = t;
+                    bot = null;
+                    state = "token-refused";
+                    continue;
+                }
+                state = "connected";
+                if (nobodyAllowed()) announcePairing(false);
+                restartPolling.set(false);
+                Thread watcher = Thread.ofVirtual().start(TelegramPlugin::watchToken);
+                pollLoop(globalOut);
+                watcher.interrupt();
+                if (!restartPolling.get() && refusedToken == null) refusedToken = token;   // a fatal poll error
+                bot = null;
+            } catch (Exception e) {
+                state = "offline: " + e.getMessage();
+                log("life loop: " + e.getMessage());
+                pause(15_000);
+            }
+        }
+    }
+
+    /** A new token (the owner changed it in the vault or .env) restarts the polling within a minute. */
+    static void watchToken() {
+        try {
+            while (true) {
+                Thread.sleep(60_000);
+                String t = currentToken();
+                if (t != null && !t.equals(token)) {
+                    log("new token — reconnecting");
+                    refusedToken = null;
+                    restartPolling.set(true);
+                    return;
+                }
+            }
+        } catch (InterruptedException ignored) { }
+    }
+
+    static void pause(long ms) {
+        synchronized (wake) { try { wake.wait(ms); } catch (InterruptedException ignored) { } }
+    }
+
+    static void wakeUp() { synchronized (wake) { wake.notifyAll(); } }
 
     /** getMe: false only when Telegram refuses the token (401/404); a network error is left to the poll loop. */
     static boolean tokenAccepted() {
         try {
             GetMeResponse me = bot.execute(new GetMe());
             if (me.isOk()) {
-                log("Bot @" + me.user().username() + " accepted the token.");
+                botUsername = me.user().username();
+                log("Bot @" + botUsername + " accepted the token.");
                 registerCommandsAsync();
                 return true;
             }
@@ -220,7 +318,7 @@ public class TelegramPlugin {
     static String refusal(int code, String description) {
         return switch (code) {
             case 401, 404 -> "Telegram refused TELEGRAM_BOT_TOKEN (" + code + " " + description + "): the token is wrong or was "
-                    + "revoked. Get the current one from @BotFather, set it in this terminal and start again.";
+                    + "revoked. Get the current one from @BotFather (/token) and set TELEGRAM_BOT_TOKEN again.";
             case 409 -> "Telegram says another program is reading this bot (409 " + description + "): another Kiwi, "
                     + "or a webhook. Stop it (dev/Stop.java, or deleteWebhook) — messages will not arrive until then.";
             default  -> "Telegram refused the request (" + code + " " + description + ")";
@@ -236,11 +334,12 @@ public class TelegramPlugin {
             case "plugin.ready" -> {
                 if (polling.compareAndSet(false, true)) {
                     log("Connected.");
-                    Thread.ofVirtual().start(() -> pollLoop(out));
+                    Thread.ofVirtual().name("telegram-life").start(TelegramPlugin::lifeLoop);
                 }
             }
-            case "capability.system.telegram.send" -> handleTelegramSend(ev, out);
-            default -> channel.handle(ev);
+            case "capability.system.telegram.send" -> Thread.ofVirtual().start(() -> handleTelegramSend(ev, out));
+            case "capability.system.telegram.setup" -> Thread.ofVirtual().start(() -> reply(ev, out, () -> capSetup(input(ev))));
+            default -> { if (bot != null) channel.handle(ev); }      // nothing reaches Telegram without a bot
         }
     }
 
@@ -263,7 +362,7 @@ public class TelegramPlugin {
         int[] offset = {0};
         String lastProblem = null;                       // log a problem when it starts, not on every retry
         int consecutiveProblems = 0;
-        while (!Thread.currentThread().isInterrupted()) {
+        while (!Thread.currentThread().isInterrupted() && !restartPolling.get()) {
             String problem = null;
             try {
                 GetUpdatesResponse resp = bot.execute(
@@ -331,7 +430,17 @@ public class TelegramPlugin {
             long chatId = msg.chat().id();
             long userId = msg.from() != null ? msg.from().id() : chatId;
             String text = msg.text().trim();
-            if (!text.startsWith("/") && channel.allowed(String.valueOf(userId))) {
+            boolean privateChat = chatId > 0;                 // groups and channels have negative ids
+            String code = Pairing.codeIn(text);
+            if (code != null && privateChat) {
+                pair(chatId, String.valueOf(userId), nameOf(msg), code);
+                return;
+            }
+            if (!channel.allowed(String.valueOf(userId))) {
+                if (privateChat) stranger(chatId, userId);
+                return;
+            }
+            if (!text.startsWith("/")) {
                 lastUserMsgId.put(chatId, msg.messageId());
                 reactAsync(chatId, msg.messageId(), "👀");
                 startTypingLoop(chatId);
@@ -357,7 +466,11 @@ public class TelegramPlugin {
         Integer seconds = msg.voice() != null ? msg.voice().duration() : msg.audio().duration();
         Long size       = msg.voice() != null ? msg.voice().fileSize() : msg.audio().fileSize();
         boolean allowed = channel.allowed(String.valueOf(userId));
-        if (allowed) {
+        if (!allowed) {                                   // the same answer as for typed text
+            if (chatId > 0) stranger(chatId, userId);
+            return;
+        }
+        {
             lastUserMsgId.put(chatId, msg.messageId());
             reactAsync(chatId, msg.messageId(), "👀");
             startTypingLoop(chatId);
@@ -384,6 +497,7 @@ public class TelegramPlugin {
 
     static void handleTelegramSend(KernelEvent event, OutputStream out) {
         try {
+            requireConnected();
             JsonNode input = KernelEvent.MAPPER.readTree(event.payload());
             if (input.has("input")) input = input.get("input");
             String effect = resolveEffectId(input.path("effect").asText(""));
@@ -581,7 +695,8 @@ public class TelegramPlugin {
                 bot.execute(new SetMyCommands(
                         new BotCommand("help", "Mostrar ajuda e comandos disponíveis"),
                         new BotCommand("reset", "Iniciar uma nova sessão limpa"),
-                        new BotCommand("cancel", "Cancelar ação ou captura atual")
+                        new BotCommand("cancel", "Cancelar ação ou captura atual"),
+                        new BotCommand("pair", "Vincular sua conta com o código do Kiwi")
                 ));
             } catch (Exception ignored) {}
         });
@@ -605,6 +720,209 @@ public class TelegramPlugin {
         return html.replaceAll("<[^>]+>", "")
                 .replace("&lt;", "<").replace("&gt;", ">")
                 .replace("&quot;", "\"").replace("&amp;", "&");
+    }
+
+    // ── Onboarding: state, pairing, welcome, setup ────────────────────────────
+
+    static volatile Path statePath = Workspace.PROJECT_ROOT.resolve("data").resolve("telegram.json");
+
+    static final class State {
+        final Set<String> paired = new LinkedHashSet<>();
+        boolean toldMissingToken = false;
+        final Pairing pairing = new Pairing();
+    }
+
+    static final State st = new State();
+
+    static synchronized void load() {
+        try {
+            if (!Files.isRegularFile(statePath)) return;
+            JsonNode j = KernelEvent.MAPPER.readTree(Files.readString(statePath));
+            j.path("paired").forEach(x -> st.paired.add(x.asText()));
+            st.toldMissingToken = j.path("toldMissingToken").asBoolean(false);
+            st.pairing.code = j.path("pairing").path("code").asText(null);
+            st.pairing.expiresAt = j.path("pairing").path("expiresAt").asLong(0);
+        } catch (Exception e) {
+            log("state unreadable (" + e.getMessage() + "), starting fresh");
+        }
+    }
+
+    static synchronized void save() {
+        try {
+            ObjectNode j = KernelEvent.MAPPER.createObjectNode();
+            st.paired.forEach(j.putArray("paired")::add);
+            j.put("toldMissingToken", st.toldMissingToken);
+            if (st.pairing.code != null) j.putObject("pairing").put("code", st.pairing.code).put("expiresAt", st.pairing.expiresAt);
+            Files.createDirectories(statePath.getParent());
+            Workspace.writeAtomic(statePath, KernelEvent.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(j));
+        } catch (Exception e) {
+            log("state not saved: " + e.getMessage());
+        }
+    }
+
+    static String ensureCode(boolean fresh) {
+        synchronized (st) {
+            long now = System.currentTimeMillis();
+            if (fresh || !st.pairing.valid(now)) st.pairing.fresh(now, pairingMinutes * 60_000L);
+            save();
+            return st.pairing.code;
+        }
+    }
+
+    /** Opening this link in Telegram and tapping Start sends "/start <code>": pairing in one tap. */
+    static String pairingLink(String code) { return "https://t.me/" + botUsername + "?start=" + code; }
+
+    static String pairingText(String code) {
+        return pt ? "Telegram conectado como **@" + botUsername + "**. Para vincular a sua conta, abra no celular " + pairingLink(code)
+                    + " e toque em **Iniciar** — ou mande `/pair " + code + "` para o bot (vale " + pairingMinutes + " min)."
+                  : "Telegram connected as **@" + botUsername + "**. To link your account, open " + pairingLink(code)
+                    + " on your phone and tap **Start** — or send `/pair " + code + "` to the bot (valid " + pairingMinutes + " min).";
+    }
+
+    static void announcePairing(boolean fresh) { notifyOwner("✈️", pairingText(ensureCode(fresh))); }
+
+    static String nameOf(Message msg) {
+        var u = msg.from();
+        if (u == null) return String.valueOf(msg.chat().id());
+        return u.username() != null ? "@" + u.username() : (u.firstName() + (u.lastName() != null ? " " + u.lastName() : "")).strip();
+    }
+
+    /** "/pair 123456" or the deep link's "/start 123456": links the account; 5 wrong tries cancel the code. */
+    static void pair(long chatId, String userId, String name, String code) {
+        Pairing.Result r;
+        synchronized (st) { r = st.pairing.check(code, System.currentTimeMillis()); save(); }
+        switch (r) {
+            case OK -> {
+                synchronized (st) { st.paired.add(userId); save(); }
+                channel = newChannel();
+                welcome(chatId);
+                notifyOwner("🔗", (pt ? "Telegram vinculado à conta **" : "Telegram linked to the account **") + name + "** (" + userId + ").");
+            }
+            case LOCKED -> {
+                plain(chatId, pt ? "🔒 Código cancelado depois de 5 tentativas erradas. Peça um novo ao seu Kiwi."
+                                 : "🔒 Code cancelled after 5 wrong tries. Ask your Kiwi for a new one.");
+                notifyOwner("⚠️", "Telegram: 5 wrong pairing codes from " + name + " (" + userId + "): the code was cancelled.");
+            }
+            default -> plain(chatId, pt ? "❌ Código inválido ou expirado. Peça um novo ao seu Kiwi." : "❌ Invalid or expired code. Ask your Kiwi for a new one.");
+        }
+    }
+
+    static final Map<Long, Long> toldStranger = new ConcurrentHashMap<>();
+
+    /** Someone not linked writes to the bot: one polite line, at most every 10 minutes. */
+    static void stranger(long chatId, long userId) {
+        long now = System.currentTimeMillis();
+        Long last = toldStranger.get(chatId);
+        if (last != null && now - last < 10 * 60_000) return;
+        toldStranger.put(chatId, now);
+        plain(chatId, pt ? "🔒 Este é um assistente pessoal. Se você é o dono, peça ao seu Kiwi um código de pareamento e mande aqui: /pair 123456 (seu id: " + userId + ")"
+                         : "🔒 This is a personal assistant. If you are its owner, ask your Kiwi for a pairing code and send it here: /pair 123456 (your id: " + userId + ")");
+    }
+
+    /** The animated welcome: one message filling up ▰▱▱ → ▰▰▱ → ▰▰▰, then the tips. */
+    static void welcome(long chatId) {
+        String[] steps = pt ? new String[]{"Conectando…", "Conta vinculada", "Tudo pronto!"} : new String[]{"Connecting…", "Account linked", "All set!"};
+        String tips = pt ? "\n\nFale comigo aqui como num chat: perguntas, tarefas, arquivos, fotos e áudios.\n/reset começa uma conversa nova · /help mostra os comandos."
+                         : "\n\nTalk to me here like in any chat: questions, tasks, files, photos and voice notes.\n/reset starts a new conversation · /help shows the commands.";
+        try {
+            Integer id = null;
+            for (int i = 1; i <= 3; i++) {
+                String text = "🥝 Kiwi\n" + "▰".repeat(i) + "▱".repeat(3 - i) + "  " + steps[i - 1] + (i == 3 ? tips : "");
+                if (id == null) {
+                    var r = bot.execute(new SendMessage(chatId, text));
+                    if (!r.isOk()) return;
+                    id = r.message().messageId();
+                } else bot.execute(new EditMessageText(chatId, id, text));
+                if (i < 3) Thread.sleep(700);
+            }
+        } catch (Exception e) {
+            log("welcome: " + e.getMessage());
+        }
+    }
+
+    static void plain(long chatId, String text) {
+        try { bot.execute(new SendMessage(chatId, text)); } catch (Exception e) { log("send: " + e.getMessage()); }
+    }
+
+    static void notifyOwner(String icon, String text) {
+        OutputStream out = globalOut;
+        if (out == null) return;
+        PluginBase.publishSafe(KernelEvent.of("owner.notify", Channel.json(Map.of("text", text, "icon", icon)), pluginId), out);
+    }
+
+    static String setupGuide() {
+        return KEY + " is not set. Ask the owner for it with the secret elicitation tool. How the owner gets it (1 minute): "
+                + "1) in Telegram, open https://t.me/BotFather and send /newbot; "
+                + "2) choose a name (e.g. Kiwi) and a username ending in 'bot'; "
+                + "3) BotFather answers with the token — send it when asked. "
+                + "Then call system.telegram.setup again: it returns a link that links the owner's account in one tap.";
+    }
+
+    /** The bot is connected, or an error that says what is missing; waits briefly for a just-stored token. */
+    static void requireConnected() throws InterruptedException {
+        if (bot != null && state.equals("connected")) return;
+        String t = currentToken();
+        if (t == null) throw new IllegalStateException(setupGuide());
+        if (t.equals(refusedToken)) throw new IllegalStateException("Telegram refused " + KEY + ": it is wrong or was revoked. "
+                + "Ask the owner for the current one (@BotFather → /token).");
+        wakeUp();
+        for (int i = 0; i < 30 && !(bot != null && state.equals("connected")); i++) Thread.sleep(500);
+        if (bot == null || !state.equals("connected"))
+            throw new IllegalStateException("Telegram is connecting (" + state + ") — try again in a few seconds");
+    }
+
+    /** system.telegram.setup: status, and a one-tap pairing link while no account is linked; unpair removes one. */
+    static Object capSetup(JsonNode in) throws Exception {
+        String action = in.path("action").asText("status").strip().toLowerCase(Locale.ROOT);
+        requireConnected();
+        Map<String, Object> r = new LinkedHashMap<>();
+        if (action.equals("unpair")) {
+            String user = in.path("userId").asText("").strip();
+            boolean removed;
+            synchronized (st) { removed = st.paired.remove(user); save(); }
+            if (!removed) throw new IllegalArgumentException("account " + user + " is not linked (linked: " + st.paired + ")");
+            channel = newChannel();
+            r.put("unpaired", user);
+        }
+        r.put("state", state);
+        r.put("bot", "@" + botUsername);
+        r.put("linkedAccounts", new ArrayList<>(st.paired));
+        String env = System.getenv(Channel.allowListEnv(pluginId));
+        if (env != null && !env.isBlank()) r.put("allowedByEnvironment", env.strip());
+        if (action.equals("pair") || nobodyAllowed()) {
+            String code = ensureCode(action.equals("pair"));
+            r.put("pairingLink", pairingLink(code));
+            r.put("pairingCode", code);
+            r.put("codeValidMinutes", pairingMinutes);
+            r.put("nextStep", "Tell the owner: " + pairingText(code).replace("**", "").replace("`", ""));
+        } else {
+            r.put("nextStep", "Telegram is ready: the owner talks to @" + botUsername + " in a private chat.");
+        }
+        return r;
+    }
+
+    static JsonNode input(KernelEvent ev) {
+        try {
+            JsonNode p = KernelEvent.MAPPER.readTree(ev.payload());
+            return p.has("input") ? p.get("input") : p;
+        } catch (Exception e) {
+            return KernelEvent.MAPPER.createObjectNode();
+        }
+    }
+
+    interface Work { Object run() throws Exception; }
+
+    static void reply(KernelEvent ev, OutputStream out, Work work) {
+        try {
+            Object result = work.run();
+            PluginBase.publish(KernelEvent.withCorrelation("capability.result",
+                    KernelEvent.MAPPER.writeValueAsString(result instanceof String str ? Map.of("result", str) : result),
+                    pluginId, ev.correlationId(), ev.sessionId()), out);
+        } catch (Exception e) {
+            PluginBase.publishSafe(KernelEvent.withCorrelation("capability.error",
+                    Channel.json(Map.of("reason", String.valueOf(e.getMessage()))),
+                    pluginId, ev.correlationId(), ev.sessionId()), out);
+        }
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────

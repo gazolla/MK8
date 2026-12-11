@@ -34,7 +34,7 @@ public class TelegramTests {
         if (!cond) throw new AssertionError(msg);
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         test("inline styles: bold, italic, bold+italic, underline, strike, spoiler & snake_case safe",
                 TelegramTests::inlineStyles);
         test("headings, bullets, horizontal rules & HTML escaping",
@@ -57,9 +57,141 @@ public class TelegramTests {
                 TelegramTests::updatesInOrderPerChat);
         test("transient poll errors escalate to ERROR only after 3 consecutive failures",
                 TelegramTests::transientPollEscalation);
+        test("onboarding: a stranger hears one line; the deep link pairs; animated welcome; owner told",
+                TelegramTests::pairingFlow);
+        test("onboarding: setup without a token guides; with one, a one-tap link; unpair",
+                TelegramTests::setupCapability);
+        test("onboarding: a refused token is detected; the manifest declares setup and the secret",
+                TelegramTests::refusedTokenAndManifest);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
+    }
+
+    // ── Onboarding against a fake Telegram (local HTTP server speaking the Bot API) ──
+
+    record Call(String method, String token, String body) {}
+
+    static final class FakeTelegram implements AutoCloseable {
+        final com.sun.net.httpserver.HttpServer server;
+        final List<Call> calls = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final java.util.concurrent.atomic.AtomicInteger nextId = new java.util.concurrent.atomic.AtomicInteger(100);
+
+        FakeTelegram() throws java.io.IOException {
+            server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            server.createContext("/", ex -> {
+                String path = ex.getRequestURI().getPath();                 // /bot<token>/<method>
+                String tok = path.substring(4, path.lastIndexOf('/'));
+                String method = path.substring(path.lastIndexOf('/') + 1);
+                String body = java.net.URLDecoder.decode(new String(ex.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                calls.add(new Call(method, tok, body));
+                String reply;
+                int status = 200;
+                if (tok.equals("BAD")) { status = 401; reply = "{\"ok\":false,\"error_code\":401,\"description\":\"Unauthorized\"}"; }
+                else reply = switch (method) {
+                    case "getMe" -> "{\"ok\":true,\"result\":{\"id\":1,\"is_bot\":true,\"first_name\":\"Kiwi\",\"username\":\"KiwiTestBot\"}}";
+                    case "sendMessage", "editMessageText" -> "{\"ok\":true,\"result\":{\"message_id\":" + nextId.incrementAndGet()
+                            + ",\"date\":0,\"chat\":{\"id\":7,\"type\":\"private\"},\"text\":\"x\"}}";
+                    default -> "{\"ok\":true,\"result\":true}";
+                };
+                byte[] b = reply.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                ex.getResponseHeaders().add("Content-Type", "application/json");
+                ex.sendResponseHeaders(status, b.length);
+                ex.getResponseBody().write(b);
+                ex.close();
+            });
+            server.start();
+        }
+
+        String api() { return "http://127.0.0.1:" + server.getAddress().getPort() + "/bot"; }
+
+        List<Call> named(String method) { return calls.stream().filter(c -> c.method().equals(method)).toList(); }
+
+        public void close() { server.stop(0); }
+    }
+
+    static java.io.ByteArrayOutputStream bus;
+
+    static void setUp(FakeTelegram fake) throws Exception {
+        TelegramPlugin.statePath = java.nio.file.Files.createTempDirectory("tgstate").resolve("telegram.json");
+        TelegramPlugin.st.paired.clear();
+        TelegramPlugin.st.toldMissingToken = false;
+        TelegramPlugin.toldStranger.clear();
+        TelegramPlugin.apiUrl = fake.api();
+        TelegramPlugin.bot = TelegramPlugin.newBot("T");
+        TelegramPlugin.token = "T";
+        TelegramPlugin.botUsername = "KiwiTestBot";
+        TelegramPlugin.state = "connected";
+        TelegramPlugin.pt = true;
+        bus = new java.io.ByteArrayOutputStream();
+        TelegramPlugin.globalOut = bus;
+        TelegramPlugin.channel = TelegramPlugin.newChannel();
+    }
+
+    static com.pengrad.telegrambot.model.Update update(long user, String text) {
+        return com.pengrad.telegrambot.utility.BotUtils.parseUpdate("{\"update_id\":1,\"message\":{\"message_id\":5,\"date\":0,"
+                + "\"chat\":{\"id\":" + user + ",\"type\":\"private\"},\"from\":{\"id\":" + user + ",\"is_bot\":false,"
+                + "\"first_name\":\"Ana\",\"username\":\"ana\"},\"text\":" + KernelEvent.MAPPER.valueToTree(text) + "}}");
+    }
+
+    static String busText() { return bus.toString(java.nio.charset.StandardCharsets.UTF_8); }
+
+    static void pairingFlow() throws Exception {
+        try (FakeTelegram fake = new FakeTelegram()) {
+            setUp(fake);
+            TelegramPlugin.handleUpdate(update(7, "oi"));
+            TelegramPlugin.handleUpdate(update(7, "oi de novo"));
+            check(fake.named("sendMessage").size() == 1 && fake.named("sendMessage").get(0).body().contains("/pair"), "one polite line: " + fake.calls);
+            check(!busText().contains("chat.prompt"), "a stranger reaches nobody");
+            TelegramPlugin.handleUpdate(update(7, "/start 000000"));
+            check(fake.named("sendMessage").get(1).body().contains("inválido"), "a wrong code is refused");
+            String code = TelegramPlugin.ensureCode(true);
+            TelegramPlugin.handleUpdate(update(7, "/start " + code));                    // the deep link t.me/<bot>?start=<code>
+            check(TelegramPlugin.st.paired.contains("7") && TelegramPlugin.channel.allowed("7"), "paired");
+            check(fake.named("editMessageText").size() == 2 && fake.named("editMessageText").get(1).body().contains("▰▰▰"), "the welcome fills up: " + fake.named("editMessageText"));
+            check(java.nio.file.Files.readString(TelegramPlugin.statePath).contains("\"7\""), "saved");
+            check(busText().contains("owner.notify") && busText().contains("@ana"), "the owner is told");
+            TelegramPlugin.handleUpdate(update(7, "/start " + code));
+            check(TelegramPlugin.st.paired.size() == 1, "a used code does not pair again");
+        }
+    }
+
+    static void setupCapability() throws Exception {
+        try (FakeTelegram fake = new FakeTelegram()) {
+            setUp(fake);
+            @SuppressWarnings("unchecked")
+            var r = (Map<String, Object>) TelegramPlugin.capSetup(KernelEvent.MAPPER.readTree("{}"));
+            check(r.get("pairingLink").toString().matches("https://t\\.me/KiwiTestBot\\?start=\\d{6}") && r.get("bot").equals("@KiwiTestBot"), "link: " + r);
+            check(r.get("nextStep").toString().contains("t.me/KiwiTestBot"), "next step: " + r.get("nextStep"));
+            TelegramPlugin.st.paired.add("9");
+            @SuppressWarnings("unchecked")
+            var ready = (Map<String, Object>) TelegramPlugin.capSetup(KernelEvent.MAPPER.readTree("{}"));
+            check(!ready.containsKey("pairingLink") && ready.get("nextStep").toString().contains("ready"), "ready: " + ready);
+            TelegramPlugin.capSetup(KernelEvent.MAPPER.readTree("{\"action\":\"unpair\",\"userId\":\"9\"}"));
+            check(TelegramPlugin.st.paired.isEmpty() && !TelegramPlugin.channel.allowed("9"), "unpaired");
+            TelegramPlugin.bot = null;
+            TelegramPlugin.state = "waiting-token";
+            if (TelegramPlugin.currentToken() == null) {                     // no token here, no kernel: the guide
+                try { TelegramPlugin.capSetup(KernelEvent.MAPPER.readTree("{}")); check(false, "should fail"); }
+                catch (IllegalStateException e) { check(e.getMessage().contains("TELEGRAM_BOT_TOKEN is not set") && e.getMessage().contains("BotFather"), e.getMessage()); }
+            }
+        }
+    }
+
+    static void refusedTokenAndManifest() throws Exception {
+        try (FakeTelegram fake = new FakeTelegram()) {
+            setUp(fake);
+            TelegramPlugin.bot = TelegramPlugin.newBot("BAD");
+            check(!TelegramPlugin.tokenAccepted(), "401 refused");
+            TelegramPlugin.bot = TelegramPlugin.newBot("T");
+            check(TelegramPlugin.tokenAccepted() && "KiwiTestBot".equals(TelegramPlugin.botUsername), "accepted");
+        }
+        check("123456".equals(Pairing.codeIn("/start 123456")) && "123456".equals(Pairing.codeIn("/pair@KiwiTestBot 123456")), "commands");
+        JsonNode pj = KernelEvent.MAPPER.readTree(java.nio.file.Path.of("projects/Kiwi/system/telegram/plugin.json").toFile());
+        check(pj.path("capabilities").findValuesAsText("name").contains("system.telegram.setup"), "setup capability");
+        check(pj.path("secrets").get(0).path("key").asText().equals("TELEGRAM_BOT_TOKEN") && !pj.path("secrets").get(0).has("value"), "secret declared, no value");
+        check(pj.path("subscribes").toString().contains("capability.system.telegram.setup"), "subscribed");
     }
 
     static void transientPollEscalation() {

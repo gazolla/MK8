@@ -147,19 +147,20 @@ public class DiscordTests {
     // ── Pairing, interactions, commands ───────────────────────────────────────
 
     static void pairing() {
-        var p = new DiscordPlugin.Pairing();
+        var p = new Pairing();
         long now = 1_000_000;
-        check(p.check("123456", now) == DiscordPlugin.Pairing.Result.NONE, "no code yet");
+        check(p.check("123456", now) == Pairing.Result.NONE, "no code yet");
         String code = p.fresh(now, 60_000);
         check(code.matches("\\d{6}"), code);
-        check(p.check(code, now + 1) == DiscordPlugin.Pairing.Result.OK && p.check(code, now + 2) == DiscordPlugin.Pairing.Result.NONE, "used once");
+        check(p.check(code, now + 1) == Pairing.Result.OK && p.check(code, now + 2) == Pairing.Result.NONE, "used once");
         p.fresh(now, 60_000);
-        for (int i = 0; i < 4; i++) check(p.check("000000x", now) == DiscordPlugin.Pairing.Result.BAD, "bad " + i);
-        check(p.check("nope", now) == DiscordPlugin.Pairing.Result.LOCKED && !p.valid(now), "5th wrong locks");
+        for (int i = 0; i < 4; i++) check(p.check("000000x", now) == Pairing.Result.BAD, "bad " + i);
+        check(p.check("nope", now) == Pairing.Result.LOCKED && !p.valid(now), "5th wrong locks");
         code = p.fresh(now, 60_000);
-        check(p.check(code, now + 60_001) == DiscordPlugin.Pairing.Result.NONE, "expired");
-        check(DiscordPlugin.PAIR.matcher("/pair 123456").matches() && DiscordPlugin.PAIR.matcher("parear 654321").matches()
-                && !DiscordPlugin.PAIR.matcher("/pair 12345").matches(), "pair syntax");
+        check(p.check(code, now + 60_001) == Pairing.Result.NONE, "expired");
+        check("123456".equals(Pairing.codeIn("/pair 123456")) && "654321".equals(Pairing.codeIn("parear 654321"))
+                && "111222".equals(Pairing.codeIn("/start 111222")) && "333444".equals(Pairing.codeIn("/pair@KiwiBot 333444"))
+                && Pairing.codeIn("/pair 12345") == null && Pairing.codeIn("oi") == null, "pair syntax");
     }
 
     static void interactions() throws Exception {
