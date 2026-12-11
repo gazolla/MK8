@@ -87,6 +87,7 @@ Cada agente mora em `agents/<id>/` com `plugin.json` e seus `.md` (persona, regr
 | Plugin | Papel |
 |---|---|
 | `telegram` | **canal**: as conversas do Telegram viram sessões `tg-<chat>` |
+| `discord` | **canal**: o Kiwi no Discord (DM, menção num canal de servidor ou `/ask`), sessões `dc-<usuário>`; onboarding pelo chat (token no cofre, link de convite, código de pareamento de uso único), status animado que vira a resposta, reações, embeds, enquetes, arquivos e voz nos dois sentidos, segredos num formulário privado do Discord ([README](../system/discord/README.md)) |
 | `console` | **canal**: o terminal interativo |
 | `context` | dono da **identidade**: Soul, perfil do dono, objetivos, diário e a busca na memória |
 | `vault` | o **cofre** de segredos (chaves e senhas nunca vão para o manifesto nem para a LLM) |
