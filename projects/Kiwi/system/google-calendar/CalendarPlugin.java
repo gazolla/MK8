@@ -177,14 +177,25 @@ public class CalendarPlugin {
             : "**Google Calendar — step 2 of 3**: paste the **Client secret** here, shown beside the ID at https://console.cloud.google.com/auth/clients";
     }
 
+    /** A server with no screen (a VPS): the browser is always on another device, so the pasted address is the way. */
+    static final boolean HEADLESS = System.getProperty("os.name", "").toLowerCase().contains("linux")
+            && System.getenv("DISPLAY") == null && System.getenv("WAYLAND_DISPLAY") == null;
+
     static String linkText(String url) {
+        String finish = CalendarText.pt
+            ? (HEADLESS
+                ? "O Kiwi roda num servidor (VPS): no fim, a última página **não vai carregar** — é normal. Copie o endereço dela (começa com `http://127.0.0.1`) e mande aqui."
+                : "No computador que roda o Kiwi, termina sozinho. Se o Kiwi roda em outra máquina (uma VPS) ou você abriu no celular, a última página não carrega: copie o endereço dela (começa com `http://127.0.0.1`) e mande aqui.")
+            : (HEADLESS
+                ? "Kiwi runs on a server (VPS): at the end the last page **will not load** — that is expected. Copy its address (it starts with `http://127.0.0.1`) and send it here."
+                : "On the computer that runs Kiwi it finishes by itself. If Kiwi runs on another machine (a VPS) or you opened it on a phone, the last page will not load: copy its address (it starts with `http://127.0.0.1`) and send it here.");
         return CalendarText.pt
             ? "**Google Calendar — passo 3 de 3**: entre com a sua conta Google:\n" + url
               + "\n\nSe aparecer *\"O Google não verificou este app\"*: é o seu próprio app → **Avançado** → **Acessar Kiwi (não seguro)** → **Continuar**."
-              + "\nNo computador do Kiwi termina sozinho. Abriu no celular? A última página não carrega — copie o endereço dela e mande aqui. O link vale 15 min."
+              + "\n" + finish + " O link vale 15 min."
             : "**Google Calendar — step 3 of 3**: sign in with your Google account:\n" + url
               + "\n\nIf you see *\"Google hasn't verified this app\"*: it is your own app → **Advanced** → **Go to Kiwi (unsafe)** → **Continue**."
-              + "\nOn the computer that runs Kiwi it finishes by itself. Opened on a phone? The last page will not load — copy its address and send it here. The link is valid for 15 min.";
+              + "\n" + finish + " The link is valid for 15 min.";
     }
 
     static final String TOLD = "The owner already received the exact step-by-step message from this plugin, with links%s. Do not ask for "

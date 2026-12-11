@@ -40,8 +40,10 @@ belongs only to you, and Kiwi walks you through it one step at a time.
    → Continue**.
    - **On the computer that runs Kiwi**, the page shows 🥝📅 *Connected*, and Kiwi tells you what
      is still on today's agenda.
-   - **On another device** (your phone), the last page will not load. That is expected: copy its
-     address and send it to Kiwi.
+   - **On another device** (your phone), or when **Kiwi runs on a server (a VPS)**, the last page
+     will not load. That is expected: copy its address (it starts with `http://127.0.0.1`) and send it
+     to Kiwi. The code in it only works together with a one-time PKCE key that never leaves Kiwi's
+     machine. On a Linux server with no screen, Kiwi gives this instruction first.
 
 The sign-in uses OAuth with PKCE and a one-time listener on `127.0.0.1`. The resulting refresh token
 is stored in the vault (`GOOGLE_CALENDAR_REFRESH_TOKEN`). To revoke it, say "desconectar o Google
