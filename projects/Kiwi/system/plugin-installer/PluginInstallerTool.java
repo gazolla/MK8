@@ -45,6 +45,11 @@ import java.util.regex.*;
  * kernel, and the new plugin.json must still declare every old capability; a tool with no case to
  * run cannot be replaced (give a smokeTest with an input), and its suite can never be skipped.
  *
+ * bundlePath (any capability): a folder in workspace/ holding a whole plugin (plugin.json, every source
+ *   file, README.md, regression.json…), e.g. a package tool.registry.fetch downloaded from mk8.tools.
+ *   Type and name come from its plugin.json, its regression cases join the gate, and the files are
+ *   installed as they are (no repairs). The folder is removed once installed or proposed.
+ *
  * Capability: tool.plugin.propose — the same input, for an installed plugin: stages, builds and
  *   runs the gates, then keeps the change as a proposal (data/proposals/<id>/: request.json, a
  *   unified diff.txt, meta.json with the installed version's hash) — nothing is installed.
@@ -67,7 +72,18 @@ public class PluginInstallerTool {
     /** One install request (the capability input, normalized). */
     record Request(String type, String name, String pluginJson, String javaCode, String javaFilePath,
                    String personaMd, boolean overwrite, JsonNode smokeTest, boolean skipSmokeTest,
-                   String skipReason) {}
+                   String skipReason, String bundlePath, Path bundleDir) {
+        Request(String type, String name, String pluginJson, String javaCode, String javaFilePath,
+                String personaMd, boolean overwrite, JsonNode smokeTest, boolean skipSmokeTest, String skipReason) {
+            this(type, name, pluginJson, javaCode, javaFilePath, personaMd, overwrite, smokeTest, skipSmokeTest,
+                 skipReason, "", null);
+        }
+        /** The same request, allowed to replace the installed plugin. */
+        Request overwriting() {
+            return new Request(type, name, pluginJson, javaCode, javaFilePath, personaMd, true, smokeTest, skipSmokeTest,
+                    skipReason, bundlePath, bundleDir);
+        }
+    }
 
     public static void main(String[] args) throws Exception {
         log("Starting. Kiwi root: " + KIWI_ROOT, null);
@@ -145,7 +161,9 @@ public class PluginInstallerTool {
                     input.path("overwrite").asBoolean(false),
                     smokeTestOf(input.get("smokeTest")),
                     input.path("skipSmokeTest").asBoolean(false),
-                    input.path("skipReason").asText("").trim());
+                    input.path("skipReason").asText("").trim(),
+                    input.path("bundlePath").asText("").trim(),
+                    null);      // bundleDir is set only internally (a proposal's own copy), never from input
     }
 
     /** smokeTest arrives as an object or — from LLM tool calls — as a JSON string. */
@@ -158,7 +176,7 @@ public class PluginInstallerTool {
     // ── Install pipeline ──────────────────────────────────────────────────────
 
     /** A built, gate-checked staging copy, not installed yet. */
-    record Staged(Path staging, Path destDir, String smoke, Path srcFile, String stamp, String javaCode) {}
+    record Staged(Path staging, Path destDir, String smoke, Path srcFile, String stamp, String javaCode, boolean bundle) {}
 
     /**
      * Installs {@code req} under {@code kiwiRoot}. Steps that can fail (validation, build, smoke and
@@ -175,13 +193,18 @@ public class PluginInstallerTool {
             throw e;
         }
         // 6 — Only now is the handed-over source no longer needed
-        if (st.srcFile() != null) Files.deleteIfExists(st.srcFile());
+        deleteSource(st.srcFile());
         return "installed " + relative(kiwiRoot, st.destDir()) + " — " + st.smoke() + " — available after catalog refresh";
     }
 
     /** Steps 1–4: validate, stage, build, gates. The caller promotes or discards the staging copy. */
     static Staged stage(Path kiwiRoot, Path mk8Root, Request req, OutputStream out) throws Exception {
         // 1 — Validate everything before touching the disk
+        // The real Kiwi uses the shared workspace (MK8_WORKSPACE_DIR may move it); a test tree its own.
+        Path   workspace = kiwiRoot.equals(KIWI_ROOT) ? Workspace.ROOT : kiwiRoot.resolve("workspace").normalize();
+        Bundle bundle    = bundleOf(workspace, req);
+        if (bundle != null) req = bundle.request();
+
         if (req.type().isBlank())       throw new IllegalArgumentException("'type' is required");
         if (!NAME.matcher(req.name()).matches())
             throw new IllegalArgumentException("invalid name '" + req.name() + "' — use ^[a-z0-9][a-z0-9-]{1,48}$");
@@ -189,9 +212,7 @@ public class PluginInstallerTool {
         if (req.skipSmokeTest() && req.skipReason().isBlank())
             throw new IllegalArgumentException("skipSmokeTest requires a skipReason");
 
-        // The real Kiwi uses the shared workspace (MK8_WORKSPACE_DIR may move it); a test tree its own.
-        Path   workspace = kiwiRoot.equals(KIWI_ROOT) ? Workspace.ROOT : kiwiRoot.resolve("workspace").normalize();
-        Path   srcFile   = null;
+        Path   srcFile   = bundle != null && req.bundleDir() == null ? bundle.dir() : null;
         String javaCode  = req.javaCode();
         if (!req.javaFilePath().isBlank()) {   // code handed over as a workspace file (preserves newlines)
             srcFile = SafePath.resolveWithin(workspace, req.javaFilePath());
@@ -202,7 +223,9 @@ public class PluginInstallerTool {
 
         JsonNode pjNode   = parseAndValidatePluginJson(req.pluginJson());
         String   javaFile = null;
-        if (!"agent".equals(req.type())) {
+        if (bundle != null) {
+            javaFile = bundle.javaFile();          // a published bundle is taken as is: no LLM-output repairs
+        } else if (!"agent".equals(req.type())) {
             if (javaCode.isBlank())
                 throw new IllegalArgumentException("javaCode is required for type=" + req.type());
             javaCode = restoreNewlines(javaCode);
@@ -228,6 +251,7 @@ public class PluginInstallerTool {
         List<Case> old = replacing && tool ? loadSuite(destDir) : List.of();
         if (replacing && tool) requireCapabilitiesKept(destDir, pjNode);
         List<Case> suite = merge(old, caseOf(req.smokeTest()));
+        if (bundle != null) for (Case c : bundle.cases()) suite = merge(suite, c);   // the bundle's own regression.json
         if (replacing && tool && req.skipSmokeTest() && !old.isEmpty())
             throw new IllegalStateException("the regression suite of an installed tool cannot be skipped ("
                 + old.size() + " case(s) in " + relative(kiwiRoot, destDir) + "/" + SUITE_FILE + ")");
@@ -240,7 +264,9 @@ public class PluginInstallerTool {
         Path   staging = destDir.resolveSibling("_staging-" + stamp);
         Files.createDirectories(staging);
         try {
-            int fileCount = writeFiles(staging, pjNode, javaFile, javaCode, req.personaMd());
+            int fileCount = bundle != null ? copyBundle(bundle.dir(), staging) : 0;
+            fileCount = Math.max(fileCount, writeFiles(staging, pjNode, javaFile, bundle != null ? "" : javaCode,
+                                                        bundle != null ? "" : req.personaMd()));
             log("staged " + fileCount + " file(s) in " + relative(kiwiRoot, staging), out);
 
             // 3 — Build (agents use the shared Agent.java — nothing to build)
@@ -251,7 +277,7 @@ public class PluginInstallerTool {
                          : req.skipSmokeTest() ? "smoke gate: skipped (" + req.skipReason() + ")"
                          : smokeGate(mk8Root, staging, pjNode, req.smokeTest(), suite, old.size(), out);
             if (tool && !suite.isEmpty()) writeSuite(staging, suite);
-            return new Staged(staging, destDir, smoke, srcFile, stamp, javaCode);
+            return new Staged(staging, destDir, smoke, srcFile, stamp, javaCode, bundle != null);
         } catch (Exception e) {
             deleteDirectory(staging);
             throw e;
@@ -339,6 +365,10 @@ public class PluginInstallerTool {
 
     /** Stages and gate-checks a change to an installed plugin and keeps it, with its diff, as a proposal. */
     static String propose(Path kiwiRoot, Path mk8Root, Request req, OutputStream out) throws Exception {
+        Path workspace = kiwiRoot.equals(KIWI_ROOT) ? Workspace.ROOT : kiwiRoot.resolve("workspace").normalize();
+        Bundle bundle  = bundleOf(workspace, req);
+        Request given  = req;                          // stage() reads the bundle itself
+        if (bundle != null) req = bundle.request();
         if (!NAME.matcher(req.name()).matches())
             throw new IllegalArgumentException("invalid name '" + req.name() + "' — use ^[a-z0-9][a-z0-9-]{1,48}$");
         Path destDir = resolveDestination(kiwiRoot, req.type(), req.name());
@@ -346,8 +376,7 @@ public class PluginInstallerTool {
             throw new IllegalArgumentException("nothing installed at " + relative(kiwiRoot, destDir)
                     + " — a proposal changes an existing plugin; a new one is installed with tool.plugin.install");
         String installedHash = hashDir(destDir);
-        Staged st = stage(kiwiRoot, mk8Root, new Request(req.type(), req.name(), req.pluginJson(), req.javaCode(),
-                req.javaFilePath(), req.personaMd(), true, req.smokeTest(), req.skipSmokeTest(), req.skipReason()), out);
+        Staged st = stage(kiwiRoot, mk8Root, given.overwriting(), out);
         String id = "p-" + req.name() + "-" + System.currentTimeMillis();
         Path dir = proposalsDir(kiwiRoot).resolve(id);
         String diff;
@@ -356,11 +385,13 @@ public class PluginInstallerTool {
             if (diff.isBlank()) throw new IllegalArgumentException("the proposal changes nothing in " + relative(kiwiRoot, destDir));
             Files.createDirectories(dir);
             Files.writeString(dir.resolve("diff.txt"), diff);
+            if (st.bundle()) copyDir(st.staging(), dir.resolve("bundle"));   // apply installs exactly these files
             ObjectNode r = KernelEvent.MAPPER.createObjectNode();
             r.put("type", req.type()).put("name", req.name()).put("pluginJson", req.pluginJson())
              .put("javaCode", st.javaCode()).put("personaMd", req.personaMd());
             if (req.smokeTest() != null) r.set("smokeTest", req.smokeTest());
             if (req.skipSmokeTest()) r.put("skipSmokeTest", true).put("skipReason", req.skipReason());
+            if (st.bundle()) r.put("bundle", true);
             Files.writeString(dir.resolve("request.json"), KernelEvent.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(r));
             ObjectNode meta = KernelEvent.MAPPER.createObjectNode();
             meta.put("id", id).put("type", req.type()).put("name", req.name()).put("target", relative(kiwiRoot, destDir))
@@ -370,7 +401,7 @@ public class PluginInstallerTool {
         } finally {
             deleteDirectory(st.staging());
         }
-        if (st.srcFile() != null) Files.deleteIfExists(st.srcFile());
+        deleteSource(st.srcFile());
         return "proposal " + id + " for " + relative(kiwiRoot, destDir) + " — " + st.smoke() + " — " + diffStat(diff)
                 + " — review data/proposals/" + id + "/diff.txt; nothing is installed until tool.plugin.apply"
                 + " {\"proposalId\": \"" + id + "\"} runs (it needs the owner's approval)";
@@ -384,9 +415,11 @@ public class PluginInstallerTool {
         ObjectNode meta = (ObjectNode) KernelEvent.MAPPER.readTree(Files.readString(dir.resolve("meta.json")));
         if (!"proposed".equals(meta.path("status").asText()))
             throw new IllegalStateException("proposal " + id + " is already " + meta.path("status").asText());
-        Request req = requestOf(KernelEvent.MAPPER.readTree(Files.readString(dir.resolve("request.json"))));
+        JsonNode stored = KernelEvent.MAPPER.readTree(Files.readString(dir.resolve("request.json")));
+        Request req = requestOf(stored);
         req = new Request(req.type(), req.name(), req.pluginJson(), req.javaCode(), "", req.personaMd(), true,
-                req.smokeTest(), req.skipSmokeTest(), req.skipReason());
+                req.smokeTest(), req.skipSmokeTest(), req.skipReason(), "",
+                stored.path("bundle").asBoolean(false) ? dir.resolve("bundle") : null);
         Path destDir = resolveDestination(kiwiRoot, req.type(), req.name());
         if (!Files.isDirectory(destDir) || !hashDir(destDir).equals(meta.path("installedHash").asText()))
             throw new IllegalStateException("the installed " + relative(kiwiRoot, destDir) + " changed since proposal " + id
@@ -520,6 +553,86 @@ public class PluginInstallerTool {
             else if (line.startsWith("-") && !line.startsWith("--- ")) minus++;
         }
         return "diff: " + files + " file(s), +" + plus + " -" + minus + " lines";
+    }
+
+    // ── Bundles (a published plugin: a folder with plugin.json and every file it needs) ──────
+
+    static final int  BUNDLE_MAX_FILES = 200;
+    static final long BUNDLE_MAX_BYTES = 20L * 1024 * 1024;
+    static final Pattern BUNDLE_REFUSED = Pattern.compile("(?i).*\\.(class|jar|db|sqlite|key|env|exe|dll|so|dylib|bat|cmd|ps1|sh)$");
+
+    /** A bundle folder, checked, and the request it stands for (type and name come from its plugin.json). */
+    record Bundle(Path dir, Request request, String javaFile, List<Case> cases) {}
+
+    /**
+     * bundlePath (a folder in workspace/, e.g. one tool.registry.fetch prepared) installs a whole
+     * plugin folder instead of single artifacts. Its plugin.json says the type and the name (= id);
+     * its regression.json cases join the gate. Hidden, "_", linked or binary files are refused.
+     */
+    static Bundle bundleOf(Path workspace, Request req) throws Exception {
+        if (req.bundleDir() == null && req.bundlePath().isBlank()) return null;
+        Path dir;
+        if (req.bundleDir() != null) dir = req.bundleDir();
+        else {
+            if (!req.pluginJson().isBlank() || !req.javaCode().isBlank() || !req.javaFilePath().isBlank() || !req.personaMd().isBlank())
+                throw new IllegalArgumentException("bundlePath carries the whole plugin: do not also give pluginJson, javaCode, javaFilePath or personaMd");
+            dir = SafePath.resolveWithin(workspace, req.bundlePath());
+        }
+        if (!Files.isRegularFile(dir.resolve("plugin.json")))
+            throw new IllegalArgumentException("bundlePath has no plugin.json: workspace/" + req.bundlePath());
+        int count = 0; long bytes = 0;
+        try (var walk = Files.walk(dir)) {
+            for (Path f : walk.toList()) {
+                if (f.equals(dir)) continue;
+                String rel = dir.relativize(f).toString().replace('\\', '/');
+                if (Files.isSymbolicLink(f) || Arrays.stream(rel.split("/")).anyMatch(x -> x.startsWith(".") || x.startsWith("_")))
+                    throw new SecurityException("bundle refused: hidden, '_' or linked entry " + rel);
+                if (!Files.isRegularFile(f)) continue;
+                if (BUNDLE_REFUSED.matcher(rel).matches()) throw new SecurityException("bundle refused: binary or script file " + rel);
+                count++; bytes += Files.size(f);
+            }
+        }
+        if (count > BUNDLE_MAX_FILES || bytes > BUNDLE_MAX_BYTES)
+            throw new IllegalArgumentException("bundle too large: " + count + " files, " + bytes + " bytes");
+        String   pjText = Files.readString(dir.resolve("plugin.json"));
+        JsonNode pj     = parseAndValidatePluginJson(pjText);
+        String   type   = pj.path("type").asText(""), id = pj.path("id").asText("");
+        if (!req.type().isBlank() && !req.type().equals(type))
+            throw new IllegalArgumentException("type '" + req.type() + "' given, the bundle's plugin.json says '" + type + "'");
+        if (!req.name().isBlank() && !req.name().equals(id))
+            throw new IllegalArgumentException("name '" + req.name() + "' given, the bundle's plugin.json id is '" + id + "'");
+        String javaFile = null;
+        if ("agent".equals(type)) {
+            if (!Files.isRegularFile(dir.resolve("persona.md"))) throw new IllegalArgumentException("agent bundle without persona.md");
+        } else {
+            javaFile = pj.path("launch").path("command").path(1).asText("");
+            if (!Files.isRegularFile(dir.resolve(javaFile)))
+                throw new IllegalArgumentException("the bundle lacks " + javaFile + " (its launch.command)");
+        }
+        Request r = new Request(type, id, pjText, "", "", "", req.overwrite(), req.smokeTest(), req.skipSmokeTest(),
+                req.skipReason(), req.bundlePath(), req.bundleDir());
+        return new Bundle(dir, r, javaFile, loadSuite(dir));
+    }
+
+    /** Copies a checked bundle into the staging folder; returns the number of files. */
+    static int copyBundle(Path bundle, Path staging) throws Exception {
+        int n = 0;
+        try (var walk = Files.walk(bundle)) {
+            for (Path f : walk.filter(Files::isRegularFile).toList()) {
+                Path t = staging.resolve(bundle.relativize(f).toString()).normalize();
+                if (!t.startsWith(staging)) throw new SecurityException("bundle entry escapes: " + f);
+                Files.createDirectories(t.getParent());
+                Files.copy(f, t, StandardCopyOption.REPLACE_EXISTING);
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** The handed-over source (a workspace file or bundle folder) once it is installed or proposed. */
+    static void deleteSource(Path src) throws Exception {
+        if (src == null) return;
+        if (Files.isDirectory(src)) deleteDirectory(src); else Files.deleteIfExists(src);
     }
 
     static int writeFiles(Path dir, JsonNode pjNode, String javaFile, String javaCode, String personaMd) throws Exception {

@@ -9,26 +9,25 @@
   "capabilities": [
     {
       "name": "tool.plugin.install",
-      "description": "Install a generated plugin from its artifacts (plugin.json, Java source, persona.md). Builds it in a staging directory and, for tools, checks on an isolated kernel that it starts, registers and (with smokeTest) answers correctly. Only then does it replace the installed version; on any failure the previous version stays. Replacing an installed tool (overwrite) also runs every case of its regression suite (regression.json) and keeps every capability it declares.",
+      "description": "Install a generated plugin from its artifacts (plugin.json, Java source, persona.md). Builds it in a staging directory and, for tools, checks on an isolated kernel that it starts, registers and (with smokeTest) answers correctly. Only then does it replace the installed version; on any failure the previous version stays. Replacing an installed tool (overwrite) also runs every case of its regression suite (regression.json) and keeps every capability it declares. A published plugin folder (bundlePath) installs as it is.",
       "version": "1.0.0",
       "triggerEvent": "capability.tool.plugin.install",
       "replyEvent": "capability.result",
       "internal": true,
       "allowedCallerTypes": ["system", "agent"],
       "inputSchema": {
-        "required": [
-          "type",
+                "optional": [
+          "pluginJson",
           "name",
-          "pluginJson"
-        ],
-        "optional": [
+          "type",
           "javaCode",
           "javaFilePath",
           "personaMd",
           "overwrite",
           "smokeTest",
           "skipSmokeTest",
-          "skipReason"
+          "skipReason",
+          "bundlePath"
         ],
         "properties": {
           "type": {
@@ -74,6 +73,10 @@
           "skipReason": {
             "type": "string",
             "description": "Why the smoke gate is skipped (required with skipSmokeTest)."
+          },
+          "bundlePath": {
+            "type": "string",
+            "description": "Alternative to pluginJson/javaCode/personaMd: a folder in workspace/ holding a whole plugin (plugin.json, every source file, README.md, regression.json), e.g. the bundlePath tool.registry.fetch returns. type and name may be omitted (they come from its plugin.json); its regression cases join the gate."
           }
         }
       },
@@ -95,25 +98,24 @@
     },
     {
       "name": "tool.plugin.propose",
-      "description": "Propose a change to an INSTALLED plugin without installing it: same input as tool.plugin.install (the full new version). It is built and checked like an install — the smoke test and every case of the installed tool's regression suite must pass, and no capability may be dropped — then kept as a proposal with a reviewable diff (data/proposals/<id>/diff.txt). Returns the proposalId and a diff summary. Nothing changes until tool.plugin.apply runs, which needs the owner's approval.",
+      "description": "Propose a change to an INSTALLED plugin without installing it: same input as tool.plugin.install (the full new version). It is built and checked like an install — the smoke test and every case of the installed tool's regression suite must pass, and no capability may be dropped — then kept as a proposal with a reviewable diff (data/proposals/<id>/diff.txt). Returns the proposalId and a diff summary. Nothing changes until tool.plugin.apply runs, which needs the owner's approval. Also takes a published plugin folder (bundlePath), e.g. a newer version from mk8.tools.",
       "version": "1.0.0",
       "triggerEvent": "capability.tool.plugin.propose",
       "replyEvent": "capability.result",
       "internal": true,
       "allowedCallerTypes": ["system", "agent"],
       "inputSchema": {
-        "required": [
-          "type",
+                "optional": [
+          "pluginJson",
           "name",
-          "pluginJson"
-        ],
-        "optional": [
+          "type",
           "javaCode",
           "javaFilePath",
           "personaMd",
           "smokeTest",
           "skipSmokeTest",
-          "skipReason"
+          "skipReason",
+          "bundlePath"
         ],
         "properties": {
           "type": {
@@ -155,6 +157,10 @@
           "skipReason": {
             "type": "string",
             "description": "Why the smoke gate is skipped (required with skipSmokeTest)."
+          },
+          "bundlePath": {
+            "type": "string",
+            "description": "Alternative to pluginJson/javaCode/personaMd: a folder in workspace/ holding a whole plugin (plugin.json, every source file, README.md, regression.json), e.g. the bundlePath tool.registry.fetch returns. type and name may be omitted (they come from its plugin.json); its regression cases join the gate."
           }
         }
       },

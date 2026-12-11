@@ -35,6 +35,9 @@ public class InstallerTests {
         test("regression: old cases must pass, the new case joins the suite", InstallerTests::regressionGate);
         test("proposal: gated, diff kept, nothing installed; apply installs once", InstallerTests::proposeAndApply);
         test("proposal: refused if the installed version changed",       InstallerTests::applyRefusesStale);
+        test("bundle: a whole plugin folder installs, its cases gate it", InstallerTests::bundleInstalls);
+        test("bundle: hidden, binary, escaping or mixed input refused",  InstallerTests::bundleRefusals);
+        test("bundle: propose keeps the files, apply installs them",     InstallerTests::bundleProposeApply);
         test("diff: unified hunks with context",                         InstallerTests::unifiedDiff);
         test("cacheScope: idempotent + secrets needs session or global", InstallerTests::cacheScopeRule);
         test("cacheScope: every plugin.json in the repository obeys it",  InstallerTests::cacheScopeRepo);
@@ -205,6 +208,74 @@ public class InstallerTests {
         check(Files.readString(kiwi.resolve("agents/helper/persona.md")).equals("v1-edited"), "untouched");
         var same = expectThrows(IllegalArgumentException.class, () -> PluginInstallerTool.propose(kiwi, MK8, reqPersona("helper", "v1-edited", false), null));
         check(same.getMessage().contains("changes nothing"), "empty proposal refused: " + same.getMessage());
+    }
+
+    // ── Bundles (a published plugin folder, e.g. from mk8.tools) ──────────────
+
+    static void bundleInstalls() throws Exception {
+        Path kiwi = kiwiTree();
+        Path b = bundle(kiwi, "registry/echo-tool-1.0.0", "// v1");
+        String r = install(kiwi, bundleReq("registry/echo-tool-1.0.0", false));
+        check(r.contains("installed tools") && r.contains("smoke gate: passed (1 new") && r.contains("echo:a"), "gated by the bundle's case: " + r);
+        Path dest = kiwi.resolve("tools/echo-tool");
+        for (String f : List.of("plugin.json", "EchoTool.java", "Helper.java", "README.md", "regression.json"))
+            check(Files.isRegularFile(dest.resolve(f)), "installed " + f);
+        check(!Files.exists(b), "the workspace bundle is removed once installed");
+        var again = expectThrows(IllegalStateException.class, () -> { bundle(kiwi, "registry/echo-tool-1.0.0", "// v1");
+                install(kiwi, bundleReq("registry/echo-tool-1.0.0", false)); });
+        check(again.getMessage().contains("already exists"), "an installed plugin is not replaced silently: " + again.getMessage());
+    }
+
+    static void bundleRefusals() throws Exception {
+        Path kiwi = kiwiTree();
+        Path b = bundle(kiwi, "registry/x", "// v1");
+        Files.writeString(b.resolve(".env"), "K=v");
+        expectThrows(SecurityException.class, () -> install(kiwi, bundleReq("registry/x", false)));
+        Files.delete(b.resolve(".env"));
+        Files.write(b.resolve("lib.jar"), new byte[]{1, 2});
+        expectThrows(SecurityException.class, () -> install(kiwi, bundleReq("registry/x", false)));
+        Files.delete(b.resolve("lib.jar"));
+        expectThrows(SecurityException.class, () -> install(kiwi, bundleReq("../../x", false)));
+        var mixed = expectThrows(IllegalArgumentException.class, () -> install(kiwi, new PluginInstallerTool.Request("tool", "",
+                toolJson("echo-tool", "EchoTool"), "", "", "", false, null, false, "", "registry/x", null)));
+        check(mixed.getMessage().contains("whole plugin"), "bundlePath alone: " + mixed.getMessage());
+        var name = expectThrows(IllegalArgumentException.class, () -> install(kiwi, new PluginInstallerTool.Request("tool", "other",
+                "", "", "", "", false, null, false, "", "registry/x", null)));
+        check(name.getMessage().contains("id is 'echo-tool'"), "name must be the bundle's id: " + name.getMessage());
+        check(emptyDir(kiwi.resolve("tools")), "nothing installed");
+    }
+
+    static void bundleProposeApply() throws Exception {
+        Path kiwi = kiwiTree();
+        bundle(kiwi, "registry/echo-tool-1.0.0", "// v1");
+        install(kiwi, bundleReq("registry/echo-tool-1.0.0", false));
+        Path code = kiwi.resolve("tools/echo-tool/EchoTool.java");
+        Path b2 = bundle(kiwi, "registry/echo-tool-1.1.0", "// v2");
+        String r = PluginInstallerTool.propose(kiwi, MK8, bundleReq("registry/echo-tool-1.1.0", false), null);
+        String id = r.replaceAll("^proposal (\\S+) .*$", "$1");
+        check(r.contains("smoke gate: passed (1 regression case(s)") && Files.readString(code).contains("// v1"), "proposed, not installed: " + r);
+        check(!Files.exists(b2) && Files.isRegularFile(kiwi.resolve("data/proposals/" + id + "/bundle/Helper.java")), "the proposal keeps its own copy");
+        String applied = PluginInstallerTool.apply(kiwi, MK8, id, null);
+        check(applied.startsWith("applied " + id) && Files.readString(code).contains("// v2")
+                && Files.isRegularFile(kiwi.resolve("tools/echo-tool/Helper.java")), "applied: " + applied);
+    }
+
+    /** A published-style bundle in workspace/: plugin.json, two sources, README.md, regression.json. */
+    static Path bundle(Path kiwi, String rel, String mark) throws Exception {
+        Path b = Files.createDirectories(kiwi.resolve("workspace").resolve(rel));
+        Files.writeString(b.resolve("plugin.json"), toolJson("echo-tool", "EchoTool"));
+        Files.writeString(b.resolve("EchoTool.java"), echoTool(false).replace("// v1", mark)
+                .replace("import java.util.Map;", "//SOURCES Helper.java\nimport java.util.Map;")
+                .replace("\"echo:\" + text", "Helper.PREFIX + text"));
+        Files.writeString(b.resolve("Helper.java"), "class Helper { static final String PREFIX = \"echo:\"; }\n");
+        Files.writeString(b.resolve("README.md"), "# Echo\n");
+        Files.writeString(b.resolve("regression.json"),
+                "{\"cases\":[{\"capability\":\"tool.echo\",\"input\":{\"text\":\"a\"},\"contains\":[\"echo:a\"]}]}");
+        return b;
+    }
+
+    static PluginInstallerTool.Request bundleReq(String bundlePath, boolean overwrite) {
+        return new PluginInstallerTool.Request("", "", "", "", "", "", overwrite, null, false, "", bundlePath, null);
     }
 
     static void unifiedDiff() throws Exception {
