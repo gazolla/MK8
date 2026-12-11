@@ -206,6 +206,15 @@ de novo, frase sobre o catálogo). Faltam um caso de R3, um de R5 e um de R1b: e
 - 2 conversas presas mais de 60 s (2,9 min no total).
 - Saída completa: [routing-baseline-2026-12-11.txt](routing-baseline-2026-12-11.txt).
 
+**RoutingEval depois da F3 (2026-12-11 19:59–20:10): 28/28 (100%).**
+- Caso a caso, só um mudou: o frete dos Correios, que antes ficava em R0 (erro), foi para R2
+  (pesquisa), uma rota aceita.
+- Nenhum caso que passava passou a falhar.
+- 33 delegações, nenhuma falhou. Tempo médio: research 34 s (era 47), write 19 s, steward 21 s,
+  code.generate 22 s.
+- 1 conversa presa mais de 60 s (eram 2).
+- Saída: [routing-f3-2026-12-11.txt](routing-f3-2026-12-11.txt).
+
 **Testes rápidos (AgentPluginsTests):**
 - todo agente não-core tem `Team card` com `owns`, `delivers` e `ask it for`, e no máximo 1.200
   caracteres;
