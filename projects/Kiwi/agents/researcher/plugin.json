@@ -2,6 +2,7 @@
   "id": "researcher",
   "type": "agent",
   "version": "1.1.0",
+  "requires": {"plugins": ["tool-search", "tool-browser"]},
   "description": "On-demand research agent. Investigates topics and returns structured findings.",
   "lifecycle": {
     "mode": "on-demand",
@@ -28,7 +29,7 @@
   "capabilities": [
     {
       "name": "agent.research",
-      "description": "Research a topic and return structured findings.",
+      "description": "Research a topic and return structured findings. Team card — owns: finding facts and files on the web; delivers: findings with sources, or the file in the workspace; a consultation (depth shallow): one short answer with its source; does not: write documents or code, delegate; ask it for: a fact, a source, a file, one exact question.",
       "version": "1.1.0",
       "replyEvent": "capability.result",
       "inputSchema": {

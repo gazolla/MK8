@@ -729,7 +729,8 @@ jbang projects/Kiwi/dev/Dev.java --invoke agent.summarize '{"text":"…"}'
 
 **How the runtime works** (so the persona can rely on it):
 
-1. The system prompt is `persona.md`, then every other top-level `*.md` alphabetically, then an
+1. The system prompt is `persona.md`, then every other top-level `*.md` alphabetically (`README.md`
+   excepted: it is for people), then an
    automatic identity section (id, capabilities, limits, model, date, paths). Subfolders are not
    loaded: reference them and let the agent read them with the filesystem tool (repository files
    take the `mk8/` prefix, e.g. `mk8/projects/Kiwi/agents/writer/templates/x.md`, or the absolute
@@ -756,6 +757,12 @@ jbang projects/Kiwi/dev/Dev.java --invoke agent.summarize '{"text":"…"}'
 7. Team rules are written once: what holds for everyone (case owner, hand-off contract with intent
    and definition of done, tie-breaks, authority levels, SBAR) lives in one shared file each agent
    includes with `agent.include` — in Kiwi, `agents/team.md`. The persona keeps only its own.
+   **Who** is on the team is not written anywhere: the runtime builds the section "The team" from
+   the kernel catalog at every `system.catalog.ready` — every other agent installed, with its
+   capabilities and their descriptions (✓ = one of this agent's tools). So each agent writes its own
+   **card** at the end of its first capability's description (what it owns, delivers, does not do,
+   what to ask it for), an agent installed or removed joins or leaves the team at once, and the
+   shared rules name no agent. Published, the include travels with the agent as `shared/team.md`.
 8. Budgets cover the normal flow plus one correction, and a limit is not a failure. When an agent
    reaches `maxDelegations` or `maxToolCalls`, the runtime answers the call with
    `Error: max … reached (n) — a budget limit, not a failure: …` (the model converges and delivers
@@ -1152,6 +1159,7 @@ by the coder and calls the installer with a smoke test.
 | `toolResultMax` | 12000 (characters of one plain tool output kept in the conversation; longer ones are cut — raise it for an agent that must see whole files, like the creator) |
 | `toolTags` | all |
 | `seeInternalTools` | false |
+| `teamInPrompt` | true (the section "The team": the other agents installed, from the catalog, each with its card; `false` turns it off) |
 | `catalogInPrompt` | false (`true`: the whole kernel catalog as text in the prompt — for an agent that names capabilities it does not call, like the planner; its own tools are marked ✓) |
 
 **`eventTriggers[]`**: `event`, `filterField`, `filterEquals` (`$self`), `sessionField`

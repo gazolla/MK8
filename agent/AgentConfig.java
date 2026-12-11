@@ -117,6 +117,8 @@ public final class AgentConfig {
         public boolean      seeInternalToolsOrDefault()          { return pc.agentSeeInternalTools(); }
         /** The whole kernel catalog as text in the system prompt (a planner names capabilities it does not call). */
         public boolean      catalogInPromptOrDefault()           { return pc.agentCatalogInPrompt(); }
+        /** agent.teamInPrompt (default true): the other agents installed, from the catalog, as "The team" in the prompt. */
+        public boolean      teamInPromptOrDefault()              { return pc.raw().path("agent").path("teamInPrompt").asBoolean(true); }
         public List<String> toolTagsOrDefault()        { return pc.agentToolTags(); }
         /** How long a delegation to another agent may take (agent.delegationTimeoutSeconds): raise it for one that waits on long work. */
         public static final int DEFAULT_DELEGATION_TIMEOUT_SECONDS = 600;

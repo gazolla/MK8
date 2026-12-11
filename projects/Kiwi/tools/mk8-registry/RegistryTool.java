@@ -337,6 +337,7 @@ public class RegistryTool {
                 Files.copy(f, t, StandardCopyOption.REPLACE_EXISTING);
             }
         }
+        packIncludes(p, dir);
         Path helpers = appRoot.resolve("helpers");
         Deque<Path> todo = new ArrayDeque<>();
         try (var files = Files.list(dir)) { files.filter(f -> f.toString().endsWith(".java")).forEach(todo::add); }
@@ -389,6 +390,29 @@ public class RegistryTool {
         Files.write(zip, bytes.toByteArray());
         String sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes.toByteArray()));
         return new Pack(dir, zip, sha, bytes.size(), names, pj);
+    }
+
+    /**
+     * An agent's agent.include files that live outside its folder (e.g. ../team.md, the rules shared by
+     * the team) travel with it: copied to shared/<name> — a subfolder, so the runtime reads it only
+     * through the include, never twice — and the package's plugin.json points there.
+     */
+    static void packIncludes(Plugins.Local p, Path dir) throws Exception {
+        Path pj = dir.resolve("plugin.json");
+        String text = Files.readString(pj), out = text;
+        for (JsonNode inc : p.manifest().path("agent").path("include")) {
+            String rel = inc.asText();
+            Path src = p.dir().resolve(rel).normalize();
+            if (src.startsWith(p.dir().normalize())) continue;                         // already in the package
+            if (!Files.isRegularFile(src)) throw new IllegalStateException("agent.include " + rel + " not found");
+            String name = src.getFileName().toString();
+            Files.createDirectories(dir.resolve("shared"));
+            Files.copy(src, dir.resolve("shared").resolve(name), StandardCopyOption.REPLACE_EXISTING);
+            String quoted = KernelEvent.MAPPER.writeValueAsString(rel);
+            if (!out.contains(quoted)) throw new IllegalStateException("agent.include " + rel + " not found in plugin.json text");
+            out = out.replace(quoted, KernelEvent.MAPPER.writeValueAsString("shared/" + name));
+        }
+        if (!out.equals(text)) Files.writeString(pj, out);
     }
 
     /** The registry's rules for a package (mk8.tools checks them again): what a reader and the installer need. */

@@ -290,8 +290,8 @@ Em `agents/assistant/persona.md` (tabela *Where each message goes*):
    - **`verify`:** lê `tool_plugin_proposals` (`appliedAt`, `target`) + a ficha correspondente em `evolucao/`; coleta `system_health`, `system_triage_incidents`, `system_logs_tail` do plugin alterado e `system_workflow_status`/`patterns` após `appliedAt`; classifica `EFICAZ` / `INCONCLUSIVO` / `REGRESSÃO`; atualiza a seção `Verificação pós-apply` e o `Status:` da ficha (com `withVersion: true`); se `REGRESSÃO`, devolve `OUTCOME: rollback_recommended` com o comando `"reverta a proposta <id>"`.
 3. **Atualizar `agents/creator/pipeline.md`:**
    - Reforçar a regra de menor corte em `modify: true` (preservar contrato e sempre incluir caso de regressão quando o spec pedir correção de bug).
-4. **Atualizar `agents/team.md` e `agents/assistant/persona.md`:**
-   - Adicionar `evolver` na tabela de colegas em `agents/team.md` (coluna `Delivers`: `ficha de evolução em workspace/evolucao/ (com proposalId testado para tools) + verificação pós-apply`).
+4. **Cartão do evolver e `agents/assistant/persona.md`:**
+   - Escrever o cartão do `evolver` no fim da descrição de `agent.evolve` (o time vem do catálogo; `agents/team.md` não lista agentes) — entrega: `ficha de evolução em workspace/evolucao/ (com proposalId testado para tools) + verificação pós-apply`).
    - Adicionar rota **R7** e comando de **rollback** na R4 em `agents/assistant/persona.md`.
 5. **Atualizar documentação:**
    - `projects/Kiwi/docs/componentes.md` (incluir `evolver`, `workspace/evolucao/`, `tool.plugin.proposals`, `tool.plugin.rollback`).
@@ -342,7 +342,7 @@ Em `agents/assistant/persona.md` (tabela *Where each message goes*):
 | `agents/troubleshooter/persona.md` | Referenciar rollback via `"reverta a proposta <id>"` quando plugin alterado recentemente quebra | 0 |
 | `agents/evolver/` | Novo agente (`plugin.json` + `persona.md`) | 1 |
 | `agents/creator/pipeline.md` | Reforçar menor corte + caso de regressão em `modify: true` | 1 |
-| `agents/team.md` | Nova linha da tabela para o `evolver` | 1 |
+| `agents/evolver/plugin.json` | Cartão do time no fim da descrição de `agent.evolve` | 1 |
 | `agents/assistant/persona.md` | Rota **R7** + comando `"reverta a proposta <id>"` na R4 | 1 |
 | `docs/componentes.md`, `README.md` | Documentar `evolver`, `workspace/evolucao/`, `tool.plugin.proposals` e `tool.plugin.rollback` | 1 |
 | `tests/` | `InstallerTests`, `WorkspaceTests`, `SecurityTests`, `AgentPluginsTests`, `EvolverTests`, `routing-cases.json` | 0–1 |

@@ -2,6 +2,7 @@
   "id": "planner",
   "type": "agent",
   "version": "1.1.0",
+  "requires": {"plugins": ["workflow"]},
   "description": "On-demand planning agent. Turns a multi-step task into an executable DAG for the WorkflowEngine, using the capabilities of the kernel catalog.",
   "lifecycle": {
     "mode": "on-demand",
@@ -28,7 +29,7 @@
   "capabilities": [
     {
       "name": "agent.plan",
-      "description": "Analyze a complex multi-step task and return an executable DAG. The DAG maps sub-tasks to available capabilities with dependencies and failure policies.",
+      "description": "Analyze a complex multi-step task and return an executable DAG. The DAG maps sub-tasks to available capabilities with dependencies and failure policies. Team card — owns: the plan; delivers: a DAG of real capabilities, a missing one named; does not: execute or wait for results; ask it for: a plan of several steps.",
       "version": "1.1.0",
       "replyEvent": "capability.result",
       "inputSchema": {

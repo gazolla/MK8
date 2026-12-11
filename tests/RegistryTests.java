@@ -33,6 +33,7 @@ public class RegistryTests {
         test("versions: SemVer order; installed status against the registry", RegistryTests::versions);
         test("pack: helpers copied in (and theirs), guaranteed ones kept, same zip twice", RegistryTests::packSelfContained);
         test("pack: registry rules — README, regression, no secrets",    RegistryTests::packRules);
+        test("pack: an agent takes its shared team rules along (shared/team.md)", RegistryTests::packAgentTeam);
         if (!(args.length > 0 && args[0].equals("offline"))) {
             test("live: search finds the published plugins",            RegistryTests::liveSearch);
             test("live: fetch checks sha256; the installer gates the bundle", RegistryTests::liveFetchAndPropose);
@@ -202,6 +203,23 @@ public class RegistryTests {
         check(RegistryTool.pack(a, Plugins.find(a, "x-tool"), out).sha256().equals(k.sha256()), "same files, same sha256");
         var names = RegistryTool.unpack(Files.readAllBytes(k.zip()), "x-tool", a.resolve("workspace/back"));
         check(names.equals(k.files()), "the zip unpacks as the registry expects: " + names);
+    }
+
+    static void packAgentTeam() throws Exception {
+        Path a = app(), out = Files.createDirectories(a.resolve("workspace/publish")), ag = Files.createDirectories(a.resolve("agents/x-agent"));
+        Files.writeString(a.resolve("agents/team.md"), "## How I work in a team");
+        Files.writeString(ag.resolve("persona.md"), "# X");
+        Files.writeString(ag.resolve("README.md"), "# x-agent");
+        Files.writeString(ag.resolve("plugin.json"), """
+            {"id":"x-agent","type":"agent","version":"1.0.0","description":"An agent.",
+             "launch":{"command":["jbang","../../../../agent/Agent.java","."]},
+             "agent":{"skillsDir":".","include":["../team.md"]},
+             "capabilities":[{"name":"agent.x","description":"Does x.","inputSchema":{"type":"object"},"outputSchema":{"type":"object"}}]}
+            """);
+        var k = RegistryTool.pack(a, Plugins.find(a, "x-agent"), out);
+        check(k.files().contains("shared/team.md"), "the shared rules travel with the agent: " + k.files());
+        check(Files.readString(k.dir().resolve("plugin.json")).contains("\"include\":[\"shared/team.md\"]"), "include points into the package");
+        check(Files.readString(a.resolve("agents/x-agent/plugin.json")).contains("../team.md"), "the installed agent is untouched");
     }
 
     static void packRules() throws Exception {

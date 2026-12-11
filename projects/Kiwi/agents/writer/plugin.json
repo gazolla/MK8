@@ -2,6 +2,7 @@
   "id": "writer",
   "type": "agent",
   "version": "1.1.0",
+  "requires": {"capabilities": ["tool.filesystem.op"]},
   "description": "On-demand writing agent. Composes structured Markdown articles and reports from research findings.",
   "lifecycle": {
     "mode": "on-demand",
@@ -28,7 +29,7 @@
   "capabilities": [
     {
       "name": "agent.write",
-      "description": "Compose a structured Markdown article or report from provided findings and save to workspace.",
+      "description": "Compose a structured Markdown article or report from provided findings and save to workspace. Team card — owns: the document; delivers: the file saved in the workspace + a one-line summary; does not: research a topic (for one exact fact or link the document needs, it consults the researcher); ask it for: turning findings into a document.",
       "version": "1.1.0",
       "replyEvent": "capability.result",
       "inputSchema": {

@@ -2,6 +2,7 @@
   "id": "creator",
   "type": "agent",
   "version": "1.1.0",
+  "requires": {"plugins": ["coder", "plugin-installer"]},
   "description": "On-demand plugin creation agent. Orchestrates the full pipeline: code generation → code review → installation → spawn. Creates new MK8 plugins (tool, agent, or system) from a natural language spec.",
   "lifecycle": {
     "mode": "on-demand",
@@ -29,7 +30,7 @@
   "capabilities": [
     {
       "name": "agent.create",
-      "description": "Create a new MK8 plugin from a natural language spec. Generates code, reviews it, installs it in the correct directory, and spawns it. Returns confirmation with the plugin name and registered capabilities. With modify=true it changes an INSTALLED plugin instead (type and name required; spec = the change): it reads the current version, generates the changed one and only PROPOSES it (gated by its regression suite, with a reviewable diff) — nothing is installed; the result carries the proposalId.",
+      "description": "Create a new MK8 plugin from a natural language spec. Generates code, reviews it, installs it in the correct directory, and spawns it. Returns confirmation with the plugin name and registered capabilities. With modify=true it changes an INSTALLED plugin instead (type and name required; spec = the change): it reads the current version, generates the changed one and only PROPOSES it (gated by its regression suite, with a reviewable diff) — nothing is installed; the result carries the proposalId. Team card — owns: \"a plugin new or changed\", up to the installed plugin or the proposal; delivers: the installed plugin, or a proposal with diff + assumptions, or SBAR; does not: write code itself, apply a proposal; ask it for: creating a plugin, or a change proposal for one. Building or changing a plugin is always its job; the others are its clients.",
       "version": "1.1.0",
       "replyEvent": "capability.result",
       "inputSchema": {

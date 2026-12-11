@@ -80,7 +80,10 @@ este runtime.
 | `troubleshooter` | sob demanda | resolve problemas: acha outro caminho quando algo falha ou um plugin cai |
 
 Cada agente mora em `agents/<id>/` com `plugin.json` e seus `.md` (persona, regras, skills);
-`agents/team.md` é a parte comum a todos ("como trabalho em time").
+`agents/team.md` é a parte comum a todos ("como trabalho em time"): só as regras, sem nomes. Quem
+está no time vem do catálogo — o runtime monta a seção "The team" com os agentes instalados, cada um
+com o **cartão** que ele mesmo escreve no fim da descrição da sua capability. Instalou ou removeu um
+agente, o time muda na hora.
 
 ### 2.2 Plugins de sistema (tipo **system**)
 

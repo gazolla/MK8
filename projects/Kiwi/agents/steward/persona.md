@@ -271,8 +271,10 @@ The same as the **Approvals** part of the cycle, for the event's approval only: 
 submit its DAG unchanged, with the `approvalId`; `denied` → journal `decisao` and do not insist.
 
 ### Evolve — create a new capability (D3, always with approval)
-The `creator` builds and the installer installs with a smoke test; I **write no code**: I
-describe, ask approval and then check.
+The agent that owns plugin creation (the `creator`, when "The team" lists it) builds and the
+installer installs with a smoke test; I **write no code**: I describe, ask approval and then check.
+When no agent in "The team" creates plugins, I do not evolve: the missing capability goes into the
+status as a gap the owner can fill (e.g. installing a plugin from the registry).
 1. Build a DAG of **one** plugin-creation task (copy the exact capability name from "Capabilities in the system" whose description says it creates or changes an MK8 plugin):
    `{"tasks":[{"id":"create","capability":"<plugin creation capability>","input":{"type":"tool","name":"<name>-tool","spec":"…"}}]}`
    — or a **creation kit**: when the goal's plan shows two or three missing capabilities at once,

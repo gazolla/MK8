@@ -19,6 +19,8 @@ import java.util.stream.Stream;
  *      (the assistant's chat.respond: {response}); the subscriptions and publications every agent
  *      runtime uses.
  *   2. prompts: every file a prompt names (`x.md`, agents/<id>/…) exists.
+ *   4. the team: "The team" comes from the catalog (installed agents only, never itself), each
+ *      agent carries its card, team.md names no agent, README.md never reaches the prompt.
  *   3. tools: every tool a prompt names (underscore form, e.g. context_load) is in the tool list
  *      the runtime builds for that agent — SkillLoader.discoverTools over a catalog made from every
  *      Kiwi plugin.json, as the kernel would serve it.
@@ -33,7 +35,7 @@ public class AgentPluginsTests {
     static int passed = 0, failed = 0;
 
     static final Set<String> AGENT_KEYS = Set.of("skillsDir", "maxRounds", "maxDelegations", "maxToolCalls",
-            "maxConcurrentMissions", "seeInternalTools", "toolTags", "catalogInPrompt", "toolResultMax", "include", "delegationTimeoutSeconds", "background", "briefing");
+            "maxConcurrentMissions", "seeInternalTools", "toolTags", "catalogInPrompt", "toolResultMax", "include", "delegationTimeoutSeconds", "background", "briefing", "teamInPrompt");
     static final List<String> SUBSCRIBES = List.of("capability.bid.request", "capability.result",
             "system.catalog.ready");
     static final List<String> PUBLISHES = List.of("capability.register", "capability.invoke", "capability.result",
@@ -54,8 +56,58 @@ public class AgentPluginsTests {
             test(id + ": files named in its prompts exist",        () -> fileRefs(a));
             test(id + ": tools named in its prompts are its tools", () -> toolRefs(a, catalog));
         }
+        test("team: built from the catalog, every other agent with its card, never itself", () -> teamFromCatalog(catalog));
+        test("team: an agent not installed is not on it; none → works alone",       () -> teamFollowsCatalog(catalog));
+        test("team: team.md names no agent; README.md stays out of the prompt",     () -> teamRulesOnly());
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
+    }
+
+    // ── 4. the team ───────────────────────────────────────────────────────────
+
+    static List<String> agentIds() throws Exception {
+        try (Stream<Path> s = Files.list(AGENTS)) {
+            return s.filter(p -> Files.isRegularFile(p.resolve("plugin.json"))).map(p -> p.getFileName().toString()).sorted().toList();
+        }
+    }
+
+    static String team(String id, String catalog) throws Exception {
+        AgentConfig cfg = AgentConfig.load(AGENTS.resolve(id).resolve("plugin.json").toString());
+        return SkillLoader.teamSection(cfg, catalog, SkillLoader.discoverTools(cfg, catalog).toolToCapability().values());
+    }
+
+    static void teamFromCatalog(String catalog) throws Exception {
+        for (String id : agentIds()) {
+            String t = team(id, catalog);
+            if (t.contains("- **" + id + "**")) throw new AssertionError(id + " lists itself");
+            for (String other : agentIds())
+                if (!other.equals(id) && !t.contains("- **" + other + "**")) throw new AssertionError(id + " does not see " + other + ":\n" + t);
+            JsonNode pj = KernelEvent.MAPPER.readTree(Files.readString(AGENTS.resolve(id).resolve("plugin.json")));
+            if (!pj.path("capabilities").path(0).path("description").asText().contains("Team card"))
+                throw new AssertionError(id + ": its first capability carries no team card");
+        }
+        if (!team("writer", catalog).contains("`agent.research` ✓")) throw new AssertionError("the writer's tool researcher is not marked ✓");
+    }
+
+    static void teamFollowsCatalog(String catalog) throws Exception {
+        ArrayNode without = KernelEvent.MAPPER.createArrayNode();
+        for (JsonNode c : KernelEvent.MAPPER.readTree(catalog)) if (!c.path("provider").asText().equals("researcher")) without.add(c);
+        String t = team("writer", without.toString());
+        if (t.contains("researcher")) throw new AssertionError("a removed agent is still on the team:\n" + t);
+        if (!t.contains("- **assistant**")) throw new AssertionError("the others must stay:\n" + t);
+        if (!team("writer", "[]").contains("work alone")) throw new AssertionError("no agent → works alone");
+    }
+
+    static void teamRulesOnly() throws Exception {
+        String rules = Files.readString(AGENTS.resolve("team.md"));
+        for (String id : agentIds())
+            if (!id.equals("assistant") && Pattern.compile("\\b" + id + "\\b").matcher(rules).find())
+                throw new AssertionError("team.md names the agent " + id + ": who is on the team comes from the catalog");
+        Path w = AGENTS.resolve("writer");
+        AgentConfig cfg = AgentConfig.load(w.resolve("plugin.json").toString());
+        String prompt = SkillLoader.loadSystemPrompt(w.toString(), cfg);
+        if (prompt.contains("## Install")) throw new AssertionError("README.md reached the prompt");
+        if (!prompt.contains("One owner per case")) throw new AssertionError("the team rules (include) are missing");
     }
 
     // ── 1. plugin.json ────────────────────────────────────────────────────────
@@ -158,7 +210,7 @@ public class AgentPluginsTests {
     /** The prompt files of an agent: its top-level *.md and its agent.include files (what the runtime loads). */
     static List<Path> prompts(Path dir) throws Exception {
         List<Path> out = new ArrayList<>();
-        try (Stream<Path> s = Files.list(dir)) { s.filter(p -> p.toString().endsWith(".md")).sorted().forEach(out::add); }
+        try (Stream<Path> s = Files.list(dir)) { s.filter(p -> p.toString().endsWith(".md") && !p.getFileName().toString().equals("README.md")).sorted().forEach(out::add); }
         for (JsonNode inc : KernelEvent.MAPPER.readTree(Files.readString(dir.resolve("plugin.json"))).path("agent").path("include")) {
             Path f = dir.resolve(inc.asText()).normalize();
             if (Files.isRegularFile(f)) out.add(f);

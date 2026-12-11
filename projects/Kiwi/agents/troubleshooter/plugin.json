@@ -2,6 +2,7 @@
   "id": "troubleshooter",
   "type": "agent",
   "version": "1.0.0",
+  "requires": {"plugins": ["workflow"]},
   "description": "Problem solver. When a request could not be served the direct way, a delegation, tool, workflow or routine failed, or a plugin is down, it finds another way with the capabilities that exist and carries it out (reversible steps only), or says exactly what is missing: a capability to create, or a step only the owner can take. It always answers with one outcome: resolved, proposal or needs_owner.",
   "lifecycle": {
     "mode": "on-demand",
@@ -29,7 +30,7 @@
   "capabilities": [
     {
       "name": "agent.troubleshoot",
-      "description": "Solve a problem the system hit: a request it could not serve the direct way (no fitting capability), or a failure (a delegation, tool, workflow or routine that errored). It looks for another way with the existing capabilities and carries it out when it is reversible; otherwise it says what to create or what only the owner can do. Give the goal, what was tried and the error. Slow (it may try a few things): submit it as a one-task background workflow, not as a direct call. Answers with OUTCOME: resolved | proposal | needs_owner and a short text for the owner.",
+      "description": "Solve a problem the system hit: a request it could not serve the direct way (no fitting capability), or a failure (a delegation, tool, workflow or routine that errored). It looks for another way with the existing capabilities and carries it out when it is reversible; otherwise it says what to create or what only the owner can do. Give the goal, what was tried and the error. Slow (it may try a few things): submit it as a one-task background workflow, not as a direct call. Answers with OUTCOME: resolved | proposal | needs_owner and a short text for the owner. Team card — owns: \"something got stuck\", until solved or proven the owner's; delivers: OUTCOME resolved · proposal · needs_owner; does not: install, send, spend; ask it for: another way when the direct one failed.",
       "version": "1.0.0",
       "replyEvent": "capability.result",
       "inputSchema": {

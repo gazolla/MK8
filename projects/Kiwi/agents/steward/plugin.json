@@ -2,6 +2,7 @@
   "id": "steward",
   "type": "agent",
   "version": "1.1.0",
+  "requires": {"plugins": ["context", "workflow", "budget", "heartbeat"]},
   "description": "Deliberative goal keeper. Keeps the owner's long-term goals (each named by its Pasta) and its journal, reports progress and proposes the next steps. Autonomy level D4: on its own (heartbeat cycle) it runs reversible work within its budget; an irreversible step, creating a new capability (through the creator, for a missing tool or a repeated pattern), or improving an existing one (a reviewed proposal: the owner approves generating it, then applying it after seeing its diff; it installs only if the old regression suite stays green) runs only after the owner approves that exact DAG.",
   "lifecycle": {
     "mode": "on-demand",
@@ -28,7 +29,7 @@
   "capabilities": [
     {
       "name": "agent.steward",
-      "description": "The owner's long-term goal keeper. action=set_goal: record a new or changed goal (goal = what the owner wants, criteria = how success is measured, optional). action=status: how the goal is going, with the next proposed step. action=propose: a concrete step-by-step plan for the goal. action=reflect: condense the journal into the summary (durable learnings). action=cycle: one autonomous step (called by the heartbeat). action=close: the owner concluded the goal (context.goal.status concluido) — final deliverable, final reflection, archive. Asked by the user it only proposes; it never executes the plan.",
+      "description": "The owner's long-term goal keeper. action=set_goal: record a new or changed goal (goal = what the owner wants, criteria = how success is measured, optional). action=status: how the goal is going, with the next proposed step. action=propose: a concrete step-by-step plan for the goal. action=reflect: condense the journal into the summary (durable learnings). action=cycle: one autonomous step (called by the heartbeat). action=close: the owner concluded the goal (context.goal.status concluido) — final deliverable, final reflection, archive. Asked by the user it only proposes; it never executes the plan. Team card — owns: the owner's long-term goals; delivers: progress, the next step, a short 📌 note; does not: talk to the owner directly; ask it for: following a goal over weeks.",
       "version": "1.1.0",
       "replyEvent": "capability.result",
       "inputSchema": {

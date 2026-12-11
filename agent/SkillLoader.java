@@ -20,6 +20,7 @@ public class SkillLoader {
     public record DiscoveredTools(List<ToolSpecification> specs, Map<String, String> toolToCapability) {}
 
     static final String    PERSONA_FILE           = "persona.md"; // loaded first
+    static final String    README_FILE            = "README.md";  // for people, never in the prompt
 
     /** persona.md, every other *.md of skillsDir (subfolders are read on demand), the shared files of agent.include, then the runtime identity. */
     static String loadSystemPrompt(String skillsDir, AgentConfig config) throws Exception {
@@ -30,7 +31,7 @@ public class SkillLoader {
 
         List<Path> mdFiles;
         try (Stream<Path> files = Files.list(dir)) {
-            mdFiles = files.filter(p -> p.toString().endsWith(".md"))
+            mdFiles = files.filter(p -> p.toString().endsWith(".md") && !p.getFileName().toString().equals(README_FILE))
                     .sorted(Comparator.<Path, Integer>comparing(
                             p -> p.getFileName().toString().equals(PERSONA_FILE) ? 0 : 1)
                             .thenComparing(Comparator.naturalOrder()))
@@ -274,6 +275,8 @@ public class SkillLoader {
         DiscoveredTools tools = discoverTools(instanceConfig, catalogJson);
         if (instanceConfig.agent() != null && instanceConfig.agent().catalogInPromptOrDefault())
             prompt += "\n\n" + catalogSection(instanceConfig, catalogJson, tools.toolToCapability().values());
+        if (instanceConfig.agent() != null && instanceConfig.agent().teamInPromptOrDefault())
+            prompt += "\n\n" + teamSection(instanceConfig, catalogJson, tools.toolToCapability().values());
         this.snapshot = new Snapshot(prompt, tools, true);
     }
 
@@ -304,6 +307,42 @@ public class SkillLoader {
         } catch (Exception e) {
             s.append("(catalog unavailable: ").append(e.getMessage()).append(")\n");
         }
+        return s.toString().trim();
+    }
+
+    /**
+     * agent.teamInPrompt: "The team" — every other agent installed, read from the kernel catalog (never
+     * from another plugin's files), one line per agent with its capabilities and their descriptions,
+     * which are each agent's own card: what it owns, delivers and does not do. An agent installed or
+     * removed shows up or disappears at the next system.catalog.ready. A colleague marked ✓ is one of
+     * this agent's tools (it may ask it directly); the others are reached through whoever called.
+     */
+    static String teamSection(AgentConfig self, String catalogJson, Collection<String> ownTools) {
+        Map<String, List<JsonNode>> byAgent = new TreeMap<>();
+        try {
+            for (JsonNode cap : KernelEvent.MAPPER.readTree(catalogJson == null ? "[]" : catalogJson)) {
+                String provider = cap.path("provider").asText("");
+                if (!"agent".equals(cap.path("type").asText("")) || provider.isBlank()
+                        || cap.path("capability").asText("").isBlank() || provider.equals(self.id())) continue;
+                byAgent.computeIfAbsent(provider, k -> new ArrayList<>()).add(cap);
+            }
+        } catch (Exception e) {
+            return "## The team\n\n(catalog unavailable: " + e.getMessage() + ")";
+        }
+        StringBuilder s = new StringBuilder("## The team — the other agents installed now\n\n");
+        if (byAgent.isEmpty()) return s.append("No other agent is installed: I work alone.").toString();
+        s.append("Read from the system catalog, so it is always who really exists. Each one's description is "
+                + "its own card: what it owns, delivers and does not do. ✓ = one of my tools (I may ask it directly); "
+                + "the others I reach through whoever called me.\n\n");
+        byAgent.forEach((agent, caps) -> {
+            s.append("- **").append(agent).append("**");
+            for (JsonNode cap : caps) {
+                String name = cap.path("capability").asText();
+                s.append("\n  - `").append(name).append("`").append(ownTools.contains(name) ? " ✓" : "")
+                 .append(" — ").append(cap.path("description").asText("").strip().replace('\n', ' '));
+            }
+            s.append("\n");
+        });
         return s.toString().trim();
     }
 

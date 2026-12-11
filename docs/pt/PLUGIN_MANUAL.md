@@ -741,7 +741,7 @@ jbang projects/Kiwi/dev/Dev.java --invoke agent.summarize '{"text":"…"}'
 **Como o runtime funciona** (para a persona poder contar com isso):
 
 1. O system prompt é o `persona.md`, depois todo outro `*.md` do nível de cima em ordem
-   alfabética, depois uma seção de identidade automática (id, capabilities, limites, modelo,
+   alfabética (menos o `README.md`, que é para pessoas), depois uma seção de identidade automática (id, capabilities, limites, modelo,
    data, caminhos). Subpastas não são carregadas: cite-as e deixe o agente lê-las com a tool de
    arquivos (arquivos do repositório levam o prefixo `mk8/`, ex.: `mk8/projects/Kiwi/agents/writer/templates/x.md`,
    ou o diretório absoluto das skills; um caminho relativo simples é o workspace).
@@ -769,6 +769,12 @@ jbang projects/Kiwi/dev/Dev.java --invoke agent.summarize '{"text":"…"}'
 7. Regras de equipe escritas uma vez: o que vale para todos (dono do caso, contrato de passagem
    com intenção e definição de pronto, desempate, alçadas, SBAR) fica num arquivo comum que cada
    agente inclui com `agent.include` — no Kiwi, `agents/team.md`. A persona traz só o que é dela.
+   **Quem** está no time não fica escrito em lugar nenhum: o runtime monta a seção "The team" a
+   partir do catálogo do kernel a cada `system.catalog.ready` — todos os outros agentes instalados,
+   com as capabilities e suas descrições (✓ = uma tool deste agente). Por isso cada agente escreve o
+   próprio **cartão** no fim da descrição da sua primeira capability (do que é dono, o que entrega, o
+   que não faz, o que pedir a ele); um agente instalado ou removido entra ou sai do time na hora, e as
+   regras comuns não citam agente nenhum. Publicado, o include vai junto com o agente como `shared/team.md`.
 8. Os orçamentos cobrem o fluxo normal mais uma correção, e um limite não é uma falha. Quando um
    agente atinge `maxDelegations` ou `maxToolCalls`, o runtime responde à chamada com
    `Error: max … reached (n) — a budget limit, not a failure: …` (o modelo converge e entrega o que
@@ -1171,6 +1177,7 @@ revisar e chama o installer com um smoke test.
 | `toolResultMax` | 12000 (caracteres de uma saída de tool guardados na conversa; o resto é cortado — aumente para um agente que precisa ver arquivos inteiros, como o creator) |
 | `toolTags` | todas |
 | `seeInternalTools` | false |
+| `teamInPrompt` | true (a seção "The team": os outros agentes instalados, do catálogo, cada um com seu cartão; `false` desliga) |
 | `catalogInPrompt` | false (`true`: o catálogo inteiro do kernel como texto no prompt, para um agente que nomeia capabilities sem chamá-las, como o planner; as tools do próprio agente vêm marcadas com ✓) |
 
 **`eventTriggers[]`**: `event`, `filterField`, `filterEquals` (`$self`), `sessionField`

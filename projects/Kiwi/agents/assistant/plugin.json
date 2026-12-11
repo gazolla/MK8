@@ -30,7 +30,7 @@
   "capabilities": [
     {
       "name": "chat.respond",
-      "description": "Respond to a user chat message.",
+      "description": "Respond to a user chat message. Team card — owns: every owner request, from the message to the answer; delivers: the answer to the owner (what was done, assumptions, what depends on them); does not: research, write documents or write code itself; the only agent that talks to the owner.",
       "version": "1.1.0",
       "replyEvent": "chat.response",
       "inputSchema": {
