@@ -2,6 +2,7 @@
   "id": "budget",
   "type": "system",
   "version": "1.0.0",
+  "core": true,
   "description": "Daily limits and capability allow-lists per subject. The workflow engine and the heartbeat ask it before acting, so the limits hold whatever an agent decides.",
   "lifecycle": { "mode": "on-demand", "idleTimeoutSeconds": 900 },
 

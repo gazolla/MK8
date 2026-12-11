@@ -41,6 +41,9 @@ public class InstallerTests {
         test("diff: unified hunks with context",                         InstallerTests::unifiedDiff);
         test("cacheScope: idempotent + secrets needs session or global", InstallerTests::cacheScopeRule);
         test("cacheScope: every plugin.json in the repository obeys it",  InstallerTests::cacheScopeRepo);
+        test("remove: folder gone, data kept unless purged; core refused", InstallerTests::removePlugin);
+        test("requires: missing plugin or capability refused; secrets need a vault", InstallerTests::requiresChecked);
+        test("check: an installed tool's gates run again, nothing changes", InstallerTests::checkInstalled);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -413,5 +416,57 @@ public class InstallerTests {
         for (Path p = Path.of("").toAbsolutePath(); p != null; p = p.getParent())
             if (Files.exists(p.resolve("kernel/Kernel.java"))) return p;
         throw new IllegalStateException("run from inside the MK8 repository");
+    }
+
+    // ── Remove, requires, check ───────────────────────────────────────────────
+
+    static void removePlugin() throws Exception {
+        Path kiwi = kiwiTree();
+        install(kiwi, reqPersona("helper", "v1", false));
+        Files.createDirectories(kiwi.resolve("data"));
+        Files.writeString(kiwi.resolve("data/helper.json"), "{}");
+        String r = PluginInstallerTool.remove(kiwi, "helper", false, null);
+        check(!Files.exists(kiwi.resolve("agents/helper")) && emptyDir(kiwi.resolve("agents")), "folder gone, nothing left: " + r);
+        check(r.contains("removed helper 1.0.0") && r.contains("data in data/ was kept") && Files.exists(kiwi.resolve("data/helper.json")), r);
+        install(kiwi, reqPersona("helper", "v1", false));
+        r = PluginInstallerTool.remove(kiwi, "helper", true, null);
+        check(!Files.exists(kiwi.resolve("data/helper.json")) && r.contains("data deleted: data"), "purged: " + r);
+        Path core = Files.createDirectories(kiwi.resolve("system/vault"));
+        Files.writeString(core.resolve("plugin.json"), "{\"id\":\"vault\",\"type\":\"system\",\"version\":\"1.0.0\",\"core\":true}");
+        var e = expectThrows(IllegalArgumentException.class, () -> PluginInstallerTool.remove(kiwi, "vault", false, null));
+        check(e.getMessage().contains("core") && Files.exists(core.resolve("plugin.json")), e.getMessage());
+        expectThrows(IllegalArgumentException.class, () -> PluginInstallerTool.remove(kiwi, "nobody", false, null));
+        expectThrows(IllegalArgumentException.class, () -> PluginInstallerTool.remove(kiwi, "../x", false, null));
+    }
+
+    static void requiresChecked() throws Exception {
+        Path kiwi = kiwiTree();
+        var before = PluginInstallerTool.liveCapabilities;
+        try {
+            String needsPlugin = agentJson("needy").replace("\"version\":\"1.0.0\"", "\"version\":\"1.0.0\",\"requires\":{\"plugins\":[\"helper\"]}");
+            var e = expectThrows(IllegalStateException.class, () -> install(kiwi, req("agent", "needy", needsPlugin, "", "", false, null)));
+            check(e.getMessage().contains("the plugin helper") && emptyDir(kiwi.resolve("agents")), e.getMessage());
+            install(kiwi, reqPersona("helper", "v1", false));
+            install(kiwi, req("agent", "needy", needsPlugin, "", "", false, null));
+            String withSecret = agentJson("keyed").replace("\"version\":\"1.0.0\"", "\"version\":\"1.0.0\",\"secrets\":[{\"key\":\"K\",\"prompt\":\"p\"}]");
+            PluginInstallerTool.liveCapabilities = java.util.Set::of;
+            e = expectThrows(IllegalStateException.class, () -> install(kiwi, req("agent", "keyed", withSecret, "", "", false, null)));
+            check(e.getMessage().contains("the capability secret.get"), e.getMessage());
+            PluginInstallerTool.liveCapabilities = () -> null;         // unknown (no kernel): not blocked
+            install(kiwi, req("agent", "keyed", withSecret, "", "", false, null));
+            PluginInstallerTool.liveCapabilities = () -> java.util.Set.of("secret.get");
+            install(kiwi, req("agent", "keyed", withSecret, "", "", true, null));
+        } finally { PluginInstallerTool.liveCapabilities = before; }
+    }
+
+    static void checkInstalled() throws Exception {
+        Path kiwi = kiwiTree();
+        JsonNode smoke = KernelEvent.MAPPER.readTree("{\"capability\":\"tool.echo\",\"input\":{\"text\":\"hi\"}}");
+        install(kiwi, req("tool", "echo-tool", toolJson("echo-tool", "EchoTool"), echoTool(false), "", false, smoke));
+        String before = Files.readString(kiwi.resolve("tools/echo-tool/EchoTool.java"));
+        String r = PluginInstallerTool.check(kiwi, MK8, KernelEvent.MAPPER.readTree("{\"id\":\"echo-tool\"}"), null);
+        check(r.startsWith("check passed: echo-tool 1.0.0 — build OK — smoke gate: passed"), r);
+        check(onlyChild(kiwi.resolve("tools"), "echo-tool") && before.equals(Files.readString(kiwi.resolve("tools/echo-tool/EchoTool.java"))), "nothing changed");
+        expectThrows(IllegalArgumentException.class, () -> PluginInstallerTool.check(kiwi, MK8, KernelEvent.MAPPER.readTree("{\"id\":\"nope\"}"), null));
     }
 }

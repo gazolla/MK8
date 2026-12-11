@@ -9,6 +9,7 @@
 //SOURCES ../../../../kernel/ProcessTree.java
 //SOURCES ../../helpers/Workspace.java
 //SOURCES ../../helpers/KernelClient.java
+//SOURCES ../../helpers/Plugins.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -56,6 +57,16 @@ import java.util.regex.*;
  * Capability: tool.plugin.apply {proposalId} — installs a proposal: refused if the installed version
  *   changed since; the gates run again; the replaced version is kept in the proposal (previous/).
  *
+ * Capability: tool.plugin.remove {id, purgeData?} — stops an installed plugin (system.plugin.stop), takes its
+ *   folder away (moved aside, then deleted) and refreshes the catalog: its capabilities vanish at once.
+ *   Secrets stay in the vault and data/<id>.json · data/<id>/ stay unless purgeData. A plugin marked
+ *   "core": true in its plugin.json (and the installer itself) is never removed.
+ * Capability: tool.plugin.check {id | bundlePath} — the install gates without installing: builds the
+ *   plugin and runs its regression suite on an isolated kernel. Used before publishing a plugin.
+ * Every install checks the plugin's "requires" ({plugins, capabilities}) — and, when it declares
+ * secrets, secret.get — against this application first. A persistent plugin installed or replaced
+ * is started at once (system.plugin.restart), not at the next start.
+ *
  * NOT sandboxed to workspace/ — writes into the Kiwi project tree.
  * Marked internal:true — only visible to agents with seeInternalTools:true.
  */
@@ -94,21 +105,36 @@ public class PluginInstallerTool {
         KernelEvent event = KernelEvent.MAPPER.readValue(json, KernelEvent.class);
 
         String type = event.type();
-        if (!CAP_INSTALL.equals(type) && !CAP_PROPOSE.equals(type) && !CAP_APPLY.equals(type)) return;
+        if (!CAP_INSTALL.equals(type) && !CAP_PROPOSE.equals(type) && !CAP_APPLY.equals(type)
+                && !CAP_REMOVE.equals(type) && !CAP_CHECK.equals(type)) return;
 
         try {
             JsonNode payload = KernelEvent.MAPPER.readTree(event.payload());
             JsonNode input   = payload.has("input") ? payload.get("input") : KernelEvent.MAPPER.createObjectNode();
-            if (CAP_APPLY.equals(type)) {
-                String result = apply(KIWI_ROOT, MK8_ROOT, input.path("proposalId").asText("").trim(), out);
+            if (CAP_REMOVE.equals(type)) {
+                String result = remove(KIWI_ROOT, input.path("id").asText("").trim(), input.path("purgeData").asBoolean(false), out);
                 reply(event, "capability.result", Map.of("result", result), out);
-                PluginBase.publish(KernelEvent.of("system.catalog.refresh",
-                        KernelEvent.MAPPER.writeValueAsString(Map.of("proposalId", input.path("proposalId").asText(""))),
-                        "plugin-installer"), out);
+                refreshCatalog(Map.of("removed", input.path("id").asText("")), out);
+                log("removed: " + result, out);
+                return;
+            }
+            if (CAP_CHECK.equals(type)) {
+                String result = check(KIWI_ROOT, MK8_ROOT, input, out);
+                reply(event, "capability.result", Map.of("result", result), out);
+                log("checked: " + result, out);
+                return;
+            }
+            if (CAP_APPLY.equals(type)) {
+                String proposalId = input.path("proposalId").asText("").trim();
+                String result = apply(KIWI_ROOT, MK8_ROOT, proposalId, out);
+                reply(event, "capability.result", Map.of("result", result), out);
+                refreshCatalog(Map.of("proposalId", proposalId), out);
+                startIfPersistent(proposalPluginId(KIWI_ROOT, proposalId), out);
                 log("applied: " + result, out);
                 return;
             }
             Request  req     = requestOf(input);
+            String   id      = pluginIdOf(req);
             if (CAP_PROPOSE.equals(type)) {
                 String result = propose(KIWI_ROOT, MK8_ROOT, req, out);
                 reply(event, "capability.result", Map.of("result", result), out);
@@ -124,11 +150,8 @@ public class PluginInstallerTool {
                 out);
             // Kernel-owned event: PluginInterceptor re-scans, then announces system.catalog.ready,
             // on which agents and observers rebuild their view of the catalog.
-            PluginBase.publish(
-                KernelEvent.of("system.catalog.refresh",
-                    KernelEvent.MAPPER.writeValueAsString(Map.of("name", req.name(), "type", req.type())),
-                    "plugin-installer"),
-                out);
+            refreshCatalog(Map.of("name", id, "type", req.type()), out);
+            startIfPersistent(id, out);
             log("installed: " + result, out);
 
         } catch (Exception e) {
@@ -144,6 +167,159 @@ public class PluginInstallerTool {
     static final String CAP_INSTALL = "capability.tool.plugin.install";
     static final String CAP_PROPOSE = "capability.tool.plugin.propose";
     static final String CAP_APPLY   = "capability.tool.plugin.apply";
+    static final String CAP_REMOVE  = "capability.tool.plugin.remove";
+    static final String CAP_CHECK   = "capability.tool.plugin.check";
+
+    /** Kernel-owned event: PluginInterceptor re-scans, then announces system.catalog.ready. */
+    static void refreshCatalog(Map<String, ?> why, OutputStream out) throws Exception {
+        PluginBase.publish(KernelEvent.of("system.catalog.refresh", KernelEvent.MAPPER.writeValueAsString(why), "plugin-installer"), out);
+    }
+
+    /** The id the request installs: its name, or the id in its bundle's plugin.json. */
+    static String pluginIdOf(Request req) {
+        if (!req.name().isBlank() || req.bundlePath().isBlank()) return req.name();
+        try {
+            return KernelEvent.MAPPER.readTree(SafePath.resolveWithin(Workspace.ROOT, req.bundlePath()).resolve("plugin.json").toFile())
+                    .path("id").asText("");
+        } catch (Exception e) { return ""; }
+    }
+
+    static String proposalPluginId(Path kiwiRoot, String proposalId) {
+        try {
+            JsonNode req = KernelEvent.MAPPER.readTree(proposalsDir(kiwiRoot).resolve(proposalId).resolve("request.json").toFile());
+            String name = req.path("name").asText("");
+            return name.isBlank() ? KernelEvent.MAPPER.readTree(req.path("pluginJson").asText("{}")).path("id").asText("") : name;
+        } catch (Exception e) { return ""; }
+    }
+
+    /**
+     * A persistent plugin (a channel, a watcher) does not wait for its first call: once installed
+     * or replaced it is started now through the kernel (system.plugin.restart starts a plugin that is
+     * not running). The catalog refresh runs in the background, so a few tries.
+     */
+    static void startIfPersistent(String id, OutputStream out) {
+        if (out == null || id == null || id.isBlank()) return;
+        Plugins.Local p = Plugins.find(KIWI_ROOT, id);
+        if (p == null || !"persistent".equals(p.manifest().path("lifecycle").path("mode").asText(""))) return;
+        Thread.ofVirtual().start(() -> {
+            for (int i = 0; i < 10; i++) {
+                try {
+                    Thread.sleep(1000);
+                    KernelClient.Reply r = KernelClient.invoke("system.plugin.restart", Map.of("id", id), 10_000);
+                    String said = r == null ? "" : r.payload();
+                    if (said.contains("Restarted")) { log("started " + id, out); return; }
+                } catch (Exception ignored) { }
+            }
+            log("could not start " + id + " now; it starts at the next start", out);
+        });
+    }
+
+    // ── Remove ────────────────────────────────────────────────────────────────
+
+    /**
+     * Removes an installed plugin: stop, move its folder aside ("_" folders are not scanned), delete it.
+     * Secrets stay in the vault; its data (data/<id>.json, data/<id>/) only goes with purgeData.
+     */
+    static String remove(Path kiwiRoot, String id, boolean purgeData, OutputStream out) throws Exception {
+        if (!NAME.matcher(id).matches()) throw new IllegalArgumentException("invalid id '" + id + "'");
+        Plugins.Local p = Plugins.find(kiwiRoot, id);
+        if (p == null) throw new IllegalArgumentException("no installed plugin has the id '" + id + "'");
+        if (p.core() || "plugin-installer".equals(id))
+            throw new IllegalArgumentException(id + " is part of the application core (\"core\": true) and cannot be removed");
+        killPlugin(p.dir(), out);
+        Path aside = p.dir().resolveSibling("_removed-" + id + "-" + System.currentTimeMillis());
+        for (int attempt = 0; ; attempt++) {               // the stopped process may still hold its folder for a moment
+            try { move(p.dir(), aside); break; }
+            catch (IOException e) {
+                if (attempt >= 20) throw new IllegalStateException("could not remove " + relative(kiwiRoot, p.dir()) + ": " + e.getMessage());
+                Thread.sleep(500);
+            }
+        }
+        deleteDirectory(aside);                            // anything left is a "_" folder: invisible to the scan
+        List<String> purged = new ArrayList<>();
+        if (purgeData)
+            for (Path d : List.of(kiwiRoot.resolve("data").resolve(id + ".json"), kiwiRoot.resolve("data").resolve(id)))
+                if (Files.exists(d)) { deleteDirectory(d); purged.add(relative(kiwiRoot, d)); }
+        List<String> secrets = new ArrayList<>();
+        p.manifest().path("secrets").forEach(sc -> secrets.add(sc.path("key").asText()));
+        return "removed " + id + " " + p.version() + " (" + relative(kiwiRoot, p.dir()) + ") — its capabilities are gone after the catalog refresh"
+                + (purged.isEmpty() ? (purgeData ? "; it had no data" : "; its data in data/ was kept") : "; data deleted: " + String.join(", ", purged))
+                + (secrets.isEmpty() ? "" : "; its secrets stay in the vault: " + String.join(", ", secrets));
+    }
+
+    // ── Check ─────────────────────────────────────────────────────────────────
+
+    /**
+     * The gates of an install, without installing: the installed plugin {@code id}, or a folder in
+     * workspace/ ({@code bundlePath}, staged next to its destination so relative //SOURCES resolve).
+     * Builds it and runs its regression suite on an isolated kernel; throws when anything fails.
+     */
+    static String check(Path kiwiRoot, Path mk8Root, JsonNode input, OutputStream out) throws Exception {
+        String id = input.path("id").asText("").trim(), bundlePath = input.path("bundlePath").asText("").trim();
+        Path dir, staging = null;
+        if (!bundlePath.isBlank()) {
+            Path workspace = kiwiRoot.equals(KIWI_ROOT) ? Workspace.ROOT : kiwiRoot.resolve("workspace").normalize();
+            Bundle b = bundleOf(workspace, requestOf(input));
+            staging = resolveDestination(kiwiRoot, b.request().type(), b.request().name())
+                    .resolveSibling("_check-" + b.request().name() + "-" + System.currentTimeMillis());
+            Files.createDirectories(staging);
+            copyBundle(b.dir(), staging);
+            dir = staging;
+        } else {
+            Plugins.Local p = Plugins.find(kiwiRoot, id);
+            if (p == null) throw new IllegalArgumentException("give the id of an installed plugin or a bundlePath; '" + id + "' is not installed");
+            dir = p.dir();
+        }
+        try {
+            JsonNode pj = parseAndValidatePluginJson(Files.readString(dir.resolve("plugin.json")));
+            String type = pj.path("type").asText("");
+            if ("agent".equals(type)) {
+                if (!Files.isRegularFile(dir.resolve("persona.md"))) throw new IllegalArgumentException("agent without persona.md");
+                return "check passed: " + pj.path("id").asText() + " " + pj.path("version").asText() + " — an agent (persona.md present), nothing to build";
+            }
+            String javaFile = pj.path("launch").path("command").path(1).asText("");
+            prebuild(dir, javaFile, out);
+            List<Case> suite = loadSuite(dir);
+            return "check passed: " + pj.path("id").asText() + " " + pj.path("version").asText() + " — build OK — "
+                    + smokeGate(mk8Root, dir, pj, null, suite, suite.size(), out);
+        } finally {
+            if (staging != null) deleteDirectory(staging);
+        }
+    }
+
+    // ── Requires ──────────────────────────────────────────────────────────────
+
+    /** The capabilities live in this kernel; null when unknown (then they are not checked). Tests replace it. */
+    static java.util.function.Supplier<Set<String>> liveCapabilities = () -> {
+        try {
+            KernelClient.Reply r = KernelClient.invoke("system.capability.list", Map.of(), 5_000);
+            if (r == null || !r.ok()) return null;
+            Set<String> names = new HashSet<>();
+            for (JsonNode c : KernelEvent.MAPPER.readTree(KernelEvent.MAPPER.readTree(r.payload()).path("result").asText("[]")))
+                names.add(c.path("capability").asText(c.path("name").asText()));
+            return names;
+        } catch (Exception e) { return null; }
+    };
+
+    /**
+     * Refuses a plugin this application cannot run: a plugin it requires is not installed, or a
+     * capability it requires is not offered. Declaring secrets implies requiring secret.get (a vault).
+     */
+    static void requireAvailable(Path kiwiRoot, JsonNode pj) {
+        List<String> missing = new ArrayList<>();
+        for (JsonNode n : pj.path("requires").path("plugins"))
+            if (Plugins.find(kiwiRoot, n.asText()) == null) missing.add("the plugin " + n.asText());
+        Set<String> caps = new LinkedHashSet<>();
+        pj.path("requires").path("capabilities").forEach(n -> caps.add(n.asText()));
+        if (pj.path("secrets").size() > 0) caps.add("secret.get");
+        if (!caps.isEmpty()) {
+            Set<String> live = liveCapabilities.get();
+            if (live != null) for (String c : caps) if (!live.contains(c)) missing.add("the capability " + c);
+        }
+        if (!missing.isEmpty())
+            throw new IllegalStateException(pj.path("id").asText() + " needs " + String.join(", ", missing)
+                    + ", which this application does not have — install that first, or this plugin cannot run here");
+    }
 
     static void reply(KernelEvent event, String type, Map<String, ?> body, OutputStream out) throws Exception {
         PluginBase.publish(KernelEvent.withCorrelation(type, KernelEvent.MAPPER.writeValueAsString(body),
@@ -222,6 +398,7 @@ public class PluginInstallerTool {
         }
 
         JsonNode pjNode   = parseAndValidatePluginJson(req.pluginJson());
+        requireAvailable(kiwiRoot, pjNode);
         String   javaFile = null;
         if (bundle != null) {
             javaFile = bundle.javaFile();          // a published bundle is taken as is: no LLM-output repairs

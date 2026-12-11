@@ -2,6 +2,7 @@
   "id": "console",
   "type": "system",
   "version": "2.0.0",
+  "core": true,
   "description": "Æsh-powered interactive terminal channel (helpers/Channel.java contract) — Vi/Emacs editing, completion, ghost text, status bar, and Markdown ANSI output.",
   "lifecycle": { "mode": "persistent" },
   "subscribes": [

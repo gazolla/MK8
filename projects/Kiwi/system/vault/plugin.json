@@ -2,6 +2,7 @@
   "id": "vault",
   "type": "system",
   "version": "1.0.0",
+  "core": true,
   "description": "Secrets store — holds API keys/passwords for generated tools so secrets never live in plugin.json or reach the LLM.",
   "lifecycle": { "mode": "persistent" },
   "envFrom": ["KIWI_VAULT_KEY"],

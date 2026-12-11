@@ -1,8 +1,8 @@
 {
   "id": "plugin-installer",
   "type": "system",
-  "version": "1.0.0",
-  "description": "Installs a generated plugin transactionally: validates, stages, compiles, runs a smoke gate on an isolated kernel, then replaces the installed version (with rollback). Changes to an installed plugin can also go through a reviewed proposal (propose → owner approval → apply). Writes into the Kiwi project tree — not sandboxed to workspace/.",
+  "version": "1.1.0",
+  "description": "Installs, checks and removes plugins: an install validates, stages, compiles, checks what the plugin requires and runs a smoke gate on an isolated kernel before replacing the installed version (with rollback); a persistent plugin starts at once. Changes to an installed plugin can go through a reviewed proposal (propose → owner approval → apply). Remove stops a plugin and deletes its folder (core plugins never). Writes into the application tree — not sandboxed to workspace/.",
   "lifecycle": {
     "mode": "persistent"
   },
@@ -14,9 +14,12 @@
       "triggerEvent": "capability.tool.plugin.install",
       "replyEvent": "capability.result",
       "internal": true,
-      "allowedCallerTypes": ["system", "agent"],
+      "allowedCallerTypes": [
+        "system",
+        "agent"
+      ],
       "inputSchema": {
-                "optional": [
+        "optional": [
           "pluginJson",
           "name",
           "type",
@@ -103,9 +106,12 @@
       "triggerEvent": "capability.tool.plugin.propose",
       "replyEvent": "capability.result",
       "internal": true,
-      "allowedCallerTypes": ["system", "agent"],
+      "allowedCallerTypes": [
+        "system",
+        "agent"
+      ],
       "inputSchema": {
-                "optional": [
+        "optional": [
           "pluginJson",
           "name",
           "type",
@@ -188,7 +194,10 @@
       "triggerEvent": "capability.tool.plugin.apply",
       "replyEvent": "capability.result",
       "internal": true,
-      "allowedCallerTypes": ["system", "agent"],
+      "allowedCallerTypes": [
+        "system",
+        "agent"
+      ],
       "inputSchema": {
         "required": [
           "proposalId"
@@ -212,12 +221,93 @@
         "plugin",
         "apply"
       ]
+    },
+    {
+      "name": "tool.plugin.remove",
+      "description": "Remove an installed plugin by id: it is stopped, its folder is deleted and its capabilities vanish at once. Secrets stay in the vault; its data in data/ stays unless purgeData is true. Plugins marked core cannot be removed. Irreversible (it can be installed again from the registry): run it only on the owner's own words.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.tool.plugin.remove",
+      "replyEvent": "capability.result",
+      "internal": true,
+      "allowedCallerTypes": [
+        "system",
+        "agent"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The plugin id (from tool.registry.search with installed true)."
+          },
+          "purgeData": {
+            "type": "boolean",
+            "description": "Also delete data/<id>.json and data/<id>/. Default false."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        }
+      },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": [
+        "plugin",
+        "remove"
+      ]
+    },
+    {
+      "name": "tool.plugin.check",
+      "description": "Run the install gates without installing: build the plugin and run its regression suite (regression.json) on an isolated kernel. Give the id of an installed plugin, or bundlePath (a plugin folder in workspace/, e.g. a package prepared for publishing). Fails with the reason when the build or a case fails.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.tool.plugin.check",
+      "replyEvent": "capability.result",
+      "internal": true,
+      "allowedCallerTypes": [
+        "system",
+        "agent",
+        "tool"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "bundlePath": {
+            "type": "string",
+            "description": "A plugin folder inside workspace/."
+          }
+        }
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        }
+      },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": [
+        "plugin",
+        "check"
+      ]
     }
   ],
   "subscribes": [
     "capability.tool.plugin.install",
     "capability.tool.plugin.propose",
     "capability.tool.plugin.apply",
+    "capability.tool.plugin.remove",
+    "capability.tool.plugin.check",
     "capability.bid.request"
   ],
   "publishes": [
@@ -226,7 +316,8 @@
     "capability.error",
     "capability.bid.response",
     "system.plugin.stop",
-    "system.catalog.refresh"
+    "system.catalog.refresh",
+    "capability.invoke"
   ],
   "launch": {
     "name": "PluginInst",
@@ -236,5 +327,6 @@
     ],
     "order": 30,
     "delayAfterMs": 0
-  }
+  },
+  "core": true
 }

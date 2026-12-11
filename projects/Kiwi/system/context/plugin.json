@@ -2,6 +2,7 @@
   "id": "context",
   "type": "system",
   "version": "1.0.0",
+  "core": true,
   "description": "Owner of Kiwi's identity files (mind/Soul.md, User.md, the goals in mind/goals/<Pasta>.md with their summaries, Journal.md, Lessons.md): agents read and write them only through context.*.",
   "lifecycle": { "mode": "on-demand", "idleTimeoutSeconds": 600 },
 

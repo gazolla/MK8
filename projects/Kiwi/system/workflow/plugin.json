@@ -2,6 +2,7 @@
   "id": "workflow",
   "type": "system",
   "version": "1.0.0",
+  "core": true,
   "description": "Executes multi-task DAGs (parallel layers, data binding, failure policies). Merges the MK7 workflow-gateway (submit surface) and workflow-engine (DAG executor) into a single plugin. Also keeps routines: named DAGs it runs on a schedule, with no LLM per run.",
   "lifecycle": { "mode": "persistent" },
 

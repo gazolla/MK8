@@ -30,6 +30,9 @@ public class RegistryTests {
         test("unpack: too many files refused, nothing kept",             RegistryTests::unpackLimits);
         test("describe: version, sha256, capabilities, secrets",         RegistryTests::describeEntry);
         test("inputs: id, version and type are checked",                 RegistryTests::inputs);
+        test("versions: SemVer order; installed status against the registry", RegistryTests::versions);
+        test("pack: helpers copied in (and theirs), guaranteed ones kept, same zip twice", RegistryTests::packSelfContained);
+        test("pack: registry rules — README, regression, no secrets",    RegistryTests::packRules);
         if (!(args.length > 0 && args[0].equals("offline"))) {
             test("live: search finds the published plugins",            RegistryTests::liveSearch);
             test("live: fetch checks sha256; the installer gates the bundle", RegistryTests::liveFetchAndPropose);
@@ -157,5 +160,58 @@ public class RegistryTests {
         for (Path p = Path.of("").toAbsolutePath(); p != null; p = p.getParent())
             if (Files.exists(p.resolve("kernel/Kernel.java"))) return p;
         throw new IllegalStateException("run from inside the MK8 repository");
+    }
+
+    static void versions() {
+        check(Plugins.compareVersions("1.10.0", "1.9.9") > 0 && Plugins.compareVersions("1.0.0", "1.0.0-beta.1") > 0
+                && Plugins.compareVersions("1.0.0-beta.2", "1.0.0-beta.10") < 0 && Plugins.compareVersions("2.0.0+b1", "2.0.0") == 0
+                && Plugins.compareVersions("1.0.0-alpha", "1.0.0-beta") < 0, "semver");
+        check(RegistryTool.statusOf(null, "1.0.0").equals("not-published") && RegistryTool.statusOf("1.1.0", "1.0.0").equals("update-available")
+                && RegistryTool.statusOf("1.0.0", "1.0.1").equals("changed-here") && RegistryTool.statusOf("1.0.0", "1.0.0").equals("published"), "status");
+    }
+
+    /** An application tree with helpers/ and one tool that uses two helpers (one guaranteed). */
+    static Path app() throws Exception {
+        Path a = Files.createTempDirectory("pack").resolve("app");
+        Path h = Files.createDirectories(a.resolve("helpers")), t = Files.createDirectories(a.resolve("tools/x-tool"));
+        Files.writeString(h.resolve("KernelClient.java"), "class KernelClient {}");
+        Files.writeString(h.resolve("Workspace.java"), "class Workspace {}");
+        Files.writeString(h.resolve("Pairing.java"), "//SOURCES KernelClient.java\n//SOURCES Other.java\nclass Pairing {}");
+        Files.writeString(h.resolve("Other.java"), "class Other {}");
+        Files.writeString(t.resolve("XTool.java"), "///usr/bin/env jbang\n//SOURCES ../../../../kernel/KernelEvent.java\n"
+                + "//SOURCES ../../helpers/Workspace.java\n//SOURCES ../../helpers/Pairing.java\npublic class XTool {}");
+        Files.writeString(t.resolve("plugin.json"), "{\"id\":\"x-tool\",\"type\":\"tool\",\"version\":\"1.2.0\",\"description\":\"x\","
+                + "\"launch\":{\"command\":[\"jbang\",\"XTool.java\"]},\"capabilities\":[{\"name\":\"tool.x\",\"description\":\"d\",\"triggerEvent\":\"capability.tool.x\"}]}");
+        Files.writeString(t.resolve("README.md"), "# X");
+        Files.writeString(t.resolve("regression.json"), "{\"cases\":[]}");
+        Files.writeString(t.resolve(".env"), "K=v");
+        Files.createDirectories(t.resolve("_staging-old"));
+        Files.writeString(t.resolve("_staging-old/junk.txt"), "x");
+        return a;
+    }
+
+    static void packSelfContained() throws Exception {
+        Path a = app(), out = a.resolve("workspace/publish");
+        Files.createDirectories(out);
+        var k = RegistryTool.pack(a, Plugins.find(a, "x-tool"), out);
+        check(k.files().equals(List.of("Other.java", "Pairing.java", "README.md", "XTool.java", "plugin.json", "regression.json")), "files: " + k.files());
+        String x = Files.readString(k.dir().resolve("XTool.java")), p = Files.readString(k.dir().resolve("Pairing.java"));
+        check(x.contains("//SOURCES Pairing.java") && x.contains("//SOURCES ../../helpers/Workspace.java") && x.contains("../../../../kernel/KernelEvent.java"), x);
+        check(p.contains("//SOURCES ../../helpers/KernelClient.java") && p.contains("//SOURCES Other.java"), p);
+        check(k.zip().getFileName().toString().equals("x-tool-1.2.0.zip"), "zip name");
+        check(RegistryTool.pack(a, Plugins.find(a, "x-tool"), out).sha256().equals(k.sha256()), "same files, same sha256");
+        var names = RegistryTool.unpack(Files.readAllBytes(k.zip()), "x-tool", a.resolve("workspace/back"));
+        check(names.equals(k.files()), "the zip unpacks as the registry expects: " + names);
+    }
+
+    static void packRules() throws Exception {
+        Path a = app(), out = Files.createDirectories(a.resolve("workspace/publish")), t = a.resolve("tools/x-tool");
+        Files.delete(t.resolve("README.md"));
+        Files.delete(t.resolve("regression.json"));
+        Files.writeString(t.resolve("Keys.txt"), "token = \"sk-abcdefghijklmnopqrstuvwxyz123456\"");
+        var e = expectThrows(IllegalStateException.class, () -> RegistryTool.pack(a, Plugins.find(a, "x-tool"), out));
+        check(e.getMessage().contains("README.md is missing") && e.getMessage().contains("regression.json is missing")
+                && e.getMessage().contains("Keys.txt: looks like a literal secret"), e.getMessage());
+        check(!Files.exists(out.resolve("x-tool")), "nothing left behind");
     }
 }
