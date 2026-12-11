@@ -38,10 +38,18 @@
       "tags": ["tool", "search", "web"],
       "internal": true,
       "idempotent": true,
+      "cacheScope": "global",
       "idempotentTtlSeconds": 300
     }
   ],
 
+  "secrets": [
+    {
+      "key": "BRAVE_API_KEY",
+      "prompt": "Brave Search API key",
+      "help": "https://api.search.brave.com/app/keys → sign up (the free plan is enough) → Add API key → copy it here. Kept in the vault; an environment variable of the same name also works."
+    }
+  ],
   "subscribes": [
     "capability.tool.search.query",
     "capability.bid.request"

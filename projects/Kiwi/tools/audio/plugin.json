@@ -57,6 +57,13 @@
     }
   ],
 
+  "secrets": [
+    {
+      "key": "OPENROUTER_API_KEY",
+      "prompt": "OpenRouter API key",
+      "help": "https://openrouter.ai/keys → Create Key → copy it here (the same key Kiwi's agents may already use). Kept in the vault; an environment variable of the same name also works."
+    }
+  ],
   "subscribes": [
     "capability.tool.audio.transcribe",
     "capability.tool.audio.speak",

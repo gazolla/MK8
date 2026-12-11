@@ -50,10 +50,6 @@ public class SearchTool {
         if (!"capability.tool.search.query".equals(event.type())) return;
 
         try {
-            String apiKey = apiKey();
-            if (apiKey == null || apiKey.isBlank())
-                throw new IllegalStateException("BRAVE_API_KEY is not configured: ask the owner to provide it (it is kept in the vault)");
-
             JsonNode payload = KernelEvent.MAPPER.readTree(event.payload());
             JsonNode input   = payload.has("input") ? payload.get("input") : KernelEvent.MAPPER.createObjectNode();
 
@@ -65,6 +61,10 @@ public class SearchTool {
                          : payload.has("count") ? payload.get("count").asInt(5) : 5;
 
             if (query.isBlank()) throw new IllegalArgumentException("query must not be empty");
+            String apiKey = apiKey();      // after the input checks: a bad request is reported as such
+            if (apiKey == null || apiKey.isBlank())
+                throw new IllegalStateException("BRAVE_API_KEY is not set: ask the owner for it (free key at "
+                        + "https://api.search.brave.com/app/keys; it is kept in the vault)");
             count = Math.clamp(count, 1, MAX_COUNT);
 
             String endpoint = switch (type) {
