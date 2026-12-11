@@ -1,5 +1,11 @@
 # Discord — your Kiwi, on Discord
 
+> **Beta (1.0.0-beta.1).** The tests run against a simulated Discord: a local REST API and a real
+> WebSocket gateway speaking Discord's protocol, covering the full DM flow, pairing, reconnect and
+> resume. This version has not yet been run against the real Discord. If something misbehaves,
+> please open an issue at <https://github.com/gazolla/MK8/issues>. Version 1.0.0 follows once a real
+> run is confirmed.
+
 Talk to your assistant on Discord. You can send it a DM, mention it in a server channel, or use
 `/ask` in any channel it is in. Answers arrive with a live, animated status while Kiwi works. Files,
 images and voice messages work in both directions. Secrets go into a private Discord form and never
