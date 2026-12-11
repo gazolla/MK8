@@ -135,27 +135,86 @@ public class CalendarPlugin {
         return v == null || v.isBlank() || v.strip().equals(NONE) ? null : v.strip();
     }
 
-    static String clientGuide() {
-        return CLIENT_ID + " is not set. Ask the owner for it with the secret elicitation tool. It comes from the owner's own "
-                + "Google 'Desktop app' client, made once (about 5 minutes; all links open in the Google account that owns the calendar): "
-                + "1) https://console.cloud.google.com/projectcreate → create a project (any name, e.g. Kiwi); "
-                + "2) https://console.cloud.google.com/apis/library/calendar-json.googleapis.com → Enable; "
-                + "3) https://console.cloud.google.com/auth/branding → Get started: app name Kiwi, the owner's email, Audience External, Create; "
-                + "4) https://console.cloud.google.com/auth/audience → Publish app → Confirm (otherwise Google ends the access every 7 days; "
-                + "no review is needed for one's own use); "
-                + "5) https://console.cloud.google.com/auth/clients → Create client → Application type: Desktop app → Create → copy the Client ID "
-                + "(the Client secret shown beside it is asked next). Then call tool.calendar.setup again.";
-    }
+    static final String NOT_SET_UP = "Google Calendar is not set up yet: call tool.calendar.setup — the plugin guides the owner itself.";
 
     static GoogleOAuth oauth() {
-        String id = secret(CLIENT_ID);
-        if (id == null) throw new IllegalStateException(clientGuide());
-        String sec = secret(CLIENT_SECRET);
-        if (sec == null) throw new IllegalStateException(CLIENT_SECRET + " is not set. Ask the owner for it with the secret elicitation tool: "
-                + "the Client secret of the same Google Desktop client (https://console.cloud.google.com/auth/clients → the client → "
-                + "Client secret). Then call tool.calendar.setup again.");
+        String id = secret(CLIENT_ID), sec = secret(CLIENT_SECRET);
+        if (id == null || sec == null) throw new IllegalStateException(NOT_SET_UP);
         return new GoogleOAuth(id, sec, SCOPE);
     }
+
+    // ── The guide, told by the plugin itself (never paraphrased by a model) ──
+
+    /** The conversation that called the capability being handled (for the guide's secure fields). */
+    static final ThreadLocal<String> SESSION = new ThreadLocal<>();
+
+    static String idPrompt() {
+        return CalendarText.pt ? """
+                **Google Calendar — passo 1 de 3: o seu cliente Google** (uma vez só, uns 5 min)
+                Abra cada link logado na conta Google da sua agenda:
+                1. Crie um projeto (qualquer nome, ex.: Kiwi): https://console.cloud.google.com/projectcreate
+                2. Ative a Google Calendar API → **Ativar**: https://console.cloud.google.com/apis/library/calendar-json.googleapis.com
+                3. Branding → **Começar**: nome *Kiwi*, seu e-mail, público **Externo** → Criar: https://console.cloud.google.com/auth/branding
+                4. Público-alvo → **Publicar app** → Confirmar (sem isso o Google corta o acesso a cada 7 dias): https://console.cloud.google.com/auth/audience
+                5. Clientes → **Criar cliente** → tipo **App para computador** (Desktop app) → Criar: https://console.cloud.google.com/auth/clients
+
+                Agora cole aqui o **ID do cliente** (termina em `.apps.googleusercontent.com`)."""
+            : """
+                **Google Calendar — step 1 of 3: your own Google client** (once, about 5 min)
+                Open each link signed in to the Google account of your calendar:
+                1. Create a project (any name, e.g. Kiwi): https://console.cloud.google.com/projectcreate
+                2. Enable the Google Calendar API → **Enable**: https://console.cloud.google.com/apis/library/calendar-json.googleapis.com
+                3. Branding → **Get started**: name *Kiwi*, your email, audience **External** → Create: https://console.cloud.google.com/auth/branding
+                4. Audience → **Publish app** → Confirm (without it Google ends the access every 7 days): https://console.cloud.google.com/auth/audience
+                5. Clients → **Create client** → type **Desktop app** → Create: https://console.cloud.google.com/auth/clients
+
+                Now paste the **Client ID** here (it ends in `.apps.googleusercontent.com`).""";
+    }
+
+    static String secretPrompt() {
+        return CalendarText.pt
+            ? "**Google Calendar — passo 2 de 3**: cole aqui a **chave secreta do cliente** (Client secret), mostrada ao lado do ID em https://console.cloud.google.com/auth/clients"
+            : "**Google Calendar — step 2 of 3**: paste the **Client secret** here, shown beside the ID at https://console.cloud.google.com/auth/clients";
+    }
+
+    static String linkText(String url) {
+        return CalendarText.pt
+            ? "**Google Calendar — passo 3 de 3**: entre com a sua conta Google:\n" + url
+              + "\n\nSe aparecer *\"O Google não verificou este app\"*: é o seu próprio app → **Avançado** → **Acessar Kiwi (não seguro)** → **Continuar**."
+              + "\nNo computador do Kiwi termina sozinho. Abriu no celular? A última página não carrega — copie o endereço dela e mande aqui. O link vale 15 min."
+            : "**Google Calendar — step 3 of 3**: sign in with your Google account:\n" + url
+              + "\n\nIf you see *\"Google hasn't verified this app\"*: it is your own app → **Advanced** → **Go to Kiwi (unsafe)** → **Continue**."
+              + "\nOn the computer that runs Kiwi it finishes by itself. Opened on a phone? The last page will not load — copy its address and send it here. The link is valid for 15 min.";
+    }
+
+    static final String TOLD = "The owner already received the exact step-by-step message from this plugin, with links%s. Do not ask for "
+            + "any secret yourself and do not repeat or summarize the steps: reply in one short line that the steps are in the message "
+            + "above. When you are told the secret was saved, call tool.calendar.setup again: it sends the next step itself.";
+
+    /** Opens the channel's secure field for {@code key} in the conversation, with this plugin's own words. */
+    static void elicit(String session, String key, String prompt) {
+        OutputStream out = bus;
+        if (out == null) return;
+        PluginBase.publishSafe(KernelEvent.withSession("secret.elicit",
+                KernelEvent.MAPPER.valueToTree(Map.of("sessionId", session, "key", key, "prompt", prompt)).toString(), SOURCE, session), out);
+    }
+
+    /**
+     * The client is missing: open the channel's secure field for the next secret, with the guide in this
+     * plugin's own words. Once it is saved the channel asks the assistant to retry, which brings the next step.
+     */
+    static Object guide(String session) {
+        boolean noId = secret(CLIENT_ID) == null;
+        String key = noId ? CLIENT_ID : CLIENT_SECRET, text = noId ? idPrompt() : secretPrompt();
+        if (session == null || session.isBlank())           // no conversation (a workflow): the guide as text
+            return Map.of("state", "needs-google-client", "key", key, "guide", text,
+                    "nextStep", "Show the owner the guide as it is; the secret goes in with the secret elicitation tool (" + key
+                            + "), then call tool.calendar.setup again.");
+        elicit(session, key, text);
+        return Map.of("state", noId ? "waiting-for-client-id" : "waiting-for-client-secret", "key", key,
+                "nextStep", String.format(TOLD, " and a secure field for the " + (noId ? "Client ID" : "Client secret")));
+    }
+
 
     static final String NOT_CONNECTED = "Google Calendar is not connected yet: call tool.calendar.setup (it guides the owner step by step).";
 
@@ -354,15 +413,18 @@ public class CalendarPlugin {
             case "code" -> { return redeem(in.path("url").asText("")); }
             default -> { }
         }
-        GoogleOAuth o = oauth();                                   // a missing client secret is the error the owner fixes
+        if (secret(CLIENT_ID) == null || secret(CLIENT_SECRET) == null) return guide(SESSION.get());
+        GoogleOAuth o = oauth();
         if (action.equals("connect") || secret(REFRESH) == null || problem != null) {
-            if (action.equals("connect") || pending == null || pending.expired()) startAuthorization(o);
+            boolean fresh = action.equals("connect") || pending == null || pending.expired();
+            if (fresh) {
+                startAuthorization(o);
+                notifyOwner("📅", linkText(pending.url));
+            }
             return Map.of("state", "waiting-for-sign-in", "signInUrl", pending.url, "validMinutes", 15,
-                    "nextStep", "Send the owner this link to open in a browser signed in to the Google account of the calendar: "
-                            + pending.url + " — Google may warn 'Google hasn't verified this app': it is the owner's own app, so "
-                            + "Advanced → Go to Kiwi (unsafe) → Continue. On the computer that runs Kiwi it finishes by itself (the "
-                            + "owner is told). Opened on another device (e.g. a phone), the last page will not load: ask the owner to "
-                            + "send that page's address and call tool.calendar.setup with action 'code' and url = that address.");
+                    "nextStep", String.format(TOLD, " (step 3: the sign-in link" + (fresh ? "" : ", sent a moment ago") + ")")
+                            + " If the owner then sends an address starting with http://127.0.0.1, call tool.calendar.setup with "
+                            + "action 'code' and url = that address.");
         }
         Map<String, Object> r = new LinkedHashMap<>();
         token();
@@ -855,6 +917,7 @@ public class CalendarPlugin {
             String type, body;
             try {
                 JsonNode p = KernelEvent.MAPPER.readTree(event.payload());
+                SESSION.set(event.sessionId());
                 Object r = cap.run(p.has("input") ? p.path("input") : p);
                 type = "capability.result";
                 body = KernelEvent.MAPPER.writeValueAsString(r instanceof String s ? Map.of("result", s) : Map.of("result", r));

@@ -9,7 +9,7 @@
   "capabilities": [
     {
       "name": "tool.calendar.setup",
-      "description": "Connect Kiwi to the owner's Google Calendar and check it — use it when the owner asks to connect, set up or check Google Calendar, or when another calendar capability says it is not connected. A missing GOOGLE_OAUTH_CLIENT_ID or GOOGLE_OAUTH_CLIENT_SECRET is an error that names it and says how the owner gets it (a 5-minute, one-time Google Cloud step): ask the owner for exactly that secret, then call setup again. Then it returns a sign-in link and the exact next step to tell the owner; once signed in the owner is told by itself. Connected, it returns the account, calendars, today's count and the settings. action 'code' with url finishes a sign-in done on another device (the address the browser ended on); 'settings' changes reminderMinutes (0 = off), briefingTime (HH:MM or off: the morning agenda) and workHours (HH:MM-HH:MM, used to find free time); 'disconnect' revokes Kiwi's access.",
+      "description": "Connect Kiwi to the owner's Google Calendar and check it — use it when the owner asks to connect, set up or check Google Calendar, or when another calendar capability says it is not set up or not connected. The plugin guides the owner itself, in this conversation: it sends the exact step-by-step message with links and the secure fields for its secrets, then the sign-in link — do not ask for its secrets yourself and do not restate the steps; just relay the nextStep it returns. Connected, it returns the account, calendars, today's count and the settings. action 'code' with url finishes a sign-in done on another device (the owner sends the address, starting with http://127.0.0.1, the browser ended on); 'connect' sends a fresh sign-in link; 'settings' changes reminderMinutes (0 = off), briefingTime (HH:MM or off: the morning agenda) and workHours (HH:MM-HH:MM, used to find free time); 'disconnect' revokes Kiwi's access.",
       "version": "1.0.0",
       "triggerEvent": "capability.tool.calendar.setup",
       "inputSchema": {
@@ -564,6 +564,7 @@
   ],
   "publishes": [
     "owner.notify",
+    "secret.elicit",
     "capability.invoke",
     "capability.register",
     "capability.result",

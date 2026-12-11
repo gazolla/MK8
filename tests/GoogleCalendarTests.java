@@ -259,23 +259,34 @@ public class GoogleCalendarTests {
 
     // ── Onboarding ───────────────────────────────────────────────────────────
 
+    @SuppressWarnings("unchecked")
     static void onboardingSteps() throws Exception {
         try (FakeGoogle g = setUp(false)) {
             vault.clear();
-            expectError(() -> CalendarPlugin.setup(json("{}")), "GOOGLE_OAUTH_CLIENT_ID is not set");
-            try { CalendarPlugin.setup(json("{}")); } catch (IllegalStateException e) {
-                check(e.getMessage().contains("calendar-json.googleapis.com") && e.getMessage().contains("Desktop app")
-                        && e.getMessage().contains("Publish app"), "the 5 steps: " + e.getMessage());
-            }
+            CalendarPlugin.SESSION.set("tg-7");
+            var r = (Map<String, Object>) CalendarPlugin.setup(json("{}"));
+            check("waiting-for-client-id".equals(r.get("state")) && r.get("nextStep").toString().contains("do not repeat"), "told the assistant: " + r);
+            String out = busText();
+            check(out.contains("\"type\":\"secret.elicit\"") && out.contains("GOOGLE_OAUTH_CLIENT_ID") && out.contains("tg-7")
+                    && out.contains("passo 1 de 3") && out.contains("projectcreate") && out.contains("Publicar app"), "the plugin's own guide: " + out);
+            expectError(() -> CalendarPlugin.agenda(json("{}")), "not set up yet");
             vault.put("GOOGLE_OAUTH_CLIENT_ID", "cid");
-            expectError(() -> CalendarPlugin.setup(json("{}")), "GOOGLE_OAUTH_CLIENT_SECRET is not set");
-            expectError(() -> CalendarPlugin.agenda(json("{}")), "is not set");
+            bus.reset();
+            r = (Map<String, Object>) CalendarPlugin.setup(json("{}"));
+            check("waiting-for-client-secret".equals(r.get("state")) && busText().contains("GOOGLE_OAUTH_CLIENT_SECRET") && busText().contains("passo 2 de 3"), "step 2: " + busText());
+            CalendarPlugin.SESSION.remove();
+            r = (Map<String, Object>) CalendarPlugin.setup(json("{}"));
+            check(r.get("guide").toString().contains("passo 2 de 3"), "without a conversation, the guide as text");
             vault.put("GOOGLE_OAUTH_CLIENT_SECRET", "cs");
-            @SuppressWarnings("unchecked") var r = (Map<String, Object>) CalendarPlugin.setup(json("{}"));
+            bus.reset();
+            r = (Map<String, Object>) CalendarPlugin.setup(json("{}"));
             String url = (String) r.get("signInUrl");
             check(url.startsWith(g.base() + "/auth?") && url.contains("code_challenge_method=S256") && url.contains("access_type=offline")
                     && url.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A") && url.contains("scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcalendar"), url);
-            check(r.get("nextStep").toString().contains("Advanced") && r.get("nextStep").toString().contains("action 'code'"), "next step explains");
+            check(busText().contains("owner.notify") && busText().contains("passo 3 de 3") && busText().contains("Avançado"), "the link sent by the plugin: " + busText());
+            bus.reset();
+            CalendarPlugin.setup(json("{}"));
+            check(!busText().contains("passo 3"), "the same link is not sent twice");
             expectError(() -> CalendarPlugin.agenda(json("{}")), "not connected yet");
             CalendarPlugin.pending.close();
         }
