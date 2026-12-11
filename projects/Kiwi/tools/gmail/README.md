@@ -48,7 +48,7 @@ The account, connection, message-text and "written by a person?" code lives in
 
 ## New-mail alerts
 
-The [`gmail-watch`](../../system/gmail-watch/) system plugin tells you in the chat, the moment it
+The [`gmail-watch`](../../system/gmail-watch/README.md) system plugin tells you in the chat, the moment it
 arrives, about mail that matters (by default: the Primary category, written by a person), with the
 id so you can ask "read it" or "reply". Ask "mute email alerts until 18:00", "also tell me about my
 bank" or "turn off email alerts". It uses the same account, with no extra setup.

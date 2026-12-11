@@ -93,7 +93,7 @@ Cada agente mora em `agents/<id>/` com `plugin.json` e seus `.md` (persona, regr
 | `budget` | limites diários, listas de capabilities permitidas, **aprovações** do dono e combinados |
 | `workflow` | executa planos (DAGs) e **rotinas** agendadas |
 | `heartbeat` | o **relógio**: acorda o steward para os objetivos ativos, dentro do orçamento |
-| `gmail-watch` | o **vigia do Gmail**: uma conexão IMAP IDLE à caixa de entrada avisa o dono (`owner.notify`) na hora em que chega e-mail que importa (padrão: `category:primary` escrito por pessoas), com remetente, assunto, um trecho e o id; horário de silêncio e `mute` seguram os avisos e mandam um resumo depois; sem os segredos, espera calado; controlado pelo chat (`system.gmail.watch.status`, `.mute`, `.config`) |
+| `gmail-watch` | o **vigia do Gmail**: uma conexão IMAP IDLE à caixa de entrada avisa o dono (`owner.notify`) na hora em que chega e-mail que importa (padrão: `category:primary` escrito por pessoas), com remetente, assunto, um trecho e o id; horário de silêncio e `mute` seguram os avisos e mandam um resumo depois; sem os segredos, espera calado; controlado pelo chat (`system.gmail.watch.status`, `.mute`, `.config`; [README](../system/gmail-watch/README.md)) |
 | `triage` | primeira linha para problemas, sem LLM: cada erro vira um **incidente** `#N` |
 | `mcp` | liga servidores MCP externos: cada tool deles vira a capability `mcp.<servidor>.<tool>` |
 | `plugin-installer` | instala/atualiza plugins com validação, compilação e teste num kernel isolado |
