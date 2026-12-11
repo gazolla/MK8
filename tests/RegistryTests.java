@@ -34,6 +34,7 @@ public class RegistryTests {
         test("pack: helpers copied in (and theirs), guaranteed ones kept, same zip twice", RegistryTests::packSelfContained);
         test("pack: registry rules — README, regression, no secrets",    RegistryTests::packRules);
         test("pack: an agent takes its shared team rules along (shared/team.md)", RegistryTests::packAgentTeam);
+        test("requires: resolved transitively, dependencies first; what the registry lacks is named", RegistryTests::resolveDeps);
         if (!(args.length > 0 && args[0].equals("offline"))) {
             test("live: search finds the published plugins",            RegistryTests::liveSearch);
             test("live: fetch checks sha256; the installer gates the bundle", RegistryTests::liveFetchAndPropose);
@@ -220,6 +221,31 @@ public class RegistryTests {
         check(k.files().contains("shared/team.md"), "the shared rules travel with the agent: " + k.files());
         check(Files.readString(k.dir().resolve("plugin.json")).contains("\"include\":[\"shared/team.md\"]"), "include points into the package");
         check(Files.readString(a.resolve("agents/x-agent/plugin.json")).contains("../team.md"), "the installed agent is untouched");
+    }
+
+    static void resolveDeps() throws Exception {
+        var M = KernelEvent.MAPPER;
+        Map<String, JsonNode> registry = new HashMap<>();
+        java.util.function.BiConsumer<String, String> pub = (id, req) -> {
+            try { registry.put(id, M.readTree("{\"id\":\"" + id + "\",\"version\":{\"manifest\":{\"requires\":" + req + "}}}")); }
+            catch (Exception e) { throw new RuntimeException(e); }
+        };
+        pub.accept("creator", "{\"plugins\":[\"coder\",\"plugin-installer\"]}");
+        pub.accept("coder", "{\"capabilities\":[\"tool.files.op\"]}");
+        pub.accept("files-tool", "{}");
+        pub.accept("tool-search", "{}");
+        JsonNode catalog = M.readTree("[{\"id\":\"files-tool\",\"capabilities\":[\"tool.files.op\"]},{\"id\":\"tool-search\",\"capabilities\":[\"tool.search.query\"]}]");
+        var d = RegistryTool.resolve(M.readTree("{\"plugins\":[\"coder\",\"plugin-installer\"]}"), "creator",
+                Set.of("plugin-installer"), Set.of(), registry::get, () -> catalog);
+        check(d.fetch().equals(List.of("files-tool", "coder")) && d.app().isEmpty(), "transitive, dependencies first: " + d);
+        d = RegistryTool.resolve(M.readTree("{\"plugins\":[\"coder\"]}"), "creator", Set.of(), Set.of("tool.files.op"), registry::get, () -> catalog);
+        check(d.fetch().equals(List.of("coder")), "a capability already here needs nothing: " + d);
+        d = RegistryTool.resolve(M.readTree("{\"plugins\":[\"workflow\",\"tool-search\"],\"capabilities\":[\"tool.none\"]}"), "steward",
+                Set.of(), Set.of(), registry::get, () -> catalog);
+        check(d.fetch().equals(List.of("tool-search")), "what the registry has is fetched: " + d);
+        check(d.app().size() == 2 && d.app().get(0).contains("workflow") && d.app().get(0).contains("part of the application")
+                && d.app().get(1).contains("tool.none"), "what it lacks is named: " + d.app());
+        check(RegistryTool.resolve(M.readTree("{}"), "x", Set.of(), Set.of(), registry::get, () -> catalog).fetch().isEmpty(), "no requires, nothing");
     }
 
     static void packRules() throws Exception {
