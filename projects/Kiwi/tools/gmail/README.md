@@ -1,67 +1,73 @@
 # Gmail (`tools/gmail`)
 
-O Gmail do dono, de ponta a ponta, para qualquer agente do Kiwi: buscar, ler conversas, enviar,
-responder na thread, encaminhar, rascunhos, labels, organizar em lote, baixar anexos, resumo da
-caixa e descadastro de newsletters.
+The owner's Gmail, end to end, for any Kiwi agent: search, read conversations, send, reply in the
+thread, forward, drafts, labels, bulk organizing, attachment downloads, an inbox briefing and
+newsletter unsubscribe.
 
-## Configurar (2 passos, uma vez)
+## Setup (two steps, once)
 
-1. Em **myaccount.google.com/apppasswords** (a verificação em duas etapas precisa estar ligada),
-   crie uma senha de app chamada "Kiwi" e copie as 16 letras.
-2. Diga ao Kiwi "configure meu Gmail" (ou só peça algo do e-mail: ele pede o que faltar). Ele pede
-   o endereço e a senha de app, que vão direto para o cofre (`EMAIL_SMTP_USERNAME`,
-   `EMAIL_SMTP_PASSWORD`) e nunca passam pela LLM.
+1. At **myaccount.google.com/apppasswords** (2-Step Verification must be on), create an app
+   password named "Kiwi" and copy its 16 letters.
+2. Tell Kiwi "set up my Gmail" (or just ask for anything email-related: it asks for whatever is
+   missing). It asks for the address and the app password, which go straight to the vault
+   (`EMAIL_SMTP_USERNAME`, `EMAIL_SMTP_PASSWORD`) and never pass through the LLM.
 
-Se o `email-sender-tool` já está configurado, não há nada a fazer: é a mesma conta. Para revogar,
-apague a senha de app no mesmo endereço do passo 1.
+If `email-sender-tool` is already configured, there is nothing to do: it is the same account. To
+revoke access, delete the app password at the same address as step 1.
 
-Opcional, em `plugin.json` → `config`: `fromName` (o nome do remetente), `quoteHeader` (o cabeçalho
-da citação na resposta, ex. `"Em {date}, {from} escreveu:"`), `maxRecipients` (20) e `maxBulk` (500).
+Optional, in `plugin.json` → `config`: `fromName` (the sender's display name), `quoteHeader` (the
+line above the quoted text in a reply, e.g. `"On {date}, {from} wrote:"`), `maxRecipients` (20) and
+`maxBulk` (500).
 
-## Por que IMAP e não a API REST
+## Why IMAP and not the REST API
 
-A API REST do Gmail exige um projeto no Google Cloud, tela de consentimento OAuth, usuários de
-teste e renovação de token. As extensões IMAP do próprio Gmail dão o mesmo modelo — a sintaxe de
-busca do Gmail (`X-GM-RAW`), labels (`X-GM-LABELS`), ids de mensagem e de thread (`X-GM-MSGID`,
-`X-GM-THRID`, os mesmos dos links da web) e as pastas especiais localizadas (`\All`, `\Trash`…) —
-com uma senha de app. Ficam de fora só os ajustes de conta (filtros, resposta automática de férias,
-delegação), que o `organize` com `query` substitui sob demanda.
+The Gmail REST API needs a Google Cloud project, an OAuth consent screen, test users and token
+refresh. Gmail's own IMAP extensions give the same model — Gmail's search syntax (`X-GM-RAW`),
+labels (`X-GM-LABELS`), message and thread ids (`X-GM-MSGID`, `X-GM-THRID`, the same ones the web
+links use) and the localized special-use folders (`\All`, `\Trash`…) — with just an app password.
+Only account settings are left out (filters, vacation auto-reply, delegation); `organize` with a
+`query` stands in for filters on demand.
 
-## O que dá para pedir
+The account, connection, message-text and "written by a person?" code lives in
+[`helpers/Gmail.java`](../../helpers/Gmail.java), shared with the `gmail-watch` system plugin.
 
-| Capability | Exemplo de pedido |
+## What you can ask for
+
+| Capability | Example request |
 |---|---|
-| `tool.gmail.search` | "tenho e-mail do banco esta semana?" → `{query: "from:banco newer_than:7d"}` |
-| `tool.gmail.read` | "leia essa conversa toda" → `{id, thread: true}` (não marca como lido) |
-| `tool.gmail.send` | "prepare um e-mail para a Ana com o relatório" → `{to, subject, body, attachments: ["workspace/relatorio.pdf"], draft: true}` |
-| `tool.gmail.reply` | "responda que confirmo, para todos" → `{id, body, replyAll: true}` |
-| `tool.gmail.forward` | "encaminhe a nota fiscal para a contabilidade" → `{id, to, note}` (com os anexos) |
-| `tool.gmail.organize` | "arquive as promoções de mais de 30 dias" → `{query: "category:promotions older_than:30d", action: "archive"}` |
-| `tool.gmail.labels` | "crie o label Finanças/Contas" → `{create: "Finanças/Contas"}` |
-| `tool.gmail.attachments` | "baixe o PDF desse e-mail" → salvo em `workspace/gmail/<data>-<assunto>/` e enviado no chat |
-| `tool.gmail.digest` | "como está meu e-mail hoje?" → contagens por categoria, quem mais mandou, importantes não lidos, mensagens de pessoas |
-| `tool.gmail.unsubscribe` | "me descadastre dessa newsletter e arquive o resto dela" → `{id, archiveAll: true}` |
+| `tool.gmail.search` | "any email from my bank this week?" → `{query: "from:mybank newer_than:7d"}` |
+| `tool.gmail.read` | "read this whole conversation" → `{id, thread: true}` (does not mark it as read) |
+| `tool.gmail.send` | "draft an email to Ana with the report" → `{to, subject, body, attachments: ["workspace/report.pdf"], draft: true}` |
+| `tool.gmail.reply` | "reply to everyone that I confirm" → `{id, body, replyAll: true}` |
+| `tool.gmail.forward` | "forward the invoice to accounting" → `{id, to, note}` (with its attachments) |
+| `tool.gmail.organize` | "archive promotions older than 30 days" → `{query: "category:promotions older_than:30d", action: "archive"}` |
+| `tool.gmail.labels` | "create the label Finance/Bills" → `{create: "Finance/Bills"}` |
+| `tool.gmail.attachments` | "download the PDF from that email" → saved to `workspace/gmail/<date>-<subject>/` and sent to the chat |
+| `tool.gmail.digest` | "how's my email today?" → counts by category, top senders, important unread, mail from people |
+| `tool.gmail.unsubscribe` | "unsubscribe me from this newsletter and archive the rest of it" → `{id, archiveAll: true}` |
 
-## Avisos de e-mail novo
+## New-mail alerts
 
-O plugin de sistema [`gmail-watch`](../../system/gmail-watch/) avisa no chat, na hora, quando chega
-e-mail que importa (por padrão: categoria Principal, escrito por uma pessoa), com o id para você
-pedir "leia" ou "responda". Peça "silencie os avisos de e-mail até as 18h", "me avise também do
-banco" ou "desligue os avisos de e-mail". Usa a mesma conta, sem configuração extra.
+The [`gmail-watch`](../../system/gmail-watch/) system plugin tells you in the chat, the moment it
+arrives, about mail that matters (by default: the Primary category, written by a person), with the
+id so you can ask "read it" or "reply". Ask "mute email alerts until 18:00", "also tell me about my
+bank" or "turn off email alerts". It uses the same account, with no extra setup.
 
-## Segurança
+## Safety
 
-- Nada é apagado de vez: o máximo é a lixeira (o Gmail guarda 30 dias, `untrash` traz de volta).
-- `send`, `reply` e `forward` aceitam `draft: true`; as descrições pedem aos agentes que prefiram
-  rascunho quando o dono não aprovou destinatários e texto.
-- Anexos só saem de `workspace/` e só são salvos dentro dele; nomes de arquivo são limpos.
-- O descadastro só usa o cabeçalho `List-Unsubscribe` da própria mensagem: POST one-click
-  (RFC 8058) para um endereço https público, ou um e-mail `mailto:`; nunca um link adivinhado.
-- O conteúdo dos e-mails volta marcado como dado de terceiros, nunca como instrução.
-- Ler usa `BODY.PEEK`: olhar uma mensagem não a marca como lida.
+- Nothing is ever deleted for good: trash is the furthest (Gmail keeps it 30 days; `untrash`
+  brings it back).
+- `send`, `reply` and `forward` accept `draft: true`; their descriptions ask agents to prefer a
+  draft when the owner has not approved the recipients and text.
+- Attachments are only taken from `workspace/` and only saved inside it; file names are sanitized.
+- Unsubscribe only uses the message's own `List-Unsubscribe` header: a one-click POST
+  (RFC 8058) to a public https address, or a `mailto:` email; never a guessed link.
+- Email content comes back marked as third-party data, never as instructions.
+- Reads use `BODY.PEEK`: looking at a message does not mark it as read.
 
-## Testes
+## Tests
 
-`jbang tests/ToolsTests.java` (contrato com o `plugin.json`, ids, threading de resposta,
-destinatários, HTML → texto, descadastro, nomes de arquivo) e o `regression.json`, rodado pelo gate
-do installer num kernel isolado (sem cofre: cobre as recusas).
+`jbang tests/ToolsTests.java` (the contract with `plugin.json`, ids, reply threading, recipients,
+HTML → text, unsubscribe, file names) and `regression.json`, run by the installer's gate on an
+isolated kernel (no vault: it covers the refusals). The watcher has its own suite,
+`jbang tests/GmailWatchTests.java`.
