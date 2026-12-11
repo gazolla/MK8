@@ -1154,12 +1154,12 @@ by the coder and calls the installer with a smoke test.
 | `maxToolCalls` | 20 |
 | `maxDelegations` | 3 |
 | `maxConcurrentMissions` | 1 |
-| `background` | none (agent capabilities that, delegated for an owner's request, run as a one-task workflow: the agent is free at once and the result comes back through its `workflow.dag.*` triggers — Kiwi's assistant uses `["agent.create", "agent.troubleshoot"]`) |
+| `background` | none (agent capabilities that, delegated for an owner's request, run as a one-task workflow: the agent is free at once and the result comes back through its `workflow.dag.*` triggers — Kiwi's assistant uses `["agent.create", "agent.troubleshoot"]`) A capability can also declare it for every caller: the tag `background` in its own `tags`. |
 | `delegationTimeoutSeconds` | 600 (how long a delegation to another agent may take; raise it for an agent that waits on long work — the troubleshooter uses 1800 when it asks the creator for a proposal) |
 | `toolResultMax` | 12000 (characters of one plain tool output kept in the conversation; longer ones are cut — raise it for an agent that must see whole files, like the creator) |
 | `toolTags` | all |
 | `seeInternalTools` | false |
-| `teamInPrompt` | true (the section "The team": the other agents installed, from the catalog, each with its card; `false` turns it off) |
+| `teamInPrompt` | true (the section "The team": the other agents installed, from the catalog, each with the summary of its card — owns, delivers, ask it for). `"full"`: every field of each card plus a route table built from the cards (when to route there, what is not its, how to call) — for the front door, the agent that talks to the owner. `false` turns it off. The card (after `Team card —` in an agent's first capability description) is shown only here, never in the tool list |
 | `catalogInPrompt` | false (`true`: the whole kernel catalog as text in the prompt — for an agent that names capabilities it does not call, like the planner; its own tools are marked ✓) |
 
 **`eventTriggers[]`**: `event`, `filterField`, `filterEquals` (`$self`), `sessionField`

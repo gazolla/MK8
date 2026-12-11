@@ -59,6 +59,9 @@ public class AgentPluginsTests {
         test("team: built from the catalog, every other agent with its card, never itself", () -> teamFromCatalog(catalog));
         test("team: an agent not installed is not on it; none → works alone",       () -> teamFollowsCatalog(catalog));
         test("team: team.md names no agent; README.md stays out of the prompt",     () -> teamRulesOnly());
+        test("card: fields parsed; the tool list shows the description without the card", () -> cardOutOfTools(catalog));
+        test("team: summary for colleagues, full cards + route table for the front door", () -> teamModes(catalog));
+        test("background: a capability tagged background runs in the background",  () -> backgroundTag(catalog));
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -108,6 +111,46 @@ public class AgentPluginsTests {
         String prompt = SkillLoader.loadSystemPrompt(w.toString(), cfg);
         if (prompt.contains("## Install")) throw new AssertionError("README.md reached the prompt");
         if (!prompt.contains("One owner per case")) throw new AssertionError("the team rules (include) are missing");
+    }
+
+    static void cardOutOfTools(String catalog) throws Exception {
+        var f = SkillLoader.cardFields("Does x. Team card — owns: the x; delivers: a y; ask it for: x things; "
+                + "not for: z — the colleague who does z; how to call: in the background; when my result comes back: relay it; does not: send.");
+        if (!f.get("owns").equals("the x") || !f.get("ask it for").equals("x things") || !f.get("not for").contains("colleague who does z")
+                || !f.get("does not").equals("send") || f.size() != 7) throw new AssertionError("fields: " + f);
+        if (!SkillLoader.cardFields("No card here.").isEmpty()) throw new AssertionError("no card → no fields");
+        AgentConfig cfg = AgentConfig.load(AGENTS.resolve("writer/plugin.json").toString());
+        var specs = SkillLoader.discoverTools(cfg, catalog).specs();
+        var research = specs.stream().filter(t -> t.name().equals("agent_research")).findFirst().orElseThrow();
+        if (research.description().contains("Team card") || research.description().isBlank())
+            throw new AssertionError("the tool keeps only the description: " + research.description());
+    }
+
+    static void teamModes(String catalog) throws Exception {
+        String summary = team("writer", catalog);
+        if (summary.contains("how to call:") || summary.contains("does not:") || summary.contains("### Routes"))
+            throw new AssertionError("colleagues see only the summary:\n" + summary);
+        if (!summary.contains("ask it for:")) throw new AssertionError("the summary keeps ask it for:\n" + summary);
+        Path tmp = Files.createTempDirectory("front-door");
+        ObjectNode pj = (ObjectNode) KernelEvent.MAPPER.readTree(Files.readString(AGENTS.resolve("assistant/plugin.json")));
+        ((ObjectNode) pj.path("agent")).put("teamInPrompt", "full");
+        Files.writeString(tmp.resolve("plugin.json"), pj.toString());
+        AgentConfig door = AgentConfig.load(tmp.resolve("plugin.json").toString());
+        String full = SkillLoader.teamSection(door, catalog, SkillLoader.discoverTools(door, catalog).toolToCapability().values());
+        if (!full.contains("### Routes to the team") || !full.contains("| **researcher** (`agent.research`) |") || !full.contains("does not:"))
+            throw new AssertionError("the front door sees the route table and every field:\n" + full);
+        for (String id : agentIds()) if (!id.equals("assistant") && !full.contains("| **" + id + "**"))
+            throw new AssertionError("route table misses " + id);
+        if (full.contains("| **assistant**")) throw new AssertionError("the front door does not route to itself");
+    }
+
+    static void backgroundTag(String catalog) throws Exception {
+        ArrayNode cat = (ArrayNode) KernelEvent.MAPPER.readTree(catalog);
+        for (JsonNode c : cat) if (c.path("capability").asText().equals("agent.write")) ((ObjectNode) c).putArray("tags").add("writing").add("background");
+        AgentConfig cfg = AgentConfig.load(AGENTS.resolve("assistant/plugin.json").toString());
+        var dt = SkillLoader.discoverTools(cfg, cat.toString());
+        if (!dt.background().contains("agent.write") || dt.background().contains("agent.research"))
+            throw new AssertionError("background from tags: " + dt.background());
     }
 
     // ── 1. plugin.json ────────────────────────────────────────────────────────

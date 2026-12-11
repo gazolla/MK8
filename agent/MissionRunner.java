@@ -47,6 +47,7 @@ public class MissionRunner {
     private boolean hadSuccessfulTool = false;
     private Map<String, Integer> toolCallCounts = new HashMap<>();
     private Map<String, String>  localToolMap   = Map.of();
+    private Set<String>          localBackground = Set.of();   // capabilities that declare the tag "background"
     private boolean respond = true;   // false: compute the answer, publish nothing (silent turn)
 
     MissionRunner(AgentCore core, CapabilityRouter router, BlackboardClient blackboard) {
@@ -79,6 +80,7 @@ public class MissionRunner {
         SkillLoader.DiscoveredTools dt = snap.tools();
         List<ToolSpecification> allTools = dt.specs();
         localToolMap = dt.toolToCapability();
+        localBackground = dt.background();
 
         for (int round = 1; round <= maxRounds; round++) {
             // Fix 2: stop offering tools once tool budget is exhausted — forces text answer.
@@ -231,7 +233,9 @@ public class MissionRunner {
                 } else {
                     boolean shared = isDelegation && originalSession != null;    // a colleague, for the owner's request
                     if (shared) core.publishStatus(originalSession, "🔄 " + core.config.id() + " → " + originalCap, out);
-                    boolean background = shared && core.config.agent() != null && core.config.agent().backgroundOrEmpty().contains(originalCap);
+                    // in the background when the callee declares it (tag "background") or this caller lists it (agent.background)
+                    boolean background = shared && (localBackground.contains(originalCap)
+                            || (core.config.agent() != null && core.config.agent().backgroundOrEmpty().contains(originalCap)));
                     long started = System.currentTimeMillis();
                     result = background
                             ? router.invokeInBackground(originalCap, req.arguments(), originalSession, out)

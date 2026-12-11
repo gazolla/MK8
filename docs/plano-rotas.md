@@ -230,7 +230,7 @@ continua valendo.
 | Fase | O que | Arquivos |
 |---|---|---|
 | F0 | Referência: bateria com 11 casos e RoutingEval atual | — (só medir) |
-| F1 | Runtime: cartão fora da descrição da tool; tag `background` vale como `agent.background`; `teamInPrompt: "full"` com a tabela de rotas gerada dos cartões; os outros agentes veem o cartão resumido | `agent/SkillLoader.java`, `agent/AgentConfig.java`, `agent/MissionRunner.java` |
+| F1 ✅ | Runtime: cartão fora da descrição da tool; tag `background` vale como `agent.background`; `teamInPrompt: "full"` com a tabela de rotas gerada dos cartões; os outros agentes veem o cartão resumido | `agent/SkillLoader.java`, `agent/AgentConfig.java`, `agent/MissionRunner.java` |
 | F2 | Cartões completos dos 6 especialistas (S1–S8, D2–D4, B1–B2) + tag `background` no creator e no troubleshooter | `agents/*/plugin.json` |
 | F3 | Porta de entrada: tabela R0/R1/RT/RF, fallback, gatilhos genéricos, `agent.background` removido, §5 do `mind.md` sem as linhas do steward | `agents/assistant/*` |
 | F4 | Personas sem o nome do assistant: "quem fala com o dono" (steward, troubleshooter, coder…) | `agents/*/persona.md` |

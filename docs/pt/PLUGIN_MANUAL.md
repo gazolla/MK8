@@ -1172,12 +1172,12 @@ revisar e chama o installer com um smoke test.
 | `maxToolCalls` | 20 |
 | `maxDelegations` | 3 |
 | `maxConcurrentMissions` | 1 |
-| `background` | nenhum (capacidades de agente que, delegadas para um pedido do dono, rodam como workflow de uma tarefa: o agente fica livre na hora e o resultado volta pelos seus gatilhos `workflow.dag.*` — o assistant do Kiwi usa `["agent.create", "agent.troubleshoot"]`) |
+| `background` | nenhum (capacidades de agente que, delegadas para um pedido do dono, rodam como workflow de uma tarefa: o agente fica livre na hora e o resultado volta pelos seus gatilhos `workflow.dag.*` — o assistant do Kiwi usa `["agent.create", "agent.troubleshoot"]`) Uma capacidade também pode declarar isso para todo chamador: a tag `background` nas suas próprias `tags`. |
 | `delegationTimeoutSeconds` | 600 (quanto uma delegação a outro agente pode levar; aumente para um agente que espera trabalho longo — o troubleshooter usa 1800 ao pedir uma proposta ao creator) |
 | `toolResultMax` | 12000 (caracteres de uma saída de tool guardados na conversa; o resto é cortado — aumente para um agente que precisa ver arquivos inteiros, como o creator) |
 | `toolTags` | todas |
 | `seeInternalTools` | false |
-| `teamInPrompt` | true (a seção "The team": os outros agentes instalados, do catálogo, cada um com seu cartão; `false` desliga) |
+| `teamInPrompt` | true (a seção "The team": os outros agentes instalados, do catálogo, cada um com o resumo do seu cartão — owns, delivers, ask it for). `"full"`: todos os campos de cada cartão e uma tabela de rotas montada a partir deles (quando rotear para lá, o que não é dele, como chamar) — para a porta de entrada, o agente que fala com o dono. `false` desliga. O cartão (depois de `Team card —` na descrição da primeira capability de um agente) aparece só aqui, nunca na lista de tools |
 | `catalogInPrompt` | false (`true`: o catálogo inteiro do kernel como texto no prompt, para um agente que nomeia capabilities sem chamá-las, como o planner; as tools do próprio agente vêm marcadas com ✓) |
 
 **`eventTriggers[]`**: `event`, `filterField`, `filterEquals` (`$self`), `sessionField`
