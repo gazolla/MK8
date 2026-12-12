@@ -399,6 +399,10 @@ trabalhando" de hoje. O resultado chega na mesma conversa; etapas intermediária
   dono ("aprenda o #N"), que é a aprovação; guarda a assinatura e a resposta do incidente no
   estado da triagem; o fechamento "precisa de você"/"proposta" de um problema do sistema sugere a
   frase. Rotinas não são aprendidas (são consertadas).
+- Fechar um resolvido: `system.triage.resolve {id, note}` — quando o dono diz que voltou ("o #7
+  está resolvido") ou o troubleshooter confirma, num caso que não é a rodada da própria triagem
+  (essa fecha sozinha). Sem aviso ao dono (quem fechou conta); um incidente em andamento fica com
+  a triagem. Antes dele, um "precisa de você" que se resolvia sozinho ficava aberto para sempre.
 - Relatórios de bug (G): a persona do troubleshooter escreve `incidentes/<data>-<fonte>.md` no
   workspace (arquivo novo) quando o problema é do kernel, do runtime ou das ferramentas.
 - Diferenças do plano: F4 (pós-atualização) é a mesma checagem F3, que roda a cada partida — sem

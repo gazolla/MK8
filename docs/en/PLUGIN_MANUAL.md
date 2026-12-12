@@ -760,9 +760,18 @@ jbang projects/Kiwi/dev/Dev.java --invoke agent.summarize '{"text":"…"}'
    **Who** is on the team is not written anywhere: the runtime builds the section "The team" from
    the kernel catalog at every `system.catalog.ready` — every other agent installed, with its
    capabilities and their descriptions (✓ = one of this agent's tools). So each agent writes its own
-   **card** at the end of its first capability's description (what it owns, delivers, does not do,
-   what to ask it for), an agent installed or removed joins or leaves the team at once, and the
-   shared rules name no agent. Published, the include travels with the agent as `shared/team.md`.
+   **card** at the end of its first capability's description, after `Team card —`, as
+   `owns: …; delivers: …; ask it for: …; not for: …; how to call: …; when my result comes back: …;
+   does not: …` (the first three required; at most 1,200 characters; colleagues named by role —
+   "the colleague who researches", "whoever talks to the owner" — never by id). An agent installed
+   or removed joins or leaves the team at once, and the shared rules name no agent. Published, the
+   include travels with the agent as `shared/team.md`.
+   **The front door** (the agent that talks to the owner) is a role, not a fixed agent: it sets
+   `teamInPrompt: "full"` and routes by a table the runtime builds from the cards (when to route
+   there, what is not its, how to call). A new agent brings its own route in its card; nobody edits
+   the front door. A plugin brings its own route in its description (Kiwi's reminder lives in
+   `system.workflow.routine.save`), and a capability that must run in the background says so with
+   the tag `background`.
 8. Budgets cover the normal flow plus one correction, and a limit is not a failure. When an agent
    reaches `maxDelegations` or `maxToolCalls`, the runtime answers the call with
    `Error: max … reached (n) — a budget limit, not a failure: …` (the model converges and delivers

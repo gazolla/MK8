@@ -772,9 +772,18 @@ jbang projects/Kiwi/dev/Dev.java --invoke agent.summarize '{"text":"…"}'
    **Quem** está no time não fica escrito em lugar nenhum: o runtime monta a seção "The team" a
    partir do catálogo do kernel a cada `system.catalog.ready` — todos os outros agentes instalados,
    com as capabilities e suas descrições (✓ = uma tool deste agente). Por isso cada agente escreve o
-   próprio **cartão** no fim da descrição da sua primeira capability (do que é dono, o que entrega, o
-   que não faz, o que pedir a ele); um agente instalado ou removido entra ou sai do time na hora, e as
-   regras comuns não citam agente nenhum. Publicado, o include vai junto com o agente como `shared/team.md`.
+   próprio **cartão** no fim da descrição da sua primeira capability, depois de `Team card —`, como
+   `owns: …; delivers: …; ask it for: …; not for: …; how to call: …; when my result comes back: …;
+   does not: …` (os três primeiros obrigatórios; até 1.200 caracteres; colegas citados pela função —
+   "o colega que pesquisa", "quem fala com o dono" —, nunca pelo id). Um agente instalado ou
+   removido entra ou sai do time na hora, e as regras comuns não citam agente nenhum. Publicado, o
+   include vai junto com o agente como `shared/team.md`.
+   **A porta de entrada** (o agente que fala com o dono) é uma função, não um agente fixo: ela usa
+   `teamInPrompt: "full"` e roteia por uma tabela que o runtime monta a partir dos cartões (quando
+   rotear para lá, o que não é dele, como chamar). Um agente novo traz a própria rota no cartão;
+   ninguém edita a porta de entrada. Um plugin traz a própria rota na descrição (o lembrete do Kiwi
+   fica em `system.workflow.routine.save`), e uma capability que deve rodar em segundo plano diz isso
+   com a tag `background`.
 8. Os orçamentos cobrem o fluxo normal mais uma correção, e um limite não é uma falha. Quando um
    agente atinge `maxDelegations` ou `maxToolCalls`, o runtime responde à chamada com
    `Error: max … reached (n) — a budget limit, not a failure: …` (o modelo converge e entrega o que
