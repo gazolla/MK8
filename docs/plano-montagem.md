@@ -18,7 +18,7 @@ As decisões do dono (2026-12-12):
 | D1 | O Kiwi atual de `projects/Kiwi` é de teste: nada dele precisa ser mantido. |
 | D2 | Os plugins moram no **mk8.tools**, a fonte única, aberta para a comunidade publicar outros. |
 | D3 | O mk8.tools ganha um **cadastro de receitas**: cada receita gera um Kiwi customizado. |
-| D4 | `jbang mk8 new <receita> <nome>` cria uma **instância**. Alterar um plugin numa instância nunca atualiza o original no mk8.tools; guardar a alteração gera um **plugin novo, de um criador novo**. |
+| D4 | `jbang mk8 new <receita> <nome>` cria uma **instância**. Dela se pode publicar um plugin novo (pedindo à instância, à mão ou com outra LLM a partir do manual em `docs/`) e versões novas dos plugins **do próprio autor**. Nunca se altera um plugin de outra autoria: guardar essa alteração gera um **plugin novo, de um criador novo**. |
 | D5 | Toda instância tem `mind/`, `data/`, `workspace/` e `logs/`. |
 | D6 | Os testes de integração referenciam receitas. |
 | D7 | Em toda instância os plugins ficam em `agents/`, `system/` e `tools/`. |
@@ -154,24 +154,25 @@ Mora na raiz do MK8 (`mk8.java`). Passos:
 Outros comandos: `mk8 start|stop|dev|health <nome>`, `mk8 list` (as instâncias), `mk8 recipes`
 (busca no cadastro). Os atuais `Start`, `Stop`, `Dev` e `Health` viram esses comandos.
 
-## 5. Derivados: alterar não é atualizar
+## 5. Autoria: quem publica o quê
 
 O mk8.tools já recusa publicar um id de outro criador (`PluginService`: "is owned by another
-creator"). O lado local completa a regra:
+creator"). As regras, de qualquer instância:
 
-- **Um plugin baixado e alterado** (o hash não bate com o `app.json`) só se publica com **id novo e
-  o publicador como criador**. O pacote registra `derivedFrom: "researcher@1.2.0"`, e a página do
-  mk8.tools mostra isso.
-- **Vale também para o autor original.** Uma instância nunca publica uma versão nova do plugin
-  baixado, nem do próprio autor. A versão oficial nova sai de um **fluxo de autor** (abaixo).
-- **Um plugin `origin: local`** (criado na instância) pode ser publicado com o id dele, como hoje.
-- **Onde se aplica:** na capacidade `publish` do mk8-registry (recusa e sugere o id novo) e no
-  mk8.tools (o campo `derivedFrom` e a recusa de um id existente de outro criador, que já existe).
+| Caso | Pode publicar? | Como |
+|---|---|---|
+| Plugin novo, criado na instância (pelo creator, à mão ou com outra LLM a partir do manual em `docs/`) | sim | com o id dele; o publicador vira o autor |
+| Versão nova de um plugin **do próprio autor** | sim | mesmo id, versão maior |
+| Plugin de **outra autoria**, alterado | não como atualização | só com **id novo**, o publicador como criador e `derivedFrom: "researcher@1.2.0"` registrado no pacote e mostrado na página |
+| Plugin de outra autoria, sem alteração | não | não há o que publicar |
 
-**Fluxo de autor (questão aberta, Q1).** Para o dono de um plugin publicar uma versão nova:
-`jbang mk8 author <id>` baixa o código-fonte numa pasta de trabalho do autor
-(`~/.mk8/author/<id>/`), fora de qualquer instância; ele edita, testa contra uma instância de teste
-e publica. Nada de uma instância em uso chega ao mk8.tools como atualização.
+- **Como o local sabe:** o `app.json` guarda autor e hash de cada plugin baixado. A capacidade
+  `publish` do mk8-registry compara o autor com a conta de quem publica e o hash com o pacote
+  original: alterado e de outro autor → recusa e sugere um id novo.
+- **No mk8.tools:** o campo `derivedFrom` e a página do derivado apontando o original. A recusa de
+  um id de outro criador já existe.
+- **Sem instância:** o upload pelo site (ou `POST /api/plugins` com token) continua valendo para
+  quem escreve um plugin à mão a partir do manual.
 
 ## 6. Testes
 
@@ -214,14 +215,18 @@ Até a M8, o `projects/Kiwi` atual continua funcionando como hoje: nada quebra n
 | Receita maliciosa | pede um plugin malicioso | receita é JSON; plugins passam pela validação do mk8.tools e pelos testes do instalador; o gerador mostra a lista e o autor de cada plugin antes de baixar |
 | Plataforma e plugins fora de sintonia | o agente 1.2.0 num runtime antigo perde a tabela de rotas | `requires.platform` (M1) |
 | Testes de plugin saem do MK8 | regressões passam despercebidas | o gerador e o instalador rodam os testes do pacote; a integração roda sobre a receita |
-| Desenvolver um plugin fica mais lento (editar → publicar) | atrito para o dono | fluxo de autor com pasta de trabalho e instância de teste (Q1) |
-| `projects/Agents` e as demos dependem do layout atual | quebram na M2 ou M8 | as demos ficam no repositório (são da plataforma); `projects/Agents` é avaliado na M2 |
+| Publicar de uma instância em uso | uma alteração experimental vira versão oficial | só versões do próprio autor; o `publish` mostra o diff contra a versão publicada e pede o sim do dono |
+| As demos dependem do layout atual | quebram na M2 ou M8 | as demos (incluindo `projects/Agents`) ficam no repositório: são da plataforma |
 
-## 9. Questões abertas
+## 9. Questões respondidas (2026-12-12)
 
-- **Q1 — Fluxo de autor.** Pasta de trabalho fora das instâncias (`mk8 author <id>`) ou outro modelo?
-- **Q2 — Publicar dashboard, mcp e google-calendar.** O google-calendar espera a decisão do
-  cliente OAuth oficial.
-- **Q3 — `projects/Agents`.** É uma demo da plataforma ou outro app que vira receita?
-- **Q4 — Onde fica a receita `kiwi` oficial.** Só no mk8.tools, ou também um arquivo no MK8 para os
-  testes da plataforma (recomendado: os dois, o arquivo sendo só a cópia de teste).
+- **Q1 — Autoria.** Uma instância publica plugins novos e versões dos plugins do próprio autor;
+  nunca altera um de outra autoria (vira derivado com id novo). Também se cria um plugin à mão ou
+  com outra LLM a partir do manual (§5).
+- **Q2 — Publicar dashboard, mcp e google-calendar.** Sim, os três (o google-calendar ainda depende
+  da decisão do cliente OAuth oficial). O dashboard ser core está em aberto (Q5).
+- **Q3 — `projects/Agents`.** É uma demo de funcionalidade do MK8: fica no repositório.
+- **Q4 — Receita `kiwi` oficial.** Nos dois lugares: no mk8.tools e uma cópia de teste no MK8.
+- **Q5 — Dashboard core?** Em aberto. Ele é um painel de observação
+  (HTTP + SSE na porta 8080, sem capacidades). Recomendação: publicado e incluído na receita `kiwi`
+  por padrão, mas não core — um Kiwi só de Telegram não precisa dele, e um core não se remove.
