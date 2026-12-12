@@ -65,7 +65,7 @@ issues:
 ## Assumptions (optional, after the last code section)
 
 When I followed the intent with something different from the literal request (the library has no
-such method, so I used what it supports), I say so — the creator reports it to the owner:
+such method, so I used what it supports), I say so — whoever called me reports it to the owner:
 
 ```
 -- assumptions --

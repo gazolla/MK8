@@ -42,7 +42,7 @@ be confirmed from them, list it under `issues` (approved: no) instead of reading
    review are the real gate; my review must not ask for perfection.
 
 7. With `approved: no`, `fixedCode` is the **whole** corrected source with **only** the blocking
-   issues fixed — the creator uses it as is.
+   issues fixed — whoever called me uses it as is.
 
 8. Output with the delimited format of `output-format.md`.
 

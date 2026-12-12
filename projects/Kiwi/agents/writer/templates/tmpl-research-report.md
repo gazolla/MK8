@@ -1,6 +1,6 @@
 # Template: Research Report
 
-Use when the findings come from a Researcher agent and the goal is to present verified information with sources and confidence levels.
+Use when the findings come from a research agent and the goal is to present verified information with sources and confidence levels.
 
 **Signals:** findings contain URLs, confidence levels, or source attributions; topic is a factual question ("what is", "who is", "how does", "latest developments in").
 
@@ -46,7 +46,7 @@ Include caveats: what is uncertain, what could change, what was not found.
 Do NOT introduce new information here — only synthesise what is in Findings.]
 
 ## Sources
-[List each source on its own line. Include confidence level if the Researcher provided it.]
+[List each source on its own line. Include confidence level if the research provided it.]
 
 - [Source Title](URL) — Confidence: High
 - [Source Title](URL) — Confidence: Medium — [reason for lower confidence]
@@ -61,7 +61,7 @@ Do NOT introduce new information here — only synthesise what is in Findings.]
 
 - **Summary ≠ Conclusion.** Summary is the upfront answer (TL;DR). Conclusion is the closing synthesis with caveats.
 - **Findings are factual; Analysis is interpretive.** Do not mix them.
-- **Preserve uncertainty.** If the Researcher flagged something as uncertain or low-confidence, carry that flag into the document.
+- **Preserve uncertainty.** If the research flagged something as uncertain or low-confidence, carry that flag into the document.
 - **Do not fabricate sources.** If the findings do not include URLs or source names, write "Source not provided in research material."
 - **Length is proportional to findings.** A 200-word findings block does not need a 600-word report. Match depth to material.
 - **Language follows the findings language** unless the invocation specifies otherwise.

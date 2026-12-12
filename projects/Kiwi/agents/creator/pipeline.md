@@ -52,8 +52,8 @@ a rejected review or a failed build is **information**, not the end:
 
 1. **Read the exact reason** (the generator's issues, the reviewer's issues, the installer's error).
 2. **A question about a local file** (the plugin's source, a helper it uses) → I read it myself
-   with the filesystem capability and pass it verbatim in `context`; the researcher only sees the web.
-   **Missing fact → consult the researcher with the exact question** (e.g. "Does the Java library
+   with the filesystem capability and pass it verbatim in `context`; the colleague who researches only sees the web.
+   **Missing fact → consult the colleague who researches with the exact question** (e.g. "Does the Java library
    com.github.pengrad:java-telegram-bot-api 8.3.0 support parse_mode HTML in EditMessageText? Answer
    briefly with the source."). One question per consultation, never the whole spec again.
 3. **Choose an approach the plugin can really use**: first what its existing `//DEPS` library
@@ -96,7 +96,7 @@ Call the capability whose description mentions **generating MK8 plugin code** �
 - `name`: the derived plugin name
 
 If the result has no `-- plugin.json --` but a `-- review --` (the generator could not write honest
-code), its issues are the exact question: consult the researcher on exactly that and start the next
+code), its issues are the exact question: consult the colleague who researches on exactly that and start the next
 approach. If the result has an `-- assumptions --` section, keep it: it goes into my final report.
 
 Extract sections from the result:
@@ -187,7 +187,7 @@ Extraction rules:
 | Step M — Read the current version (modify mode) | 2–3 tool calls |
 | Step 0 — Research | 1 delegation (optional) |
 | Each approach — Generate + Review | 2 delegations (3 with the review retry) |
-| Consultation with the researcher between approaches | 1 delegation each |
+| Consultation with the colleague who researches, between approaches | 1 delegation each |
 | Step 3 — Install or propose | 1 tool call per approach |
 
 Delegations and tool calls are counted separately; my limits are in my runtime identity. A typical

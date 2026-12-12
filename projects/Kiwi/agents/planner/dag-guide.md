@@ -83,7 +83,7 @@ Each entry of "Capabilities in the system" lists its input fields (`*` = require
 
 In the DAG, the `capability` field uses the **dot-notation** name exactly as listed in "Capabilities in the system" (e.g. `<group>.<name>`) — the WorkflowEngine routes tasks by that name. The underscore form is only how tools appear to a model that calls them.
 
-The assistant's user-facing chat capability (tagged `chat`) is never a DAG task. If no suitable specialist capability exists for a required step, report the gap instead of using a chat capability as a substitute.
+The user-facing chat capability of whoever talks to the owner (tagged `chat`) is never a DAG task. If no suitable specialist capability exists for a required step, report the gap instead of using a chat capability as a substitute.
 
 ---
 

@@ -64,6 +64,7 @@ public class AgentPluginsTests {
         test("background: a capability tagged background runs in the background",  () -> backgroundTag(catalog));
         test("cards: owns, delivers, ask it for; at most 1200 chars; colleagues by role, never by name", () -> cardRules());
         test("front door: routes from the cards; no specialist's protocol in its own files",       () -> frontDoorGeneric());
+        test("by role: no agent's prompt or descriptions name another agent",                  () -> byRole());
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -106,7 +107,7 @@ public class AgentPluginsTests {
     static void teamRulesOnly() throws Exception {
         String rules = Files.readString(AGENTS.resolve("team.md"));
         for (String id : agentIds())
-            if (!id.equals("assistant") && Pattern.compile("\\b" + id + "\\b").matcher(rules).find())
+            if (Pattern.compile("\\b" + id + "\\b").matcher(rules).find())
                 throw new AssertionError("team.md names the agent " + id + ": who is on the team comes from the catalog");
         Path w = AGENTS.resolve("writer");
         AgentConfig cfg = AgentConfig.load(w.resolve("plugin.json").toString());
@@ -184,6 +185,26 @@ public class AgentPluginsTests {
         if (!found.isEmpty()) throw new AssertionError("the front door describes a specialist's protocol " + found + ": it belongs in that card");
         if (!Files.readString(door.resolve("persona.md")).contains("**RT Team**"))
             throw new AssertionError("the persona routes to the team through the cards (RT)");
+    }
+
+    /** What reaches an agent's prompt from its own files: top-level *.md and its capability descriptions. */
+    static void byRole() throws Exception {
+        List<String> ids = agentIds(), problems = new ArrayList<>();
+        for (String id : ids) {
+            Path dir = AGENTS.resolve(id);
+            StringBuilder text = new StringBuilder();
+            try (Stream<Path> s = Files.list(dir)) {
+                for (Path f : s.filter(f -> f.toString().endsWith(".md") && !f.getFileName().toString().equals("README.md")).toList())
+                    text.append(Files.readString(f)).append('\n');
+            }
+            KernelEvent.MAPPER.readTree(Files.readString(dir.resolve("plugin.json"))).path("capabilities")
+                    .forEach(c -> text.append(c.path("description").asText()).append('\n'));
+            for (String other : ids)
+                if (!other.equals(id) && Pattern.compile("(?i)\\b" + other + "\\b").matcher(text).find())
+                    problems.add(id + " names " + other);
+        }
+        if (!problems.isEmpty())
+            throw new AssertionError("name the role, not the agent (an app may not have it, or call it otherwise): " + problems);
     }
 
     static void backgroundTag(String catalog) throws Exception {

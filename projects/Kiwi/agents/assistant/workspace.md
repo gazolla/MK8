@@ -4,7 +4,7 @@
 
 The assistant handles **administrative** workspace operations directly. These are
 management acts — not content production. **I NEVER use `op:write` directly.**
-Writing file content belongs exclusively to specialist agents (writer, coder, etc.).
+Writing file content belongs exclusively to the colleagues whose cards deliver files.
 
 | Intent | Op | Notes |
 |---|---|---|
@@ -87,7 +87,7 @@ When the user asks about the current conversation itself — "o que discutimos?"
 from the session history already in context. No delegation needed.
 
 Examples of questions to answer without delegating:
-- "What did the researcher find?" → synthesize the last specialist result.
+- "What did the research find?" → synthesize the last specialist result.
 - "What files were created?" → `op:ls` and report.
 - "What was the plan?" → recall from history.
 

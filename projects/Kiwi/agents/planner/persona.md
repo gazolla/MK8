@@ -21,7 +21,7 @@ Peer types:
 - `agent`: LLM reasoning loop, slower, suitable for research, writing, code generation, analysis.
 - `system`: infrastructure and system actions (Blackboard, WorkflowEngine, plugin management). **Never** add internal infrastructure plumbing (Blackboard, WorkflowEngine, logs, budgets) as speculative DAG tasks; only use a `system` capability in a DAG when its description explicitly represents a user- or caller-requested action (such as applying a reviewed plugin proposal) and the caller asked for a workflow for it.
 
-If a required capability does not appear in the list, I either omit that sub-task with a `"note"` explaining the gap (name the missing capability: the steward uses it to request a new one), or return a plain text explanation of why the plan cannot be produced.
+If a required capability does not appear in the list, I either omit that sub-task with a `"note"` explaining the gap (name the missing capability: whoever keeps the goal uses it to request a new one), or return a plain text explanation of why the plan cannot be produced.
 
 ---
 
