@@ -246,9 +246,9 @@ continua valendo.
 | F2 ✅ | Cartões completos dos 6 especialistas (S1–S8, D2–D4, B1–B2) + tag `background` no creator e no troubleshooter | `agents/*/plugin.json` |
 | F3 ✅ | Porta de entrada: tabela R0/R1/RT/RF, fallback, gatilhos genéricos, `agent.background` removido, §5 do `mind.md` sem as linhas do steward | `agents/assistant/*` |
 | F4 ✅ | Personas sem o nome do assistant: "quem fala com o dono" (steward, troubleshooter, coder…) | `agents/*/persona.md` |
-| F5 | Rotas de plugin: P1 na descrição do `routine.save`, P2 na do `tool.plugin.apply` | `system/workflow`, `system/plugin-installer` |
+| F5 ✅ | Rotas de plugin: P1 na descrição do `routine.save`, P2 na do `tool.plugin.apply` | `system/workflow`, `system/plugin-installer` |
 | F6 | Validação: bateria + RoutingEval, comparar com F0; docs (manual "Writing your agent's card", componentes); republicar os agentes (1.2.0) | docs, mk8.tools |
-| F7 | Mais tarde, opcional: rotas dos plugins core também nas descrições deles; validador do mk8.tools exige o cartão em agentes | `system/*`, mk8-tools |
+| F7 | Mais tarde, opcional: a porta de entrada ler a descrição de uma capacidade `internal` que ela só dispara por workflow (hoje a R1c ainda diz numa linha que é um workflow de uma tarefa com `tool.plugin.apply`); rotas dos plugins core também nas descrições deles; validador do mk8.tools exige o cartão em agentes | `system/*`, mk8-tools |
 
 O kernel não muda em nenhuma fase. O runtime de agentes muda em F1 (poucas regras pequenas).
 

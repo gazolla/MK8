@@ -65,6 +65,7 @@ public class AgentPluginsTests {
         test("cards: owns, delivers, ask it for; at most 1200 chars; colleagues by role, never by name", () -> cardRules());
         test("front door: routes from the cards; no specialist's protocol in its own files",       () -> frontDoorGeneric());
         test("by role: no agent's prompt or descriptions name another agent",                  () -> byRole());
+        test("plugin routes: a reminder and applying a proposal are in the plugins' descriptions",  () -> pluginRoutes());
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -169,7 +170,25 @@ public class AgentPluginsTests {
 
     /** What only a specialist's card may say: how to call it and what to do with its answer. */
     static final List<String> SPECIALIST_PROTOCOL = List.of("action=set_goal", "action=status", "action=propose",
-            "action=close", "modify=true", "kind=", "OUTCOME", "Missing:");
+            "action=close", "modify=true", "kind=", "OUTCOME", "Missing:",
+            "onceAt", "owner.inform", "lembrete-");                      // a plugin's route lives in its description
+
+    /** A plugin's own route is in its capability description, where every agent that sees the tool reads it. */
+    static void pluginRoutes() throws Exception {
+        Path sys = AGENTS.getParent().resolve("system");
+        String routine = describe(sys.resolve("workflow/plugin.json"), "system.workflow.routine.save");
+        String apply   = describe(sys.resolve("plugin-installer/plugin.json"), "tool.plugin.apply");
+        for (String k : List.of("lembrete-", "onceAt", "owner.inform"))
+            if (!routine.contains(k)) throw new AssertionError("routine.save does not say how to set a reminder: " + k);
+        for (String k : List.of("aplique", "system.workflow.submit", "proposalId"))
+            if (!apply.contains(k)) throw new AssertionError("tool.plugin.apply does not say how the owner applies a proposal: " + k);
+    }
+
+    static String describe(Path pluginJson, String cap) throws Exception {
+        for (JsonNode c : KernelEvent.MAPPER.readTree(Files.readString(pluginJson)).path("capabilities"))
+            if (cap.equals(c.path("name").asText())) return c.path("description").asText();
+        throw new AssertionError(cap + " not in " + pluginJson);
+    }
 
     static void frontDoorGeneric() throws Exception {
         Path door = AGENTS.resolve("assistant");

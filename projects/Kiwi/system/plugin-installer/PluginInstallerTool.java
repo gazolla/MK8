@@ -581,7 +581,7 @@ public class PluginInstallerTool {
         deleteSource(st.srcFile());
         return "proposal " + id + " for " + relative(kiwiRoot, destDir) + " — " + st.smoke() + " — " + diffStat(diff)
                 + " — review data/proposals/" + id + "/diff.txt; nothing is installed until tool.plugin.apply"
-                + " {\"proposalId\": \"" + id + "\"} runs (it needs the owner's approval)";
+                + " {\"proposalId\": \"" + id + "\"} runs — only when the owner says \"aplique a proposta " + id + "\" (their message is the approval)";
     }
 
     /** Installs a proposal: only over the version it was made against; the gates run again. */

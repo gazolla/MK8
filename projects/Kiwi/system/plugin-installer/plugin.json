@@ -189,7 +189,7 @@
     },
     {
       "name": "tool.plugin.apply",
-      "description": "Apply and install a reviewed plugin proposal (proposalId) created by the proposal tool. Refused if the installed version changed since the proposal; the build, smoke and regression gates run again, and on any failure the installed version stays. The replaced version is kept in data/proposals/<id>/previous/. Irreversible: run it only with the owner's approval.",
+      "description": "Apply and install a reviewed plugin proposal (proposalId) created by the proposal tool. Refused if the installed version changed since the proposal; the build, smoke and regression gates run again, and on any failure the installed version stays. The replaced version is kept in data/proposals/<id>/previous/. Irreversible: run it only with the owner's approval. When the owner says 'aplique / instale a proposta p-…', that message is the approval: if a background agent already has a pending approval for that proposal, decide that approval and let that agent run it; otherwise submit it as a one-task workflow (system.workflow.submit, {\"tasks\":[{\"id\":\"T1\",\"capability\":\"tool.plugin.apply\",\"input\":{\"proposalId\":\"p-…\"}}]}) — no approval request, no plan; the result comes back when the workflow ends.",
       "version": "1.0.0",
       "triggerEvent": "capability.tool.plugin.apply",
       "replyEvent": "capability.result",
