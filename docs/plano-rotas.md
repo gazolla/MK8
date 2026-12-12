@@ -215,6 +215,16 @@ de novo, frase sobre o catálogo). Faltam um caso de R3, um de R5 e um de R1b: e
 - 1 conversa presa mais de 60 s (eram 2).
 - Saída: [routing-f3-2026-12-11.txt](routing-f3-2026-12-11.txt).
 
+**RoutingEval na F6, com o branch completo (2026-12-11 22:08–22:20): 28/28 (100%).**
+- Caso a caso, só o frete dos Correios mudou de novo: R0 (F0) → R2 (F3) → R6 (F6). As três rotas
+  R2, R4 e R6 são aceitas; o pedido não tem uma capacidade direta.
+- Os outros 27 casos seguiram a mesma rota nas três rodadas.
+- 33 delegações, nenhuma falhou. Duas revisões de código pediram correção (o pipeline do creator
+  segue com a versão corrigida; não é falha de rota).
+- Tempo médio: research 33 s, write 18 s, steward 17 s, code.generate 22 s. 1 conversa presa mais
+  de 60 s.
+- Saída: [routing-f6-2026-12-11.txt](routing-f6-2026-12-11.txt).
+
 **Testes rápidos (AgentPluginsTests):**
 - todo agente não-core tem `Team card` com `owns`, `delivers` e `ask it for`, e no máximo 1.200
   caracteres;
