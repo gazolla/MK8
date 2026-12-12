@@ -66,6 +66,7 @@ public class AgentPluginsTests {
         test("front door: routes from the cards; no specialist's protocol in its own files",       () -> frontDoorGeneric());
         test("by role: no agent's prompt or descriptions name another agent",                  () -> byRole());
         test("plugin routes: a reminder and applying a proposal are in the plugins' descriptions",  () -> pluginRoutes());
+        test("incidents: the front door and the troubleshooter can close one that is resolved",   () -> resolveIncident(catalog));
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -182,6 +183,16 @@ public class AgentPluginsTests {
             if (!routine.contains(k)) throw new AssertionError("routine.save does not say how to set a reminder: " + k);
         for (String k : List.of("aplique", "system.workflow.submit", "proposalId"))
             if (!apply.contains(k)) throw new AssertionError("tool.plugin.apply does not say how the owner applies a proposal: " + k);
+    }
+
+    static void resolveIncident(String catalog) throws Exception {
+        for (String id : List.of("assistant", "troubleshooter")) {
+            AgentConfig cfg = AgentConfig.load(AGENTS.resolve(id).resolve("plugin.json").toString());
+            if (!SkillLoader.discoverTools(cfg, catalog).toolToCapability().containsValue("system.triage.resolve"))
+                throw new AssertionError(id + " does not get system.triage.resolve");
+        }
+        if (!Files.readString(AGENTS.resolve("troubleshooter/persona.md")).contains("system_triage_resolve"))
+            throw new AssertionError("the troubleshooter does not close an incident it shows resolved");
     }
 
     static String describe(Path pluginJson, String cap) throws Exception {

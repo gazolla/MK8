@@ -57,7 +57,8 @@ import java.util.function.Supplier;
  * system.triage.restart {plugin} (the kernel's system.plugin.restart, at most once per plugin
  * every restartMinutes — for the troubleshooter) · system.health {} (plugins, incidents,
  * workflows, approvals, budget and security blocks, in one answer) · system.triage.learn {id,
- * action} (the owner teaches it: the same problem again is answered at once, or ignored).
+ * action} (the owner teaches it: the same problem again is answered at once, or ignored) ·
+ * system.triage.resolve {id, note?} (closes an incident shown resolved outside the triage's own run).
  *
  * A sweep every sweepMinutes (the first one firstSweepSeconds after it connects — the start-up
  * check) acts on what system.health finds: a plugin not alive with no incident → incident; a
@@ -192,6 +193,7 @@ public class TriagePlugin {
             case "capability.system.triage.level"     -> reply(ev, () -> level(input(p)), out);
             case "capability.system.logs.tail"        -> reply(ev, () -> logsTail(input(p)), out);
             case "capability.system.triage.learn"     -> reply(ev, () -> learn(input(p)), out);
+            case "capability.system.triage.resolve"   -> reply(ev, () -> resolve(input(p), ev.source()), out);
             case "capability.system.health"           -> Thread.ofVirtual().start(() -> {
                 try { reply(ev, TriagePlugin::health, out); } catch (Exception e) { Log.rawInfo("[TRIAGE] health reply failed: " + e.getMessage()); }
             });
@@ -593,6 +595,27 @@ public class TriagePlugin {
         save();
         Log.rawInfo("[TRIAGE] learned from #" + i.id + ": " + action);
         return Map.of("incident", "#" + i.id, "action", action, "learned", state.learned.size());
+    }
+
+    /**
+     * {id, note?} → closes an incident that is resolved: the owner said so, or a check outside the
+     * triage's own run confirmed it. One the triage is still working on closes when its run ends.
+     * No note to the owner: whoever closed it tells them.
+     */
+    static synchronized Object resolve(JsonNode in, String by) throws Exception {
+        String id = in.path("id").asText("").replace("#", "").strip();
+        Incident i = id.matches("\\d+") ? find(Integer.parseInt(id)) : null;
+        if (i == null) throw new IllegalArgumentException("no incident #" + id);
+        if ("resolvido".equals(i.status)) return Map.of("incident", "#" + i.id, "status", i.status, "note", "already resolved");
+        if (Set.of("tentando", "na fila").contains(i.status))
+            return Map.of("incident", "#" + i.id, "status", i.status, "note", "the triage is working on it: it closes when that run ends");
+        String note = in.path("note").asText("").strip();
+        i.status = "resolvido"; i.outcome = "resolved";
+        if (!note.isEmpty()) i.answer = note;
+        step(i, "resolvido" + (by == null || by.isBlank() ? "" : " por " + by) + (note.isEmpty() ? "" : ": " + abbreviate(note, 160)));
+        save();
+        Log.rawInfo("[TRIAGE] #" + i.id + " resolved by " + by);
+        return Map.of("incident", "#" + i.id, "status", i.status);
     }
 
     // ── Health and the sweep ──────────────────────────────────────────────────

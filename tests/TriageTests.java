@@ -45,6 +45,7 @@ public class TriageTests {
         test("sweep: plugin down, stuck workflow, approval expiring — each once", TriageTests::sweep);
         test("sweep: budget used up (detalhado only), repeated security block", TriageTests::sweepGovernance);
         test("learn: avisar answers at once, ignorar is quiet, esquecer undoes", TriageTests::learn);
+        test("resolve: closes one shown resolved, quietly; leaves one the triage is on", TriageTests::resolve);
         test("system.error: its own problems are left to the channel",    TriageTests::ownIgnored);
         test("routine failed: opened, solved, closed ✅ with the outcome",  TriageTests::routineResolved);
         test("outcomes: proposal 💡, needs_owner ⚠️, no answer ⚠️",          TriageTests::outcomes);
@@ -279,6 +280,28 @@ public class TriageTests {
         catch (IllegalArgumentException e) { check(e.getMessage().contains("fixed, not learned"), e.getMessage()); }
         try { TriagePlugin.learn(json("{\"id\":\"#1\",\"action\":\"sempre\"}")); check(false, "bad action"); }
         catch (IllegalArgumentException e) { check(e.getMessage().contains("avisar"), e.getMessage()); }
+    }
+
+    static void resolve() throws Exception {
+        fresh("{\"allowed\":true}", "OUTCOME: needs_owner\nReiniciei, mas não confirmei que voltou.");
+        sysError("telegram", "poll failed: timeout");
+        TriagePlugin.solve(TriagePlugin.queue.take());
+        check(TriagePlugin.find(1).status.equals("precisa de você"), "needs the owner: " + TriagePlugin.find(1).status);
+        int n = notes().size();
+        JsonNode r = KernelEventJson(TriagePlugin.resolve(json("{\"id\":\"#1\",\"note\":\"o dono confirmou que o bot responde\"}"), "ASSISTANT"));
+        var i = TriagePlugin.find(1);
+        check(r.path("status").asText().equals("resolvido") && i.status.equals("resolvido") && i.outcome.equals("resolved"), "closed: " + r);
+        check(i.steps.getLast().contains("resolvido por ASSISTANT: o dono confirmou"), "step: " + i.steps.getLast());
+        check(notes().size() == n, "no note: whoever closed it tells the owner");
+        JsonNode open = KernelEventJson(TriagePlugin.incidents(json("{\"open\":true}")));
+        check(open.path("incidents").isEmpty(), "no longer listed as open: " + open);
+        r = KernelEventJson(TriagePlugin.resolve(json("{\"id\":\"1\"}"), "ASSISTANT"));
+        check(r.path("note").asText().contains("already"), "again: " + r);
+        sysError("tool-y", "boom");                                       // queued: the triage is on it
+        r = KernelEventJson(TriagePlugin.resolve(json("{\"id\":\"#2\"}"), "TROUBLESHOOTER"));
+        check(TriagePlugin.find(2).status.equals("na fila") && r.path("note").asText().contains("closes when"), "left to the triage: " + r);
+        try { TriagePlugin.resolve(json("{\"id\":\"#99\"}"), "X"); check(false, "unknown id"); }
+        catch (IllegalArgumentException e) { check(e.getMessage().contains("no incident #99"), e.getMessage()); }
     }
 
     static void restartPlugin() throws Exception {

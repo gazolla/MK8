@@ -104,6 +104,25 @@
       "tags": ["troubleshooting"]
     },
     {
+      "name": "system.triage.resolve",
+      "description": "Close an incident (#N) that is resolved: when the owner says so (\"o #7 está resolvido\", \"pode fechar o #7\", \"já voltou a funcionar\" about it) or a check confirms it (the troubleshooter concluding resolved on an incident it was asked about). note = what shows it is resolved. One the triage is still working on closes by itself when that run ends. No note goes to the owner: tell them yourself in one line.",
+      "version": "1.0.0",
+      "triggerEvent": "capability.system.triage.resolve",
+      "replyEvent": "capability.result",
+      "inputSchema": {
+        "required": ["id"],
+        "optional": ["note"],
+        "properties": {
+          "id":   { "type": "string", "description": "The incident, e.g. \"#7\"" },
+          "note": { "type": "string", "description": "What shows it is resolved, in one sentence" }
+        }
+      },
+      "outputSchema": { "properties": { "result": { "type": "object" } } },
+      "exclusive": false,
+      "bidWeight": 1.0,
+      "tags": ["troubleshooting"]
+    },
+    {
       "name": "system.triage.restart",
       "description": "For the troubleshooter, on an incident: restart a plugin that is down or stuck {plugin: its id}. At most once per plugin every few minutes; a plugin that fails again after a restart needs a fix, not another restart.",
       "version": "1.0.0",
@@ -131,7 +150,8 @@
     "capability.system.logs.tail",
     "capability.system.triage.restart",
     "capability.system.health",
-    "capability.system.triage.learn"
+    "capability.system.triage.learn",
+    "capability.system.triage.resolve"
   ],
 
   "publishes": [
