@@ -276,8 +276,8 @@ class BootHelper {
         if (kept.isEmpty()) return;
         throw new IllegalStateException("[BOOT] ERROR: not replacing " + copy + ": it holds your data in "
                 + String.join("; ", kept.stream().map(a -> "projects/" + a).toList())
-                + ". Copy what you want to keep elsewhere (the mk8.tools installer migrates a Kiwi: "
-                + "https://mk8.tools/install), then remove " + copy + " and run again.");
+                + ". Copy what you want to keep elsewhere, then remove " + copy + " and run again"
+                + " (to reinstall Kiwi: https://mk8.tools/install).");
     }
 
     private static void deleteTree(Path root) throws IOException {

@@ -771,14 +771,14 @@ um Kiwi rodando com um comando. São os comandos que a página `/install` já an
 
 | Fase | O quê | Aceite |
 |---|---|---|
-| R1 | **Segurança do Boot (MK8).** O `BootHelper.download` recusa apagar `~/.jbang/mk8` quando há ali uma aplicação com dados do dono (`.env`, `mind/` ou `data/`) e diz como migrar. O `--update` sai da documentação do template. Teste novo | um `--update` sobre uma cópia com dados não apaga nada |
+| R1 | **Segurança do Boot (MK8).** O `BootHelper.download` recusa apagar `~/.jbang/mk8` quando há ali uma aplicação com dados do dono (`.env`, `mind/` ou `data/`) e diz como reinstalar. O `--update` sai da documentação do template. Teste novo | um `--update` sobre uma cópia com dados não apaga nada |
 | R2 | **Scripts (mk8-tools).** `install.ps1` e `install.sh` seguindo as decisões: pré-requisitos (Java 21, JBang, git); a plataforma em `MK8_HOME/platform`, na última tag; `mk8 new kiwi kiwi`; os comandos `mk8` e `kiwi`; o PATH. Rodar de novo atualiza. No `curl \| bash`, o `mk8 new` lê `</dev/tty`; sem terminal, o onboarding fica para a primeira partida | com `MK8_HOME` e `MK8_BIN` temporários e `MK8_NO_PATH=1`, o Windows real e um Linux em Docker (`eclipse-temurin:21`) chegam a um Kiwi montado e verificado; a segunda execução só atualiza |
-| R3 | **Migração (nos scripts).** Uma instalação antiga é um `~/.mk8` com `.git`. O script renomeia `~/.mk8` para `~/.mk8-old-<data>` (e põe o `cache/` de volta no lugar, se houver) e instala como na R2. Procura os dados do Kiwi antigo em `~/.jbang/mk8/projects/Kiwi` e em `~/.mk8-old-…/projects/Kiwi`, fica com o mais recente que tenha `mind/` ou `data/`, e **copia** `.env`, `mind/`, `data/`, `workspace/` e `scratch/` para `projects/kiwi`. Nada é apagado, e o script diz onde ficou a instalação antiga | uma instalação antiga simulada (clone da `32bf06d` em `~/.mk8` e uma cópia com dados falsos em `~/.jbang/mk8`, ambos temporários) migra, e o Kiwi novo sobe com os dados |
-| R4 | **Página e zip (mk8-tools).** A `/install` (EN/PT): o comando único e o que ele faz (onde instala, `kiwi` e `mk8`, como atualizar, a migração). A aba do zip vira "manual": `git clone --branch <tag>` + `jbang mk8 new kiwi kiwi`. O `/download/mk8-kiwi.zip` redireciona para `/install` e continua contando. O `ApiIntegrationTest` é atualizado | suíte do site verde |
+| R3 | ~~Migração~~ — **cortada pelo dono (2026-12-13):** o MK8 está em desenvolvimento; quem usa reinstala. Os scripts recusam uma instalação antiga (`~/.mk8` com `.git`) e dizem como reinstalar: tirar a pasta do caminho, guardando o que quiser do `projects/Kiwi`, e rodar de novo. O Boot diz o mesmo sobre uma cópia com dados em `~/.jbang/mk8` | — |
+| R4 | **Página e zip (mk8-tools).** A `/install` (EN/PT): o comando único e o que ele faz (onde instala, `kiwi` e `mk8`, como atualizar, como reinstalar). A aba do zip vira "manual": `git clone --branch <tag>` + `jbang mk8 new kiwi kiwi`. O `/download/mk8-kiwi.zip` redireciona para `/install` e continua contando. O `ApiIntegrationTest` é atualizado | suíte do site verde |
 | R5 | **Docs do MK8.** README e User Manual EN/PT, §2: a instalação em um comando vem antes do `git clone`, que fica como o caminho de quem desenvolve; o Kiwi em `~/.mk8/platform/projects/kiwi`; os comandos `kiwi` e `mk8` | DocExamples verde; nenhum doc contradiz o instalador |
 | R6 | **Aceite e deploy.** Os scripts pegam a última tag, então a R1 precisa estar numa tag nova (`v1.0.1`) **antes** do deploy dos scripts: merge e push do MK8 com a tag (**sim do dono**); depois merge e deploy do mk8-tools (**sim do dono**); por fim, uma rodada contra o site real numa pasta temporária no Windows e no Docker | uma máquina limpa chega a um Kiwi rodando com um comando |
 
-Ordem: R1 → R2 e R3 → R4 → R5 → R6. Até a R6, o instalador no ar continua quebrado (são 4
+Ordem: R1 → R2 → R4 → R5 → R6 (sem R3). Até a R6, o instalador no ar continua quebrado (são 4
 downloads até hoje).
 
 **R1 — feita (2026-12-13).**
@@ -786,7 +786,7 @@ downloads até hoje).
   dono: um `.env`, uma `mind/` ou uma `data/` com conteúdo (só logs, ou uma `data/` vazia, não
   contam).
 - `refuseToReplace` roda antes de baixar: com dados, o Boot para, diz o que achou e onde, e aponta
-  o instalador do mk8.tools para migrar. Nada é baixado nem apagado. O Boot mostra a mensagem sem
+  a página de instalação para reinstalar. Nada é baixado nem apagado. O Boot mostra a mensagem sem
   stack trace.
 - O `--update` saiu do `Start.java` do template e ficou documentado só para as demos remotas.
 - O `tests/Setup.java` também refaz o `t-kiwi` quando o `Start.java` do template muda.
@@ -805,7 +805,7 @@ DocExamples 7, Smoke OK.
     terminal, `--no-onboard`, e o Kiwi pede as chaves na primeira partida;
   - criam `mk8` e `kiwi`, que rodam dentro da plataforma;
   - rodando de novo, atualizam para a tag mais nova e mantêm o Kiwi;
-  - recusam, com aviso, uma instalação antiga até a R3.
+  - recusam, com aviso, uma instalação antiga: quem usa reinstala (a R3 foi cortada).
 - **Duas correções no MK8**, que a `v1.0.1` precisa levar:
   - `f11bef2`: o `RegistryClient` tenta de novo um GET em 502/503/504 ou numa falha de conexão (3
     vezes, esperando 2 s e depois 4 s). No Docker, um 502 passageiro do site desfez o `mk8 new`;
