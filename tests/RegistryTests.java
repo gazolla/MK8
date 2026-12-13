@@ -35,6 +35,7 @@ public class RegistryTests {
         test("pack: registry rules — README, regression, no secrets",    RegistryTests::packRules);
         test("pack: an agent takes its shared team rules along (shared/team.md)", RegistryTests::packAgentTeam);
         test("requires: resolved transitively, dependencies first; what the registry lacks is named", RegistryTests::resolveDeps);
+        test("platform: VERSION read; requires.platform is a minimum, checked down the dependencies", RegistryTests::platform);
         if (!(args.length > 0 && args[0].equals("offline"))) {
             test("live: search finds the published plugins",            RegistryTests::liveSearch);
             test("live: fetch checks sha256; the installer gates the bundle", RegistryTests::liveFetchAndPropose);
@@ -246,6 +247,34 @@ public class RegistryTests {
         check(d.app().size() == 2 && d.app().get(0).contains("workflow") && d.app().get(0).contains("part of the application")
                 && d.app().get(1).contains("tool.none"), "what it lacks is named: " + d.app());
         check(RegistryTool.resolve(M.readTree("{}"), "x", Set.of(), Set.of(), registry::get, () -> catalog).fetch().isEmpty(), "no requires, nothing");
+    }
+
+    static void platform() throws Exception {
+        var M = KernelEvent.MAPPER;
+        JsonNode none = M.readTree("[]");
+        Path root = Files.createTempDirectory("mk8root");
+        check(Plugins.platformVersion(root).equals("0.0.0"), "no VERSION: 0.0.0");
+        Files.writeString(root.resolve("VERSION"), "\n1.4.2\n");
+        check(Plugins.platformVersion(root).equals("1.4.2"), "VERSION read: " + Plugins.platformVersion(root));
+        Files.writeString(root.resolve("VERSION"), "banana");
+        check(Plugins.platformVersion(root).equals("0.0.0"), "unreadable VERSION: 0.0.0");
+        check(Plugins.platformVersion(Path.of("..").toAbsolutePath().normalize()).matches("\\d+\\.\\d+\\.\\d+"), "this MK8 has a VERSION");
+        check(Plugins.platformGap(M.readTree("{}"), "1.0.0") == null, "no requirement, no gap");
+        check(Plugins.platformGap(M.readTree("{\"platform\":\">=1.0.0\"}"), "1.0.0") == null, "equal is enough");
+        check(Plugins.platformGap(M.readTree("{\"platform\":\"1.2.0\"}"), "1.10.0") == null, "a bare version is a minimum; 1.10 > 1.2");
+        String gap = Plugins.platformGap(M.readTree("{\"platform\":\">=2.0.0\"}"), "1.9.9");
+        check(gap != null && gap.contains("2.0.0") && gap.contains("1.9.9") && gap.contains("update MK8"), "older refused: " + gap);
+        check(Plugins.platformGap(M.readTree("{\"platform\":\">=2.0.0-beta.1\"}"), "2.0.0") == null, "a release meets its pre-release");
+        gap = Plugins.platformGap(M.readTree("{\"platform\":\"latest\"}"), "9.9.9");
+        check(gap != null && gap.contains("unreadable"), "a typo is refused, not ignored: " + gap);
+        Map<String, JsonNode> registry = Map.of(
+                "new-dep", M.readTree("{\"id\":\"new-dep\",\"version\":{\"manifest\":{\"requires\":{\"platform\":\">=3.0.0\"}}}}"));
+        var d = RegistryTool.resolve(M.readTree("{\"platform\":\">=1.0.0\",\"plugins\":[\"new-dep\"]}"), "agent-x",
+                Set.of(), Set.of(), registry::get, () -> none, "2.0.0");
+        check(d.app().size() == 1 && d.app().get(0).contains("3.0.0") && d.app().get(0).contains("needed by new-dep"),
+                "a dependency that needs a newer platform is named: " + d.app());
+        d = RegistryTool.resolve(M.readTree("{\"platform\":\">=5.0.0\"}"), "agent-x", Set.of(), Set.of(), registry::get, () -> none, "2.0.0");
+        check(d.app().size() == 1 && d.app().get(0).contains("needed by agent-x"), "the plugin itself: " + d.app());
     }
 
     static void packRules() throws Exception {

@@ -2,7 +2,7 @@
   "id": "planner",
   "type": "agent",
   "version": "1.2.0",
-  "requires": {"plugins": ["workflow"]},
+  "requires": {"platform": ">=1.0.0", "plugins": ["workflow"]},
   "description": "On-demand planning agent. Turns a multi-step task into an executable DAG for the WorkflowEngine, using the capabilities of the kernel catalog.",
   "lifecycle": {
     "mode": "on-demand",

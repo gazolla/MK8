@@ -73,6 +73,32 @@ final class Plugins {
         return Integer.compare(xp.length, yp.length);
     }
 
+    /**
+     * The platform's version: the first line of {@code <MK8 root>/VERSION}. "0.0.0" when the file is
+     * missing (a platform from before versioning) — any requires.platform then fails, as it should.
+     */
+    static String platformVersion(Path mk8Root) {
+        try {
+            String v = Files.readAllLines(mk8Root.resolve("VERSION")).stream().map(String::strip)
+                    .filter(l -> !l.isEmpty()).findFirst().orElse("");
+            return v.matches("\\d+(\\.\\d+)*([-+].*)?") ? v : "0.0.0";
+        } catch (Exception e) { return "0.0.0"; }
+    }
+
+    /**
+     * What a plugin's {@code requires.platform} asks that this platform does not meet, or null.
+     * The requirement is a minimum: "1.2.0" or ">=1.2.0" (nothing else, so a typo is refused, not ignored).
+     */
+    static String platformGap(JsonNode requires, String have) {
+        String want = requires == null ? "" : requires.path("platform").asText("").strip();
+        if (want.isEmpty()) return null;
+        String min = want.startsWith(">=") ? want.substring(2).strip() : want;
+        if (!min.matches("\\d+(\\.\\d+)*(-[0-9A-Za-z.-]+)?"))
+            return "an unreadable platform requirement '" + want + "' (write a minimum version, e.g. \">=1.0.0\")";
+        return compareVersions(have, min) >= 0 ? null
+                : "the MK8 platform " + min + " or newer (this computer has " + have + "; update MK8 first)";
+    }
+
     private static long num(String[] parts, int i) {
         try { return i < parts.length ? Long.parseLong(parts[i]) : 0; } catch (NumberFormatException e) { return 0; }
     }

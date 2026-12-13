@@ -501,11 +501,20 @@ public class RegistryTool {
 
     static Deps resolve(JsonNode requires, String forId, Set<String> installedIds, Set<String> installedCaps,
                         java.util.function.Function<String, JsonNode> detailOrNull, java.util.function.Supplier<JsonNode> catalog) {
+        return resolve(requires, forId, installedIds, installedCaps, detailOrNull, catalog, null);
+    }
+
+    /** As above; with {@code platform} (this MK8's version) a plugin that needs a newer one is listed in app. */
+    static Deps resolve(JsonNode requires, String forId, Set<String> installedIds, Set<String> installedCaps,
+                        java.util.function.Function<String, JsonNode> detailOrNull, java.util.function.Supplier<JsonNode> catalog,
+                        String platform) {
         List<String> fetch = new ArrayList<>(), app = new ArrayList<>();
         Set<String> seen = new HashSet<>(installedIds);
         JsonNode[] items = {null};
         class Walk {
             void requires(JsonNode req, String by) {
+                String gap = platform == null ? null : Plugins.platformGap(req, platform);
+                if (gap != null) app.add(gap + " (needed by " + by + ")");
                 for (JsonNode n : req.path("plugins")) plugin(n.asText(), by);
                 for (JsonNode n : req.path("capabilities")) {
                     String c = n.asText();
@@ -549,7 +558,7 @@ public class RegistryTool {
         JsonNode pj = (JsonNode) r.remove("manifest");
         Deps deps = resolve(pj.path("requires"), id, installed, installedCapabilities(), RegistryTool::detailOrNull, () -> {
             try { return getJson("/api/plugins?limit=500").path("items"); } catch (Exception e) { throw new IllegalStateException(e); }
-        });
+        }, Plugins.platformVersion(Workspace.MK8_ROOT));
         String rel = (String) r.get("bundlePath");
         boolean isInstalled = (boolean) r.get("installed");
         if (!deps.app().isEmpty()) {

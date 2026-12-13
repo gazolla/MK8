@@ -81,8 +81,7 @@ fazer é pedir plugins, e cada plugin já passa pelas verificações do mk8.tool
     "creator@1.2.0", "steward@1.2.0", "troubleshooter@1.1.0",
     "telegram@1.0.0", "tool-search@1.0.0", "tool-browser@1.0.0", "tool-render@1.0.0"
   ],
-  "frontDoor": "assistant",
-  "onboard": ["OPENROUTER_API_KEY"]
+  "frontDoor": "assistant"
 }
 ```
 
@@ -93,6 +92,8 @@ fazer é pedir plugins, e cada plugin já passa pelas verificações do mk8.tool
 - **Versões fixas.** `id@versão` sempre. Uma receita nova sai com versão nova.
 - **Proibido numa receita:** valores de segredo, caminhos fora de `projects/<nome>`, URLs de
   download (os pacotes vêm só do mk8.tools).
+- **Sem lista de segredos:** as chaves e segredos a pedir vêm de cada `plugin.json` (o Onboard já lê
+  `llm`, `envFrom` e `secrets`); repetir isso na receita seria duplicar.
 - **`frontDoor`:** qual agente fala com o dono (`teamInPrompt: "full"`). Uma receita sem porta de
   entrada é válida (um app só de rotinas, por exemplo).
 - **Mais tarde (M9):** ajustes por plugin (`overrides`), por exemplo outra persona para o mesmo agente.
@@ -148,7 +149,7 @@ Mora na raiz do MK8 (`mk8.java`). Passos:
 6. **Verificar:** cada plugin compila; os casos de `regression.json` de cada um passam (como o
    instalador já faz).
 7. **Ativar:** renomear para `projects/<nome>` (tudo ou nada: uma falha não deixa meia instância).
-8. **Configurar:** oferecer o Onboard para o que a receita pede em `onboard` e os segredos dos plugins.
+8. **Configurar:** oferecer o Onboard (chaves dos modelos e segredos, lidos dos `plugin.json`).
 9. **Dizer como iniciar:** `jbang mk8 start <nome>`.
 
 Outros comandos: `mk8 start|stop|dev|health <nome>`, `mk8 list` (as instâncias), `mk8 recipes`
@@ -193,7 +194,7 @@ Até a M8, o `projects/Kiwi` atual continua funcionando como hoje: nada quebra n
 
 | Fase | Escopo | Pronto quando |
 |---|---|---|
-| M1 | **Formato e versões.** Esquema da receita e do `app.json`; versão da plataforma (`VERSION` + tags `v1.0.0` no GitHub); `requires.platform` no `plugin.json`, verificado pelo instalador | um plugin que pede uma plataforma mais nova é recusado com mensagem clara |
+| M1 ✅ | **Formato e versões.** Esquema da receita e do `app.json`; versão da plataforma (`VERSION` + tags `v1.0.0` no GitHub); `requires.platform` no `plugin.json`, verificado pelo instalador | um plugin que pede uma plataforma mais nova é recusado com mensagem clara |
 | M2 | **Plataforma.** `Boot`, `Start`, `Onboard`, `Stop` e `dev/` para o MK8, recebendo a pasta do app (`mk8.java start <nome>`); `projects/Kiwi` passa a usá-los | o Kiwi atual sobe, para e passa no Smoke pelos comandos novos |
 | M3 | **Core publicado.** Os 12 plugins core no mk8.tools (com `core`, `requires` e `requires.platform`); os testes de plugin dentro dos pacotes. Também dashboard, mcp e google-calendar, se o dono quiser (Q2) | `mk8-registry fetch` monta o core inteiro num app vazio |
 | M4 | **Gerador.** `jbang mk8 new <receita> <nome>`: esqueleto, origem no `app.json`, cache, verificação, ativação tudo-ou-nada, Onboard | `mk8 new kiwi teste` a partir de uma receita local gera um Kiwi que sobe e responde |
@@ -205,6 +206,23 @@ Até a M8, o `projects/Kiwi` atual continua funcionando como hoje: nada quebra n
 
 **Regra do branch:** uma fase por commit, testes completos antes de cada um; cada push no mk8-tools
 (que publica no Railway) e cada publicação no mk8.tools só com o sim do dono.
+
+### M1 — feito (2026-12-12)
+
+- `VERSION` na raiz do MK8 (`1.0.0`). A tag `v1.0.0` no GitHub fica para quando a `main` receber
+  esta fase (push só com o sim do dono).
+- `Plugins.platformVersion` / `platformGap` (helper dos plugins): `requires.platform` é um mínimo
+  (`"1.2.0"` ou `">=1.2.0"`); um valor ilegível é recusado, nunca ignorado.
+- O instalador recusa um plugin que pede uma plataforma mais nova; o `fetch` do mk8-registry diz
+  isso antes de baixar, para o plugin e para cada dependência.
+- Os 8 agentes declaram `requires.platform: ">=1.0.0"` (publicados de novo na M3).
+- `helpers/Recipe.java` (plataforma): o formato da receita — campos fechados, `id@versão`,
+  `frontDoor` entre os plugins, nome de aplicação. `recipes/kiwi.json` é a cópia de teste (Q4):
+  os 35 plugins do Kiwi, sem o de teste da instância.
+- mk8.tools (branch local `feat/requires-platform` no mk8-tools, sem push): valida
+  `requires.platform` e mostra na página do plugin.
+- Testes: `RecipeTests` 5/5 (novo), Registry 13/13 (+ plataforma), Installer 22/22 (+ plataforma
+  nova recusada), AgentPlugins 35/35, Security 21/21; mk8-tools 18/18.
 
 ## 8. Riscos
 

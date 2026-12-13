@@ -1126,6 +1126,8 @@ by the coder and calls the installer with a smoke test.
 | `description` | yes | one sentence |
 | `lifecycle` | no (`persistent`) | `mode`, `idleTimeoutSeconds`, `restart: "never"` |
 | `launch` | yes to run | `name`, `command`, `order`, `delayAfterMs`, `interactive`, `prebuild` |
+| `requires` | no | what the plugin needs to run: `platform` (the minimum MK8 version, e.g. `">=1.0.0"`, compared with the `VERSION` file at the MK8 root), `plugins` (ids) and `capabilities` (names). The installer refuses a plugin whose needs are not met; mk8-registry `fetch` downloads the plugins it needs from mk8.tools and names what it cannot provide (a newer platform, a plugin that is part of the application) |
+| `core` | no | `true`: part of the application, never removed |
 | `capabilities` | no | see below |
 | `subscribes` / `publishes` | yes | event types; `subscribes` decides what you receive |
 | `wildcardSubscribes` | no | prefixes ending in `*`, e.g. `blackboard.updated.session.*` |

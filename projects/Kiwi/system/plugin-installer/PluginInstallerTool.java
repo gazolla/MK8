@@ -63,7 +63,7 @@ import java.util.regex.*;
  *   "core": true in its plugin.json (and the installer itself) is never removed.
  * Capability: tool.plugin.check {id | bundlePath} — the install gates without installing: builds the
  *   plugin and runs its regression suite on an isolated kernel. Used before publishing a plugin.
- * Every install checks the plugin's "requires" ({plugins, capabilities}) — and, when it declares
+ * Every install checks the plugin's "requires" ({platform, plugins, capabilities}) — and, when it declares
  * secrets, secret.get — against this application first. A persistent plugin installed or replaced
  * is started at once (system.plugin.restart), not at the next start.
  *
@@ -302,11 +302,14 @@ public class PluginInstallerTool {
     };
 
     /**
-     * Refuses a plugin this application cannot run: a plugin it requires is not installed, or a
-     * capability it requires is not offered. Declaring secrets implies requiring secret.get (a vault).
+     * Refuses a plugin this application cannot run: it needs a newer MK8 platform (requires.platform),
+     * a plugin it requires is not installed, or a capability it requires is not offered. Declaring
+     * secrets implies requiring secret.get (a vault).
      */
-    static void requireAvailable(Path kiwiRoot, JsonNode pj) {
+    static void requireAvailable(Path kiwiRoot, Path mk8Root, JsonNode pj) {
         List<String> missing = new ArrayList<>();
+        String gap = Plugins.platformGap(pj.path("requires"), Plugins.platformVersion(mk8Root));
+        if (gap != null) missing.add(gap);
         for (JsonNode n : pj.path("requires").path("plugins"))
             if (Plugins.find(kiwiRoot, n.asText()) == null) missing.add("the plugin " + n.asText());
         Set<String> caps = new LinkedHashSet<>();
@@ -398,7 +401,7 @@ public class PluginInstallerTool {
         }
 
         JsonNode pjNode   = parseAndValidatePluginJson(req.pluginJson());
-        requireAvailable(kiwiRoot, pjNode);
+        requireAvailable(kiwiRoot, mk8Root, pjNode);
         String   javaFile = null;
         if (bundle != null) {
             javaFile = bundle.javaFile();          // a published bundle is taken as is: no LLM-output repairs

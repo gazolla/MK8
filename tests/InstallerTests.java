@@ -42,7 +42,7 @@ public class InstallerTests {
         test("cacheScope: idempotent + secrets needs session or global", InstallerTests::cacheScopeRule);
         test("cacheScope: every plugin.json in the repository obeys it",  InstallerTests::cacheScopeRepo);
         test("remove: folder gone, data kept unless purged; core refused", InstallerTests::removePlugin);
-        test("requires: missing plugin or capability refused; secrets need a vault", InstallerTests::requiresChecked);
+        test("requires: newer platform, missing plugin or capability refused; secrets need a vault", InstallerTests::requiresChecked);
         test("check: an installed tool's gates run again, nothing changes", InstallerTests::checkInstalled);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
@@ -448,6 +448,12 @@ public class InstallerTests {
             check(e.getMessage().contains("the plugin helper") && emptyDir(kiwi.resolve("agents")), e.getMessage());
             install(kiwi, reqPersona("helper", "v1", false));
             install(kiwi, req("agent", "needy", needsPlugin, "", "", false, null));
+            String future = agentJson("future").replace("\"version\":\"1.0.0\"", "\"version\":\"1.0.0\",\"requires\":{\"platform\":\">=99.0.0\"}");
+            e = expectThrows(IllegalStateException.class, () -> install(kiwi, req("agent", "future", future, "", "", false, null)));
+            check(e.getMessage().contains("the MK8 platform 99.0.0 or newer") && e.getMessage().contains("update MK8")
+                    && !Files.exists(kiwi.resolve("agents/future")), e.getMessage());
+            install(kiwi, req("agent", "today", agentJson("today").replace("\"version\":\"1.0.0\"",
+                    "\"version\":\"1.0.0\",\"requires\":{\"platform\":\">=1.0.0\"}"), "", "", false, null));
             String withSecret = agentJson("keyed").replace("\"version\":\"1.0.0\"", "\"version\":\"1.0.0\",\"secrets\":[{\"key\":\"K\",\"prompt\":\"p\"}]");
             PluginInstallerTool.liveCapabilities = java.util.Set::of;
             e = expectThrows(IllegalStateException.class, () -> install(kiwi, req("agent", "keyed", withSecret, "", "", false, null)));
