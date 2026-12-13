@@ -106,7 +106,7 @@ public class VaultSetupTests {
         pb.environment().remove("KIWI_VAULT_KEY");
         Process p = pb.start();
         try (var w = p.getOutputStream()) { w.write(input.getBytes(StandardCharsets.UTF_8)); }
-        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        String out = new String(p.getInputStream().readAllBytes(), java.nio.charset.Charset.forName(System.getProperty("native.encoding", "UTF-8")));   // a piped JVM writes natively
         int code = p.waitFor();
         String last = out.lines().filter(l -> !l.isBlank() && !l.startsWith("[jbang]") && !l.startsWith("WARNING:"))
                 .reduce((a, b) -> b).orElse("").replaceFirst("^\\[\\d{4}-[^\\]]*\\]\\s*", "").strip();

@@ -1133,7 +1133,7 @@ by the coder and calls the installer with a smoke test.
 | `wildcardSubscribes` | no | prefixes ending in `*`, e.g. `blackboard.updated.session.*` |
 | `observe` | no | `true`: a copy of every routed non-private event except `log.*`, before any interceptor consumes it (never twice and never its own); for monitors such as the dashboard |
 | `envFrom` | no | env var names to inherit when `PluginInterceptor` spawns this plugin (alongside OS base vars, `MK8_*` and the key of each `llm` entry — its `apiKeyEnv`, else `<PROVIDER>_API_KEY` from `provider`; pass `--inherit-env` to inherit all) |
-| `setup` | no | the plugin's first-run step, run by `jbang mk8 onboard <app>` before the kernel: `{"command": [...], "title": "...", "id": "..."}` — see below |
+| `setup` | no | the plugin's first-run step, run by `jbang mk8 onboard <app>` before the kernel: `{"command": [...], "title": "...", "id": "...", "asks": [...]}` — see below |
 | `llm`, `agent`, `thinking`, `eventTriggers` | agents (`llm` also AI tools) | see Part III |
 | any other block | no | your own config, read with `PluginConfig.raw()` (e.g. `mcp`, `budget`, `workspace`) |
 
@@ -1153,6 +1153,10 @@ starts.
 - `--check`: only say whether something is missing — exit `0` ready, anything else missing; the
   last line printed is shown as the reason. Ask nothing.
 - Without `--check`: ask for what is missing; Enter skips. Never print a secret.
+- `"asks"`: the `envFrom` variables the step asks for itself (e.g. a token it tests, an id it
+  captures) — the Onboard does not ask them first. It saves them into `$MK8_APP_DIR/.env` with
+  `BootHelper.updateDotEnv` (`//SOURCES` of the platform's `helpers/BootHelper.java`): the other
+  lines are kept, the file stays owner-only.
 - The same step runs once: steps with the same `"id"` (e.g. `"chromium"` — plugins that each carry
   a copy of one helper), or two plugins whose command names the same script.
 - It is trusted like `launch`: only installed plugins of the application run one. A `setup` block

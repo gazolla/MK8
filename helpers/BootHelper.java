@@ -58,6 +58,57 @@ class BootHelper {
         return parsed;
     }
 
+    /**
+     * Sets keys in a .env file in place: a key already there keeps its line (its value replaced), a
+     * new one goes at the end, a null or blank value removes it; comments and every other key are
+     * kept. Written atomically and owner-only — for setup steps that save what they asked for.
+     */
+    static void updateDotEnv(Path envFile, Map<String, String> updates) throws IOException {
+        for (String k : updates.keySet())
+            if (!ENV_KEY_PATTERN.matcher(k).matches()) throw new IllegalArgumentException("not a variable name: " + k);
+        List<String> lines = Files.isRegularFile(envFile)
+                ? new ArrayList<>(Files.readAllLines(envFile, java.nio.charset.StandardCharsets.UTF_8)) : new ArrayList<>();
+        Set<String> done = new HashSet<>();
+        for (ListIterator<String> it = lines.listIterator(); it.hasNext(); ) {
+            String t = it.next().strip();
+            if (t.startsWith("export ")) t = t.substring(7).strip();
+            int eq = t.indexOf('=');
+            if (t.startsWith("#") || eq <= 0) continue;
+            String k = t.substring(0, eq).strip();
+            if (!updates.containsKey(k)) continue;
+            String v = updates.get(k);
+            if (v == null || v.isBlank() || !done.add(k)) it.remove();
+            else it.set(k + "=" + dotEnvValue(v));
+        }
+        updates.forEach((k, v) -> { if (v != null && !v.isBlank() && !done.contains(k)) lines.add(k + "=" + dotEnvValue(v)); });
+        Files.createDirectories(envFile.toAbsolutePath().getParent());
+        Path tmp = envFile.resolveSibling(envFile.getFileName() + ".tmp");
+        Files.writeString(tmp, String.join(System.lineSeparator(), lines) + System.lineSeparator(), java.nio.charset.StandardCharsets.UTF_8);
+        try { Files.move(tmp, envFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
+        catch (AtomicMoveNotSupportedException e) { Files.move(tmp, envFile, StandardCopyOption.REPLACE_EXISTING); }
+        restrictToOwner(envFile);
+    }
+
+    /** A .env value: quoted when it holds a space, a tab, '#' or a quote (parseDotEnv reads it back). */
+    static String dotEnvValue(String val) {
+        boolean quote = val.contains(" ") || val.contains("\t") || val.contains("#") || val.contains("\"") || val.contains("'");
+        return quote ? "\"" + val.replace("\\", "\\\\").replace("\"", "\\\"") + "\"" : val;
+    }
+
+    /** Owner-only: POSIX 600, else an ACL with the owner alone (Windows). Best effort. */
+    static void restrictToOwner(Path p) {
+        try { Files.setPosixFilePermissions(p, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")); return; }
+        catch (UnsupportedOperationException ignored) {}
+        catch (Exception e) { return; }
+        try {
+            var view = Files.getFileAttributeView(p, java.nio.file.attribute.AclFileAttributeView.class);
+            if (view == null) return;
+            view.setAcl(List.of(java.nio.file.attribute.AclEntry.newBuilder()
+                    .setType(java.nio.file.attribute.AclEntryType.ALLOW).setPrincipal(view.getOwner())
+                    .setPermissions(EnumSet.allOf(java.nio.file.attribute.AclEntryPermission.class)).build()));
+        } catch (Exception ignored) {}
+    }
+
     static Path safeCacheTarget(Path cacheDir, String name) throws IOException {
         if (name == null || name.isBlank() || name.startsWith("/") || name.startsWith("\\"))
             throw new SecurityException("Blocked absolute/blank zip entry: " + name);

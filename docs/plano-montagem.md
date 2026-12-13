@@ -279,7 +279,7 @@ Contrato (um só, documentado no manual):
 | B1 ✅ | `launcher/Onboard.java`: descobrir, chaves de LLM (com o teste), `envFrom`/`envMeta`, `.env`, `--check`, e os passos `setup` dos plugins. `jbang mk8 onboard <app>`; o `Boot` oferece este Onboard (não mais o da aplicação). Interface simples (`java.io.Console`, senha mascarada, cores ANSI só em terminal); sem Æsh | o Onboard do Kiwi e o da plataforma dão o mesmo `.env` para o mesmo `plugin.json` |
 | B2 ✅ | Cofre: `system/vault/VaultSetup.java` (usa as funções do próprio `VaultPlugin`) lê os `secrets` dos plugins da aplicação e grava no cofre; `--all` pede todos os grupos | os segredos gravados pelo passo são lidos pelo cofre no ar |
 | B3 ✅ | Navegador: o passo do Chromium (probe e instalação do Playwright) no `tools/browser`, e o `tools/render` aponta para o mesmo comando | `--check` diz qual navegador será usado |
-| B4 | Telegram: teste do token e captura do chat id no `system/telegram/TelegramSetup.java` | o mesmo fluxo de hoje, iniciado pelo Onboard da plataforma |
+| B4 ✅ | Telegram: teste do token e captura do chat id no `system/telegram/TelegramSetup.java` | o mesmo fluxo de hoje, iniciado pelo Onboard da plataforma |
 | B5 | Sai o `projects/Kiwi/Onboard.java`; `OnboardTests` passa a testar o da plataforma e os passos; manual (contrato do `setup`, EN/PT), User Manual e README do Kiwi | Smoke, suítes, e um onboard de verdade de ponta a ponta numa pasta isolada |
 
 Cada fase é um commit; até a B5 o Onboard do Kiwi continua funcionando.
@@ -311,6 +311,16 @@ Testes: `ChromiumSetupTests` 3/3 (sem navegador nenhum, nada baixado), `Platform
 
 *Para a M3:* o cofre (e outros plugins `core`) não empacota hoje — falta `README.md` e
 `regression.json`; publicar os plugins de base pede isso.
+
+**B4 — feito (2026-12-12).** `system/telegram/TelegramSetup.java` é o passo do Telegram (telegram
+1.2.0, receita atualizada): testa o token no `getMe`, captura o id da primeira mensagem mandada ao
+bot (ou recebe digitado), `-` limpa os dois. `--check` diz o bot e quantas contas podem falar com
+ele (saída 1 sem token ou sem ninguém liberado). O `setup` ganhou `"asks"`: as variáveis que o passo
+pergunta ele mesmo — o Onboard não as pergunta antes; o passo grava com `BootHelper.updateDotEnv`
+(novo na plataforma: troca no lugar, mantém o resto, só do dono; o Onboard passou a usar o
+`dotEnvValue`/`restrictToOwner` dele). O endereço do Telegram não vem de fora (o token não vai para
+outro servidor). O Onboard lê a saída de um passo na codificação nativa (um Java num pipe escreve
+assim no Windows). Testes: `TelegramSetupTests` 6/6 (Telegram falso local), `PlatformOnboardTests` 5/5.
 
 **O que muda para quem usa:** `jbang mk8 onboard Kiwi` em vez de `jbang projects/Kiwi/Onboard.java`;
 as perguntas são as mesmas, na mesma ordem (LLM → variáveis → passos dos plugins). Perde-se o

@@ -1,11 +1,12 @@
 {
   "id": "telegram",
   "type": "system",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Kiwi on Telegram: talk to your assistant in a private chat. Onboarding from the chat (bot token from @BotFather in the vault, then a one-tap pairing link), the status message edited into the answer, reactions, rich Markdown, message effects, photos and documents in and out, voice messages transcribed and answered by voice, secrets typed in the chat and deleted at once. Long-polling: no public URL.",
   "lifecycle": {
     "mode": "persistent"
   },
+  "setup": { "command": ["jbang", "TelegramSetup.java"], "title": "Telegram bot", "asks": ["TELEGRAM_BOT_TOKEN", "TELEGRAM_ALLOWED_USERS"] },
   "envFrom": [
     "TELEGRAM_BOT_TOKEN",
     "TELEGRAM_ALLOWED_USERS"
