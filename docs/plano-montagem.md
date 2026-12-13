@@ -498,8 +498,11 @@ gerador mais: cada `plugin@versão` publicado, `frontDoor` agente), API (`POST/G
 `/api/recipes/{nome}[?version=]`, `/api/recipes/{nome}/versions/{v}` conta download), `GET /api/me`,
 páginas `/recipes` e `/recipes/{nome}`, "Receitas" no menu. A autenticação de escrita (token, ou
 sessão com CSRF) virou um método só, usado pelos dois envios. `RecipeApiTest` 3/3, suíte do site
-toda verde. O código do Postgres não roda nos testes (eles usam a memória): testar contra um
-Postgres real antes do deploy.
+toda verde. O código do Postgres não roda nos testes (eles usam a memória); foi testado à parte contra
+um PostgreSQL 16 num container local (teste temporário, não versionado): V1–V4 com dados, depois a
+V5 por cima, como em produção; repositório (publicar, versões, JSONB ida e volta, downloads, busca
+com `%` e `_` literais, versão repetida recusada pelo `UNIQUE` com rollback) e o site inteiro sobre
+o Postgres (publicar com token, outro dono → 403, `/api/me`, páginas). Tudo passou.
 
 ## 8. Riscos
 
