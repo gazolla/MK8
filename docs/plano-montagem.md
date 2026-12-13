@@ -854,3 +854,19 @@ manual).
   do MK8)".
 
 DocExamples 7/7 (links e âncoras, inclusive do CONTRIBUTING).
+
+**R6 — feita (2026-12-13). M7 concluída.**
+- MK8 `VERSION` 1.0.1, `feat/instalador` → `main` (fast-forward), tag `v1.0.1`, push (`34afc4e`).
+- mk8-tools: o dono fez o merge e o deploy das R2/R4 com as evoluções dele.
+- O aceite contra o site real achou um defeito: num shell novo, o JBang recém-instalado em
+  `~/.jbang/bin` não está no PATH, e o `mk8` morria com `jbang: not found`. A plataforma inicia o
+  kernel e cada plugin por `jbang`, então os wrappers passaram a pôr a pasta do JBang na frente
+  do PATH; no `mk8.cmd` o PATH muda dentro do `setlocal`, e `call jbang` garante o `popd` e o
+  código de saída. O kernel ficou intocado. Publicado no mk8-tools `360f0f9`.
+- Aceite final contra https://mk8.tools, do zero, com os comandos rodando num shell sem JBang no
+  PATH:
+  - Windows (PowerShell 5.1, pastas temporárias): Kiwi com 38 casos; `mk8 version` 1.0.1;
+    `mk8 apps`; o boot registra `system.workflow.submit`; rodar de novo responde "up to date" e
+    mantém o Kiwi.
+  - Linux (Docker `eclipse-temurin:21`): Kiwi com 34 casos mais os 4 avisos do navegador; o resto
+    igual ao Windows.
