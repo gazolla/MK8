@@ -42,4 +42,4 @@ Candidate cross-cutting extensions for the MK8 kernel, organized by concern. Non
 | Candidate | Role in the pipeline | Notes / MK8 fit |
 |---|---|---|
 | `PriorityInterceptor` | Orders or schedules invocations based on priority metadata in the event. | Careful with head-of-line blocking: keep dispatch non-blocking on reader virtual threads. |
-| `WorkflowInterceptor` | Chains capabilities in sequence/parallel from a declarative definition. | **Implemented as a Layer 3 plugin in Kiwi**: [`projects/Kiwi/system/workflow`](../../projects/Kiwi/system/workflow/WorkflowEngine.java) (SQLite WAL durable DAG engine), keeping the kernel free of domain state. |
+| `WorkflowInterceptor` | Chains capabilities in sequence/parallel from a declarative definition. | **Implemented as a Layer 3 plugin in Kiwi**: [`workflow`](https://mk8.tools/plugins/workflow) (SQLite WAL durable DAG engine), keeping the kernel free of domain state. |

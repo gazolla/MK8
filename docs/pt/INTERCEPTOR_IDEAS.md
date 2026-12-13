@@ -42,4 +42,4 @@ Candidatos a extensões transversais para o kernel MK8, organizados por área. N
 | Candidato | Papel na cadeia | Notas / encaixe no MK8 |
 |---|---|---|
 | `PriorityInterceptor` | Ordena ou agenda invocações conforme prioridade declarada no evento. | Cuidado com contenção: manter o despacho não bloqueante nas virtual threads de leitura. |
-| `WorkflowInterceptor` | Encadeia capabilities em sequência/paralelo a partir de uma definição declarativa. | **Já implementado como plugin na Camada 3 no Kiwi**: [`projects/Kiwi/system/workflow`](../../projects/Kiwi/system/workflow/WorkflowEngine.java) (motor DAG durável em SQLite WAL), mantendo o kernel livre de estado de domínio. |
+| `WorkflowInterceptor` | Encadeia capabilities em sequência/paralelo a partir de uma definição declarativa. | **Já implementado como plugin na Camada 3 no Kiwi**: [`workflow`](https://mk8.tools/plugins/workflow) (motor DAG durável em SQLite WAL), mantendo o kernel livre de estado de domínio. |

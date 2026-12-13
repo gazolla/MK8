@@ -616,6 +616,19 @@ TelegramSetup 6, Telegram 14, Triage 26, VaultSetup 5, Workflow 23, Workspace 17
 Tools 40/41 (a falha conhecida do contrato do mk8-registry). Smoke OK (101 pontos de entrada; o
 demo LogStorm falhou uma vez em quatro execuções, intermitente).
 
+**Q3 — feita (2026-12-13).** `git rm -r --cached projects/Kiwi`: 222 arquivos saem do git, os
+586 locais continuam no disco. O `.gitignore` passa a ignorar `projects/*`, menos as 8 demos
+(Agents, BlackboardProject, ChatAI, InterceptorsProject, LogStorm, PluginProject, SimpleProject,
+SupervisorProject); o `t-kiwi` cai na mesma regra. Antes do corte, o README do Kiwi e os seus
+documentos de design (colaboração, componentes, concorrência, evolver, family, steward,
+troubleshooter) foram **copiados** para `docs/kiwi/`, com os links para plugins apontando para o
+mk8.tools; o README, o `docs/README` e o INTERCEPTOR_IDEAS (EN/PT) apontam para lá. Nenhum link
+de Markdown aponta mais para `projects/Kiwi`. O README do template e o comentário do
+`MissionRunner` (`launcher/TeamReport`) foram atualizados. Ficam fora: o `.env.example` do Kiwi
+(o onboarding não precisa dele) e os helpers do Kiwi (vão dentro dos pacotes). O
+GoogleCalendarTests ainda compila de `projects/Kiwi`: num clone limpo ele falha até o plugin do
+calendário ser publicado. DocExamples 7, Generator 11, Recipe 5, Onboard 7, Smoke OK.
+
 ## 8. Riscos
 
 | Risco | Efeito | Mitigação |

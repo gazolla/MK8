@@ -22,7 +22,7 @@ Manual de Plugins constrói, prontos para copiar em `projects/Kiwi/`, testados p
 `jbang tests/DocExamplesTests.java`.
 
 **Elsewhere · Em outros lugares** — [README](../README.md) (overview, quick start, guarantees,
-tests · visão geral, início rápido, garantias, testes), [Kiwi README](../projects/Kiwi/README.md)
+tests · visão geral, início rápido, garantias, testes), [Kiwi README](kiwi/README.md)
 (every Kiwi component in detail · cada componente do Kiwi em detalhe),
-[Steward design](../projects/Kiwi/docs/steward-design.md) (autonomy roadmap, in Portuguese ·
+[Steward design](kiwi/steward-design.md) (autonomy roadmap, in Portuguese ·
 roadmap de autonomia, em português), [Contributing](../CONTRIBUTING.md).

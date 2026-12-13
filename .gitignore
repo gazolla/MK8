@@ -30,5 +30,15 @@ projects/*/mind/
 # Plugin bundles for mk8.tools (built, not source)
 dist/
 
-# The application the plugin tests compile against (jbang tests/Setup.java builds it from the recipe)
-projects/t-kiwi/
+# Applications are generated (jbang mk8 new <recipe> <name>) and belong to their owner: only the
+# demos of MK8's own features are versioned. projects/t-kiwi is the one the plugin tests compile
+# against (jbang tests/Setup.java builds it from the kiwi recipe).
+projects/*
+!projects/Agents/
+!projects/BlackboardProject/
+!projects/ChatAI/
+!projects/InterceptorsProject/
+!projects/LogStorm/
+!projects/PluginProject/
+!projects/SimpleProject/
+!projects/SupervisorProject/

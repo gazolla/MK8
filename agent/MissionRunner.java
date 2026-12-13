@@ -292,7 +292,7 @@ public class MissionRunner {
             && (t.contains("\"function\"") || t.contains("\"parameters\""));
     }
 
-    // ── Team indicators (KPIs): one [TEAM] line per delegation, read by projects/Kiwi/dev/TeamReport ──
+    // ── Team indicators (KPIs): one [TEAM] line per delegation, read by launcher/TeamReport ──
 
     /** "[TEAM] from=<me> to=<capability> ms=<n> outcome=<…> mode=<chat|background|task>". */
     static final long BRIEFING_TIMEOUT_SECONDS = 10;

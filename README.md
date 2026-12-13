@@ -110,7 +110,7 @@ out. Flags combine (`jbang mk8 dev Kiwi --clean`). Environment:
 | `MK8_SESSIONS_DIR` | Agents' conversation histories, `sessions-<agent>.db` (default `<project>/data/`) |
 | `MK8_WORKSPACE_DIR` / `MK8_SCRATCH_DIR` | Kiwi owner workspace (default `projects/Kiwi/workspace/`) and per-agent scratches (default `projects/Kiwi/scratch/`) |
 
-Details: [projects/Kiwi/README.md](projects/Kiwi/README.md).
+Details: [docs/kiwi/README.md](docs/kiwi/README.md).
 
 ### Option 2 — Directly from GitHub (no clone required)
 
@@ -399,5 +399,5 @@ All exit with code `0` on success, on Linux, macOS and Windows. The [decoupling 
 | Architecture ([en](docs/en/ARCHITECTURE.md) · [pt](docs/pt/ARCHITECTURE.md)) | Three-layer design, all class responsibilities, end-to-end invocation flow, decoupling rules |
 | Creating an Interceptor ([en](docs/en/CREATE_INTERCEPTOR.md) · [pt](docs/pt/CREATE_INTERCEPTOR.md)) | `EventInterceptor` contract, constructor conventions, thread safety, templates |
 | [Examples](docs/examples/README.md) | The Plugin Manual's plugins, ready to copy, tested by `DocExamplesTests` |
-| [Kiwi](projects/Kiwi/README.md) | The multi-agent system: services, agents, tools, boot behaviour |
-| [Steward design](projects/Kiwi/docs/steward-design.md) | Roadmap for the autonomous Steward agent (pt-BR) |
+| [Kiwi](docs/kiwi/README.md) | The multi-agent system: services, agents, tools, boot behaviour |
+| [Steward design](docs/kiwi/steward-design.md) | Roadmap for the autonomous Steward agent (pt-BR) |
