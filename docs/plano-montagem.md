@@ -701,3 +701,43 @@ vivo (o cofre não é aberto por mim); o caminho está coberto pelo RegistryTest
 - **Q5 — Dashboard core?** Não (decisão do dono, 2026-12-13). Ele é um painel de observação
   (HTTP + SSE na porta 8080, sem capacidades): publicado na M3 e incluído na receita `kiwi` por
   padrão, mas removível — um Kiwi só de Telegram não precisa dele, e um core não se remove.
+
+## M7 — o instalador do site (plano, 2026-12-13)
+
+Branch: `feat/instalador` no MK8 e no mk8-tools.
+
+**O que existe.** O mk8.tools serve `/install.ps1`, `/install.sh`, `/install` (página EN/PT) e
+`/download/mk8-kiwi.zip`. Os scripts instalam Java 21 e JBang se faltarem e clonam o `main` do MK8
+em `~/.mk8` (ou baixam o zip do `main`). Também criam o comando `kiwi` →
+`jbang ~/.mk8/projects/Kiwi/Start.java`.
+
+**O que quebrou com o corte (já no ar).**
+- Instalação nova: o `kiwi` aponta para um `Start.java` que não existe mais.
+- Instalação antiga: rodar o instalador de novo faz `git pull`, que apaga os plugins do
+  `projects/Kiwi`. Os dados do dono (`.env`, `mind/`, `data/`, `workspace/`) ficam, porque são
+  ignorados pelo git.
+
+**Mais dois conflitos.**
+- O cache de pacotes é `~/.mk8/cache`: com o MK8 clonado em `~/.mk8`, ele fica dentro do clone; e
+  um `~/.mk8` que só tem o cache bloqueia o clone (o script acha que já está instalado).
+- No Windows, `projects/kiwi` e `projects/Kiwi` são a mesma pasta: quem atualiza tem
+  `projects/Kiwi` com dados, e `mk8 new kiwi kiwi` recusa ("already exists").
+
+**Decisão do dono: onde mora a plataforma.**
+- **Opção A (recomendada):** `~/.mk8/platform` (o clone da última tag), ao lado de
+  `~/.mk8/cache`. O Kiwi fica em `~/.mk8/platform/projects/kiwi`. Separa código e cache, sem
+  colisão.
+- **Opção B:** manter o MK8 em `~/.mk8` e pôr `cache/` no `.gitignore`. Menos mudança, mas o caso
+  "`~/.mk8` só com o cache" precisa de `git init` + `fetch` + `checkout` à mão.
+
+**Fases**
+
+| Fase | O quê | Aceite |
+|---|---|---|
+| R1 | Scripts novos (mk8-tools): pré-requisitos como hoje; a **última tag** `vX.Y.Z` do MK8 (`git ls-remote --tags`, ou o zip da tag pela API do GitHub), clonada com `--branch`; `jbang <plataforma>/launcher/mk8.java new kiwi kiwi` (o onboarding lê o terminal: no `curl \| bash`, `< /dev/tty`); se `projects/kiwi` já existe, só atualiza a plataforma (`fetch --tags` + `checkout` da tag nova); o comando `kiwi` → `jbang <plataforma>/projects/kiwi/Start.java` | o script, rodado com o `HOME` numa pasta temporária, chega a um Kiwi montado e verificado |
+| R2 | Migração da instalação antiga (`~/.mk8` com `.git`): renomeia para `~/.mk8-old-<data>` (nada é apagado), monta como a R1 e **copia** `.env`, `mind/`, `data/`, `workspace/` do `projects/Kiwi` antigo para o `projects/kiwi` novo; diz ao dono onde ficou a cópia antiga | uma instalação antiga simulada (clone da `32bf06d` com dados falsos) migra e os dados aparecem no Kiwi novo |
+| R3 | A página `/install` (EN/PT) e o download: o zip da última tag (`/download/mk8.zip`; o antigo redireciona); os testes do site (`ApiIntegrationTest`) para o texto novo | suíte do site verde |
+| R4 | Aceite: Windows (PowerShell, `USERPROFILE` temporário) e Linux (container `eclipse-temurin:21` com Docker, `install.sh` servido pelo site local); depois o deploy (**sim do dono**) e uma rodada contra o site real | uma máquina limpa chega a um Kiwi rodando com um comando |
+
+Os docs do MK8 (README, User Manual §2) ganham a instalação em um comando ao lado do
+`git clone`.
