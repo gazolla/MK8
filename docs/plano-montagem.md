@@ -793,3 +793,35 @@ downloads até hoje).
 
 Testes: Security 22 (teste novo), Generator 11, Onboard 7, TelegramSetup 6, Recipe 5,
 DocExamples 7, Smoke OK.
+
+**R2 — feita (2026-12-13).**
+- **Os scripts** (mk8-tools `61069c2`): `install.ps1` e `install.sh` viraram arquivos em
+  `src/main/resources/install/`, servidos como estão. Eles:
+  - conferem Java 21+, git e JBang (no Windows, Java e git por winget; um JBang já instalado é
+    achado em `~/.jbang/bin`);
+  - põem a plataforma em `~/.mk8/platform`, na última tag (`git ls-remote`), clonando e depois
+    fazendo checkout da tag (o clone direto numa tag anotada avisa "is not a commit");
+  - rodam `mk8 new kiwi kiwi`: com terminal, o onboarding (`</dev/tty` no `curl | bash`); sem
+    terminal, `--no-onboard`, e o Kiwi pede as chaves na primeira partida;
+  - criam `mk8` e `kiwi`, que rodam dentro da plataforma;
+  - rodando de novo, atualizam para a tag mais nova e mantêm o Kiwi;
+  - recusam, com aviso, uma instalação antiga até a R3.
+- **Duas correções no MK8**, que a `v1.0.1` precisa levar:
+  - `f11bef2`: o `RegistryClient` tenta de novo um GET em 502/503/504 ou numa falha de conexão (3
+    vezes, esperando 2 s e depois 4 s). No Docker, um 502 passageiro do site desfez o `mk8 new`;
+  - `1b56d94`: na verificação do `mk8 new`, um caso que falha num plugin com passo de preparação
+    (`setup`: navegador, token, cofre) vira aviso, com "rode o onboarding", em vez de desfazer o
+    app. Num Linux sem navegador, o Kiwi nunca era montado.
+
+  GeneratorTests 13, com dois testes novos.
+- **Aceite:**
+  - Windows: PowerShell 5.1 como `iex`, pastas temporárias, PATH intocado. Instalação em 2m43s,
+    segunda execução, atualização da `v1.0.0` para uma tag de teste, `mk8` a partir de outra
+    pasta, o Kiwi sobe;
+  - Linux: `eclipse-temurin:21` no Docker, via `cat | bash`. Instalação com 4 avisos de navegador
+    (`tool-browser`, `tool-render`), segunda execução, os comandos, o Kiwi sobe;
+  - suíte do site verde.
+- **Para a R6:** o `VERSION` ainda diz `1.0.0`, e precisa ir a `1.0.1` com a tag.
+- **No mesmo branch do mk8-tools** há commits do dono (página inicial e passos de instalação,
+  `/tokens`, `/admin`, e as asserções antigas do instalador mantidas no `ApiIntegrationTest`). A
+  R4 parte deles.
