@@ -196,7 +196,7 @@ Até a M8, o `projects/Kiwi` atual continua funcionando como hoje: nada quebra n
 |---|---|---|
 | M1 ✅ | **Formato e versões.** Esquema da receita e do `app.json`; versão da plataforma (`VERSION` + tags `v1.0.0` no GitHub); `requires.platform` no `plugin.json`, verificado pelo instalador | um plugin que pede uma plataforma mais nova é recusado com mensagem clara |
 | M2 ✅ | **Plataforma.** `Boot`, `Start`, `Onboard`, `Stop` e `dev/` para o MK8, recebendo a pasta do app (`mk8.java start <nome>`); `projects/Kiwi` passa a usá-los | o Kiwi atual sobe, para e passa no Smoke pelos comandos novos |
-| M3 | **Core publicado.** Os 12 plugins core no mk8.tools (com `core`, `requires` e `requires.platform`); os testes de plugin dentro dos pacotes. Também dashboard (não core, na receita `kiwi` por padrão — Q5), mcp e google-calendar (Q2) | `mk8-registry fetch` monta o core inteiro num app vazio |
+| M3 ✅ | **Core publicado.** Os 12 plugins core no mk8.tools (com `core`, `requires` e `requires.platform`); os testes de plugin dentro dos pacotes. Também dashboard (não core, na receita `kiwi` por padrão — Q5), mcp e google-calendar (Q2) | `mk8-registry fetch` monta o core inteiro num app vazio |
 | M4 | **Gerador.** `jbang mk8 new <receita> <nome>`: esqueleto, origem no `app.json`, cache, verificação, ativação tudo-ou-nada, Onboard | `mk8 new kiwi teste` a partir de uma receita local gera um Kiwi que sobe e responde |
 | M5 | **Testes sobre receitas.** Smoke, RoutingEval e testes de agentes com `--recipe` | RoutingEval com `--recipe kiwi` ≥ 27/28, como hoje |
 | M6 | **Cadastro de receitas e derivados no mk8.tools.** Tipo receita (envio, validação, API, página, busca); `derivedFrom`; `publish` do mk8-registry recusando alterado sem id novo | `mk8 new kiwi` busca a receita no site; publicar um plugin baixado e alterado sem id novo é recusado |
@@ -340,7 +340,16 @@ ficam descritos no Plugin Manual §10, sem campo novo. Regra mudada nos dois lad
 validador do mk8.tools (branch local `feat/system-plugins`). README para os 12 que faltavam;
 `requires.platform` nos manifestos; o cofre ganhou `outputSchema` (1.2.0). Os 13 pacotes (12 core
 menos o tool-datetime, já publicado, mais dashboard e mcp) empacotam e passam no validador novo.
-Falta: o deploy do validador, publicar os 13 e o `fetch` montar o core num app vazio.
+Publicados em 2026-12-13, com o sim do dono, depois do deploy
+do validador (mk8-tools `022d5a3`). O catálogo tem os 12 core (assistant 1.1.0, budget, console 2.0.0,
+context, heartbeat 1.1.0, plugin-installer 1.1.0, triage, vault 1.2.0, workflow, tool-filesystem 1.2.0,
+tool-datetime 1.1.0, mk8-registry 1.3.0), mais dashboard e mcp.
+
+**M3 — feita.** Teste: um app vazio (só `Start.java` e os quatro helpers garantidos) recebeu os 14 pelo
+`RegistryTool.download` (sha256 conferido), cada um compilou no lugar, e um boot isolado (`mk8 dev
+--assert-capability chat.respond`, todas as variáveis de instância num diretório temporário) subiu
+o assistente e os plugins persistentes sem erro. O google-calendar fica para quando houver a decisão
+do cliente OAuth oficial (Q2).
 
 **O que muda para quem usa:** `jbang mk8 onboard Kiwi` em vez de `jbang projects/Kiwi/Onboard.java`;
 as perguntas são as mesmas, na mesma ordem (LLM → variáveis → passos dos plugins). Perde-se o
