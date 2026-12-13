@@ -55,6 +55,7 @@ public class GeneratorTests {
         test("recipe: not on mk8.tools → the repository's copy; unknown, bad name, another recipe, offline refused", GeneratorTests::recipeRefusals);
         test("mk8 recipes: the registry's list, and its search", GeneratorTests::recipeList);
         test("registry: a gateway error is tried again (3 in all); a 404 is not", GeneratorTests::registryRetries);
+        test("verify: a plugin with a setup step has its failing cases told, not fatal", GeneratorTests::setupDeferred);
         if (!Arrays.asList(args).contains("--offline"))
             test("live: the mini recipe from mk8.tools assembles, boots isolated and passes its cases", GeneratorTests::liveMini);
         System.out.println(passed + " passed, " + failed + " failed");
@@ -116,6 +117,17 @@ public class GeneratorTests {
         s.start();
         RegistryClient.base = "http://127.0.0.1:" + s.getAddress().getPort();
         return new Fake(s, n, Map.of("real", real));
+    }
+
+    static void setupDeferred() throws Exception {
+        var withSetup = KernelEvent.MAPPER.readTree("{\"id\":\"tool-browser\",\"setup\":{\"id\":\"chromium\",\"command\":[\"jbang\",\"BrowserSetup.java\"]}}");
+        var without = KernelEvent.MAPPER.readTree("{\"id\":\"tool-datetime\"}");
+        check(New.needsSetup(withSetup) && !New.needsSetup(without), "setup is an object in plugin.json");
+        check(!New.needsSetup(KernelEvent.MAPPER.readTree("{\"setup\":\"x\"}")), "only a setup block counts");
+        check(New.setupNotes("kiwi", List.of()).isEmpty(), "nothing deferred, nothing said");
+        var notes = New.setupNotes("kiwi", List.of("tool-browser: tool.browser.fetch {} — refused: no browser"));
+        check(notes.size() == 2 && notes.get(0).contains("tool-browser") && notes.get(1).contains("1 case of plugins with a setup step")
+                && notes.get(1).contains("jbang mk8 onboard kiwi"), "notes: " + notes);
     }
 
     static void registryRetries() throws Exception {

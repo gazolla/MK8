@@ -33,6 +33,8 @@ import java.util.*;
  *   4. verifies it: every plugin compiles; an isolated boot (its own socket and state, in a temporary
  *      folder — safe beside a running application) registers every declared capability and the
  *      recipe's front door; every regression.json case passes, as the plugin installer checks them
+ *      (a plugin with a setup step — a browser, a token — may fail its cases until that step runs
+ *      in the onboarding: those are told, not fatal)
  *   5. activates it: projects/_new-<name> becomes projects/<name> — all or nothing, a failure
  *      leaves nothing behind
  *   6. offers the onboarding (with a console), then says how to start it.
@@ -325,6 +327,7 @@ public class New {
                     + (front.isEmpty() ? "" : ", the front door's: " + front) + ")");
 
             int n = 0;
+            List<String> deferred = new ArrayList<>();
             for (Part p : parts) {
                 Path reg = app.resolve(folder(p.type())).resolve(p.id()).resolve("regression.json");
                 if (!Files.isRegularFile(reg)) continue;
@@ -332,11 +335,21 @@ public class New {
                     // Once more after a pause: a case that reaches the internet can meet a slow site,
                     // and 30+ plugins starting at once can slow a first answer.
                     try { runCase(socket, p.id(), c); }
-                    catch (Problem first) { Thread.sleep(5_000); runCase(socket, p.id(), c); }
+                    catch (Problem first) {
+                        Thread.sleep(5_000);
+                        try { runCase(socket, p.id(), c); }
+                        catch (Problem again) {
+                            if (!needsSetup(p.manifest())) throw again;
+                            deferred.add(again.getMessage());
+                            continue;
+                        }
+                    }
                     n++;
                 }
             }
             System.out.println("  ✓ " + n + " regression cases pass");
+            for (String note : setupNotes(app.getFileName().toString().replaceFirst("^_new-", ""), deferred))
+                System.out.println(note);
         } finally {
             if (boot != null) ProcessTree.stop(boot, 5_000);
             try { RegistryClient.deleteTree(state); } catch (Exception ignored) {}
@@ -382,6 +395,25 @@ public class New {
         }
         throw new Problem("after " + BOOT_TIMEOUT_SEC + "s " + (missing.isEmpty() ? "" : "not registered: " + missing + "; ")
                 + (notLive.isEmpty() ? "" : "not running: " + notLive) + "\n" + tail(read(state.resolve("boot.log")), 1500));
+    }
+
+    /**
+     * A plugin with a setup step (a browser, a bot token, the vault's key…) may need it before its
+     * cases can pass, and that step runs in the onboarding, after the assembly: its failing cases
+     * are told, not fatal. Every other plugin's case must pass.
+     */
+    static boolean needsSetup(JsonNode manifest) {
+        return manifest.path("setup").isObject();
+    }
+
+    /** What the verification says about the cases that wait for their plugin's setup step. */
+    static List<String> setupNotes(String app, List<String> deferred) {
+        List<String> out = new ArrayList<>();
+        for (String d : deferred) out.add("  ⚠ " + d);
+        if (!deferred.isEmpty())
+            out.add("  ⚠ " + deferred.size() + " case" + (deferred.size() == 1 ? "" : "s")
+                    + " of plugins with a setup step did not pass yet: run their setup (jbang mk8 onboard " + app + ")");
+        return out;
     }
 
     /** One regression case, checked the way the plugin installer checks it. */
