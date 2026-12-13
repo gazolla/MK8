@@ -504,6 +504,15 @@ V5 por cima, como em produção; repositório (publicar, versões, JSONB ida e v
 com `%` e `_` literais, versão repetida recusada pelo `UNIQUE` com rollback) e o site inteiro sobre
 o Postgres (publicar com token, outro dono → 403, `/api/me`, páginas). Tudo passou.
 
+**P2 — feita (2026-12-13), no mesmo branch (sem deploy).** `derivedFrom` no `plugin.json`
+(`"researcher@1.2.0"`): o validador exige `id@versão` válido e que não seja o próprio plugin; o
+`PluginService` exige o original publicado; a página mostra "Derivado de" com link para aquela
+versão, e `GET /api/plugins/{id}` devolve `derivedFrom`. O id de um plugin continua do criador (403
+para os outros, com ou sem `derivedFrom`). Limite: o site só vê o que o pacote declara; uma cópia
+alterada enviada à mão com id novo e sem `derivedFrom` passa como plugin novo. A trava de quem
+publica por uma instância é a P4 (o `app.json` sabe de onde veio cada plugin). `DerivedFromTest`;
+suíte do site 23/23.
+
 ## 8. Riscos
 
 | Risco | Efeito | Mitigação |
