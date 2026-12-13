@@ -39,6 +39,8 @@ import java.util.zip.ZipInputStream;
  *                         X-Checksum-Sha256 header — a mismatch is refused before anything is unpacked
  *   unpack(zip, id, dir)  safely: no escaping or hidden names, no binaries or scripts, size limits
  *   resolve(requires, …)  what a plugin's requires still needs, dependencies first
+ *   recipe(name, version) an application recipe (which plugins, at which versions); cachedRecipe
+ *                         keeps it in the cache like the packages
  *
  * The address is fixed (mk8.tools, or a test server set in-process); redirects are not followed, so
  * an answer cannot send a download elsewhere.
@@ -149,6 +151,84 @@ final class RegistryClient {
         Files.move(tmp, zip, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
         Files.writeString(sum, sha256(b) + "\n");
         return b;
+    }
+
+    // ── recipes ───────────────────────────────────────────────────────────────
+
+    static final Pattern RECIPE_VERSION = Pattern.compile("\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?");
+
+    /** The recipes on the registry whose name or description contains {@code query} (all when blank). */
+    static JsonNode recipes(String query) throws Exception {
+        String q = query == null || query.isBlank() ? "" : "?q=" + java.net.URLEncoder.encode(query.strip(), StandardCharsets.UTF_8);
+        return getJson("/api/recipes" + q).path("items");
+    }
+
+    /**
+     * A recipe as published: one version, or the latest when {@code version} is null.
+     * IllegalArgumentException when the registry does not have it.
+     */
+    static JsonNode recipe(String name, String version) throws Exception {
+        checkRecipe(name, version);
+        String v = version != null ? version : getJson("/api/recipes/" + name).path("latestVersion").asText("");
+        if (!RECIPE_VERSION.matcher(v).matches()) throw new IOException("the registry gave no version for the recipe " + name);
+        JsonNode r = getJson("/api/recipes/" + name + "/versions/" + v);
+        if (!name.equals(r.path("recipe").asText()) || !v.equals(r.path("version").asText()))
+            throw new IOException("the registry answered another recipe for " + name + "@" + v);
+        return r;
+    }
+
+    /**
+     * A recipe from the cache ({@code recipes/<name>-<version>.json}), else from the registry and
+     * kept. A published version never changes, so a cached one is used as it is. With no version:
+     * online, the latest on the registry; offline, the newest in the cache.
+     */
+    static JsonNode cachedRecipe(String name, String version, boolean offline) throws Exception {
+        checkRecipe(name, version);
+        Path dir = cacheDir().resolve("recipes");
+        if (version == null && offline) version = newestCached(dir, name);
+        if (version != null) {
+            Path f = dir.resolve(name + "-" + version + ".json");
+            if (Files.isRegularFile(f)) return KernelEvent.MAPPER.readTree(f.toFile());
+        }
+        if (offline) throw new IOException("the recipe " + name + (version == null ? "" : "@" + version)
+                + " is not in the cache (" + dir + "); connect to mk8.tools once");
+        JsonNode r = recipe(name, version);
+        Files.createDirectories(dir);
+        Path f = dir.resolve(name + "-" + r.path("version").asText() + ".json");
+        Path tmp = Files.createTempFile(dir, "." + name, ".part");
+        Files.writeString(tmp, KernelEvent.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(r));
+        Files.move(tmp, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        return r;
+    }
+
+    private static void checkRecipe(String name, String version) {
+        if (name == null || !name.matches("[a-z0-9][a-z0-9-]{1,62}") || (version != null && !RECIPE_VERSION.matcher(version).matches()))
+            throw new IllegalArgumentException("not a recipe name and version: " + name + (version == null ? "" : "@" + version));
+    }
+
+    /** The newest version of a recipe in the cache, null when there is none. */
+    private static String newestCached(Path dir, String name) throws IOException {
+        if (!Files.isDirectory(dir)) return null;
+        String best = null;
+        try (var s = Files.list(dir)) {
+            for (Path f : s.toList()) {
+                String n = f.getFileName().toString();
+                if (!n.startsWith(name + "-") || !n.endsWith(".json")) continue;
+                String v = n.substring(name.length() + 1, n.length() - 5);
+                if (RECIPE_VERSION.matcher(v).matches() && (best == null || newer(v, best))) best = v;
+            }
+        }
+        return best;
+    }
+
+    /** a > b by major.minor.patch; a release is newer than its pre-release. */
+    private static boolean newer(String a, String b) {
+        String[] x = a.split("-", 2)[0].split("\\."), y = b.split("-", 2)[0].split("\\.");
+        for (int i = 0; i < 3; i++) {
+            int c = Long.compare(Long.parseLong(x[i]), Long.parseLong(y[i]));
+            if (c != 0) return c > 0;
+        }
+        return !a.contains("-") && b.contains("-");
     }
 
     static String sha256(byte[] data) throws Exception {

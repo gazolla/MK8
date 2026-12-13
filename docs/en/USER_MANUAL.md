@@ -83,19 +83,23 @@ When running `jbang mk8 start Kiwi` interactively with no `.env` file and missin
 ### Your own Kiwi from a recipe
 
 `projects/Kiwi` is the one in the repository. You can also build your own copy from the `kiwi`
-recipe (`recipes/kiwi.json`: which plugins, at which versions) — every plugin comes from
-[mk8.tools](https://mk8.tools), its SHA-256 checked:
+recipe (which plugins, at which versions). Recipes are on [mk8.tools](https://mk8.tools/recipes),
+like the plugins; every plugin comes from there, its SHA-256 checked:
 
 ```bash
-jbang mk8 new kiwi my-kiwi         # builds projects/my-kiwi, verifies it, then offers the onboarding
+jbang mk8 recipes                  # the recipes on mk8.tools (jbang mk8 recipes <search>)
+jbang mk8 new kiwi my-kiwi         # builds projects/my-kiwi from kiwi's latest version, verifies it, offers the onboarding
+jbang mk8 new kiwi@1.0.0 my-kiwi   # an exact version of the recipe
 jbang mk8 start my-kiwi
 jbang mk8 apps                     # the applications, and the recipe each came from
 ```
 
 Before it exists, the new application is checked: every plugin compiles, it starts on its own
 (beside any Kiwi already running), every capability registers and every plugin's regression cases
-pass. If anything fails, nothing is left in `projects/`. Packages are kept in `~/.mk8/cache`, so the
-next time `--offline` builds it without the network. `--recipe-file <file>` uses another recipe.
+pass. If anything fails, nothing is left in `projects/`. Recipes and packages are kept in
+`~/.mk8/cache`, so the next time `--offline` builds it without the network. `--recipe-file <file>`
+uses a recipe of your own; a recipe not on mk8.tools yet falls back to the repository's copy
+(`recipes/<recipe>.json`).
 
 ## 3. The demo projects
 

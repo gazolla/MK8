@@ -51,6 +51,9 @@ public class GeneratorTests {
         test("new: bad name, existing app, bad recipe and unknown version refused; nothing left", GeneratorTests::newRefusals);
         test("new --no-verify: template, plugin in its type's folder, app.json with its origin", GeneratorTests::newAssembles);
         test("new: a plugin that does not compile — nothing left in projects/", GeneratorTests::newAllOrNothing);
+        test("recipe from mk8.tools: latest or exact, kept in the cache, offline from it; app.json says where", GeneratorTests::recipeFromRegistry);
+        test("recipe: not on mk8.tools → the repository's copy; unknown, bad name, another recipe, offline refused", GeneratorTests::recipeRefusals);
+        test("mk8 recipes: the registry's list, and its search", GeneratorTests::recipeList);
         if (!Arrays.asList(args).contains("--offline"))
             test("live: the mini recipe from mk8.tools assembles, boots isolated and passes its cases", GeneratorTests::liveMini);
         System.out.println(passed + " passed, " + failed + " failed");
@@ -80,6 +83,21 @@ public class GeneratorTests {
         String listed = shaOverride == null ? real : shaOverride;
         HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         AtomicInteger n = new AtomicInteger();
+        s.createContext("/api/recipes", ex -> {                 // gen-test 1.0.0 and 1.1.0 (latest); "liar" serves gen-test
+            String path = ex.getRequestURI().getPath();
+            String q = ex.getRequestURI().getQuery();
+            String body = null;
+            if (path.equals("/api/recipes"))
+                body = "{\"items\":[{\"name\":\"gen-test\",\"latestVersion\":\"1.1.0\",\"description\":\"test\",\"plugins\":[\"x-tool@1.0.0\"],"
+                        + "\"author\":{\"username\":\"alice\"}}],\"query\":\"" + (q == null ? "" : q) + "\"}";
+            else if (path.equals("/api/recipes/gen-test")) body = "{\"name\":\"gen-test\",\"latestVersion\":\"1.1.0\"}";
+            else if (path.matches("/api/recipes/gen-test/versions/1\\.[01]\\.0")) body = recipeJson(path.substring(path.lastIndexOf('/') + 1));
+            else if (path.equals("/api/recipes/liar/versions/1.0.0")) body = recipeJson("1.0.0");
+            byte[] b = (body == null ? "{\"error\":\"Recipe not found\"}" : body).getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(body == null ? 404 : 200, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
         s.createContext("/api/plugins/x-tool", ex -> {
             byte[] b;
             if (ex.getRequestURI().getPath().endsWith("/download")) {
@@ -117,6 +135,70 @@ public class GeneratorTests {
     }
 
     // ── mk8 new ───────────────────────────────────────────────────────────────
+
+    static String recipeJson(String version) {
+        return "{\"recipe\":\"gen-test\",\"version\":\"" + version + "\",\"description\":\"test\",\"platform\":\">=1.0.0\",\"plugins\":[\"x-tool@1.0.0\"]}";
+    }
+
+    static void recipeFromRegistry() throws Exception {
+        RegistryClient.cacheOverride = Files.createTempDirectory("mk8cache");
+        Fake f = fake(zip(), null);
+        Path app = null;
+        try {
+            app = New.build(ROOT, "gen-test", "zz-gen-rec", false, false);
+            var meta = KernelEvent.MAPPER.readTree(app.resolve("app.json").toFile());
+            check(meta.path("recipe").asText().equals("gen-test@1.1.0"), "the latest: " + meta.path("recipe"));
+            check(meta.path("recipeFrom").asText().equals(RegistryClient.base), "from mk8.tools: " + meta.path("recipeFrom"));
+            check(Files.isRegularFile(RegistryClient.cacheOverride.resolve("recipes/gen-test-1.1.0.json")), "kept in the cache");
+            RegistryClient.deleteTree(app);
+            app = New.build(ROOT, "gen-test@1.0.0", "zz-gen-rec", false, false);
+            check(KernelEvent.MAPPER.readTree(app.resolve("app.json").toFile()).path("recipe").asText().equals("gen-test@1.0.0"), "an exact version");
+            RegistryClient.deleteTree(app);
+        } finally { f.stop(); }
+        // The server is gone: offline, the newest cached version, or an exact cached one
+        app = New.build(ROOT, "gen-test", "zz-gen-rec", true, false);
+        check(KernelEvent.MAPPER.readTree(app.resolve("app.json").toFile()).path("recipe").asText().equals("gen-test@1.1.0"), "offline: newest cached");
+        RegistryClient.deleteTree(app);
+        app = New.build(ROOT, "gen-test@1.0.0", "zz-gen-rec", true, false);
+        check(KernelEvent.MAPPER.readTree(app.resolve("app.json").toFile()).path("recipe").asText().equals("gen-test@1.0.0"), "offline: exact cached");
+        RegistryClient.deleteTree(app);
+        noLeftovers("zz-gen-rec");
+        // A file still works, and says so
+        app = New.build(ROOT, recipe("\"x-tool@1.0.0\""), "zz-gen-rec", true, false);
+        check(KernelEvent.MAPPER.readTree(app.resolve("app.json").toFile()).path("recipeFrom").asText().startsWith("file "), "from a file");
+        RegistryClient.deleteTree(app);
+    }
+
+    static void recipeRefusals() throws Exception {
+        RegistryClient.cacheOverride = Files.createTempDirectory("mk8cache");
+        Fake f = fake(zip(), null);
+        try {
+            // kiwi is not on this registry: the repository's copy (recipes/kiwi.json) is used — its plugins are not here either
+            var e = expectThrows(New.Problem.class, () -> New.build(ROOT, "kiwi", "zz-gen-kiwi", false, false));
+            check(e.getMessage().contains("not on mk8.tools") && !e.getMessage().contains("recipe kiwi"), "the copy was used: " + e.getMessage());
+            e = expectThrows(New.Problem.class, () -> New.build(ROOT, "nope-recipe", "zz-gen-nope", false, false));
+            check(e.getMessage().contains("nope-recipe is not on"), e.getMessage());
+            e = expectThrows(New.Problem.class, () -> New.build(ROOT, "gen-test@9.9.9", "zz-gen-nope", false, false));
+            check(e.getMessage().contains("gen-test@9.9.9 is not on"), e.getMessage());
+            e = expectThrows(New.Problem.class, () -> New.build(ROOT, "Bad!", "zz-gen-nope", false, false));
+            check(e.getMessage().contains("not a recipe name"), e.getMessage());
+            e = expectThrows(New.Problem.class, () -> New.build(ROOT, "liar@1.0.0", "zz-gen-nope", false, false));
+            check(e.getMessage().contains("another recipe"), "a different recipe than asked: " + e.getMessage());
+        } finally { f.stop(); }
+        var e = expectThrows(New.Problem.class, () -> New.build(ROOT, "gen-test", "zz-gen-nope", true, false));
+        check(e.getMessage().contains("not in the cache"), "offline, nothing cached: " + e.getMessage());
+        check(!Files.exists(RegistryClient.cacheOverride.resolve("recipes/liar-1.0.0.json")), "a wrong answer is not cached");
+        for (String n : List.of("zz-gen-kiwi", "zz-gen-nope")) noLeftovers(n);
+    }
+
+    static void recipeList() throws Exception {
+        Fake f = fake(zip(), null);
+        try {
+            var items = RegistryClient.recipes("");
+            check(items.size() == 1 && items.get(0).path("name").asText().equals("gen-test"), items.toString());
+            RegistryClient.recipes("assistant team");
+        } finally { f.stop(); }
+    }
 
     static Path recipe(String plugins) throws Exception {
         Path f = Files.createTempFile("recipe", ".json");

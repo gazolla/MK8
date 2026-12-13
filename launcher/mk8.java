@@ -17,7 +17,8 @@ import java.util.*;
  * and tools/). The jbang-catalog.json at the MK8 root names it, so from anywhere inside MK8:
  *
  *   jbang mk8 apps                          the applications under projects/ (and the recipe each came from)
- *   jbang mk8 new <recipe> <name> [--recipe-file f] [--offline]   a new application from a recipe
+ *   jbang mk8 new <recipe>[@v] <name> [--recipe-file f] [--offline]   a new application from a recipe (mk8.tools)
+ *   jbang mk8 recipes [search]                                      the recipes on mk8.tools
  *   jbang mk8 start  <app> [--clean] [--reset-memory] [--no-onboard]   with the interactive Console
  *   jbang mk8 dev    <app> [Dev flags]      headless; --prompt, --invoke, --assert-capability, --wait-ready
  *   jbang mk8 onboard <app> [--check]       first-run setup: LLM keys, variables, the plugins' setup steps
@@ -34,7 +35,8 @@ public class mk8 {
     static final String USAGE = """
             usage: jbang mk8 <command> [<app>] [flags]
               apps                         the applications under projects/ (and the recipe each came from)
-              new <recipe> <name>          a new application from a recipe (--recipe-file f, --offline, --no-onboard)
+              new <recipe>[@v] <name>      a new application from a recipe on mk8.tools (--recipe-file f, --offline, --no-onboard)
+              recipes [search]             the recipes on mk8.tools
               start  <app> [flags]         start with the interactive Console (--clean, --reset-memory, --no-onboard)
               dev    <app> [flags]         headless (--prompt, --invoke, --assert-capability, --wait-ready, --clean)
               onboard <app> [--check]      first-run setup: LLM keys, variables, the plugins' setup steps
@@ -55,6 +57,7 @@ public class mk8 {
         switch (cmd) {
             case "apps", "list" -> App.list(root).forEach(a -> System.out.println(App.describe(root, a)));
             case "new"     -> New.main(Arrays.copyOfRange(args, 1, args.length));
+            case "recipes" -> New.recipes(Arrays.copyOfRange(args, 1, args.length));
             case "version" -> System.out.println(Files.isRegularFile(root.resolve("VERSION"))
                                     ? Files.readString(root.resolve("VERSION")).strip() : "0.0.0");
             case "start"   -> Boot.main(rest);

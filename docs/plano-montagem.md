@@ -487,7 +487,7 @@ teste aceita os dois.
 |---|---|---|---|
 | P1 | mk8-tools | Receitas: migração V5, repositório (memória e Postgres), validação, `POST/GET /api/recipes`, `GET /api/recipes/{nome}[/versions/{v}]`, busca; páginas `/recipes` e `/recipes/{nome}`; `GET /api/me` | testes do site: publicar, recusar inválida, plugin inexistente, outro dono, versão repetida |
 | P2 | mk8-tools | `derivedFrom`: validação e "derivado de" na página | testes: formato, original inexistente, o próprio id |
-| — | Railway | Deploy de P1+P2 (**com o sim do dono**) | `/api/recipes` responde em produção |
+| — | Railway | Deploy de P1+P2 (**com o sim do dono**), **depois do merge do `feat/montagem` no `main` do MK8** (decisão do dono, 2026-12-13) | `/api/recipes` responde em produção |
 | P3 | MK8 | `RegistryClient.recipe` + cache; `mk8 new <receita>` busca no site; `mk8 recipes` | GeneratorTests com o servidor falso; `mk8 new` offline pelo cache |
 | P4 | MK8 | mk8-registry 1.5.0: `/api/me`, recusa de alterado de outro autor, o packer valida `derivedFrom` | RegistryTests: recusa, derivado aceito, próprio autor aceito |
 | P5 | ambos | Publicar mk8-registry 1.5.0 e a receita `kiwi@1.0.0` (**com o sim do dono**); aceite: `jbang mk8 new kiwi <nome>` sem `--recipe-file`; docs | o Kiwi vem da receita do site; publicar um alterado de outro autor é recusado |
@@ -512,6 +512,17 @@ para os outros, com ou sem `derivedFrom`). Limite: o site só vê o que o pacote
 alterada enviada à mão com id novo e sem `derivedFrom` passa como plugin novo. A trava de quem
 publica por uma instância é a P4 (o `app.json` sabe de onde veio cada plugin). `DerivedFromTest`;
 suíte do site 23/23.
+
+**P3 — feita (2026-12-13).** `RegistryClient.recipes/recipe/cachedRecipe`: a receita do registry
+(a última, ou `nome@versão`), conferida (o nome e a versão respondidos são os pedidos), guardada em
+`~/.mk8/cache/recipes/<nome>-<v>.json`; offline, a mais nova do cache. `jbang mk8 new kiwi <nome>`
+busca no mk8.tools; uma receita que o registry não tem usa a cópia do repositório
+(`recipes/<nome>.json`) — é o caso de hoje, até o deploy e a publicação da `kiwi` (P5);
+`--recipe-file` continua. O `app.json` grava `recipeFrom` (mk8.tools, ou o arquivo). Novo:
+`jbang mk8 recipes [busca]` (contra o site atual, sem o deploy: "has no recipe registry yet").
+GeneratorTests 11/11 (3 novos, com o servidor falso servindo receitas), Registry 13/13, Recipe 5/5,
+DocExamples 7/7, Installer 22/22, Onboard 7/7, Smoke OK. Docs: User Manual EN/PT, README,
+`launcher/README.md`.
 
 ## 8. Riscos
 

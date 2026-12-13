@@ -86,7 +86,8 @@ jbang mk8 start Kiwi --clean            # clear logs first
 jbang mk8 start Kiwi --reset-memory     # delete the agents' session databases first
 jbang mk8 stop                          # stop a running system
 jbang mk8 apps                          # the applications under projects/ (and their recipes)
-jbang mk8 new kiwi my-kiwi              # your own Kiwi, built from the recipe with plugins from mk8.tools
+jbang mk8 recipes                       # the application recipes on mk8.tools
+jbang mk8 new kiwi my-kiwi              # your own Kiwi, built from the kiwi recipe on mk8.tools
 ```
 
 `jbang mk8` is the platform's command (`launcher/mk8.java`, named by `jbang-catalog.json` at the
@@ -279,7 +280,7 @@ MK8/
 │   ├── Onboard.java                     # First-run setup: LLM keys, variables, the plugins' setup steps
 │   └── Dev · Stop · Health · TeamReport · InspectSchemas · DevClient · App
 │
-├── recipes/                             # The application recipes (kiwi.json); jbang mk8 new reads them
+├── recipes/                             # Test copies of the application recipes (kiwi.json); the real ones are on mk8.tools
 │
 ├── projects/                            # Runnable examples (Layer 3)
 │   ├── SimpleProject/                   # Raw UDS producer/consumer — no PluginBase
@@ -367,7 +368,7 @@ jbang tests/RoutingEval.java   # LIVE (real LLM, minutes): where the assistant s
 jbang tests/LoadEval.java      # LIVE (real LLM, minutes): instance memory, prompt order, 1/5/10 parallel conversations
 jbang tests/Smoke.java         # builds every JBang entry point, then runs all demo projects end-to-end
 jbang tests/Smoke.java --no-build
-jbang tests/GeneratorTests.java # jbang mk8 new: template, package cache, all-or-nothing assembly (live: the mini recipe)
+jbang tests/GeneratorTests.java # jbang mk8 new: template, package cache, recipes from the registry, all-or-nothing assembly (live: the mini recipe)
 ```
 
 **On a recipe.** `Smoke`, `RoutingEval` and `AgentPluginsTests` take `--recipe <name>` (or

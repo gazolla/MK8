@@ -37,8 +37,10 @@ import java.util.*;
  *      leaves nothing behind
  *   6. offers the onboarding (with a console), then says how to start it.
  *
- * The recipe comes from a file: --recipe-file <path>, else recipes/<recipe>.json in the MK8 root
- * (the recipe registry on mk8.tools comes later). --no-verify skips step 4 (tests of the generator).
+ * The recipe comes from mk8.tools: <recipe> is its latest version, <recipe>@<version> an exact one;
+ * kept in the package cache, so --offline uses the cached copy. A recipe the registry does not have
+ * falls back to the repository's test copy, recipes/<recipe>.json. --recipe-file <path> uses a local
+ * recipe. --no-verify skips step 4 (tests of the generator).
  */
 public class New {
 
@@ -70,13 +72,14 @@ public class New {
             }
         }
         if (pos.size() != 2 && !(pos.size() == 1 && recipeFile != null))
-            fail("usage: jbang mk8 new <recipe> <name> [--recipe-file f] [--offline] [--no-onboard]");
+            fail("usage: jbang mk8 new <recipe>[@version] <name> [--recipe-file f] [--offline] [--no-onboard]");
         Path root = App.mk8Root(Path.of(System.getProperty("user.dir")));
         if (root == null) fail("run inside the MK8 folder");
         String name = pos.get(pos.size() - 1);
-        Path file = recipeFile != null ? Path.of(recipeFile) : root.resolve("recipes").resolve(pos.get(0) + ".json");
         try {
-            Path app = build(root, file, name, offline, verify);
+            Path app = recipeFile != null
+                    ? build(root, Path.of(recipeFile), name, offline, verify)
+                    : build(root, pos.get(0), name, offline, verify);
             System.out.println("\n✓ " + name + " is ready: " + root.relativize(app));
             if (onboard && System.console() != null) {
                 System.out.println();
@@ -92,27 +95,79 @@ public class New {
         }
     }
 
+    /** jbang mk8 recipes [search]: the recipes on mk8.tools. */
+    static void recipes(String[] args) {
+        System.setProperty("mk8.logging.redirected", "true");
+        try {
+            JsonNode items = RegistryClient.recipes(String.join(" ", args));
+            if (items.isEmpty()) { System.out.println("No recipes on " + RegistryClient.base + (args.length > 0 ? " for '" + String.join(" ", args) + "'" : "") + "."); return; }
+            for (JsonNode r : items)
+                System.out.printf("%-20s %-10s %3d plugins  @%-14s %s%n", r.path("name").asText(), r.path("latestVersion").asText(),
+                        r.path("plugins").size(), r.path("author").path("username").asText(), r.path("description").asText());
+            System.out.println("\nBuild one:  jbang mk8 new <recipe> <name>");
+        } catch (IllegalArgumentException notThere) {
+            System.out.println(RegistryClient.base + " has no recipe registry yet.");
+        } catch (Exception e) {
+            System.err.println("mk8 recipes: could not reach " + RegistryClient.base + ": " + e.getMessage());
+            System.exit(1);
+        }
+    }
+
     /** A failure the owner can act on (no stack trace). */
     static final class Problem extends Exception { Problem(String m) { super(m); } }
 
     static void fail(String msg) { System.err.println("mk8 new: " + msg); System.exit(2); }
 
-    /** Steps 1–5. Returns projects/<name>; on any failure nothing is left in projects/. */
+    /** From a recipe file (--recipe-file). */
     static Path build(Path root, Path recipeFile, String name, boolean offline, boolean verify) throws Exception {
+        if (!Files.isRegularFile(recipeFile)) throw new Problem("no recipe at " + recipeFile);
+        JsonNode recipe;
+        try { recipe = KernelEvent.MAPPER.readTree(recipeFile.toFile()); }
+        catch (Exception e) { throw new Problem("the recipe " + recipeFile.getFileName() + " is not valid JSON"); }
+        return build(root, recipe, "file " + recipeFile.getFileName(), name, offline, verify);
+    }
+
+    /**
+     * From mk8.tools: "kiwi" (its latest version) or "kiwi@1.0.0"; the cache offline. A recipe the
+     * registry does not have falls back to the repository's test copy, recipes/<recipe>.json.
+     */
+    static Path build(Path root, String spec, String name, boolean offline, boolean verify) throws Exception {
+        int at = spec.lastIndexOf('@');
+        String rname = at < 0 ? spec : spec.substring(0, at), version = at < 0 ? null : spec.substring(at + 1);
+        Path copy = root.resolve("recipes").resolve(rname + ".json");
+        JsonNode recipe;
+        try {
+            recipe = RegistryClient.cachedRecipe(rname, version, offline);
+        } catch (IllegalArgumentException notThere) {                              // a bad name, or not on mk8.tools
+            if (!rname.matches("[a-z0-9][a-z0-9-]{1,62}")) throw new Problem("'" + spec + "' is not a recipe name (e.g. kiwi or kiwi@1.0.0)");
+            if (version != null || !Files.isRegularFile(copy))
+                throw new Problem("the recipe " + spec + " is not on " + RegistryClient.base + " (jbang mk8 recipes lists them)");
+            System.out.println("The recipe " + rname + " is not on " + RegistryClient.base + ": using the repository's copy, recipes/" + rname + ".json");
+            return build(root, copy, name, offline, verify);
+        } catch (java.io.IOException | IllegalStateException e) {
+            if (offline && version == null && Files.isRegularFile(copy)) {
+                System.out.println("The recipe " + rname + " is not in the cache: using the repository's copy, recipes/" + rname + ".json");
+                return build(root, copy, name, true, verify);
+            }
+            throw new Problem("could not get the recipe " + spec + ": " + e.getMessage() + (offline ? "" : " (offline? --offline uses the cache)"));
+        }
+        return build(root, recipe, RegistryClient.base, name, offline, verify);
+    }
+
+    /** Steps 1–5. Returns projects/<name>; on any failure nothing is left in projects/. */
+    static Path build(Path root, JsonNode recipe, String source, String name, boolean offline, boolean verify) throws Exception {
         if (!Recipe.validName(name)) throw new Problem("the name '" + name + "' must be lowercase letters, digits and dashes (2–49)");
         Path projects = root.resolve("projects"), app = projects.resolve(name), tmp = projects.resolve("_new-" + name);
         if (Files.exists(app)) throw new Problem(root.relativize(app) + " already exists");
-        if (!Files.isRegularFile(recipeFile)) throw new Problem("no recipe at " + recipeFile);
 
-        JsonNode recipe = KernelEvent.MAPPER.readTree(recipeFile.toFile());
         List<String> problems = new ArrayList<>(Recipe.problems(recipe));
         Map<String, String> wanted = Recipe.plugins(recipe, new ArrayList<>());     // its problems are already in the list
-        if (!problems.isEmpty()) throw new Problem("the recipe " + recipeFile.getFileName() + " is not valid:\n  - " + String.join("\n  - ", problems));
+        if (!problems.isEmpty()) throw new Problem("the recipe (" + source + ") is not valid:\n  - " + String.join("\n  - ", problems));
         String platform = Plugins.platformVersion(root);
         String gap = Plugins.platformGap(recipe, platform);
         if (gap != null) throw new Problem("the recipe needs " + gap);
         String label = recipe.path("recipe").asText() + "@" + recipe.path("version").asText();
-        System.out.println("Recipe " + label + ": " + wanted.size() + " plugins" + (offline ? " (offline: from the cache)" : ""));
+        System.out.println("Recipe " + label + " (" + source + "): " + wanted.size() + " plugins" + (offline ? " (offline: from the cache)" : ""));
 
         List<Part> parts = fetch(wanted, platform, offline);
         String front = recipe.path("frontDoor").asText("");
@@ -121,7 +176,7 @@ public class New {
 
         RegistryClient.deleteTree(tmp);
         try {
-            assemble(root, tmp, name, label, platform, parts);
+            assemble(root, tmp, name, label, source, platform, parts);
             if (verify) verify(root, tmp, parts, front);
             activate(tmp, app);
             return app;
@@ -196,7 +251,7 @@ public class New {
 
     // ── 3. assembly ───────────────────────────────────────────────────────────
 
-    static void assemble(Path root, Path tmp, String name, String recipe, String platform, List<Part> parts) throws Exception {
+    static void assemble(Path root, Path tmp, String name, String recipe, String source, String platform, List<Part> parts) throws Exception {
         Path template = root.resolve("launcher/template");
         Files.createDirectories(tmp.resolve("helpers"));
         Files.writeString(tmp.resolve("Start.java"), Files.readString(template.resolve("Start.java")).replace("__APP__", name));
@@ -206,6 +261,7 @@ public class New {
         ObjectNode meta = KernelEvent.MAPPER.createObjectNode();
         meta.put("name", name);
         meta.put("recipe", recipe);
+        meta.put("recipeFrom", source);                                  // mk8.tools, or the recipe file
         meta.put("platform", platform);
         meta.put("created", LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS).toString());
         ObjectNode plugins = meta.putObject("plugins");

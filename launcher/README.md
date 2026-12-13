@@ -6,7 +6,8 @@ The platform's launcher for its applications — a folder under `projects/` with
 
 ```bash
 jbang mk8 apps                     # the applications under projects/ (and the recipe each came from)
-jbang mk8 new <recipe> <name> [--recipe-file f] [--offline] [--no-onboard]   # a new application
+jbang mk8 new <recipe>[@v] <name> [--recipe-file f] [--offline] [--no-onboard]   # a new application
+jbang mk8 recipes [search]         # the recipes on mk8.tools
 jbang mk8 start  <app> [--clean] [--reset-memory] [--no-onboard]   # with the interactive Console
 jbang mk8 dev    <app> [flags]     # headless, and the test client (below)
 jbang mk8 onboard <app> [--check]  # first-run setup: keys, variables, the plugins' setup steps
@@ -28,7 +29,7 @@ current `MK8_SOCKET` (default `/tmp/mk8/kernel.sock`). Day-to-day use is in the 
 |---|---|
 | `mk8.java` | The command above: names the application and hands over to the tool |
 | `Boot.java` | The single boot: the kernel with the interceptor stack, then every plugin of the application with a `launch` block, tier by tier; offers the onboarding (`Onboard.java`) on a first unconfigured interactive start |
-| `New.java` | A new application from a recipe (`jbang mk8 new <recipe> <name>`): checks the name and the recipe, gets each plugin's exact version through the package cache (`~/.mk8/cache`, SHA-256 checked; `--offline` uses only the cache) with what their `requires` add, assembles in `projects/_new-<name>/` (the `template/`, each plugin in its type's folder, `app.json` with each plugin's origin), verifies it — every plugin compiles, an isolated boot (own socket and state, safe beside a running application) registers every declared capability and the front door, every `regression.json` case passes — then renames it to `projects/<name>` (all or nothing) and offers the onboarding. The recipe is `--recipe-file`, else `recipes/<recipe>.json` |
+| `New.java` | A new application from a recipe (`jbang mk8 new <recipe> <name>`): checks the name and the recipe, gets each plugin's exact version through the package cache (`~/.mk8/cache`, SHA-256 checked; `--offline` uses only the cache) with what their `requires` add, assembles in `projects/_new-<name>/` (the `template/`, each plugin in its type's folder, `app.json` with each plugin's origin), verifies it — every plugin compiles, an isolated boot (own socket and state, safe beside a running application) registers every declared capability and the front door, every `regression.json` case passes — then renames it to `projects/<name>` (all or nothing) and offers the onboarding. The recipe comes from mk8.tools (`<recipe>`: its latest version, `<recipe>@<v>` an exact one), kept in the cache (`--offline` uses it); one the registry does not have falls back to `recipes/<recipe>.json`; `--recipe-file` uses a local file. `app.json` records the recipe and where it came from (`recipeFrom`). `jbang mk8 recipes [search]` lists the registry's recipes |
 | `template/` | What every application has besides its plugins: `Start.java` and the four helpers a published plugin may count on |
 | `Onboard.java` | First-run setup (`jbang mk8 onboard <app> [--check]`): the LLM keys (tested against the provider), the `envFrom` variables, the `.env` (owner-only), then each plugin's own `setup` step (see the Plugin Manual, §21) |
 | `Dev.java` | Boots the application headless when no kernel is up (and tears it down when it exits), or connects to the running one; sends prompts and invokes capabilities |
