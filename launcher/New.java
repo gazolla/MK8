@@ -123,11 +123,25 @@ public class New {
         try {
             assemble(root, tmp, name, label, platform, parts);
             if (verify) verify(root, tmp, parts, front);
-            Files.move(tmp, app, StandardCopyOption.ATOMIC_MOVE);
+            activate(tmp, app);
             return app;
         } catch (Exception e) {
             try { RegistryClient.deleteTree(tmp); } catch (Exception ignored) {}
             throw e instanceof Problem ? e : new Problem(e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
+    }
+
+    /**
+     * The rename that makes the application exist. On Windows a process of the verification that is
+     * still exiting can hold a file of the folder for a moment: the rename is tried again for 30 s.
+     */
+    static void activate(Path tmp, Path app) throws Exception {
+        for (int attempt = 1; ; attempt++) {
+            try { Files.move(tmp, app, StandardCopyOption.ATOMIC_MOVE); return; }
+            catch (FileSystemException busy) {          // AccessDeniedException among them
+                if (attempt >= 15) throw busy;
+                Thread.sleep(2_000);
+            }
         }
     }
 
@@ -243,18 +257,28 @@ public class New {
             pb.environment().putAll(env);
             boot = pb.start();
 
-            Set<String> declared = new LinkedHashSet<>();
-            for (Part p : parts) p.manifest().path("capabilities").forEach(c -> declared.add(c.path("name").asText()));
-            String frontCap = parts.stream().filter(p -> p.id().equals(front)).findFirst()
-                    .map(p -> p.manifest().path("capabilities").path(0).path("name").asText("")).orElse("");
-            waitForCatalog(socket, declared, frontCap, boot, state);
-            System.out.println("  ✓ " + declared.size() + " capabilities registered" + (frontCap.isEmpty() ? "" : "; the front door (" + front + ") is up"));
+            // Every declared capability must be in the catalog; those of a persistent plugin (and the
+            // front door's) must be live — its process connected — before any case is sent to it.
+            Set<String> declared = new LinkedHashSet<>(), live = new LinkedHashSet<>();
+            for (Part p : parts) {
+                boolean persistent = "persistent".equals(p.manifest().path("lifecycle").path("mode").asText()) || p.id().equals(front);
+                p.manifest().path("capabilities").forEach(c -> { declared.add(c.path("name").asText()); if (persistent) live.add(c.path("name").asText()); });
+            }
+            waitForCatalog(socket, declared, live, boot, state);
+            System.out.println("  ✓ " + declared.size() + " capabilities registered, " + live.size() + " of them live (the persistent plugins'"
+                    + (front.isEmpty() ? "" : ", the front door's: " + front) + ")");
 
             int n = 0;
             for (Part p : parts) {
                 Path reg = app.resolve(folder(p.type())).resolve(p.id()).resolve("regression.json");
                 if (!Files.isRegularFile(reg)) continue;
-                for (JsonNode c : KernelEvent.MAPPER.readTree(reg.toFile()).path("cases")) { runCase(socket, p.id(), c); n++; }
+                for (JsonNode c : KernelEvent.MAPPER.readTree(reg.toFile()).path("cases")) {
+                    // Once more after a pause: a case that reaches the internet can meet a slow site,
+                    // and 30+ plugins starting at once can slow a first answer.
+                    try { runCase(socket, p.id(), c); }
+                    catch (Problem first) { Thread.sleep(5_000); runCase(socket, p.id(), c); }
+                    n++;
+                }
             }
             System.out.println("  ✓ " + n + " regression cases pass");
         } finally {
@@ -280,11 +304,10 @@ public class New {
         }
     }
 
-    /** Until every declared capability is in the catalog and the front door's is live. */
-    static void waitForCatalog(Path socket, Set<String> declared, String frontCap, Process boot, Path state) throws Exception {
+    /** Until every declared capability is in the catalog and every one in {@code live} is live. */
+    static void waitForCatalog(Path socket, Set<String> declared, Set<String> live, Process boot, Path state) throws Exception {
         long deadline = System.currentTimeMillis() + BOOT_TIMEOUT_SEC * 1000L;
-        Set<String> missing = new TreeSet<>(declared);
-        boolean frontLive = frontCap.isEmpty();
+        Set<String> missing = new TreeSet<>(declared), notLive = new TreeSet<>(live);
         while (System.currentTimeMillis() < deadline) {
             if (!boot.isAlive()) throw new Problem("the application stopped while starting:\n" + tail(read(state.resolve("boot.log")), 1500));
             if (KernelSocket.isAlive(socket)) {
@@ -294,15 +317,15 @@ public class New {
                     for (JsonNode c : list) {
                         String cap = c.path("capability").asText();
                         missing.remove(cap);
-                        if (cap.equals(frontCap) && c.path("live").asBoolean(false)) frontLive = true;
+                        if (c.path("live").asBoolean(false)) notLive.remove(cap);
                     }
-                    if (missing.isEmpty() && frontLive) return;
+                    if (missing.isEmpty() && notLive.isEmpty()) return;
                 }
             }
             Thread.sleep(2_000);
         }
         throw new Problem("after " + BOOT_TIMEOUT_SEC + "s " + (missing.isEmpty() ? "" : "not registered: " + missing + "; ")
-                + (frontLive ? "" : "the front door (" + frontCap + ") is not up") + "\n" + tail(read(state.resolve("boot.log")), 1500));
+                + (notLive.isEmpty() ? "" : "not running: " + notLive) + "\n" + tail(read(state.resolve("boot.log")), 1500));
     }
 
     /** One regression case, checked the way the plugin installer checks it. */

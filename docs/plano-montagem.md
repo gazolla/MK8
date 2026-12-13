@@ -197,7 +197,7 @@ Até a M8, o `projects/Kiwi` atual continua funcionando como hoje: nada quebra n
 | M1 ✅ | **Formato e versões.** Esquema da receita e do `app.json`; versão da plataforma (`VERSION` + tags `v1.0.0` no GitHub); `requires.platform` no `plugin.json`, verificado pelo instalador | um plugin que pede uma plataforma mais nova é recusado com mensagem clara |
 | M2 ✅ | **Plataforma.** `Boot`, `Start`, `Onboard`, `Stop` e `dev/` para o MK8, recebendo a pasta do app (`mk8.java start <nome>`); `projects/Kiwi` passa a usá-los | o Kiwi atual sobe, para e passa no Smoke pelos comandos novos |
 | M3 ✅ | **Core publicado.** Os 12 plugins core no mk8.tools (com `core`, `requires` e `requires.platform`); os testes de plugin dentro dos pacotes. Também dashboard (não core, na receita `kiwi` por padrão — Q5), mcp e google-calendar (Q2) | `mk8-registry fetch` monta o core inteiro num app vazio |
-| M4 (N1–N5) | **Gerador.** `jbang mk8 new <receita> <nome>`: esqueleto, origem no `app.json`, cache, verificação, ativação tudo-ou-nada, Onboard | `mk8 new kiwi teste` a partir de uma receita local gera um Kiwi que sobe e responde |
+| M4 ✅ | **Gerador.** `jbang mk8 new <receita> <nome>`: esqueleto, origem no `app.json`, cache, verificação, ativação tudo-ou-nada, Onboard | `mk8 new kiwi teste` a partir de uma receita local gera um Kiwi que sobe e responde |
 | M5 | **Testes sobre receitas.** Smoke, RoutingEval e testes de agentes com `--recipe` | RoutingEval com `--recipe kiwi` ≥ 27/28, como hoje |
 | M6 | **Cadastro de receitas e derivados no mk8.tools.** Tipo receita (envio, validação, API, página, busca); `derivedFrom`; `publish` do mk8-registry recusando alterado sem id novo | `mk8 new kiwi` busca a receita no site; publicar um plugin baixado e alterado sem id novo é recusado |
 | M7 | **Instalador do site.** `install.ps1` / `install.sh` clonam a última versão marcada do MK8 e rodam `mk8 new kiwi`; o comando `kiwi` inicia a instância | uma máquina limpa chega a um Kiwi rodando com um comando |
@@ -436,6 +436,18 @@ deixa nada; ao vivo, a receita `mini`).
 telegram 1.2.0, tool-browser 1.3.0, tool-render 1.2.0 e email-sender-tool 1.1.0 (com `README.md`
 novo). O google-calendar saiu da receita `kiwi` (e da descrição dela) até a Q2. A receita tem 34
 plugins, e cada versão pedida baixa do mk8.tools (conferido um por um).
+
+**N5 — feita (2026-12-13). A M4 está completa.** `jbang mk8 new kiwi zz-kiwi-n5` com a receita
+inteira: 34 plugins do mk8.tools, 82 capacidades registradas (34 vivas: as dos plugins persistentes
+e a da porta de entrada), 38 casos de regressão, ~2 min 15 s; depois, subindo isolado com a chave
+do dono, o Kiwi gerado respondeu "Que dia é hoje?" corretamente. A aceitação achou três defeitos da
+N3, corrigidos: (1) esperar só o catálogo não basta — as capacidades vêm dos `plugin.json` na hora,
+e o Discord conectou 45 s depois; agora as dos plugins persistentes (e a da porta de entrada) têm de
+estar vivas antes dos casos; (2) um caso que vai à internet pode encontrar um site lento (o hnrss
+não respondeu em 10 s, e logo depois em 1 s): um caso que falha roda de novo uma vez, depois de 5 s;
+(3) no Windows, um processo da verificação ainda saindo segura arquivos da pasta: a renomeação tenta
+de novo por até 30 s. Docs: User Manual (EN/PT) §2 "O seu Kiwi a partir de uma receita", README
+(comando e árvore).
 
 ## 8. Riscos
 

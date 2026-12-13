@@ -80,6 +80,23 @@ $env:OPENROUTER_API_KEY = "sk-or-..."        # Windows PowerShell
 
 When running `jbang mk8 start Kiwi` interactively with no `.env` file and missing LLM keys, Kiwi also offers to run the onboarding before booting (`--no-onboard` skips the prompt). The first run downloads dependencies and compiles; later runs start fast.
 
+### Your own Kiwi from a recipe
+
+`projects/Kiwi` is the one in the repository. You can also build your own copy from the `kiwi`
+recipe (`recipes/kiwi.json`: which plugins, at which versions) — every plugin comes from
+[mk8.tools](https://mk8.tools), its SHA-256 checked:
+
+```bash
+jbang mk8 new kiwi my-kiwi         # builds projects/my-kiwi, verifies it, then offers the onboarding
+jbang mk8 start my-kiwi
+jbang mk8 apps                     # the applications, and the recipe each came from
+```
+
+Before it exists, the new application is checked: every plugin compiles, it starts on its own
+(beside any Kiwi already running), every capability registers and every plugin's regression cases
+pass. If anything fails, nothing is left in `projects/`. Packages are kept in `~/.mk8/cache`, so the
+next time `--offline` builds it without the network. `--recipe-file <file>` uses another recipe.
+
 ## 3. The demo projects
 
 Each folder in `projects/` is a self-contained system. They are a good way to see MK8 work

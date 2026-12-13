@@ -85,7 +85,8 @@ jbang mk8 dev Kiwi                      # headless; stays up until Ctrl+C
 jbang mk8 start Kiwi --clean            # clear logs first
 jbang mk8 start Kiwi --reset-memory     # delete the agents' session databases first
 jbang mk8 stop                          # stop a running system
-jbang mk8 apps                          # the applications under projects/
+jbang mk8 apps                          # the applications under projects/ (and their recipes)
+jbang mk8 new kiwi my-kiwi              # your own Kiwi, built from the recipe with plugins from mk8.tools
 ```
 
 `jbang mk8` is the platform's command (`launcher/mk8.java`, named by `jbang-catalog.json` at the
@@ -266,15 +267,19 @@ MK8/
 │
 ├── helpers/
 │   ├── BootHelper.java                  # Project root resolution + GitHub download fallback
-│   └── Recipe.java                      # The recipe format (recipes/*.json)
+│   ├── Recipe.java                      # The recipe format (recipes/*.json)
+│   ├── RegistryClient.java              # mk8.tools: catalog, checked downloads, the package cache, requires
+│   └── Plugins.java                     # The plugins installed in an application; versions
 │
 ├── launcher/                            # The platform's launcher for applications: jbang mk8 <command> <app>
-│   ├── mk8.java                         # start, dev, onboard, stop, health, report, inspect, apps, version
+│   ├── mk8.java                         # new, start, dev, onboard, stop, health, report, inspect, apps, version
+│   ├── New.java                         # jbang mk8 new <recipe> <name>: assemble, verify, activate (all or nothing)
+│   ├── template/                        # What every application has: Start.java and the guaranteed helpers
 │   ├── Boot.java                        # The single boot: kernel + interceptors + the app's launch blocks
 │   ├── Onboard.java                     # First-run setup: LLM keys, variables, the plugins' setup steps
 │   └── Dev · Stop · Health · TeamReport · InspectSchemas · DevClient · App
 │
-├── recipes/                             # Test copies of the application recipes (kiwi.json)
+├── recipes/                             # The application recipes (kiwi.json); jbang mk8 new reads them
 │
 ├── projects/                            # Runnable examples (Layer 3)
 │   ├── SimpleProject/                   # Raw UDS producer/consumer — no PluginBase
