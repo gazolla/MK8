@@ -21,6 +21,10 @@ import java.util.stream.Stream;
  *   jbang tests/Smoke.java            # build every entry point + run every project smoke
  *   jbang tests/Smoke.java --no-build # only the project smokes
  *   jbang tests/Smoke.java --recipe kiwi   # also: the recipe assembles, boots isolated and passes its cases
+ *   jbang tests/Smoke.java --offline       # the setup (projects/t-kiwi) from the package cache only
+ *
+ * Stage 0 (setup): projects/t-kiwi from the kiwi recipe (tests/Setup.java) — the plugin tests and
+ *                  the build stage compile the published plugins from there.
  *
  * Stage 1 (build): `jbang build` on every file carrying the JBang header — catches compile
  *                  errors in plugins that the kernel tests never load.
@@ -64,7 +68,7 @@ public class Smoke {
 
     public static void main(String[] args) throws Exception {
         Path root = findRoot();
-        boolean ok = true;
+        boolean ok = setup(root, List.of(args).contains("--offline"));
 
         if (!List.of(args).contains("--no-build")) ok &= buildAll(root);
         ok &= runDemos(root);
@@ -75,6 +79,19 @@ public class Smoke {
 
         System.out.println(ok ? "\nSMOKE OK" : "\nSMOKE FAILED");
         System.exit(ok ? 0 : 1);
+    }
+
+    /**
+     * Stage 0: projects/t-kiwi, the application the plugin tests compile against, built from the
+     * kiwi recipe (jbang tests/Setup.java; kept when it already matches the recipe).
+     */
+    static boolean setup(Path root, boolean offline) throws Exception {
+        System.out.println("[SMOKE] Setup: projects/t-kiwi from the kiwi recipe...");
+        var r = offline ? exec(root.toFile(), 20, Jbang.cmd("jbang", "tests/Setup.java", "--offline"))
+                        : exec(root.toFile(), 20, Jbang.cmd("jbang", "tests/Setup.java"));
+        System.out.println("  " + (r.ok() ? "OK  " : "FAIL") + "  " + r.output().lines().filter(l -> l.contains("t-kiwi")).reduce((a, b) -> b).orElse("").strip());
+        if (!r.ok()) System.out.println(indent(r.output()));
+        return r.ok();
     }
 
     static boolean buildAll(Path root) throws Exception {

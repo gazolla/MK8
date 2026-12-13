@@ -2,7 +2,7 @@
 //JAVA 21+
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
 //DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
-//SOURCES ../projects/Kiwi/system/vault/VaultSetup.java
+//SOURCES ../projects/t-kiwi/system/vault/VaultSetup.java
 //SOURCES ../kernel/Jbang.java
 
 import java.nio.charset.StandardCharsets;
@@ -26,7 +26,7 @@ public class VaultSetupTests {
     }
     static void check(boolean c, String msg) { if (!c) throw new AssertionError(msg); }
 
-    static final Path VAULT_PLUGIN = Path.of("projects/Kiwi/system/vault").toAbsolutePath();
+    static final Path VAULT_PLUGIN = Path.of("projects/t-kiwi/system/vault").toAbsolutePath();
 
     public static void main(String[] args) throws Exception {
         test("declared: every installed plugin's secrets, drafts and staging skipped", VaultSetupTests::declared);

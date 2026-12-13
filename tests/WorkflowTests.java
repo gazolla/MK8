@@ -1,6 +1,6 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
-//SOURCES ../projects/Kiwi/system/workflow/WorkflowEngine.java
+//SOURCES ../projects/t-kiwi/system/workflow/WorkflowEngine.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayInputStream;

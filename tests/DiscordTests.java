@@ -1,6 +1,6 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
-//SOURCES ../projects/Kiwi/system/discord/DiscordPlugin.java
+//SOURCES ../projects/t-kiwi/system/discord/DiscordPlugin.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.sun.net.httpserver.HttpServer;
@@ -15,7 +15,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 /**
- * DiscordTests — the Discord channel (projects/Kiwi/system/discord) against a fake Discord:
+ * DiscordTests — the Discord channel (projects/t-kiwi/system/discord) against a fake Discord:
  * a local HTTP server stands in for the REST API and a minimal WebSocket server for the gateway, so
  * the handshake, heartbeats, reconnect + resume, the animated status → answer, reactions, pairing,
  * interactions and rate limits run for real, offline. Run: jbang tests/DiscordTests.java

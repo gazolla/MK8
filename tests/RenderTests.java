@@ -1,7 +1,7 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
-//SOURCES ../projects/Kiwi/tools/render/RenderTool.java
-//SOURCES ../projects/Kiwi/helpers/Chromium.java
+//SOURCES ../projects/t-kiwi/tools/tool-render/RenderTool.java
+//SOURCES ../projects/t-kiwi/tools/tool-render/Chromium.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.file.*;
@@ -26,7 +26,7 @@ public class RenderTests {
 
     public static void main(String[] args) throws Exception {
         if (System.getenv("MK8_WORKSPACE_DIR") == null) { System.exit(relaunch()); return; }
-        RenderTool.LIB = ROOT.resolve("projects/Kiwi/tools/render/lib");
+        RenderTool.LIB = ROOT.resolve("projects/t-kiwi/tools/tool-render/lib");
         RenderTool.SCRATCH = Files.createTempDirectory("render-scratch");
         RenderTool.ISOLATED = Set.of("steward");
 
@@ -211,11 +211,11 @@ public class RenderTests {
     }
 
     static void sameIsolated() throws Exception {
-        Path tools = ROOT.resolve("projects/Kiwi/tools");
-        var render = Workspace.isolatedAgents(KernelEvent.MAPPER.readTree(Files.readString(tools.resolve("render/plugin.json"))));
-        var fs = Workspace.isolatedAgents(KernelEvent.MAPPER.readTree(Files.readString(tools.resolve("filesystem/plugin.json"))));
+        Path tools = ROOT.resolve("projects/t-kiwi/tools");
+        var render = Workspace.isolatedAgents(KernelEvent.MAPPER.readTree(Files.readString(tools.resolve("tool-render/plugin.json"))));
+        var fs = Workspace.isolatedAgents(KernelEvent.MAPPER.readTree(Files.readString(tools.resolve("tool-filesystem/plugin.json"))));
         check(!render.isEmpty() && render.equals(fs), "render isolates " + render + ", filesystem " + fs);
-        var compute = Workspace.isolatedAgents(KernelEvent.MAPPER.readTree(Files.readString(tools.resolve("compute/plugin.json"))));
+        var compute = Workspace.isolatedAgents(KernelEvent.MAPPER.readTree(Files.readString(tools.resolve("tool-compute/plugin.json"))));
         check(compute.equals(fs), "compute isolates " + compute + ", filesystem " + fs);
     }
 

@@ -25,7 +25,7 @@ public class ChromiumSetupTests {
     }
     static void check(boolean c, String msg) { if (!c) throw new AssertionError(msg); }
 
-    static final Path TOOLS = Path.of("projects/Kiwi/tools").toAbsolutePath();
+    static final Path TOOLS = Path.of("projects/t-kiwi/tools").toAbsolutePath();
 
     public static void main(String[] args) throws Exception {
         test("browser and render declare the same step (id chromium), each with its own script", ChromiumSetupTests::declared);
@@ -37,21 +37,21 @@ public class ChromiumSetupTests {
 
     static void declared() throws Exception {
         var m = new ObjectMapper();
-        for (String[] t : List.of(new String[]{"browser", "BrowserSetup.java"}, new String[]{"render", "RenderSetup.java"})) {
+        for (String[] t : List.of(new String[]{"tool-browser", "BrowserSetup.java"}, new String[]{"tool-render", "RenderSetup.java"})) {
             var setup = m.readTree(TOOLS.resolve(t[0]).resolve("plugin.json").toFile()).path("setup");
             check(setup.path("id").asText().equals("chromium"), t[0] + " id: " + setup);
             check(setup.path("command").toString().equals("[\"jbang\",\"" + t[1] + "\"]"), t[0] + " command: " + setup);
-            check(Files.readString(TOOLS.resolve(t[0]).resolve(t[1])).contains("//SOURCES ../../helpers/ChromiumSetup.java"), t[0] + " uses the helper");
+            check(Files.readString(TOOLS.resolve(t[0]).resolve(t[1])).contains("//SOURCES ChromiumSetup.java"), t[0] + " uses the helper (packaged beside it)");
         }
     }
 
     static void checkWithout() throws Exception {
-        var r = run("render", "RenderSetup.java", "", "--check");
+        var r = run("tool-render", "RenderSetup.java", "", "--check");
         check(r.code == 1 && r.last.startsWith("no browser: install Edge or Chrome, set MK8_BROWSER"), "missing: " + r);
     }
 
     static void declined() throws Exception {
-        var r = run("browser", "BrowserSetup.java", "n\n");
+        var r = run("tool-browser", "BrowserSetup.java", "n\n");
         check(r.code == 0, "exit 0: " + r);
         check(r.out.contains("No browser found") && r.last.contains("Skipped") && r.last.contains("set MK8_BROWSER"), "said so: " + r);
         check(!r.out.contains("Downloading"), "nothing downloaded");

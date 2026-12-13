@@ -10,7 +10,7 @@ import java.util.List;
 /**
  * RecipeApp — which application an integration test runs on.
  *
- *   (no flag)              projects/Kiwi, as it is in the repository
+ *   (no flag)              projects/t-kiwi (jbang tests/Setup.java builds it from the kiwi recipe)
  *   --recipe <name>        an application built from recipes/<name>.json by the generator
  *   --recipe-file <file>   the same, from a recipe file
  *
@@ -24,7 +24,7 @@ final class RecipeApp {
 
     /** The application's folder under projects/, and whether the test made it. */
     record App(Path dir, String name, boolean built) {
-        /** Removes a built application (a no-op for projects/Kiwi). */
+        /** Removes a built application (a no-op for projects/t-kiwi). */
         void remove() {
             if (!built || !Files.exists(dir)) return;
             try (var w = Files.walk(dir)) { for (Path p : w.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(p); }
@@ -33,7 +33,7 @@ final class RecipeApp {
     }
 
     /**
-     * From the arguments: projects/Kiwi, or a new application built from the recipe they name
+     * From the arguments: projects/t-kiwi, or a new application built from the recipe they name
      * ({@code verify}: the generator's isolated boot and regression cases run too).
      */
     static App of(Path root, String[] args, boolean verify) throws Exception {
@@ -44,7 +44,7 @@ final class RecipeApp {
             else if (args[i].equals("--recipe-file") && i + 1 < args.length) file = args[++i];
             else if (args[i].startsWith("--recipe-file=")) file = args[i].substring(14);
         }
-        if (recipe == null && file == null) return new App(root.resolve("projects/Kiwi"), "Kiwi", false);
+        if (recipe == null && file == null) return new App(root.resolve("projects/t-kiwi"), "t-kiwi", false);
         Path f = file != null ? Path.of(file) : root.resolve("recipes").resolve(recipe + ".json");
         String label = f.getFileName().toString().replaceAll("\\.json$", "").replaceAll("[^a-z0-9-]", "");
         String name = "t-" + (label.isEmpty() ? "recipe" : label) + "-" + (ProcessHandle.current().pid() % 100000);

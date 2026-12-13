@@ -1,6 +1,6 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
-//SOURCES ../projects/Kiwi/system/heartbeat/HeartbeatPlugin.java
+//SOURCES ../projects/t-kiwi/system/heartbeat/HeartbeatPlugin.java
 
 import java.util.ArrayList;
 import java.util.List;

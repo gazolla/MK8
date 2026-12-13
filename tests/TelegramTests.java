@@ -3,7 +3,7 @@
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
 //DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
 //DEPS com.github.pengrad:java-telegram-bot-api:8.3.0
-//SOURCES ../projects/Kiwi/system/telegram/TelegramPlugin.java
+//SOURCES ../projects/t-kiwi/system/telegram/TelegramPlugin.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
@@ -188,7 +188,7 @@ public class TelegramTests {
             check(TelegramPlugin.tokenAccepted() && "KiwiTestBot".equals(TelegramPlugin.botUsername), "accepted");
         }
         check("123456".equals(Pairing.codeIn("/start 123456")) && "123456".equals(Pairing.codeIn("/pair@KiwiTestBot 123456")), "commands");
-        JsonNode pj = KernelEvent.MAPPER.readTree(java.nio.file.Path.of("projects/Kiwi/system/telegram/plugin.json").toFile());
+        JsonNode pj = KernelEvent.MAPPER.readTree(java.nio.file.Path.of("projects/t-kiwi/system/telegram/plugin.json").toFile());
         check(pj.path("capabilities").findValuesAsText("name").contains("system.telegram.setup"), "setup capability");
         check(pj.path("secrets").get(0).path("key").asText().equals("TELEGRAM_BOT_TOKEN") && !pj.path("secrets").get(0).has("value"), "secret declared, no value");
         check(pj.path("subscribes").toString().contains("capability.system.telegram.setup"), "subscribed");
@@ -329,7 +329,7 @@ public class TelegramTests {
         check(TelegramPlugin.inferEffectId("🎉 Grupo", -100123L) == null, "group chat must not attach effect");
         check("⏳ <i>Thinking...</i>".equals(TelegramPlugin.toThinkingHtml("⏳ Thinking...")), "thinking html");
 
-        JsonNode pj = KernelEvent.MAPPER.readTree(java.nio.file.Path.of("projects/Kiwi/system/telegram/plugin.json").toFile());
+        JsonNode pj = KernelEvent.MAPPER.readTree(java.nio.file.Path.of("projects/t-kiwi/system/telegram/plugin.json").toFile());
         JsonNode props = pj.path("capabilities").path(0).path("inputSchema").path("properties");
         check(props.has("message") && props.has("sessionId") && props.has("effect") && props.has("silent") && props.has("protect"),
                 "plugin.json missing expected rich send properties");

@@ -29,3 +29,6 @@ projects/*/mind/
 
 # Plugin bundles for mk8.tools (built, not source)
 dist/
+
+# The application the plugin tests compile against (jbang tests/Setup.java builds it from the recipe)
+projects/t-kiwi/

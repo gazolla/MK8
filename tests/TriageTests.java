@@ -1,6 +1,6 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
-//SOURCES ../projects/Kiwi/system/triage/TriagePlugin.java
+//SOURCES ../projects/t-kiwi/system/triage/TriagePlugin.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayInputStream;
@@ -27,8 +27,8 @@ public class TriageTests {
     static final Map<String, Object> canned = new java.util.HashMap<>();   // capability → its result (health)
     static ByteArrayOutputStream bus;
     static final LocalDateTime T0 = LocalDateTime.of(2026, 12, 3, 9, 0);
-    static final java.nio.file.Path RUNBOOK = Files.exists(java.nio.file.Path.of("projects/Kiwi/system/triage/runbook.json"))
-            ? java.nio.file.Path.of("projects/Kiwi/system/triage/runbook.json") : Workspace.PROJECT_ROOT.resolve("system/triage/runbook.json");
+    static final java.nio.file.Path RUNBOOK = Files.exists(java.nio.file.Path.of("projects/t-kiwi/system/triage/runbook.json"))
+            ? java.nio.file.Path.of("projects/t-kiwi/system/triage/runbook.json") : Workspace.PROJECT_ROOT.resolve("system/triage/runbook.json");
 
     public static void main(String[] args) throws Exception {
         test("system.error, unknown: the troubleshooter; a storm is one incident", TriageTests::notice);

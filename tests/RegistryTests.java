@@ -1,7 +1,7 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
-//SOURCES ../projects/Kiwi/tools/mk8-registry/RegistryTool.java
-//SOURCES ../projects/Kiwi/system/plugin-installer/PluginInstallerTool.java
+//SOURCES ../projects/t-kiwi/tools/mk8-registry/RegistryTool.java
+//SOURCES ../projects/t-kiwi/system/plugin-installer/PluginInstallerTool.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayOutputStream;
@@ -113,8 +113,13 @@ public class RegistryTests {
     static void liveFetchAndPropose() throws Exception {
         var r = (Map<String, Object>) RegistryTool.fetch(KernelEvent.MAPPER.readTree("{\"id\":\"gmail\"}"));
         Path bundle = Workspace.ROOT.resolve((String) r.get("bundlePath"));
-        Path kiwi = MK8.resolve("projects/Kiwi");
+        Path kiwi = MK8.resolve("projects/t-kiwi");
         String proposal = null;
+        // t-kiwi holds the published gmail as it is: the installed copy is made to differ (its README),
+        // so the published bundle is a change to propose — restored at the end.
+        Path readme = kiwi.resolve("tools/gmail/README.md");
+        String readmeText = Files.readString(readme);
+        Files.writeString(readme, readmeText + "\nA local note.\n");
         try {
             check(Boolean.TRUE.equals(r.get("sha256Checked")) && ((List<String>) r.get("files")).contains("Gmail.java")
                     && r.get("next").toString().contains("bundlePath"), "fetched: " + r.get("files"));
@@ -126,6 +131,7 @@ public class RegistryTests {
         } finally {
             RegistryClient.deleteTree(bundle);
             if (proposal != null) RegistryClient.deleteTree(kiwi.resolve("data/proposals").resolve(proposal));
+            Files.writeString(readme, readmeText);
         }
     }
 

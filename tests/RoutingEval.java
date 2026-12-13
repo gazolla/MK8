@@ -41,7 +41,7 @@ public class RoutingEval {
         Path tmp = Files.createTempDirectory("kiwi-routing-");
         Path sock = tmp.resolve("kernel.sock");
         System.setProperty("mk8.socket", sock.toString());     // before anything reads KernelEvent
-        APP = RecipeApp.of(ROOT, args, true);                   // projects/Kiwi, or --recipe <name>
+        APP = RecipeApp.of(ROOT, args, true);                   // projects/t-kiwi, or --recipe <name>
         args = RecipeApp.rest(args);
         Set<Path> before = plugins();                           // the cases create plugins: removed at the end
 
@@ -205,7 +205,7 @@ public class RoutingEval {
         return "other " + cap;
     }
 
-    /** The application under test: projects/Kiwi, or one built from --recipe. */
+    /** The application under test: projects/t-kiwi, or one built from --recipe. */
     static RecipeApp.App APP;
 
     /** Plugin folders of the application (tools/, agents/): the eval leaves the repository as it found it. */

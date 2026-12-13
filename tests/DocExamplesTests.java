@@ -1,6 +1,6 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
-//SOURCES ../projects/Kiwi/system/plugin-installer/PluginInstallerTool.java
+//SOURCES ../projects/t-kiwi/system/plugin-installer/PluginInstallerTool.java
 
 import java.nio.file.*;
 import java.util.*;
@@ -9,7 +9,7 @@ import java.util.stream.Stream;
 
 /**
  * DocExamplesTests — the plugins in docs/examples/ are the code the manuals show. Each one is
- * copied to where a reader would put it (projects/Kiwi/<tools|system|agents>/_docx-<name>/ —
+ * copied to where a reader would put it (projects/t-kiwi/<tools|system|agents>/_docx-<name>/ —
  * "_" keeps it out of the kernel scan), built, and — when it has a regression.json — run on an
  * isolated kernel by the installer's own gate. Examples that call an LLM are skipped when
  * OPENROUTER_API_KEY is not set; examples that need other capabilities are build-only.
@@ -21,7 +21,7 @@ import java.util.stream.Stream;
 public class DocExamplesTests {
 
     static final Path ROOT = Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize();
-    static final Path KIWI = ROOT.resolve("projects/Kiwi");
+    static final Path KIWI = ROOT.resolve("projects/t-kiwi");
     static int passed = 0, failed = 0, skipped = 0;
 
     public static void main(String[] args) throws Exception {
@@ -97,7 +97,7 @@ public class DocExamplesTests {
 
     static void linksResolve() throws Exception {
         List<Path> docs = new ArrayList<>(List.of(ROOT.resolve("README.md"), ROOT.resolve("CONTRIBUTING.md"),
-                KIWI.resolve("README.md"), ROOT.resolve("launcher/README.md")));
+                ROOT.resolve("launcher/README.md")));
         try (Stream<Path> w = Files.walk(ROOT.resolve("docs"))) { w.filter(p -> p.toString().endsWith(".md")).forEach(docs::add); }
         List<String> broken = new ArrayList<>();
         int count = 0;

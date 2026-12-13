@@ -38,7 +38,7 @@ public class OnboardTests {
     }
 
     static void realKiwi() throws Exception {
-        var plan = Onboard.discover(Path.of("projects/Kiwi").toAbsolutePath().normalize());
+        var plan = Onboard.discover(Path.of("projects/t-kiwi").toAbsolutePath().normalize());
         var keys = plan.llmKeys().stream().map(Onboard.LlmRequirement::envVar).toList();
         check(keys.equals(List.of("OPENROUTER_API_KEY")), "one LLM key: " + keys);
         var users = plan.llmKeys().get(0).plugins();

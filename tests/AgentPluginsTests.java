@@ -1,7 +1,7 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
 //SOURCES ../agent/Agent.java
-//SOURCES ../projects/Kiwi/system/plugin-installer/PluginInstallerTool.java
+//SOURCES ../projects/t-kiwi/system/plugin-installer/PluginInstallerTool.java
 //SOURCES ../kernel/Jbang.java
 //SOURCES RecipeApp.java
 
@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * AgentPluginsTests — the agents of projects/Kiwi/agents/: each is a plugin.json and its prompt
+ * AgentPluginsTests — the agents of projects/t-kiwi/agents/: each is a plugin.json and its prompt
  * files, run by the shared runtime (agent/). Checks, per agent:
  *   1. plugin.json: valid; launched by agent/Agent.java; persona.md present; only the agent and
  *      thinking keys the runtime reads; capabilities without triggerEvent, answering {result}
@@ -32,7 +32,7 @@ import java.util.stream.Stream;
 public class AgentPluginsTests {
 
     static final Path ROOT   = Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize();
-    static Path KIWI   = ROOT.resolve("projects/Kiwi");      // or the application built from --recipe
+    static Path KIWI   = ROOT.resolve("projects/t-kiwi");      // or the application built from --recipe
     static Path AGENTS = KIWI.resolve("agents");
     static int passed = 0, failed = 0;
 

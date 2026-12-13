@@ -1,6 +1,6 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
-//SOURCES ../projects/Kiwi/system/context/ContextPlugin.java
+//SOURCES ../projects/t-kiwi/system/context/ContextPlugin.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayInputStream;
@@ -22,7 +22,7 @@ import java.util.Map;
 public class ContextTests {
 
     static int passed = 0, failed = 0;
-    static final Path PLUGIN_DIR = Path.of(System.getProperty("user.dir")).resolve("projects/Kiwi/system/context");
+    static final Path PLUGIN_DIR = Path.of(System.getProperty("user.dir")).resolve("projects/t-kiwi/system/context");
 
     public static void main(String[] args) throws Exception {
         ContextPlugin.templatesDir = PLUGIN_DIR.resolve("templates");

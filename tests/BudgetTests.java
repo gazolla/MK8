@@ -1,6 +1,6 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
-//SOURCES ../projects/Kiwi/system/budget/BudgetPlugin.java
+//SOURCES ../projects/t-kiwi/system/budget/BudgetPlugin.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayInputStream;
@@ -19,7 +19,7 @@ import java.util.Map;
 public class BudgetTests {
 
     static int passed = 0, failed = 0;
-    static final Path PLUGIN_DIR = Path.of(System.getProperty("user.dir")).resolve("projects/Kiwi/system/budget");
+    static final Path PLUGIN_DIR = Path.of(System.getProperty("user.dir")).resolve("projects/t-kiwi/system/budget");
 
     public static void main(String[] args) throws Exception {
         BudgetPlugin.configure(KernelEvent.MAPPER.readTree(PLUGIN_DIR.resolve("plugin.json").toFile()).path("budget"));

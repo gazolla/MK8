@@ -594,6 +594,28 @@ O assistant já estava em dia (1.1.0). A receita `kiwi` passou para essas versõ
 dos 34 plugins do `projects/Kiwi` é idêntico ao publicado, versão e conteúdo (baixados e
 conferidos). O Smoke `--recipe kiwi` passou: 82 capacidades, 34 vivas, 38 casos. Recipe 5/5.
 
+**Q2 — feita (2026-12-13).** `tests/Setup.java` monta `projects/t-kiwi` a partir de
+`recipes/kiwi.json` (pelo cache; `--offline`, `--force`) e o mantém quando já bate com a receita.
+`projects/t-kiwi/` está no `.gitignore`. O Smoke tem o preparo como etapa 0. Os 25 testes apontam
+para o `t-kiwi`:
+- as pastas são pelo id (`tools/tool-render`, `tools/tool-filesystem`…);
+- os helpers vêm de dentro dos pacotes (`system/console/Channel.java`,
+  `tools/tool-render/Chromium.java`);
+- o GeneratorTests compara o template com o `Start.java` do app gerado;
+- o DocExamples não lê mais o README do Kiwi (sai no corte);
+- o teste ao vivo do registro altera o README do gmail instalado e o restaura, porque o `t-kiwi`
+  já tem o gmail publicado idêntico;
+- o ChromiumSetup aceita o helper empacotado ao lado.
+
+O GoogleCalendarTests continua no `projects/Kiwi` até a Q2 do calendário publicá-lo.
+
+Suítes sobre o `t-kiwi`: Kernel 31, Agent 30, AgentPlugins 35, Budget 22, Channel 16,
+ChromiumSetup 3, Context 26, Discord 14, DocExamples 7 (+1 pulado), Generator 11, GmailWatch 12,
+Heartbeat 9, Installer 22, Mcp 7, Onboard 7, Recipe 5, Registry 15, Render 12, Security 21,
+TelegramSetup 6, Telegram 14, Triage 26, VaultSetup 5, Workflow 23, Workspace 17, todas verdes;
+Tools 40/41 (a falha conhecida do contrato do mk8-registry). Smoke OK (101 pontos de entrada; o
+demo LogStorm falhou uma vez em quatro execuções, intermitente).
+
 ## 8. Riscos
 
 | Risco | Efeito | Mitigação |

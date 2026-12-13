@@ -1,14 +1,14 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
-//SOURCES ../projects/Kiwi/system/plugin-installer/PluginInstallerTool.java
-//SOURCES ../projects/Kiwi/tools/filesystem/FileSystemTool.java
-//SOURCES ../projects/Kiwi/tools/email-sender-tool/EmailSenderTool.java
-//SOURCES ../projects/Kiwi/tools/gmail/GmailTool.java
-//SOURCES ../projects/Kiwi/tools/browser/BrowserTool.java
-//SOURCES ../projects/Kiwi/tools/rss-news-tool/RssNewsTool.java
-//SOURCES ../projects/Kiwi/tools/datetime/DateTimeTool.java
-//SOURCES ../projects/Kiwi/tools/compute/ComputeTool.java
-//SOURCES ../projects/Kiwi/tools/audio/AudioTool.java
+//SOURCES ../projects/t-kiwi/system/plugin-installer/PluginInstallerTool.java
+//SOURCES ../projects/t-kiwi/tools/tool-filesystem/FileSystemTool.java
+//SOURCES ../projects/t-kiwi/tools/email-sender-tool/EmailSenderTool.java
+//SOURCES ../projects/t-kiwi/tools/gmail/GmailTool.java
+//SOURCES ../projects/t-kiwi/tools/tool-browser/BrowserTool.java
+//SOURCES ../projects/t-kiwi/tools/rss-news-tool/RssNewsTool.java
+//SOURCES ../projects/t-kiwi/tools/tool-datetime/DateTimeTool.java
+//SOURCES ../projects/t-kiwi/tools/tool-compute/ComputeTool.java
+//SOURCES ../projects/t-kiwi/tools/tool-audio/AudioTool.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayOutputStream;
@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * ToolsTests — the tools of projects/Kiwi/tools/:
+ * ToolsTests — the tools of projects/t-kiwi/tools/:
  *   1. contract: each tool is a JBang script tied to its plugin.json — the launch file exists and
  *      carries the JBang header, every //SOURCES resolves, every capability's triggerEvent is the
  *      event the code handles and is subscribed, every inputSchema field is read by the code, and
@@ -38,7 +38,7 @@ import java.util.stream.Stream;
 public class ToolsTests {
 
     static final Path ROOT  = Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize();
-    static final Path TOOLS = ROOT.resolve("projects/Kiwi/tools");
+    static final Path TOOLS = ROOT.resolve("projects/t-kiwi/tools");
     static int passed = 0, failed = 0, skipped = 0;
 
     public static void main(String[] args) throws Exception {
@@ -122,7 +122,7 @@ public class ToolsTests {
     static void filesystemPrivate() throws Exception {
         for (String p : List.of("mk8/projects/Kiwi/mind/User.md", "mk8/projects/Kiwi/data/budget.json",
                 "mk8/projects/Kiwi/logs/system.log", "mk8/projects/Kiwi/scratch/steward/x.md", "mk8/.git/config", "mk8/.env",
-                ROOT.resolve("projects/Kiwi/data/approvals.json").toString()))
+                ROOT.resolve("projects/t-kiwi/data/approvals.json").toString()))
             expect(SecurityException.class, () -> FileSystemTool.resolveReadable(p), p);
         check(Files.isRegularFile(FileSystemTool.resolveReadable("mk8/kernel/Kernel.java")), "mk8/kernel/Kernel.java not readable");
         FileSystemTool.resolveReadable("mk8/projects/Kiwi/data/proposals/p-1/diff.txt"); // allowed (shown to the owner)

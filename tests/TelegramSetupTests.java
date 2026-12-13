@@ -1,7 +1,7 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
-//SOURCES ../projects/Kiwi/system/telegram/TelegramSetup.java
+//SOURCES ../projects/t-kiwi/system/telegram/TelegramSetup.java
 
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
@@ -26,7 +26,7 @@ public class TelegramSetupTests {
     }
     static void check(boolean c, String msg) { if (!c) throw new AssertionError(msg); }
 
-    static final Path TELEGRAM = Path.of("projects/Kiwi/system/telegram").toAbsolutePath();
+    static final Path TELEGRAM = Path.of("projects/t-kiwi/system/telegram").toAbsolutePath();
 
     public static void main(String[] args) throws Exception {
         test("updateDotEnv: replaced in place, new at the end, blank removes, comments kept, quoted", TelegramSetupTests::updateDotEnv);

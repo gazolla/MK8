@@ -338,6 +338,7 @@ MK8/
 │   ├── RoutingEval.java                 # LIVE: the assistant's routes (fixtures/routing-cases.json) on an isolated Kiwi
 │   ├── LoadEval.java                    # LIVE: memory, prompt order and parallel load on an isolated Kiwi (concorrencia.md)
 │   ├── GeneratorTests.java              # jbang mk8 new: template, package cache, all-or-nothing assembly
+│   ├── Setup.java                       # Builds projects/t-kiwi from the kiwi recipe: what the plugin tests compile against
 │   ├── RecipeApp.java                   # --recipe <name>: the integration tests on an app built from a recipe
 │   ├── recipes/mini.json                # The generator's small test recipe
 │   └── Smoke.java                       # Builds every entry point + runs all demo projects end-to-end (--recipe: + the recipe)
@@ -353,6 +354,7 @@ MK8/
 ## Testing
 
 ```bash
+jbang tests/Setup.java         # first: projects/t-kiwi from the kiwi recipe — the plugin tests compile the published plugins there
 jbang tests/KernelTests.java   # fast regression tests: interceptors (fake bus) + a real Kernel over UDS
 jbang tests/AgentTests.java    # agent runtime: tool discovery from the kernel catalog, LLM provider chain
 jbang tests/InstallerTests.java # Kiwi plugin installer: validation, rollback, smoke gate on an isolated kernel

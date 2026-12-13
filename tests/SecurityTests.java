@@ -12,21 +12,21 @@
 //SOURCES ../kernel/SafePath.java
 //SOURCES ../helpers/BootHelper.java
 //SOURCES ../agent/SessionStore.java
-//SOURCES ../projects/Kiwi/helpers/Workspace.java
-//SOURCES ../projects/Kiwi/helpers/Channel.java
-//SOURCES ../projects/Kiwi/tools/filesystem/FileSystemTool.java
-//SOURCES ../projects/Kiwi/tools/email-sender-tool/EmailSenderTool.java
-//SOURCES ../projects/Kiwi/system/console/ConsoleTheme.java
-//SOURCES ../projects/Kiwi/system/console/MarkdownAnsi.java
-//SOURCES ../projects/Kiwi/system/console/ConsolePlugin.java
-//SOURCES ../projects/Kiwi/system/dashboard/DashboardPlugin.java
-//SOURCES ../projects/Kiwi/system/vault/VaultPlugin.java
-//SOURCES ../projects/Kiwi/system/plugin-installer/PluginInstallerTool.java
-//SOURCES ../projects/Kiwi/system/budget/BudgetPlugin.java
-//SOURCES ../projects/Kiwi/system/workflow/WorkflowEngine.java
-//SOURCES ../projects/Kiwi/system/context/ContextPlugin.java
-//SOURCES ../projects/Kiwi/helpers/Net.java
-//SOURCES ../projects/Kiwi/system/mcp/McpClient.java
+//SOURCES ../projects/t-kiwi/helpers/Workspace.java
+//SOURCES ../projects/t-kiwi/system/console/Channel.java
+//SOURCES ../projects/t-kiwi/tools/tool-filesystem/FileSystemTool.java
+//SOURCES ../projects/t-kiwi/tools/email-sender-tool/EmailSenderTool.java
+//SOURCES ../projects/t-kiwi/system/console/ConsoleTheme.java
+//SOURCES ../projects/t-kiwi/system/console/MarkdownAnsi.java
+//SOURCES ../projects/t-kiwi/system/console/ConsolePlugin.java
+//SOURCES ../projects/t-kiwi/system/dashboard/DashboardPlugin.java
+//SOURCES ../projects/t-kiwi/system/vault/VaultPlugin.java
+//SOURCES ../projects/t-kiwi/system/plugin-installer/PluginInstallerTool.java
+//SOURCES ../projects/t-kiwi/system/budget/BudgetPlugin.java
+//SOURCES ../projects/t-kiwi/system/workflow/WorkflowEngine.java
+//SOURCES ../projects/t-kiwi/system/context/ContextPlugin.java
+//SOURCES ../projects/t-kiwi/helpers/Net.java
+//SOURCES ../projects/t-kiwi/system/mcp/McpClient.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.*;
@@ -335,7 +335,7 @@ public class SecurityTests {
     }
 
     static void dashboardHardening() throws Exception {
-        String html = Files.readString(Path.of("projects/Kiwi/system/dashboard/dashboard.html"), StandardCharsets.UTF_8);
+        String html = Files.readString(Path.of("projects/t-kiwi/system/dashboard/dashboard.html"), StandardCharsets.UTF_8);
         check(!html.contains("onclick="), "dashboard.html still has inline onclick handlers");
 
         Path tmpLogs = Files.createTempDirectory("mk8-dashlogs-");
@@ -658,7 +658,7 @@ public class SecurityTests {
                     "default LLM key not passed to an agent without an llm block");
 
             // Every real Kiwi agent gets the key of the provider it names.
-            try (var dirs = Files.list(Path.of("projects/Kiwi/agents"))) {
+            try (var dirs = Files.list(Path.of("projects/t-kiwi/agents"))) {
                 for (Path d : dirs.filter(p -> Files.isRegularFile(p.resolve("plugin.json"))).toList()) {
                     var llm = KernelEvent.MAPPER.readTree(d.resolve("plugin.json").toFile()).path("llm");
                     String env = PluginInterceptor.llmKeyEnv(llm);

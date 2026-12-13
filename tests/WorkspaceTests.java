@@ -1,6 +1,6 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
-//SOURCES ../projects/Kiwi/tools/filesystem/FileSystemTool.java
+//SOURCES ../projects/t-kiwi/tools/tool-filesystem/FileSystemTool.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayInputStream;
@@ -388,7 +388,7 @@ public class WorkspaceTests {
     static final class PluginConfigLoader {
         static JsonNode real() throws Exception {
             return KernelEvent.MAPPER.readTree(Files.readString(Path.of(System.getProperty("user.dir"))
-                    .resolve("projects/Kiwi/tools/filesystem/plugin.json")));
+                    .resolve("projects/t-kiwi/tools/tool-filesystem/plugin.json")));
         }
     }
 

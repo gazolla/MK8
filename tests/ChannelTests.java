@@ -5,7 +5,7 @@
 //SOURCES ../kernel/KernelEvent.java
 //SOURCES ../kernel/interceptors/plugin/PluginConfig.java
 //SOURCES ../kernel/interceptors/plugin/PluginBase.java
-//SOURCES ../projects/Kiwi/helpers/Channel.java
+//SOURCES ../projects/t-kiwi/system/console/Channel.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayInputStream;
@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * ChannelTests — the channel contract (projects/Kiwi/helpers/Channel.java) with a recording surface:
+ * ChannelTests — the channel contract (projects/t-kiwi/system/console/Channel.java) with a recording surface:
  * sessions per conversation, deny-by-default, built-in commands, secret capture out of band, file
  * delivery with the answer, owner notifications, and one channel never showing another's sessions.
  *

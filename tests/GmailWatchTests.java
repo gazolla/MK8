@@ -1,7 +1,7 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
-//SOURCES ../projects/Kiwi/system/plugin-installer/PluginInstallerTool.java
-//SOURCES ../projects/Kiwi/system/gmail-watch/GmailWatchPlugin.java
+//SOURCES ../projects/t-kiwi/system/plugin-installer/PluginInstallerTool.java
+//SOURCES ../projects/t-kiwi/system/gmail-watch/GmailWatchPlugin.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.file.*;
@@ -24,7 +24,7 @@ import java.util.*;
 public class GmailWatchTests {
 
     static final Path ROOT = Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize();
-    static final Path PLUGIN = ROOT.resolve("projects/Kiwi/system/gmail-watch");
+    static final Path PLUGIN = ROOT.resolve("projects/t-kiwi/system/gmail-watch");
     static int passed = 0, failed = 0, skipped = 0;
     static final List<String> said = new ArrayList<>();
     static LocalDateTime now;
@@ -251,7 +251,7 @@ public class GmailWatchTests {
     // ── 4. Installer gate ─────────────────────────────────────────────────────
 
     static void gate() throws Exception {
-        Path dest = ROOT.resolve("projects/Kiwi/system/_gw-test");
+        Path dest = ROOT.resolve("projects/t-kiwi/system/_gw-test");
         try {
             var cases = PluginInstallerTool.loadSuite(PLUGIN);
             check(!cases.isEmpty(), "no regression.json");

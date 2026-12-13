@@ -1,6 +1,6 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
-//SOURCES ../projects/Kiwi/system/plugin-installer/PluginInstallerTool.java
+//SOURCES ../projects/t-kiwi/system/plugin-installer/PluginInstallerTool.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.file.Files;

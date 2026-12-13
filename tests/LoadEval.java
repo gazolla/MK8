@@ -8,7 +8,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 /**
- * LoadEval — LIVE measurement for the concurrency plan (projects/Kiwi/docs/concorrencia.md, C0).
+ * LoadEval — LIVE measurement for the concurrency plan (projects/t-kiwi/docs/concorrencia.md, C0).
  * Not part of the fast suite: it uses the real LLM (.env) and takes a few minutes.
  *
  *   jbang tests/LoadEval.java                    order pairs + load with 1, 5 and 10 sessions

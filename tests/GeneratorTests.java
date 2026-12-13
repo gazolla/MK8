@@ -44,7 +44,7 @@ public class GeneratorTests {
     static final Path ROOT = Path.of("").toAbsolutePath();
 
     public static void main(String[] args) throws Exception {
-        test("template: Kiwi's Start.java and guaranteed helpers are the template's", GeneratorTests::templateMatchesKiwi);
+        test("template: a generated app (t-kiwi) has the template's Start.java and guaranteed helpers", GeneratorTests::templateMatchesKiwi);
         test("cache: downloaded once and checked, then served from disk with no network", GeneratorTests::cacheRoundTrip);
         test("cache: an altered zip is removed — offline an error, online fetched again", GeneratorTests::cacheTampered);
         test("cache: offline and not cached is an error; a bad checksum caches nothing", GeneratorTests::cacheRefusals);
@@ -63,10 +63,10 @@ public class GeneratorTests {
     static String text(Path p) throws Exception { return Files.readString(p).replace("\r\n", "\n"); }
 
     static void templateMatchesKiwi() throws Exception {
-        Path t = ROOT.resolve("launcher/template"), kiwi = ROOT.resolve("projects/Kiwi");
+        Path t = ROOT.resolve("launcher/template"), kiwi = ROOT.resolve("projects/t-kiwi");
         String start = text(t.resolve("Start.java"));
         check(start.contains("__APP__"), "the template names its app with __APP__");
-        check(start.replace("__APP__", "Kiwi").equals(text(kiwi.resolve("Start.java"))), "Kiwi's Start.java is the template with its name");
+        check(start.replace("__APP__", "t-kiwi").equals(text(kiwi.resolve("Start.java"))), "a generated app's Start.java is the template with its name");
         for (String h : List.of("KernelClient", "SecretClient", "Net", "Workspace"))
             check(text(t.resolve("helpers/" + h + ".java")).equals(text(kiwi.resolve("helpers/" + h + ".java"))), h + ".java differs from Kiwi's");
     }
