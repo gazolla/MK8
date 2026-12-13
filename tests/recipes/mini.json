@@ -1,0 +1,16 @@
+{
+  "recipe": "mini",
+  "version": "1.0.0",
+  "description": "The generator's test recipe: an assistant with the date and the vault.",
+  "platform": ">=1.0.0",
+  "plugins": [
+    "vault@1.2.0",
+    "budget@1.0.0",
+    "context@1.0.0",
+    "workflow@1.0.0",
+    "tool-datetime@1.1.0",
+    "tool-filesystem@1.2.0",
+    "assistant@1.1.0"
+  ],
+  "frontDoor": "assistant"
+}

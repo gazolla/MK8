@@ -54,8 +54,18 @@ final class App {
     /** The applications under projects/, by folder name. */
     static List<String> list(Path root) {
         try (Stream<Path> s = Files.list(root.resolve("projects"))) {
-            return s.filter(Files::isDirectory).filter(App::isApp).map(p -> p.getFileName().toString()).sorted().toList();
+            return s.filter(Files::isDirectory).filter(App::isApp).map(p -> p.getFileName().toString())
+                    .filter(n -> !n.startsWith("_") && !n.startsWith(".")).sorted().toList();     // _new-<name>: being built
         } catch (Exception e) { return List.of(); }
+    }
+
+    /** "name", or "name  (recipe kiwi@1.0.0)" for one the generator made (its app.json). */
+    static String describe(Path root, String name) {
+        try {
+            String json = Files.readString(root.resolve("projects").resolve(name).resolve("app.json"));
+            var m = java.util.regex.Pattern.compile("\"recipe\"\\s*:\\s*\"([^\"]+)\"").matcher(json);
+            return m.find() ? String.format("%-24s (recipe %s)", name, m.group(1)) : name;
+        } catch (Exception e) { return name; }
     }
 
     /**

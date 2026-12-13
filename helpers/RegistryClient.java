@@ -109,8 +109,12 @@ final class RegistryClient {
 
     // ── cache ─────────────────────────────────────────────────────────────────
 
+    /** Set in-process (tests) to keep packages elsewhere. */
+    static Path cacheOverride = null;
+
     /** Where downloaded packages are kept: MK8_CACHE_DIR, or ~/.mk8/cache. */
     static Path cacheDir() {
+        if (cacheOverride != null) return cacheOverride;
         String env = System.getenv("MK8_CACHE_DIR");
         return env != null && !env.isBlank() ? Path.of(env) : Path.of(System.getProperty("user.home"), ".mk8", "cache");
     }

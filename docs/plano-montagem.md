@@ -417,6 +417,21 @@ ao mk8.tools. O `--offline` em si entra no comando da N3. `GeneratorTests` 4/4 (
 Kiwi; cache com servidor falso local: baixa uma vez, serve sem rede, alterado, não está, checksum
 errado não guarda nada); Registry 13/13, Installer 22/22, DocExamples 7/7, Smoke OK.
 
+**N3 — feita (2026-12-13).** `launcher/New.java` e `jbang mk8 new <receita> <nome>
+[--recipe-file f] [--offline] [--no-onboard]`: valida o nome, a receita e a plataforma; baixa cada
+plugin pelo cache (e o que os `requires` acrescentam, na última versão); monta em
+`projects/_new-<nome>/` (o modelo, cada plugin na pasta do seu tipo com o id como nome, `data/ logs/
+mind/ workspace/` vazios, `app.json` com versão, tipo, autor, sha256 e origem); verifica — compila
+cada plugin, sobe a instância isolada (socket e estado próprios numa pasta temporária, seguro ao lado
+de um Kiwi rodando), confere que toda capacidade declarada registrou e que a da porta de entrada está
+viva, roda os casos de `regression.json` como o instalador; ativa renomeando (tudo ou nada); oferece o
+Onboard com console. A receita vem de `--recipe-file` ou de `recipes/<receita>.json` (o cadastro no
+mk8.tools é a M6). `mk8 apps` (e `mk8 list`) mostra a receita de cada app; pastas `_new-*` não
+aparecem. Saída sem carimbo de hora. Receita de teste `tests/recipes/mini.json` (7 plugins): monta,
+verifica 29 capacidades e 5 casos em ~35 s, e de novo `--offline` a partir do cache.
+`GeneratorTests` 8/8 (recusas sem sobras; montagem com `--no-verify`; um plugin que não compila não
+deixa nada; ao vivo, a receita `mini`).
+
 ## 8. Riscos
 
 | Risco | Efeito | Mitigação |

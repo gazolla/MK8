@@ -1,0 +1,338 @@
+///usr/bin/env jbang "$0" "$@" ; exit $?
+//JAVA 21+
+//DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
+//DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
+//SOURCES ../kernel/KernelEvent.java
+//SOURCES ../kernel/KernelSocket.java
+//SOURCES ../kernel/Jbang.java
+//SOURCES ../kernel/ProcessTree.java
+//SOURCES ../helpers/Recipe.java
+//SOURCES ../helpers/Plugins.java
+//SOURCES ../helpers/RegistryClient.java
+//SOURCES template/helpers/KernelClient.java
+//SOURCES App.java
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+
+/**
+ * New — builds an application from a recipe: jbang mk8 new <recipe> <name>.
+ *
+ *   1. checks the name (projects/<name> must not exist) and the recipe (helpers/Recipe.java), and
+ *      that this platform meets the recipe's "platform"
+ *   2. gets each plugin's exact version through the package cache (~/.mk8/cache, SHA-256 checked;
+ *      --offline uses only the cache), and what their requires add (latest versions)
+ *   3. assembles everything in projects/_new-<name>/: the app template (Start.java, the guaranteed
+ *      helpers), each plugin in the folder of its type, empty data/ logs/ mind/ workspace/, app.json
+ *   4. verifies it: every plugin compiles; an isolated boot (its own socket and state, in a temporary
+ *      folder — safe beside a running application) registers every declared capability and the
+ *      recipe's front door; every regression.json case passes, as the plugin installer checks them
+ *   5. activates it: projects/_new-<name> becomes projects/<name> — all or nothing, a failure
+ *      leaves nothing behind
+ *   6. offers the onboarding (with a console), then says how to start it.
+ *
+ * The recipe comes from a file: --recipe-file <path>, else recipes/<recipe>.json in the MK8 root
+ * (the recipe registry on mk8.tools comes later). --no-verify skips step 4 (tests of the generator).
+ */
+public class New {
+
+    static final List<String> INSTANCE_VARS = List.of(
+        "MK8_LOGS_DIR", "MK8_MIND_DIR", "MK8_WORKSPACE_DIR", "MK8_SCRATCH_DIR", "MK8_VAULT_DIR",
+        "MK8_BUDGET_FILE", "MK8_WORKFLOW_DB", "MK8_TRIAGE_FILE", "MK8_SESSIONS_DIR", "MK8_MCP_CONFIG");
+    static final List<String> GUARANTEED = List.of("KernelClient", "SecretClient", "Net", "Workspace");
+    static final int BOOT_TIMEOUT_SEC = 240;
+
+    /** One plugin of the application: where it comes from and what it declares. */
+    record Part(String id, String version, String type, String sha256, String author, JsonNode manifest, byte[] zip, boolean dependency) {}
+
+    public static void main(String[] args) throws Exception {
+        System.setProperty("mk8.logging.redirected", "true");     // a command for people: no log timestamps
+        List<String> pos = new ArrayList<>();
+        String recipeFile = null;
+        boolean offline = false, verify = true, onboard = true;
+        for (int i = 0; i < args.length; i++) {
+            switch (args[i]) {
+                case "--recipe-file" -> recipeFile = args[++i];
+                case "--offline"     -> offline = true;
+                case "--no-verify"   -> verify = false;
+                case "--no-onboard"  -> onboard = false;
+                default -> {
+                    if (args[i].startsWith("--recipe-file=")) recipeFile = args[i].substring(14);
+                    else if (args[i].startsWith("-")) fail("unknown flag " + args[i]);
+                    else pos.add(args[i]);
+                }
+            }
+        }
+        if (pos.size() != 2 && !(pos.size() == 1 && recipeFile != null))
+            fail("usage: jbang mk8 new <recipe> <name> [--recipe-file f] [--offline] [--no-onboard]");
+        Path root = App.mk8Root(Path.of(System.getProperty("user.dir")));
+        if (root == null) fail("run inside the MK8 folder");
+        String name = pos.get(pos.size() - 1);
+        Path file = recipeFile != null ? Path.of(recipeFile) : root.resolve("recipes").resolve(pos.get(0) + ".json");
+        try {
+            Path app = build(root, file, name, offline, verify);
+            System.out.println("\n✓ " + name + " is ready: " + root.relativize(app));
+            if (onboard && System.console() != null) {
+                System.out.println();
+                new ProcessBuilder(Jbang.cmd("jbang", root.resolve("launcher/Onboard.java").toString(), "--app=" + name))
+                        .directory(app.toFile()).inheritIO().start().waitFor();
+            } else {
+                System.out.println("  Set it up:  jbang mk8 onboard " + name);
+            }
+            System.out.println("  Start it:   jbang mk8 start " + name);
+        } catch (Problem p) {
+            System.err.println("\n✗ " + p.getMessage());
+            System.exit(1);
+        }
+    }
+
+    /** A failure the owner can act on (no stack trace). */
+    static final class Problem extends Exception { Problem(String m) { super(m); } }
+
+    static void fail(String msg) { System.err.println("mk8 new: " + msg); System.exit(2); }
+
+    /** Steps 1–5. Returns projects/<name>; on any failure nothing is left in projects/. */
+    static Path build(Path root, Path recipeFile, String name, boolean offline, boolean verify) throws Exception {
+        if (!Recipe.validName(name)) throw new Problem("the name '" + name + "' must be lowercase letters, digits and dashes (2–49)");
+        Path projects = root.resolve("projects"), app = projects.resolve(name), tmp = projects.resolve("_new-" + name);
+        if (Files.exists(app)) throw new Problem(root.relativize(app) + " already exists");
+        if (!Files.isRegularFile(recipeFile)) throw new Problem("no recipe at " + recipeFile);
+
+        JsonNode recipe = KernelEvent.MAPPER.readTree(recipeFile.toFile());
+        List<String> problems = new ArrayList<>(Recipe.problems(recipe));
+        Map<String, String> wanted = Recipe.plugins(recipe, new ArrayList<>());     // its problems are already in the list
+        if (!problems.isEmpty()) throw new Problem("the recipe " + recipeFile.getFileName() + " is not valid:\n  - " + String.join("\n  - ", problems));
+        String platform = Plugins.platformVersion(root);
+        String gap = Plugins.platformGap(recipe, platform);
+        if (gap != null) throw new Problem("the recipe needs " + gap);
+        String label = recipe.path("recipe").asText() + "@" + recipe.path("version").asText();
+        System.out.println("Recipe " + label + ": " + wanted.size() + " plugins" + (offline ? " (offline: from the cache)" : ""));
+
+        List<Part> parts = fetch(wanted, platform, offline);
+        String front = recipe.path("frontDoor").asText("");
+        if (!front.isEmpty() && parts.stream().noneMatch(p -> p.id().equals(front) && p.type().equals("agent")))
+            throw new Problem("the front door '" + front + "' is not an agent of the recipe");
+
+        RegistryClient.deleteTree(tmp);
+        try {
+            assemble(root, tmp, name, label, platform, parts);
+            if (verify) verify(root, tmp, parts, front);
+            Files.move(tmp, app, StandardCopyOption.ATOMIC_MOVE);
+            return app;
+        } catch (Exception e) {
+            try { RegistryClient.deleteTree(tmp); } catch (Exception ignored) {}
+            throw e instanceof Problem ? e : new Problem(e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
+    }
+
+    // ── 2. plugins ────────────────────────────────────────────────────────────
+
+    static List<Part> fetch(Map<String, String> wanted, String platform, boolean offline) throws Exception {
+        List<Part> parts = new ArrayList<>();
+        for (var e : wanted.entrySet()) parts.add(part(e.getKey(), e.getValue(), offline, false));
+
+        Set<String> ids = new HashSet<>(wanted.keySet()), caps = new HashSet<>();
+        parts.forEach(p -> p.manifest().path("capabilities").forEach(c -> caps.add(c.path("name").asText())));
+        List<String> missing = new ArrayList<>();
+        Set<String> extra = new LinkedHashSet<>();
+        for (Part p : List.copyOf(parts)) {
+            var deps = RegistryClient.resolve(p.manifest().path("requires"), p.id(), ids, caps,
+                    offline ? x -> null : RegistryClient::detailOrNull,
+                    () -> { try { return offline ? KernelEvent.MAPPER.createArrayNode() : RegistryClient.catalog(); }
+                            catch (Exception x) { throw new IllegalStateException(x); } },
+                    platform);
+            missing.addAll(deps.app());
+            extra.addAll(deps.fetch());
+        }
+        if (!missing.isEmpty()) throw new Problem("the recipe cannot work here:\n  - " + String.join("\n  - ", new LinkedHashSet<>(missing)));
+        for (String id : extra) {
+            JsonNode d = RegistryClient.detail(id);
+            parts.add(part(id, d.path("latestVersion").asText(), false, true));
+            System.out.println("  + " + id + " (needed by the recipe's plugins)");
+        }
+        return parts;
+    }
+
+    static Part part(String id, String version, boolean offline, boolean dependency) throws Exception {
+        byte[] zip;
+        try { zip = RegistryClient.cachedBundle(id, version, offline); }
+        catch (IllegalArgumentException notThere) { throw new Problem(id + "@" + version + " is not on mk8.tools (" + notThere.getMessage() + ")"); }
+        catch (java.io.IOException | SecurityException e) { throw new Problem(id + "@" + version + ": " + e.getMessage()); }
+        Path peek = Files.createTempDirectory("mk8new");
+        try {
+            RegistryClient.unpack(zip, id, peek);
+            JsonNode pj = KernelEvent.MAPPER.readTree(peek.resolve("plugin.json").toFile());
+            if (!id.equals(pj.path("id").asText()) || !version.equals(pj.path("version").asText()))
+                throw new Problem("the package " + id + "@" + version + " holds " + pj.path("id").asText() + "@" + pj.path("version").asText());
+            String author = "";
+            if (!offline) {
+                JsonNode d = RegistryClient.detailOrNull(id);
+                if (d != null) author = d.path("author").path("username").asText("");
+            }
+            System.out.println("  ✓ " + id + "@" + version + (author.isEmpty() ? "" : " by " + author));
+            return new Part(id, version, pj.path("type").asText(), RegistryClient.sha256(zip), author, pj, zip, dependency);
+        } finally { RegistryClient.deleteTree(peek); }
+    }
+
+    // ── 3. assembly ───────────────────────────────────────────────────────────
+
+    static void assemble(Path root, Path tmp, String name, String recipe, String platform, List<Part> parts) throws Exception {
+        Path template = root.resolve("launcher/template");
+        Files.createDirectories(tmp.resolve("helpers"));
+        Files.writeString(tmp.resolve("Start.java"), Files.readString(template.resolve("Start.java")).replace("__APP__", name));
+        for (String h : GUARANTEED) Files.copy(template.resolve("helpers/" + h + ".java"), tmp.resolve("helpers/" + h + ".java"));
+        for (String d : List.of("agents", "system", "tools", "data", "logs", "mind", "workspace")) Files.createDirectories(tmp.resolve(d));
+
+        ObjectNode meta = KernelEvent.MAPPER.createObjectNode();
+        meta.put("name", name);
+        meta.put("recipe", recipe);
+        meta.put("platform", platform);
+        meta.put("created", LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS).toString());
+        ObjectNode plugins = meta.putObject("plugins");
+        for (Part p : parts) {
+            RegistryClient.unpack(p.zip(), p.id(), tmp.resolve(folder(p.type())).resolve(p.id()));
+            ObjectNode o = plugins.putObject(p.id());
+            o.put("version", p.version());
+            o.put("type", p.type());
+            if (!p.author().isEmpty()) o.put("author", p.author());
+            o.put("sha256", p.sha256());
+            o.put("origin", "mk8.tools");
+            if (p.dependency()) o.put("dependency", true);
+        }
+        Files.writeString(tmp.resolve("app.json"), KernelEvent.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(meta) + "\n");
+        System.out.println("Assembled in " + root.relativize(tmp));
+    }
+
+    static String folder(String type) {
+        return switch (type) { case "agent" -> "agents"; case "tool" -> "tools"; default -> "system"; };
+    }
+
+    // ── 4. verification ───────────────────────────────────────────────────────
+
+    static void verify(Path root, Path app, List<Part> parts, String front) throws Exception {
+        System.out.println("Verifying…");
+        for (Part p : parts) {
+            if (p.type().equals("agent")) continue;
+            String main = p.manifest().path("launch").path("command").path(1).asText("");
+            compile(app.resolve(folder(p.type())).resolve(p.id()), main, p.id());
+        }
+        System.out.println("  ✓ every plugin compiles");
+
+        Path state = Files.createTempDirectory("mk8new-");
+        Path socket = state.resolve("k.sock");
+        Map<String, String> env = new HashMap<>();
+        for (String v : INSTANCE_VARS) {
+            String leaf = v.substring(4).toLowerCase(Locale.ROOT).replace('_', '-');
+            Path p = state.resolve(leaf);
+            if (v.endsWith("_DIR")) Files.createDirectories(p);
+            env.put(v, p.toString());
+        }
+        env.put("MK8_SOCKET", socket.toString());
+        Process boot = null;
+        try {
+            ProcessBuilder pb = new ProcessBuilder(Jbang.cmd("jbang",
+                    root.resolve("launcher/Boot.java").toString(), "--dev", "--app=" + app.getFileName(), "--no-onboard"))
+                    .directory(app.toFile()).redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.to(state.resolve("boot.log").toFile()));
+            pb.environment().putAll(env);
+            boot = pb.start();
+
+            Set<String> declared = new LinkedHashSet<>();
+            for (Part p : parts) p.manifest().path("capabilities").forEach(c -> declared.add(c.path("name").asText()));
+            String frontCap = parts.stream().filter(p -> p.id().equals(front)).findFirst()
+                    .map(p -> p.manifest().path("capabilities").path(0).path("name").asText("")).orElse("");
+            waitForCatalog(socket, declared, frontCap, boot, state);
+            System.out.println("  ✓ " + declared.size() + " capabilities registered" + (frontCap.isEmpty() ? "" : "; the front door (" + front + ") is up"));
+
+            int n = 0;
+            for (Part p : parts) {
+                Path reg = app.resolve(folder(p.type())).resolve(p.id()).resolve("regression.json");
+                if (!Files.isRegularFile(reg)) continue;
+                for (JsonNode c : KernelEvent.MAPPER.readTree(reg.toFile()).path("cases")) { runCase(socket, p.id(), c); n++; }
+            }
+            System.out.println("  ✓ " + n + " regression cases pass");
+        } finally {
+            if (boot != null) ProcessTree.stop(boot, 5_000);
+            try { RegistryClient.deleteTree(state); } catch (Exception ignored) {}
+            // The boot wrote into the new app's own folders where no instance variable reaches: start clean.
+            for (String d : List.of("data", "logs")) { RegistryClient.deleteTree(app.resolve(d)); Files.createDirectories(app.resolve(d)); }
+        }
+    }
+
+    static void compile(Path dir, String main, String id) throws Exception {
+        if (main.isEmpty()) throw new Problem(id + ": plugin.json names no launch file");
+        int exit = -1;
+        String out = "";
+        for (int attempt = 1; attempt <= 2 && exit != 0; attempt++) {
+            Process p = new ProcessBuilder(Jbang.cmd("jbang", "build", main)).directory(dir.toFile()).redirectErrorStream(true).start();
+            out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            exit = p.waitFor();
+        }
+        if (exit != 0) {
+            String errors = out.lines().filter(l -> l.contains("error:")).limit(5).reduce("", (a, b) -> a + "\n    " + b);
+            throw new Problem(id + " does not compile:" + (errors.isEmpty() ? "\n    " + tail(out, 600) : errors));
+        }
+    }
+
+    /** Until every declared capability is in the catalog and the front door's is live. */
+    static void waitForCatalog(Path socket, Set<String> declared, String frontCap, Process boot, Path state) throws Exception {
+        long deadline = System.currentTimeMillis() + BOOT_TIMEOUT_SEC * 1000L;
+        Set<String> missing = new TreeSet<>(declared);
+        boolean frontLive = frontCap.isEmpty();
+        while (System.currentTimeMillis() < deadline) {
+            if (!boot.isAlive()) throw new Problem("the application stopped while starting:\n" + tail(read(state.resolve("boot.log")), 1500));
+            if (KernelSocket.isAlive(socket)) {
+                KernelClient.Reply r = KernelClient.invoke(socket, "system.capability.list", Map.of(), 5_000);
+                if (r != null && r.ok()) {
+                    JsonNode list = KernelEvent.MAPPER.readTree(KernelEvent.MAPPER.readTree(r.payload()).path("result").asText("[]"));
+                    for (JsonNode c : list) {
+                        String cap = c.path("capability").asText();
+                        missing.remove(cap);
+                        if (cap.equals(frontCap) && c.path("live").asBoolean(false)) frontLive = true;
+                    }
+                    if (missing.isEmpty() && frontLive) return;
+                }
+            }
+            Thread.sleep(2_000);
+        }
+        throw new Problem("after " + BOOT_TIMEOUT_SEC + "s " + (missing.isEmpty() ? "" : "not registered: " + missing + "; ")
+                + (frontLive ? "" : "the front door (" + frontCap + ") is not up") + "\n" + tail(read(state.resolve("boot.log")), 1500));
+    }
+
+    /** One regression case, checked the way the plugin installer checks it. */
+    static void runCase(Path socket, String id, JsonNode c) throws Exception {
+        String cap = c.path("capability").asText();
+        int timeout = c.path("timeoutSec").asInt(30);
+        boolean error = c.path("error").asBoolean(false);
+        String label = id + ": " + cap + " " + c.path("input");
+        KernelClient.Reply r = KernelClient.invoke(socket, cap, c.path("input"), timeout * 1000L);
+        if (r == null) throw new Problem(label + " — no answer within " + timeout + "s");
+        if (error && r.ok()) throw new Problem(label + " — expected a refusal, answered: " + tail(r.payload(), 300));
+        if (!error) {
+            if (!r.ok()) throw new Problem(label + " — refused: " + tail(r.payload(), 300));
+            JsonNode node = KernelEvent.MAPPER.readTree(r.payload());
+            JsonNode res = node.has("result") ? node.get("result") : node;
+            String text = res.isTextual() ? res.asText().trim() : res.toString().trim();
+            if (text.isEmpty() || text.equals("null") || text.equals("{}")) throw new Problem(label + " — empty answer");
+        }
+        for (JsonNode must : c.path("contains"))
+            if (!r.payload().contains(must.asText())) throw new Problem(label + " — the answer lacks \"" + must.asText() + "\": " + tail(r.payload(), 300));
+        String matches = c.path("matches").asText("");
+        if (!matches.isEmpty() && !java.util.regex.Pattern.compile(matches).matcher(r.payload()).find())
+            throw new Problem(label + " — the answer does not match /" + matches + "/: " + tail(r.payload(), 300));
+    }
+
+    static String read(Path p) {
+        try { return Files.readString(p, StandardCharsets.UTF_8); } catch (Exception e) { return ""; }
+    }
+
+    static String tail(String s, int max) {
+        return s.length() <= max ? s : "…" + s.substring(s.length() - max);
+    }
+}

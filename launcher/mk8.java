@@ -7,6 +7,7 @@
 //SOURCES InspectSchemas.java
 //SOURCES TeamReport.java
 //SOURCES Onboard.java
+//SOURCES New.java
 
 import java.nio.file.*;
 import java.util.*;
@@ -15,7 +16,8 @@ import java.util.*;
  * mk8 — the platform's command for its applications (folders under projects/ with agents/, system/
  * and tools/). The jbang-catalog.json at the MK8 root names it, so from anywhere inside MK8:
  *
- *   jbang mk8 apps                          the applications under projects/
+ *   jbang mk8 apps                          the applications under projects/ (and the recipe each came from)
+ *   jbang mk8 new <recipe> <name> [--recipe-file f] [--offline]   a new application from a recipe
  *   jbang mk8 start  <app> [--clean] [--reset-memory] [--no-onboard]   with the interactive Console
  *   jbang mk8 dev    <app> [Dev flags]      headless; --prompt, --invoke, --assert-capability, --wait-ready
  *   jbang mk8 onboard <app> [--check]       first-run setup: LLM keys, variables, the plugins' setup steps
@@ -31,7 +33,8 @@ public class mk8 {
 
     static final String USAGE = """
             usage: jbang mk8 <command> [<app>] [flags]
-              apps                         the applications under projects/
+              apps                         the applications under projects/ (and the recipe each came from)
+              new <recipe> <name>          a new application from a recipe (--recipe-file f, --offline, --no-onboard)
               start  <app> [flags]         start with the interactive Console (--clean, --reset-memory, --no-onboard)
               dev    <app> [flags]         headless (--prompt, --invoke, --assert-capability, --wait-ready, --clean)
               onboard <app> [--check]      first-run setup: LLM keys, variables, the plugins' setup steps
@@ -50,7 +53,8 @@ public class mk8 {
         String cmd = args[0];
         String[] rest = toAppFlag(Arrays.copyOfRange(args, 1, args.length));
         switch (cmd) {
-            case "apps"    -> App.list(root).forEach(System.out::println);
+            case "apps", "list" -> App.list(root).forEach(a -> System.out.println(App.describe(root, a)));
+            case "new"     -> New.main(Arrays.copyOfRange(args, 1, args.length));
             case "version" -> System.out.println(Files.isRegularFile(root.resolve("VERSION"))
                                     ? Files.readString(root.resolve("VERSION")).strip() : "0.0.0");
             case "start"   -> Boot.main(rest);

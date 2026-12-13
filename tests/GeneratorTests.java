@@ -5,6 +5,7 @@
 //SOURCES ../kernel/KernelEvent.java
 //SOURCES ../helpers/Plugins.java
 //SOURCES ../helpers/RegistryClient.java
+//SOURCES ../launcher/New.java
 
 import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayOutputStream;
@@ -47,6 +48,11 @@ public class GeneratorTests {
         test("cache: downloaded once and checked, then served from disk with no network", GeneratorTests::cacheRoundTrip);
         test("cache: an altered zip is removed — offline an error, online fetched again", GeneratorTests::cacheTampered);
         test("cache: offline and not cached is an error; a bad checksum caches nothing", GeneratorTests::cacheRefusals);
+        test("new: bad name, existing app, bad recipe and unknown version refused; nothing left", GeneratorTests::newRefusals);
+        test("new --no-verify: template, plugin in its type's folder, app.json with its origin", GeneratorTests::newAssembles);
+        test("new: a plugin that does not compile — nothing left in projects/", GeneratorTests::newAllOrNothing);
+        if (!Arrays.asList(args).contains("--offline"))
+            test("live: the mini recipe from mk8.tools assembles, boots isolated and passes its cases", GeneratorTests::liveMini);
         System.out.println(passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -93,14 +99,96 @@ public class GeneratorTests {
         return new Fake(s, n, Map.of("real", real));
     }
 
-    static byte[] zip() throws Exception {
+    static byte[] zip() throws Exception { return zip("class XTool { public static void main(String[] a) {} }"); }
+
+    /** x-tool 1.0.0: a tool whose XTool.java is {@code source}. */
+    static byte[] zip(String source) throws Exception {
         ByteArrayOutputStream b = new ByteArrayOutputStream();
         try (ZipOutputStream z = new ZipOutputStream(b)) {
-            z.putNextEntry(new ZipEntry("plugin.json"));
-            z.write("{\"id\":\"x-tool\",\"version\":\"1.0.0\",\"type\":\"tool\"}".getBytes(StandardCharsets.UTF_8));
-            z.closeEntry();
+            for (var e : Map.of("plugin.json", "{\"id\":\"x-tool\",\"version\":\"1.0.0\",\"type\":\"tool\","
+                            + "\"launch\":{\"command\":[\"jbang\",\"XTool.java\"]},\"capabilities\":[{\"name\":\"tool.x\"}]}",
+                    "XTool.java", "///usr/bin/env jbang \"$0\" \"$@\" ; exit $?\n" + source + "\n").entrySet()) {
+                z.putNextEntry(new ZipEntry(e.getKey()));
+                z.write(e.getValue().getBytes(StandardCharsets.UTF_8));
+                z.closeEntry();
+            }
         }
         return b.toByteArray();
+    }
+
+    // ── mk8 new ───────────────────────────────────────────────────────────────
+
+    static Path recipe(String plugins) throws Exception {
+        Path f = Files.createTempFile("recipe", ".json");
+        Files.writeString(f, "{\"recipe\":\"gen-test\",\"version\":\"1.0.0\",\"description\":\"test\",\"platform\":\">=1.0.0\",\"plugins\":[" + plugins + "]}");
+        return f;
+    }
+
+    static void noLeftovers(String name) {
+        check(!Files.exists(ROOT.resolve("projects/" + name)) && !Files.exists(ROOT.resolve("projects/_new-" + name)), "left in projects/: " + name);
+    }
+
+    static void newRefusals() throws Exception {
+        Path ok = recipe("\"x-tool@1.0.0\"");
+        check(expectThrows(New.Problem.class, () -> New.build(ROOT, ok, "Bad_Name", true, false)).getMessage().contains("lowercase"), "name");
+        RegistryClient.cacheOverride = Files.createTempDirectory("mk8cache");
+        check(expectThrows(New.Problem.class, () -> New.build(ROOT, ok, "zz-gen-off", true, false)).getMessage().contains("not in the cache"), "offline, empty cache");
+        Files.createDirectories(ROOT.resolve("projects/zz-gen-exists"));
+        try {
+            check(expectThrows(New.Problem.class, () -> New.build(ROOT, ok, "zz-gen-exists", true, false)).getMessage().contains("already exists"), "exists");
+        } finally { Files.delete(ROOT.resolve("projects/zz-gen-exists")); }
+        Path bad = recipe("\"x-tool\"");
+        check(expectThrows(New.Problem.class, () -> New.build(ROOT, bad, "zz-gen-bad", true, false)).getMessage().contains("not valid"), "recipe");
+        Fake f = fake(zip(), null);
+        try {
+            Path v9 = recipe("\"x-tool@9.9.9\"");
+            var e = expectThrows(New.Problem.class, () -> New.build(ROOT, v9, "zz-gen-v9", false, false));
+            check(e.getMessage().contains("not on mk8.tools"), e.getMessage());
+        } finally { f.stop(); }
+        noLeftovers("zz-gen-v9");
+        noLeftovers("zz-gen-bad");
+    }
+
+    static void newAssembles() throws Exception {
+        RegistryClient.cacheOverride = Files.createTempDirectory("mk8cache");
+        Fake f = fake(zip(), null);
+        Path app = null;
+        try {
+            app = New.build(ROOT, recipe("\"x-tool@1.0.0\""), "zz-gen-ok", false, false);
+            check(app.equals(ROOT.resolve("projects/zz-gen-ok")), "projects/<name>");
+            check(Files.readString(app.resolve("Start.java")).contains("\"--app=zz-gen-ok\""), "Start.java names the app");
+            for (String h : List.of("KernelClient", "SecretClient", "Net", "Workspace")) check(Files.isRegularFile(app.resolve("helpers/" + h + ".java")), h);
+            check(Files.isRegularFile(app.resolve("tools/x-tool/XTool.java")), "the tool in tools/");
+            for (String d : List.of("agents", "system", "data", "logs", "mind", "workspace")) check(Files.isDirectory(app.resolve(d)), d + "/");
+            var meta = KernelEvent.MAPPER.readTree(app.resolve("app.json").toFile());
+            check(meta.path("recipe").asText().equals("gen-test@1.0.0") && meta.path("plugins").path("x-tool").path("origin").asText().equals("mk8.tools")
+                    && meta.path("plugins").path("x-tool").path("sha256").asText().equals(f.sha().get("real")), meta.toString());
+        } finally {
+            f.stop();
+            if (app != null) RegistryClient.deleteTree(app);
+        }
+    }
+
+    static void newAllOrNothing() throws Exception {
+        RegistryClient.cacheOverride = Files.createTempDirectory("mk8cache");
+        Fake f = fake(zip("class XTool { this does not compile }"), null);
+        try {
+            var e = expectThrows(New.Problem.class, () -> New.build(ROOT, recipe("\"x-tool@1.0.0\""), "zz-gen-broken", false, true));
+            check(e.getMessage().contains("does not compile"), e.getMessage());
+        } finally { f.stop(); }
+        noLeftovers("zz-gen-broken");
+    }
+
+    static void liveMini() throws Exception {
+        RegistryClient.base = "https://mk8.tools";
+        RegistryClient.cacheOverride = null;                    // the real cache: later runs need no network
+        Path app = null;
+        try {
+            app = New.build(ROOT, ROOT.resolve("tests/recipes/mini.json"), "zz-gen-mini", false, true);
+            check(Files.isRegularFile(app.resolve("agents/assistant/persona.md")) && Files.isRegularFile(app.resolve("app.json")), "assembled");
+            try (var l = Files.list(app.resolve("data"))) { check(l.findAny().isEmpty(), "data/ starts empty after the verification"); }
+        } finally { if (app != null) RegistryClient.deleteTree(app); }
+        noLeftovers("zz-gen-mini");
     }
 
     static void cacheRoundTrip() throws Exception {
