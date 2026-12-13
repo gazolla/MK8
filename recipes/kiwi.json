@@ -1,7 +1,7 @@
 {
   "recipe": "kiwi",
   "version": "1.0.0",
-  "description": "Personal assistant with a team of agents (research, writing, planning, plugin creation, long-term goals, problem solving), Telegram, Discord, Gmail and Google Calendar, workflows and routines, and owner approvals.",
+  "description": "Personal assistant with a team of agents (research, writing, planning, plugin creation, long-term goals, problem solving), Telegram, Discord and Gmail, workflows and routines, and owner approvals.",
   "platform": ">=1.0.0",
   "plugins": [
     "budget@1.0.0",
@@ -15,7 +15,6 @@
     "dashboard@1.0.0",
     "discord@1.0.0-beta.1",
     "gmail-watch@1.0.0",
-    "google-calendar@1.0.0",
     "mcp@1.0.0",
     "telegram@1.2.0",
     "mk8-registry@1.4.0",

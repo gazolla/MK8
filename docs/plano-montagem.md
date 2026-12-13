@@ -432,6 +432,11 @@ verifica 29 capacidades e 5 casos em ~35 s, e de novo `--offline` a partir do ca
 `GeneratorTests` 8/8 (recusas sem sobras; montagem com `--no-verify`; um plugin que não compila não
 deixa nada; ao vivo, a receita `mini`).
 
+**N4 — feita (2026-12-13).** Publicados com o sim do dono: mk8-registry 1.4.0, plugin-installer 1.2.0,
+telegram 1.2.0, tool-browser 1.3.0, tool-render 1.2.0 e email-sender-tool 1.1.0 (com `README.md`
+novo). O google-calendar saiu da receita `kiwi` (e da descrição dela) até a Q2. A receita tem 34
+plugins, e cada versão pedida baixa do mk8.tools (conferido um por um).
+
 ## 8. Riscos
 
 | Risco | Efeito | Mitigação |
