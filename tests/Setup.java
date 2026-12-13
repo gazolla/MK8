@@ -11,7 +11,7 @@ import java.util.Map;
  * Setup — the application the plugin tests compile against: projects/t-kiwi, built from the kiwi
  * recipe (recipes/kiwi.json, the test copy) by the generator, with the published plugins.
  *
- *   jbang tests/Setup.java              build it, or keep it when it already matches the recipe
+ *   jbang tests/Setup.java              build it, or keep it when it already matches the recipe and the template
  *   jbang tests/Setup.java --offline    from the package cache only
  *   jbang tests/Setup.java --force      build it again
  *
@@ -44,7 +44,7 @@ public class Setup {
     static String ensure(Path root, boolean offline, boolean force) throws Exception {
         Path recipeFile = root.resolve("recipes/kiwi.json"), app = root.resolve("projects").resolve(APP);
         JsonNode recipe = KernelEvent.MAPPER.readTree(recipeFile.toFile());
-        if (!force && matches(app, recipe)) return "✓ projects/" + APP + " is up to date (" + label(recipe) + ")";
+        if (!force && matches(app, recipe) && sameTemplate(root, app)) return "✓ projects/" + APP + " is up to date (" + label(recipe) + ")";
         if (Files.exists(app)) RegistryClient.deleteTree(app);
         New.build(root, recipeFile, APP, offline, false);
         return "✓ projects/" + APP + " built from " + label(recipe);
@@ -52,6 +52,14 @@ public class Setup {
 
     static String label(JsonNode recipe) {
         return recipe.path("recipe").asText() + "@" + recipe.path("version").asText();
+    }
+
+    /** Its Start.java is the current template's: a changed template rebuilds the app. */
+    static boolean sameTemplate(Path root, Path app) throws Exception {
+        Path start = app.resolve("Start.java");
+        if (!Files.isRegularFile(start)) return false;
+        String template = Files.readString(root.resolve("launcher/template/Start.java")).replace("__APP__", APP);
+        return template.replace("\r\n", "\n").equals(Files.readString(start).replace("\r\n", "\n"));
     }
 
     /** The app exists, came from this recipe, and has each of its plugins at the pinned version. */

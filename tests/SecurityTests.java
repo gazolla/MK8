@@ -133,6 +133,7 @@ public class SecurityTests {
             test("SafePath: traversal and symlink/junction containment", SecurityTests::safePathContainment);
             test("BootHelper: Zip Slip prevention", SecurityTests::bootHelperZipSlip);
             test("BootHelper: .env key validation", SecurityTests::bootHelperDotEnv);
+            test("BootHelper: --update never replaces a downloaded copy holding the owner's data", SecurityTests::bootHelperOwnerData);
             test("BootHelper: partial isolation refused", SecurityTests::bootHelperPartialIsolation);
             test("SessionStore: clear() resists SQL injection", SecurityTests::sessionStoreClearParameterized);
             test("FileSystemTool: case-insensitive private dirs and workspace symlink containment", SecurityTests::fileSystemToolHardening);
@@ -232,6 +233,30 @@ public class SecurityTests {
                 "own socket with no vars would write the owner's data: refused");
         check(BootHelper.missingIsolationVars(vars, Map.of("MK8_A_DIR", " ", "MK8_B_FILE", "/y"), true)
                 .equals(List.of("MK8_A_DIR")), "a blank value counts as missing");
+    }
+
+    static void bootHelperOwnerData() throws Exception {
+        Path copy = Files.createTempDirectory("mk8-copy");
+        try {
+            BootHelper.refuseToReplace(copy.resolve("missing"));                          // nothing there: fine
+            Files.createDirectories(copy.resolve("projects/ChatAI/logs"));
+            Files.createDirectories(copy.resolve("projects/Agents/data"));                // empty data/: no data yet
+            BootHelper.refuseToReplace(copy);
+            check(BootHelper.ownerData(copy).isEmpty(), "demos with logs and an empty data/ hold nothing");
+            Files.createDirectories(copy.resolve("projects/Kiwi/mind"));
+            Files.writeString(copy.resolve("projects/Kiwi/.env"), "X=1\n");
+            Files.writeString(copy.resolve("projects/Agents/data/sessions.db"), "x");
+            check(BootHelper.ownerData(copy).equals(List.of("Agents (data/)", "Kiwi (.env, mind/)")), "found: " + BootHelper.ownerData(copy));
+            try {
+                BootHelper.refuseToReplace(copy);
+                check(false, "replacing a copy with the owner's data must be refused");
+            } catch (IllegalStateException e) {
+                check(e.getMessage().contains("projects/Kiwi (.env, mind/)") && e.getMessage().contains("mk8.tools/install"), e.getMessage());
+            }
+            check(Files.exists(copy.resolve("projects/Kiwi/.env")), "nothing deleted");
+        } finally {
+            try (var w = Files.walk(copy)) { w.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete()); }
+        }
     }
 
     static void bootHelperDotEnv() throws Exception {

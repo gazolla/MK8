@@ -780,3 +780,16 @@ um Kiwi rodando com um comando. São os comandos que a página `/install` já an
 
 Ordem: R1 → R2 e R3 → R4 → R5 → R6. Até a R6, o instalador no ar continua quebrado (são 4
 downloads até hoje).
+
+**R1 — feita (2026-12-13).**
+- `BootHelper.ownerData` lista as aplicações da cópia baixada (`~/.jbang/mk8`) que guardam dados do
+  dono: um `.env`, uma `mind/` ou uma `data/` com conteúdo (só logs, ou uma `data/` vazia, não
+  contam).
+- `refuseToReplace` roda antes de baixar: com dados, o Boot para, diz o que achou e onde, e aponta
+  o instalador do mk8.tools para migrar. Nada é baixado nem apagado. O Boot mostra a mensagem sem
+  stack trace.
+- O `--update` saiu do `Start.java` do template e ficou documentado só para as demos remotas.
+- O `tests/Setup.java` também refaz o `t-kiwi` quando o `Start.java` do template muda.
+
+Testes: Security 22 (teste novo), Generator 11, Onboard 7, TelegramSetup 6, Recipe 5,
+DocExamples 7, Smoke OK.

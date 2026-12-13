@@ -5,7 +5,7 @@
 /**
  * Start — this application's own entry point: the platform's Boot for this folder.
  * The same as `jbang mk8 start __APP__` from anywhere inside MK8. Flags pass through
- * (e.g. --clean, --reset-memory, --update).
+ * (e.g. --clean, --reset-memory, --no-onboard).
  *
  *   jbang projects/__APP__/Start.java          (from the MK8 root)
  *   jbang Start.java                         (from projects/__APP__/)

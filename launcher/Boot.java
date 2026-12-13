@@ -84,7 +84,9 @@ public class Boot {
         boolean clean       = argList.contains("--clean");
         boolean resetMemory = argList.contains("--reset-memory");
 
-        Path root       = BootHelper.findOrDownloadRoot(args);
+        Path root;
+        try { root = BootHelper.findOrDownloadRoot(args); }
+        catch (IllegalStateException e) { System.err.println(e.getMessage()); System.exit(2); return; }
         Path projectDir;
         try { projectDir = App.dir(root, args); }
         catch (IllegalArgumentException e) { System.err.println("[BOOT] ERROR: " + e.getMessage()); System.exit(2); return; }

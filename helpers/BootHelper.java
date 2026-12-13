@@ -20,8 +20,10 @@ import java.util.zip.*;
  *   3. Download the repo zip from GitHub, extract to cache    (first remote run)
  *
  * The --update flag forces a fresh download even when the cache exists:
- *   jbang Start.java --update
  *   jbang https://raw.githubusercontent.com/gazolla/MK8/main/projects/ChatAI/Start.java --update
+ * It replaces the whole downloaded copy, so it refuses while an application there holds the
+ * owner's data (.env, mind/, data/): that copy is for running the demos remotely, not for keeping
+ * an application (those are built with jbang mk8 new inside a clone of MK8).
  */
 class BootHelper {
 
@@ -172,6 +174,7 @@ class BootHelper {
     }
 
     private static Path download(boolean isUpdate) throws Exception {
+        refuseToReplace(CACHE_DIR);
         System.out.println("[BOOT] " + (isUpdate ? "Updating" : "Downloading") + " MK8 from GitHub...");
         System.out.println("[BOOT] Source: " + REPO_ZIP);
 
@@ -243,6 +246,38 @@ class BootHelper {
         } finally {
             Files.deleteIfExists(tmp);
         }
+    }
+
+    /**
+     * The applications under {@code copy}/projects that hold the owner's data: a .env, mind/, or a
+     * data/ with something in it. Replacing the downloaded copy would delete them.
+     */
+    static List<String> ownerData(Path copy) throws IOException {
+        List<String> found = new ArrayList<>();
+        Path projects = copy.resolve("projects");
+        if (!Files.isDirectory(projects)) return found;
+        try (var apps = Files.list(projects)) {
+            for (Path app : apps.filter(Files::isDirectory).sorted().toList()) {
+                List<String> what = new ArrayList<>();
+                if (Files.exists(app.resolve(".env"))) what.add(".env");
+                if (Files.isDirectory(app.resolve("mind"))) what.add("mind/");
+                Path data = app.resolve("data");
+                if (Files.isDirectory(data)) try (var d = Files.list(data)) { if (d.findAny().isPresent()) what.add("data/"); }
+                if (!what.isEmpty()) found.add(app.getFileName() + " (" + String.join(", ", what) + ")");
+            }
+        }
+        return found;
+    }
+
+    /** Refuses to replace a downloaded copy that holds the owner's data (see {@link #ownerData}). */
+    static void refuseToReplace(Path copy) throws IOException {
+        if (!Files.isDirectory(copy)) return;
+        List<String> kept = ownerData(copy);
+        if (kept.isEmpty()) return;
+        throw new IllegalStateException("[BOOT] ERROR: not replacing " + copy + ": it holds your data in "
+                + String.join("; ", kept.stream().map(a -> "projects/" + a).toList())
+                + ". Copy what you want to keep elsewhere (the mk8.tools installer migrates a Kiwi: "
+                + "https://mk8.tools/install), then remove " + copy + " and run again.");
     }
 
     private static void deleteTree(Path root) throws IOException {
