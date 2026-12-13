@@ -1,10 +1,11 @@
 {
   "id": "vault",
   "type": "system",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "core": true,
   "description": "Secrets store — holds API keys/passwords for generated tools so secrets never live in plugin.json or reach the LLM.",
   "lifecycle": { "mode": "persistent" },
+  "setup": { "command": ["jbang", "VaultSetup.java"], "title": "Vault secrets" },
   "envFrom": ["KIWI_VAULT_KEY"],
   "envMeta": {
     "KIWI_VAULT_KEY": {

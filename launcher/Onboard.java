@@ -207,6 +207,7 @@ public class Onboard {
     }
 
     record StepResult(boolean ready, String line) {}
+    static final java.util.regex.Pattern TIMESTAMP = java.util.regex.Pattern.compile("^\\[\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d[.\\d]*\\]\\s*");
 
     /** A step's --check: exit 0 ready, anything else missing; its last line says why. */
     static StepResult runStepCheck(Step s, Map<String, String> env, List<String> passOn) {
@@ -220,7 +221,8 @@ public class Onboard {
             String last = "";
             try (var r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
                 for (String line; (line = r.readLine()) != null; )
-                    if (!line.isBlank() && !line.startsWith("[jbang]") && !line.startsWith("WARNING:")) last = line.strip();
+                    if (!line.isBlank() && !line.startsWith("[jbang]") && !line.startsWith("WARNING:"))
+                        last = TIMESTAMP.matcher(line.strip()).replaceFirst("");   // KernelEvent stamps a plugin's stdout
             }
             int code = p.waitFor();
             return new StepResult(code == 0, last.isEmpty() ? (code == 0 ? "ready" : "something is missing") : last);

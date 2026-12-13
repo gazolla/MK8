@@ -277,7 +277,7 @@ Contrato (um só, documentado no manual):
 | Fase | O que entra | Pronto quando |
 |---|---|---|
 | B1 ✅ | `launcher/Onboard.java`: descobrir, chaves de LLM (com o teste), `envFrom`/`envMeta`, `.env`, `--check`, e os passos `setup` dos plugins. `jbang mk8 onboard <app>`; o `Boot` oferece este Onboard (não mais o da aplicação). Interface simples (`java.io.Console`, senha mascarada, cores ANSI só em terminal); sem Æsh | o Onboard do Kiwi e o da plataforma dão o mesmo `.env` para o mesmo `plugin.json` |
-| B2 | Cofre: `system/vault/VaultSetup.java` (usa as funções do próprio `VaultPlugin`) lê os `secrets` dos plugins da aplicação e grava no cofre; `--all` pede todos os grupos | os segredos gravados pelo passo são lidos pelo cofre no ar |
+| B2 ✅ | Cofre: `system/vault/VaultSetup.java` (usa as funções do próprio `VaultPlugin`) lê os `secrets` dos plugins da aplicação e grava no cofre; `--all` pede todos os grupos | os segredos gravados pelo passo são lidos pelo cofre no ar |
 | B3 | Navegador: o passo do Chromium (probe e instalação do Playwright) no `tools/browser`, e o `tools/render` aponta para o mesmo comando | `--check` diz qual navegador será usado |
 | B4 | Telegram: teste do token e captura do chat id no `system/telegram/TelegramSetup.java` | o mesmo fluxo de hoje, iniciado pelo Onboard da plataforma |
 | B5 | Sai o `projects/Kiwi/Onboard.java`; `OnboardTests` passa a testar o da plataforma e os passos; manual (contrato do `setup`, EN/PT), User Manual e README do Kiwi | Smoke, suítes, e um onboard de verdade de ponta a ponta numa pasta isolada |
@@ -292,6 +292,14 @@ primeira partida não perder cofre, navegador e Telegram antes de os passos exis
 sobra chegar aos passos. O `--check` da plataforma dá, para o Kiwi, as mesmas chaves e variáveis que
 o do Kiwi. Testes: `PlatformOnboardTests` 5/5, e uma rodada interativa de ponta a ponta numa
 aplicação temporária.
+
+**B2 — feito (2026-12-12).** `system/vault/VaultSetup.java` é o passo `setup` do cofre (vault 1.1.0,
+receita atualizada): lê os `secrets` dos plugins instalados e grava no cofre com o formato e a
+chave do próprio `VaultPlugin` (`MK8_VAULT_DIR`, `KIWI_VAULT_KEY`). `--check` nomeia os plugins sem
+segredo (saída 1); sem flag pergunta plugin a plugin; `--all` pede todos. Um segredo compartilhado
+(o SMTP de três plugins) é pedido uma vez. O Onboard tira o carimbo de hora que o `KernelEvent` põe
+na saída de um passo. Testes: `VaultSetupTests` 5/5 (o passo roda como o Onboard o roda, e o cofre
+lê o que ele gravou).
 
 **O que muda para quem usa:** `jbang mk8 onboard Kiwi` em vez de `jbang projects/Kiwi/Onboard.java`;
 as perguntas são as mesmas, na mesma ordem (LLM → variáveis → passos dos plugins). Perde-se o
