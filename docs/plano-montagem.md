@@ -492,6 +492,15 @@ teste aceita os dois.
 | P4 | MK8 | mk8-registry 1.5.0: `/api/me`, recusa de alterado de outro autor, o packer valida `derivedFrom` | RegistryTests: recusa, derivado aceito, próprio autor aceito |
 | P5 | ambos | Publicar mk8-registry 1.5.0 e a receita `kiwi@1.0.0` (**com o sim do dono**); aceite: `jbang mk8 new kiwi <nome>` sem `--recipe-file`; docs | o Kiwi vem da receita do site; publicar um alterado de outro autor é recusado |
 
+**P1 — feita (2026-12-13), no branch `feat/recipes` do mk8-tools (sem deploy).** Migração V5
+(`recipes`, `recipe_versions`), repositórios em memória e Postgres, `RecipeService` (as regras do
+gerador mais: cada `plugin@versão` publicado, `frontDoor` agente), API (`POST/GET /api/recipes`,
+`/api/recipes/{nome}[?version=]`, `/api/recipes/{nome}/versions/{v}` conta download), `GET /api/me`,
+páginas `/recipes` e `/recipes/{nome}`, "Receitas" no menu. A autenticação de escrita (token, ou
+sessão com CSRF) virou um método só, usado pelos dois envios. `RecipeApiTest` 3/3, suíte do site
+toda verde. O código do Postgres não roda nos testes (eles usam a memória): testar contra um
+Postgres real antes do deploy.
+
 ## 8. Riscos
 
 | Risco | Efeito | Mitigação |
