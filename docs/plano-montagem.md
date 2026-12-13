@@ -648,6 +648,22 @@ Os planos antigos e os documentos de design ficam como histórico. Nenhum doc vi
 kiwi kiwi` recusa ("already exists"), porque o Windows não distingue `projects/Kiwi` de
 `projects/kiwi`.
 
+**Q5 — feita (2026-12-13): aceite num clone limpo** do `feat/montagem` (pasta temporária).
+- O clone tem só as 8 demos; `git ls-files projects/Kiwi` está vazio.
+- `jbang mk8 new kiwi kiwi --no-onboard` montou `projects/kiwi` em 3m39s: cada plugin compila,
+  82 capacidades (34 vivas), 38 casos. O `app.json` tem os 34 plugins exatamente nas versões da
+  receita, todos com `origin: mk8.tools` e SHA-256. A receita veio da cópia do repositório
+  (`recipeFrom: file kiwi.json`), porque o site ainda não tem registro de receitas (sai no deploy).
+- `tests/Setup.java` montou o `t-kiwi`. Suítes: Kernel 31, Agent 30, AgentPlugins 35, Budget 22,
+  Channel 16, ChromiumSetup 3, Context 26, Discord 14, DocExamples 7, Generator 11, GmailWatch 12,
+  Heartbeat 9, Installer 22, Mcp 7, Onboard 7, Recipe 5, Registry 15, Render 12, Security 21,
+  TelegramSetup 6, Telegram 14, Triage 26, VaultSetup 5, Workflow 23, Workspace 17; Tools 40/41
+  (a falha conhecida). Smoke OK (99 pontos de entrada).
+- GoogleCalendarTests não compila no clone (o fonte estava em `projects/Kiwi`). Fica para depois,
+  por decisão do dono, junto com a publicação do plugin do calendário.
+
+**M8 concluída.**
+
 ## 8. Riscos
 
 | Risco | Efeito | Mitigação |
