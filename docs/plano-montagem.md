@@ -196,7 +196,7 @@ Até a M8, o `projects/Kiwi` atual continua funcionando como hoje: nada quebra n
 |---|---|---|
 | M1 ✅ | **Formato e versões.** Esquema da receita e do `app.json`; versão da plataforma (`VERSION` + tags `v1.0.0` no GitHub); `requires.platform` no `plugin.json`, verificado pelo instalador | um plugin que pede uma plataforma mais nova é recusado com mensagem clara |
 | M2 ✅ | **Plataforma.** `Boot`, `Start`, `Onboard`, `Stop` e `dev/` para o MK8, recebendo a pasta do app (`mk8.java start <nome>`); `projects/Kiwi` passa a usá-los | o Kiwi atual sobe, para e passa no Smoke pelos comandos novos |
-| M3 | **Core publicado.** Os 12 plugins core no mk8.tools (com `core`, `requires` e `requires.platform`); os testes de plugin dentro dos pacotes. Também dashboard, mcp e google-calendar, se o dono quiser (Q2) | `mk8-registry fetch` monta o core inteiro num app vazio |
+| M3 | **Core publicado.** Os 12 plugins core no mk8.tools (com `core`, `requires` e `requires.platform`); os testes de plugin dentro dos pacotes. Também dashboard (não core, na receita `kiwi` por padrão — Q5), mcp e google-calendar (Q2) | `mk8-registry fetch` monta o core inteiro num app vazio |
 | M4 | **Gerador.** `jbang mk8 new <receita> <nome>`: esqueleto, origem no `app.json`, cache, verificação, ativação tudo-ou-nada, Onboard | `mk8 new kiwi teste` a partir de uma receita local gera um Kiwi que sobe e responde |
 | M5 | **Testes sobre receitas.** Smoke, RoutingEval e testes de agentes com `--recipe` | RoutingEval com `--recipe kiwi` ≥ 27/28, como hoje |
 | M6 | **Cadastro de receitas e derivados no mk8.tools.** Tipo receita (envio, validação, API, página, busca); `derivedFrom`; `publish` do mk8-registry recusando alterado sem id novo | `mk8 new kiwi` busca a receita no site; publicar um plugin baixado e alterado sem id novo é recusado |
@@ -358,9 +358,9 @@ comunidade que a plataforma não conhece.
   nunca altera um de outra autoria (vira derivado com id novo). Também se cria um plugin à mão ou
   com outra LLM a partir do manual (§5).
 - **Q2 — Publicar dashboard, mcp e google-calendar.** Sim, os três (o google-calendar ainda depende
-  da decisão do cliente OAuth oficial). O dashboard ser core está em aberto (Q5).
+  da decisão do cliente OAuth oficial). O dashboard não é core (Q5).
 - **Q3 — `projects/Agents`.** É uma demo de funcionalidade do MK8: fica no repositório.
 - **Q4 — Receita `kiwi` oficial.** Nos dois lugares: no mk8.tools e uma cópia de teste no MK8.
-- **Q5 — Dashboard core?** Em aberto. Ele é um painel de observação
-  (HTTP + SSE na porta 8080, sem capacidades). Recomendação: publicado e incluído na receita `kiwi`
-  por padrão, mas não core — um Kiwi só de Telegram não precisa dele, e um core não se remove.
+- **Q5 — Dashboard core?** Não (decisão do dono, 2026-12-13). Ele é um painel de observação
+  (HTTP + SSE na porta 8080, sem capacidades): publicado na M3 e incluído na receita `kiwi` por
+  padrão, mas removível — um Kiwi só de Telegram não precisa dele, e um core não se remove.
