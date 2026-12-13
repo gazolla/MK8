@@ -704,40 +704,79 @@ vivo (o cofre não é aberto por mim); o caminho está coberto pelo RegistryTest
 
 ## M7 — o instalador do site (plano, 2026-12-13)
 
-Branch: `feat/instalador` no MK8 e no mk8-tools.
+Branch: `feat/instalador`, no MK8 e no mk8-tools. O aceite é o da tabela: uma máquina limpa chega a
+um Kiwi rodando com um comando. São os comandos que a página `/install` já anuncia:
+`irm https://mk8.tools/install.ps1 | iex` e `curl -fsSL https://mk8.tools/install.sh | bash`.
 
-**O que existe.** O mk8.tools serve `/install.ps1`, `/install.sh`, `/install` (página EN/PT) e
-`/download/mk8-kiwi.zip`. Os scripts instalam Java 21 e JBang se faltarem e clonam o `main` do MK8
-em `~/.mk8` (ou baixam o zip do `main`). Também criam o comando `kiwi` →
-`jbang ~/.mk8/projects/Kiwi/Start.java`.
+### O que já existe e é reaproveitado
 
-**O que quebrou com o corte (já no ar).**
-- Instalação nova: o `kiwi` aponta para um `Start.java` que não existe mais.
-- Instalação antiga: rodar o instalador de novo faz `git pull`, que apaga os plugins do
-  `projects/Kiwi`. Os dados do dono (`.env`, `mind/`, `data/`, `workspace/`) ficam, porque são
-  ignorados pelo git.
+- **`jbang mk8 new kiwi kiwi`** (M4, P3): pega a receita no mk8.tools e os pacotes pelo cache
+  `~/.mk8/cache` (ou `MK8_CACHE_DIR`). Verifica tudo, e se algo falha não deixa nada. No fim,
+  oferece o onboarding, mas só quando há um terminal (`System.console()`); `--no-onboard` pula.
+  Leva uns 3–4 minutos na primeira vez.
+- **`jbang mk8 start <app>`** e o `Start.java` da aplicação: a raiz do MK8 é achada pelo diretório
+  atual (`App.mk8Root`, `BootHelper.findOrDownloadRoot`). Sem `.env`, o Boot oferece o onboarding
+  na primeira partida. É a rede de segurança quando o instalador não pode perguntar.
+- **`jbang mk8`** só existe dentro da árvore do MK8: é um alias do `jbang-catalog.json`.
+- **`VERSION` e as tags `vX.Y.Z`** (M1; a `v1.0.0` está publicada). O `requires.platform` dos
+  plugins é conferido pelo instalador de plugins e pelo gerador.
+- **O `.gitignore`** ignora `projects/*` menos as demos (Q3): trocar a plataforma de tag não toca
+  nas instâncias.
+- **O cofre** fica em `~/.kiwi/` (do dono, um para todas as instâncias) e não muda.
+- **No mk8.tools:** as rotas `/install`, `/install.ps1`, `/install.sh` e `/download/mk8-kiwi.zip`.
+  Cada download é contado (`recordInstallerDownload`; `/api/stats/installers`: 4 até hoje, 3 zip e
+  1 ps1). O `ApiIntegrationTest` confere essas rotas.
 
-**Mais dois conflitos.**
-- O cache de pacotes é `~/.mk8/cache`: com o MK8 clonado em `~/.mk8`, ele fica dentro do clone; e
-  um `~/.mk8` que só tem o cache bloqueia o clone (o script acha que já está instalado).
-- No Windows, `projects/kiwi` e `projects/Kiwi` são a mesma pasta: quem atualiza tem
-  `projects/Kiwi` com dados, e `mk8 new kiwi kiwi` recusa ("already exists").
+### O que está quebrado (no ar desde o push da `v1.0.0`)
 
-**Decisão do dono: onde mora a plataforma.**
-- **Opção A (recomendada):** `~/.mk8/platform` (o clone da última tag), ao lado de
-  `~/.mk8/cache`. O Kiwi fica em `~/.mk8/platform/projects/kiwi`. Separa código e cache, sem
-  colisão.
-- **Opção B:** manter o MK8 em `~/.mk8` e pôr `cache/` no `.gitignore`. Menos mudança, mas o caso
-  "`~/.mk8` só com o cache" precisa de `git init` + `fetch` + `checkout` à mão.
+1. **O comando `kiwi` criado pelo instalador** roda `jbang ~/.mk8/projects/Kiwi/Start.java` a
+   partir de qualquer pasta. Fora da árvore, o `findOrDownloadRoot` não acha a raiz pelo
+   diretório atual e usa a **cópia baixada** em `~/.jbang/mk8` (o zip do `main`). Os dados do dono
+   ficaram lá, e não no clone de `~/.mk8`. Hoje o zip do `main` não tem Kiwi: numa instalação
+   nova, o `kiwi` responde "no application 'Kiwi'".
+2. **O `--update`** (citado no `Start.java`) apaga `~/.jbang/mk8` inteiro antes de baixar. Num
+   Kiwi antigo, isso apaga os dados do dono. Já era assim antes; agora, além disso, deixa sem Kiwi.
+3. **Rodar o instalador de novo** faz `git pull` em `~/.mk8`: os plugins do `projects/Kiwi` somem.
+   Os dados, que são ignorados pelo git, ficam.
+4. **O cache de pacotes fica dentro do clone:** o MK8 clonado em `~/.mk8` contém `~/.mk8/cache`.
+   E um `~/.mk8` que só tem o cache (de quem já usou `mk8 new` a partir de outro clone) faz o
+   script achar que o MK8 já está instalado.
+5. **A página `/install` e o zip** mandam rodar `projects/Kiwi/Start.java`.
 
-**Fases**
+### Decisões propostas
+
+- **Onde fica.** A plataforma em `~/.mk8/platform`, um clone da última tag, ao lado de
+  `~/.mk8/cache`, que já é o padrão do `RegistryClient`. A instância em
+  `~/.mk8/platform/projects/kiwi`. Isso separa o código do cache e evita, no Windows, a colisão de
+  `kiwi` com o `Kiwi` de uma instalação antiga.
+- **Qual versão.** A última tag `vX.Y.Z` (`git ls-remote --tags`), em detached HEAD; nunca o `main`.
+- **O git passa a ser obrigatório.** A plataforma muda por `fetch` + `checkout`. No Windows, o
+  script instala o git por `winget` (`Git.Git`), como já faz com o Java; no Linux e no macOS, pede
+  que o usuário instale. O caminho do zip sai dos scripts.
+- **Dois comandos**, em `~/.kiwi/bin` no Windows (no PATH do usuário, como hoje) ou em
+  `~/.local/bin`:
+  - `mk8`: entra na pasta da plataforma e roda `jbang launcher/mk8.java`. Assim `new`, `apps`,
+    `recipes`, `onboard`, `health`… funcionam de qualquer pasta;
+  - `kiwi`: o mesmo que `mk8 start kiwi`, e as flags passam.
+
+  Como os dois entram na pasta da plataforma, a raiz é sempre a local, e a cópia de
+  `~/.jbang/mk8` e o `--update` deixam de ser usados.
+- **Atualizar é rodar o instalador de novo.** Se a plataforma já existe: `fetch --tags` e checkout
+  da tag mais nova, desde que o clone esteja limpo; se não estiver, para e explica. A instância
+  não é refeita. Os plugins se atualizam pelo próprio Kiwi (mk8-registry), não pelo instalador.
+- **Testável sem tocar no usuário.** `MK8_HOME` (padrão `~/.mk8`) e `MK8_BIN` mudam onde as coisas
+  ficam; `MK8_NO_PATH=1` não mexe no PATH. Servem para testes e para uso avançado.
+
+### Fases
 
 | Fase | O quê | Aceite |
 |---|---|---|
-| R1 | Scripts novos (mk8-tools): pré-requisitos como hoje; a **última tag** `vX.Y.Z` do MK8 (`git ls-remote --tags`, ou o zip da tag pela API do GitHub), clonada com `--branch`; `jbang <plataforma>/launcher/mk8.java new kiwi kiwi` (o onboarding lê o terminal: no `curl \| bash`, `< /dev/tty`); se `projects/kiwi` já existe, só atualiza a plataforma (`fetch --tags` + `checkout` da tag nova); o comando `kiwi` → `jbang <plataforma>/projects/kiwi/Start.java` | o script, rodado com o `HOME` numa pasta temporária, chega a um Kiwi montado e verificado |
-| R2 | Migração da instalação antiga (`~/.mk8` com `.git`): renomeia para `~/.mk8-old-<data>` (nada é apagado), monta como a R1 e **copia** `.env`, `mind/`, `data/`, `workspace/` do `projects/Kiwi` antigo para o `projects/kiwi` novo; diz ao dono onde ficou a cópia antiga | uma instalação antiga simulada (clone da `32bf06d` com dados falsos) migra e os dados aparecem no Kiwi novo |
-| R3 | A página `/install` (EN/PT) e o download: o zip da última tag (`/download/mk8.zip`; o antigo redireciona); os testes do site (`ApiIntegrationTest`) para o texto novo | suíte do site verde |
-| R4 | Aceite: Windows (PowerShell, `USERPROFILE` temporário) e Linux (container `eclipse-temurin:21` com Docker, `install.sh` servido pelo site local); depois o deploy (**sim do dono**) e uma rodada contra o site real | uma máquina limpa chega a um Kiwi rodando com um comando |
+| R1 | **Segurança do Boot (MK8).** O `BootHelper.download` recusa apagar `~/.jbang/mk8` quando há ali uma aplicação com dados do dono (`.env`, `mind/` ou `data/`) e diz como migrar. O `--update` sai da documentação do template. Teste novo | um `--update` sobre uma cópia com dados não apaga nada |
+| R2 | **Scripts (mk8-tools).** `install.ps1` e `install.sh` seguindo as decisões: pré-requisitos (Java 21, JBang, git); a plataforma em `MK8_HOME/platform`, na última tag; `mk8 new kiwi kiwi`; os comandos `mk8` e `kiwi`; o PATH. Rodar de novo atualiza. No `curl \| bash`, o `mk8 new` lê `</dev/tty`; sem terminal, o onboarding fica para a primeira partida | com `MK8_HOME` e `MK8_BIN` temporários e `MK8_NO_PATH=1`, o Windows real e um Linux em Docker (`eclipse-temurin:21`) chegam a um Kiwi montado e verificado; a segunda execução só atualiza |
+| R3 | **Migração (nos scripts).** Uma instalação antiga é um `~/.mk8` com `.git`. O script renomeia `~/.mk8` para `~/.mk8-old-<data>` (e põe o `cache/` de volta no lugar, se houver) e instala como na R2. Procura os dados do Kiwi antigo em `~/.jbang/mk8/projects/Kiwi` e em `~/.mk8-old-…/projects/Kiwi`, fica com o mais recente que tenha `mind/` ou `data/`, e **copia** `.env`, `mind/`, `data/`, `workspace/` e `scratch/` para `projects/kiwi`. Nada é apagado, e o script diz onde ficou a instalação antiga | uma instalação antiga simulada (clone da `32bf06d` em `~/.mk8` e uma cópia com dados falsos em `~/.jbang/mk8`, ambos temporários) migra, e o Kiwi novo sobe com os dados |
+| R4 | **Página e zip (mk8-tools).** A `/install` (EN/PT): o comando único e o que ele faz (onde instala, `kiwi` e `mk8`, como atualizar, a migração). A aba do zip vira "manual": `git clone --branch <tag>` + `jbang mk8 new kiwi kiwi`. O `/download/mk8-kiwi.zip` redireciona para `/install` e continua contando. O `ApiIntegrationTest` é atualizado | suíte do site verde |
+| R5 | **Docs do MK8.** README e User Manual EN/PT, §2: a instalação em um comando vem antes do `git clone`, que fica como o caminho de quem desenvolve; o Kiwi em `~/.mk8/platform/projects/kiwi`; os comandos `kiwi` e `mk8` | DocExamples verde; nenhum doc contradiz o instalador |
+| R6 | **Aceite e deploy.** Os scripts pegam a última tag, então a R1 precisa estar numa tag nova (`v1.0.1`) **antes** do deploy dos scripts: merge e push do MK8 com a tag (**sim do dono**); depois merge e deploy do mk8-tools (**sim do dono**); por fim, uma rodada contra o site real numa pasta temporária no Windows e no Docker | uma máquina limpa chega a um Kiwi rodando com um comando |
 
-Os docs do MK8 (README, User Manual §2) ganham a instalação em um comando ao lado do
-`git clone`.
+Ordem: R1 → R2 e R3 → R4 → R5 → R6. Até a R6, o instalador no ar continua quebrado (são 4
+downloads até hoje).
