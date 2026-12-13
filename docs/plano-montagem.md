@@ -197,7 +197,7 @@ Até a M8, o `projects/Kiwi` atual continua funcionando como hoje: nada quebra n
 | M1 ✅ | **Formato e versões.** Esquema da receita e do `app.json`; versão da plataforma (`VERSION` + tags `v1.0.0` no GitHub); `requires.platform` no `plugin.json`, verificado pelo instalador | um plugin que pede uma plataforma mais nova é recusado com mensagem clara |
 | M2 ✅ | **Plataforma.** `Boot`, `Start`, `Onboard`, `Stop` e `dev/` para o MK8, recebendo a pasta do app (`mk8.java start <nome>`); `projects/Kiwi` passa a usá-los | o Kiwi atual sobe, para e passa no Smoke pelos comandos novos |
 | M3 ✅ | **Core publicado.** Os 12 plugins core no mk8.tools (com `core`, `requires` e `requires.platform`); os testes de plugin dentro dos pacotes. Também dashboard (não core, na receita `kiwi` por padrão — Q5), mcp e google-calendar (Q2) | `mk8-registry fetch` monta o core inteiro num app vazio |
-| M4 | **Gerador.** `jbang mk8 new <receita> <nome>`: esqueleto, origem no `app.json`, cache, verificação, ativação tudo-ou-nada, Onboard | `mk8 new kiwi teste` a partir de uma receita local gera um Kiwi que sobe e responde |
+| M4 (N1–N5) | **Gerador.** `jbang mk8 new <receita> <nome>`: esqueleto, origem no `app.json`, cache, verificação, ativação tudo-ou-nada, Onboard | `mk8 new kiwi teste` a partir de uma receita local gera um Kiwi que sobe e responde |
 | M5 | **Testes sobre receitas.** Smoke, RoutingEval e testes de agentes com `--recipe` | RoutingEval com `--recipe kiwi` ≥ 27/28, como hoje |
 | M6 | **Cadastro de receitas e derivados no mk8.tools.** Tipo receita (envio, validação, API, página, busca); `derivedFrom`; `publish` do mk8-registry recusando alterado sem id novo | `mk8 new kiwi` busca a receita no site; publicar um plugin baixado e alterado sem id novo é recusado |
 | M7 | **Instalador do site.** `install.ps1` / `install.sh` clonam a última versão marcada do MK8 e rodam `mk8 new kiwi`; o comando `kiwi` inicia a instância | uma máquina limpa chega a um Kiwi rodando com um comando |
@@ -358,6 +358,46 @@ histórico de linha do Æsh no Onboard (é uma tela de poucas perguntas).
 **Por que isso serve à montagem:** uma instância gerada por receita (M4) traz só os plugins da
 receita; o Onboard pergunta exatamente o que eles declaram — inclusive os passos de plugins da
 comunidade que a plataforma não conhece.
+
+### M4 — o gerador (plano)
+
+**O que existe e o que falta (2026-12-13).**
+
+- A receita `kiwi` pede 35 plugins; 30 estão no catálogo na versão pedida. Faltam: telegram 1.2.0,
+  tool-browser 1.3.0 e tool-render 1.2.0 (os passos de preparação da M2b, ainda não publicados),
+  email-sender-tool (sem `README.md`) e google-calendar (espera o cliente OAuth oficial, Q2).
+- Um app vazio precisa de `Start.java` e dos quatro helpers garantidos (`KernelClient`,
+  `SecretClient`, `Net`, `Workspace`). Hoje eles só existem em `projects/Kiwi/helpers/`, que a M8 apaga.
+- O código que baixa do mk8.tools (catálogo, download com sha256, desempacotar com segurança,
+  resolver `requires`) mora dentro do plugin mk8-registry. O gerador precisa do mesmo código fora
+  de um kernel.
+- O instalador testa um plugin por vez, cada um num kernel isolado. Para 35 plugins, isso é lento.
+
+**Decisões de desenho.**
+
+- **O código de registro vira da plataforma:** `helpers/RegistryClient.java` (na raiz, como
+  `Recipe` e `BootHelper`). O gerador e o mk8-registry usam o mesmo arquivo; o plugin o referencia
+  por `../../../../helpers/`, como já faz com o kernel, então o pacote continua compilando em
+  qualquer instância. Sem cópia do código (DRY).
+- **O esqueleto de um app é da plataforma:** `launcher/template/` com `Start.java` e os quatro
+  helpers garantidos. Até a M8, um teste confere que as cópias do Kiwi são iguais às do modelo.
+- **Verificar numa subida só:** compilar cada plugin, subir a instância temporária isolada (todas as
+  variáveis de instância numa pasta temporária, como no teste da M3), conferir que cada capacidade
+  declarada registrou, rodar os casos de `regression.json` de cada plugin pelo `DevClient` e
+  confirmar a `frontDoor`. Um kernel para todos, não um por plugin. Sem segredos no cofre
+  temporário, um caso que precisa de segredo espera o erro, como já espera no kernel isolado.
+
+**Fases.**
+
+| Fase | O quê | Pronto quando |
+|---|---|---|
+| N1 | `helpers/RegistryClient.java`; o mk8-registry passa a usá-lo (1.4.0) | RegistryTests e ToolsTests como antes; o pacote do mk8-registry compila numa instância |
+| N2 | `launcher/template/` (Start + helpers garantidos); cache `~/.mk8/cache/<id>-<versão>.zip` com sha256; `--offline` | um teste baixa, guarda e reusa do cache sem rede |
+| N3 | `jbang mk8 new <receita> <nome> [--recipe-file f] [--offline]`: validar, resolver, baixar, montar em `projects/.<nome>-tmp`, `app.json`, verificar (compilar, subir, casos, `frontDoor`), ativar (renomear: tudo ou nada), oferecer o Onboard, dizer como iniciar; `mk8 list` | uma receita de teste pequena monta; uma que falha não deixa nada em `projects/` |
+| N4 | A receita `kiwi` em dia: publicar telegram 1.2.0, tool-browser 1.3.0, tool-render 1.2.0 e email-sender-tool (com `README.md`); o google-calendar sai da receita até a Q2 | toda versão da receita existe no catálogo |
+| N5 | Aceitação e docs: `mk8 new --recipe-file recipes/kiwi.json teste` gera um Kiwi que sobe e responde de verdade; User Manual (EN/PT), README, este plano | o critério da M4 |
+
+Cada fase: testes, Smoke, commit no `feat/montagem`. Publicar no mk8.tools só com o sim do dono.
 
 ## 8. Riscos
 
