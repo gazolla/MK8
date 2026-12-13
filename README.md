@@ -271,6 +271,7 @@ MK8/
 ├── launcher/                            # The platform's launcher for applications: jbang mk8 <command> <app>
 │   ├── mk8.java                         # start, dev, onboard, stop, health, report, inspect, apps, version
 │   ├── Boot.java                        # The single boot: kernel + interceptors + the app's launch blocks
+│   ├── Onboard.java                     # First-run setup: LLM keys, variables, the plugins' setup steps
 │   └── Dev · Stop · Health · TeamReport · InspectSchemas · DevClient · App
 │
 ├── recipes/                             # Test copies of the application recipes (kiwi.json)
@@ -298,7 +299,7 @@ MK8/
 │   │   └── console/                     # System plugin — stdin → chat.prompt → display
 │   │
 │   ├── Kiwi/                            # Full multi-agent system
-│   │   ├── Start.java · Onboard.java    # = jbang mk8 start Kiwi · first-run setup
+│   │   ├── Start.java                   # = jbang mk8 start Kiwi
 │   │   ├── agents/                      # assistant, steward, troubleshooter, researcher, planner, writer, coder, creator
 │   │   ├── tools/                       # search, weather, rss, browser, filesystem, email, …
 │   │   ├── system/                      # budget, console, context, dashboard, heartbeat, telegram, triage, vault, workflow, plugin-installer

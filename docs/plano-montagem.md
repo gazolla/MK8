@@ -195,7 +195,7 @@ Até a M8, o `projects/Kiwi` atual continua funcionando como hoje: nada quebra n
 | Fase | Escopo | Pronto quando |
 |---|---|---|
 | M1 ✅ | **Formato e versões.** Esquema da receita e do `app.json`; versão da plataforma (`VERSION` + tags `v1.0.0` no GitHub); `requires.platform` no `plugin.json`, verificado pelo instalador | um plugin que pede uma plataforma mais nova é recusado com mensagem clara |
-| M2a ✅ · M2b | **Plataforma.** `Boot`, `Start`, `Onboard`, `Stop` e `dev/` para o MK8, recebendo a pasta do app (`mk8.java start <nome>`); `projects/Kiwi` passa a usá-los | o Kiwi atual sobe, para e passa no Smoke pelos comandos novos |
+| M2 ✅ | **Plataforma.** `Boot`, `Start`, `Onboard`, `Stop` e `dev/` para o MK8, recebendo a pasta do app (`mk8.java start <nome>`); `projects/Kiwi` passa a usá-los | o Kiwi atual sobe, para e passa no Smoke pelos comandos novos |
 | M3 | **Core publicado.** Os 12 plugins core no mk8.tools (com `core`, `requires` e `requires.platform`); os testes de plugin dentro dos pacotes. Também dashboard, mcp e google-calendar, se o dono quiser (Q2) | `mk8-registry fetch` monta o core inteiro num app vazio |
 | M4 | **Gerador.** `jbang mk8 new <receita> <nome>`: esqueleto, origem no `app.json`, cache, verificação, ativação tudo-ou-nada, Onboard | `mk8 new kiwi teste` a partir de uma receita local gera um Kiwi que sobe e responde |
 | M5 | **Testes sobre receitas.** Smoke, RoutingEval e testes de agentes com `--recipe` | RoutingEval com `--recipe kiwi` ≥ 27/28, como hoje |
@@ -280,7 +280,7 @@ Contrato (um só, documentado no manual):
 | B2 ✅ | Cofre: `system/vault/VaultSetup.java` (usa as funções do próprio `VaultPlugin`) lê os `secrets` dos plugins da aplicação e grava no cofre; `--all` pede todos os grupos | os segredos gravados pelo passo são lidos pelo cofre no ar |
 | B3 ✅ | Navegador: o passo do Chromium (probe e instalação do Playwright) no `tools/browser`, e o `tools/render` aponta para o mesmo comando | `--check` diz qual navegador será usado |
 | B4 ✅ | Telegram: teste do token e captura do chat id no `system/telegram/TelegramSetup.java` | o mesmo fluxo de hoje, iniciado pelo Onboard da plataforma |
-| B5 | Sai o `projects/Kiwi/Onboard.java`; `OnboardTests` passa a testar o da plataforma e os passos; manual (contrato do `setup`, EN/PT), User Manual e README do Kiwi | Smoke, suítes, e um onboard de verdade de ponta a ponta numa pasta isolada |
+| B5 ✅ | Sai o `projects/Kiwi/Onboard.java`; `OnboardTests` passa a testar o da plataforma e os passos; manual (contrato do `setup`, EN/PT), User Manual e README do Kiwi | Smoke, suítes, e um onboard de verdade de ponta a ponta numa pasta isolada |
 
 Cada fase é um commit; até a B5 o Onboard do Kiwi continua funcionando.
 
@@ -321,6 +321,16 @@ pergunta ele mesmo — o Onboard não as pergunta antes; o passo grava com `Boot
 `dotEnvValue`/`restrictToOwner` dele). O endereço do Telegram não vem de fora (o token não vai para
 outro servidor). O Onboard lê a saída de um passo na codificação nativa (um Java num pipe escreve
 assim no Windows). Testes: `TelegramSetupTests` 6/6 (Telegram falso local), `PlatformOnboardTests` 5/5.
+
+**B5 — feito (2026-12-12). A M2 está completa.** Saiu o `projects/Kiwi/Onboard.java` (833 linhas, com
+Æsh, cofre, Chromium e Telegram dentro); o `Boot` oferece só o Onboard da plataforma, e
+`jbang mk8 onboard Kiwi` é o caminho no User Manual (EN/PT) e no README do Kiwi. O `OnboardTests`
+agora testa o da plataforma (7/7; o antigo saiu — o que ele cobria do cofre está no
+`VaultSetupTests`). Onboard de ponta a ponta numa cópia do Kiwi com cofre temporário: chave,
+variáveis, Telegram pulado, um segredo no cofre, navegador encontrado; `.env` e cofre conferidos.
+Ele achou um defeito que o Onboard antigo também tinha: o teste da chave usava `/models`, que a
+OpenRouter responde a qualquer um — uma chave falsa era "aceita". Agora é `/key` na OpenRouter
+(401 com chave errada; conferido com uma falsa e com a real).
 
 **O que muda para quem usa:** `jbang mk8 onboard Kiwi` em vez de `jbang projects/Kiwi/Onboard.java`;
 as perguntas são as mesmas, na mesma ordem (LLM → variáveis → passos dos plugins). Perde-se o

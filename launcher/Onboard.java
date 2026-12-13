@@ -325,7 +325,7 @@ public class Onboard {
 
     static String testLlmKey(String baseUrl, String apiKey, Ui ui) {
         try {
-            HttpResponse<Void> res = HTTP.send(HttpRequest.newBuilder(URI.create(baseUrl.replaceAll("/+$", "") + "/models"))
+            HttpResponse<Void> res = HTTP.send(HttpRequest.newBuilder(URI.create(probeUrl(baseUrl)))
                     .timeout(Duration.ofSeconds(8)).header("Authorization", "Bearer " + apiKey).GET().build(),
                     HttpResponse.BodyHandlers.discarding());
             int s = res.statusCode();
@@ -335,6 +335,15 @@ public class Onboard {
         } catch (Exception e) {
             return ui.muted("? Could not reach " + baseUrl + " (" + e.getClass().getSimpleName() + ") — kept");
         }
+    }
+
+    /**
+     * Where a key is checked: GET <base>/models, which needs the key at most providers. OpenRouter
+     * lists its models to anyone, so there it is /key (the key's own details: 401 when it is wrong).
+     */
+    static String probeUrl(String baseUrl) {
+        String base = baseUrl.replaceAll("/+$", "");
+        return base + (URI.create(base).getHost() != null && URI.create(base).getHost().endsWith("openrouter.ai") ? "/key" : "/models");
     }
 
     // ── .env (testable) ──────────────────────────────────────────────────────

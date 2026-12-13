@@ -265,8 +265,8 @@ public class Boot {
 
     /**
      * When starting interactively without a .env file and with missing primary LLM keys,
-     * offers the onboarding before starting the kernel, then reloads .env: the application's own
-     * Onboard.java while it still has one, else the platform's (launcher/Onboard.java).
+     * offers the platform's onboarding (launcher/Onboard.java) before starting the kernel, then
+     * reloads .env.
      */
     static Map<String, String> maybeRunOnboard(List<String> args, boolean dev,
                                                Path root, Path projectDir,
@@ -283,10 +283,7 @@ public class Boot {
             String t = ans.strip().toLowerCase(Locale.ROOT);
             if (!t.startsWith("y") && !t.startsWith("s")) return currentDotEnv;
         }
-        boolean own = Files.isRegularFile(projectDir.resolve("Onboard.java"));
-        String[] onboard = own ? new String[]{"jbang", "Onboard.java", "--from-boot"}
-                : new String[]{"jbang", root.resolve("launcher/Onboard.java").toString(), "--app=" + appName, "--from-boot"};
-        int code = new ProcessBuilder(Jbang.cmd(onboard))
+        int code = new ProcessBuilder(Jbang.cmd("jbang", root.resolve("launcher/Onboard.java").toString(), "--app=" + appName, "--from-boot"))
                 .directory(projectDir.toFile())
                 .inheritIO()
                 .start()

@@ -26,7 +26,7 @@ current `MK8_SOCKET` (default `/tmp/mk8/kernel.sock`). Day-to-day use is in the 
 | Tool | What it does |
 |---|---|
 | `mk8.java` | The command above: names the application and hands over to the tool |
-| `Boot.java` | The single boot: the kernel with the interceptor stack, then every plugin of the application with a `launch` block, tier by tier; offers the onboarding on a first unconfigured interactive start (the application's own `Onboard.java` while it has one, else the platform's) |
+| `Boot.java` | The single boot: the kernel with the interceptor stack, then every plugin of the application with a `launch` block, tier by tier; offers the onboarding (`Onboard.java`) on a first unconfigured interactive start |
 | `Onboard.java` | First-run setup (`jbang mk8 onboard <app> [--check]`): the LLM keys (tested against the provider), the `envFrom` variables, the `.env` (owner-only), then each plugin's own `setup` step (see the Plugin Manual, §21) |
 | `Dev.java` | Boots the application headless when no kernel is up (and tears it down when it exits), or connects to the running one; sends prompts and invokes capabilities |
 | `Health.java` | Environment variables, kernel socket, live capabilities (`system.capability.list`), workspace contents |

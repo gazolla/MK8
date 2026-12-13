@@ -58,10 +58,15 @@ git clone https://github.com/gazolla/MK8.git
 cd MK8
 ```
 
-Run the interactive onboarding wizard (it dynamically scans plugins to configure your LLM key, Telegram with automatic user-ID detection, Playwright Chromium if no Edge/Chrome is installed, and optional Vault secrets into `.env` / `~/.kiwi/`):
+Run the onboarding (the platform's; it reads Kiwi's plugins): the LLM key, tested with the
+provider; the plugins' variables; then each plugin's own setup step — Telegram (token checked, your
+user id detected from a message you send the bot), the vault's secrets (optional: Kiwi can also ask
+for them in the chat) and a browser (Edge/Chrome, or Playwright's Chromium downloaded). It writes
+`projects/Kiwi/.env` (owner-only) and the vault in `~/.kiwi/`:
 
 ```bash
-jbang projects/Kiwi/Onboard.java            # interactive setup (--check verifies only, --all prompts all Vault secrets)
+jbang mk8 onboard Kiwi             # interactive (--all: every plugin's vault secrets without asking per plugin)
+jbang mk8 onboard Kiwi --check     # only what is set and what is missing
 ```
 
 Or set the key directly in your shell (never write it into a tracked file):
@@ -73,7 +78,7 @@ export OPENROUTER_API_KEY=sk-or-...          # Linux / macOS
 $env:OPENROUTER_API_KEY = "sk-or-..."        # Windows PowerShell
 ```
 
-When running `jbang mk8 start Kiwi` interactively with no `.env` file and missing LLM keys, Kiwi also offers to run `Onboard.java` before booting (`--no-onboard` skips the prompt). The first run downloads dependencies and compiles; later runs start fast.
+When running `jbang mk8 start Kiwi` interactively with no `.env` file and missing LLM keys, Kiwi also offers to run the onboarding before booting (`--no-onboard` skips the prompt). The first run downloads dependencies and compiles; later runs start fast.
 
 ## 3. The demo projects
 

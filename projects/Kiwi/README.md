@@ -6,7 +6,6 @@ Kiwi is a multi-agent system built on the MK8 event-driven microkernel. Componen
 
 ## Directory Layout
 
-* `Onboard.java`: Interactive setup wizard (`--all`, `--check`) that scans plugin manifests dynamically to configure LLM keys, `envFrom` variables, Playwright Chromium (when no system Edge/Chrome is installed), and optional Vault `secrets` into `.env` / `~/.kiwi/`.
 * `Start.java`: Kiwi's own entry point, the same as `jbang mk8 start Kiwi`: the platform's launcher (`launcher/Boot.java` at the MK8 root) starts the kernel and the plugins (offering `Onboard.java` on a first unconfigured boot) and hands control to the terminal console.
 * `agents/`: Contains configuration files and instruction documents for autonomous agents.
 * `data/`: Stores database files for sessions.
@@ -113,13 +112,15 @@ Tools are plugins that run on-demand to provide specific capabilities. They comp
 
 ### Onboarding & Setup
 
-Run the setup wizard (or pass `--check` for a read-only status report) to configure `.env`, Playwright Chromium if needed, and optional plugin Vault secrets:
+The platform's onboarding reads Kiwi's plugins: the LLM key (tested), the plugins' variables, then
+each plugin's own setup step — Telegram (`system/telegram/TelegramSetup.java`), the vault's secrets
+(`system/vault/VaultSetup.java`) and a browser for browser/render (`helpers/ChromiumSetup.java`):
 ```bash
-jbang Onboard.java            # interactive setup (--all prompts all Vault secret groups)
-jbang Onboard.java --check    # read-only environment & browser check
+jbang mk8 onboard Kiwi            # interactive (--all: every plugin's vault secrets)
+jbang mk8 onboard Kiwi --check    # read-only: what is set and what is missing
 ```
 
-If you run `jbang Start.java` interactively with no `.env` file and missing LLM keys, `Boot` offers to run `Onboard.java` automatically before starting (skip with `--no-onboard`).
+If you run `jbang Start.java` interactively with no `.env` file and missing LLM keys, `Boot` offers to run the onboarding automatically before starting (skip with `--no-onboard`).
 
 ### Booting the System
 

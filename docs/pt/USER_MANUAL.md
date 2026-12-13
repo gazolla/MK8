@@ -61,10 +61,15 @@ git clone https://github.com/gazolla/MK8.git
 cd MK8
 ```
 
-Rode o assistente de configuração inicial (ele lê os plugins dinamicamente para configurar a chave da LLM, o Telegram com detecção automática do seu ID, o Chromium do Playwright se não houver Edge/Chrome e, se quiser, segredos do Vault no `.env` / `~/.kiwi/`):
+Rode o onboarding (o da plataforma; ele lê os plugins do Kiwi): a chave da LLM, testada no
+provedor; as variáveis dos plugins; depois o passo de preparação de cada plugin — o Telegram (token
+conferido, seu id detectado por uma mensagem que você manda ao bot), os segredos do cofre (opcional:
+o Kiwi também pode pedi-los no chat) e um navegador (Edge/Chrome, ou o Chromium do Playwright
+baixado). Ele grava o `projects/Kiwi/.env` (só do dono) e o cofre em `~/.kiwi/`:
 
 ```bash
-jbang projects/Kiwi/Onboard.java            # configuração interativa (--check só verifica, --all inclui Vault sem perguntar)
+jbang mk8 onboard Kiwi             # interativo (--all: os segredos do cofre de todos os plugins, sem perguntar um a um)
+jbang mk8 onboard Kiwi --check     # só o que está configurado e o que falta
 ```
 
 Você também pode definir a chave manualmente no seu shell (nunca a escreva em um arquivo do repositório):
@@ -76,7 +81,7 @@ export OPENROUTER_API_KEY=sk-or-...          # Linux / macOS
 $env:OPENROUTER_API_KEY = "sk-or-..."        # Windows PowerShell
 ```
 
-Ao iniciar com `jbang mk8 start Kiwi` sem `.env` e sem chave no ambiente, o Kiwi também oferece rodar o `Onboard.java` automaticamente antes de subir (`--no-onboard` pula essa pergunta). A primeira execução baixa as dependências e compila; as seguintes iniciam rápido.
+Ao iniciar com `jbang mk8 start Kiwi` sem `.env` e sem chave no ambiente, o Kiwi também oferece rodar o onboarding automaticamente antes de subir (`--no-onboard` pula essa pergunta). A primeira execução baixa as dependências e compila; as seguintes iniciam rápido.
 
 ## 3. Os projetos de demonstração
 
