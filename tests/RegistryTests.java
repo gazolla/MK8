@@ -32,7 +32,7 @@ public class RegistryTests {
         test("inputs: id, version and type are checked",                 RegistryTests::inputs);
         test("versions: SemVer order; installed status against the registry", RegistryTests::versions);
         test("pack: helpers copied in (and theirs), guaranteed ones kept, same zip twice", RegistryTests::packSelfContained);
-        test("pack: registry rules — README, regression, no secrets",    RegistryTests::packRules);
+        test("pack: registry rules — README, regression, no secrets; a system plugin may have no capabilities nor cases", RegistryTests::packRules);
         test("pack: an agent takes its shared team rules along (shared/team.md)", RegistryTests::packAgentTeam);
         test("requires: resolved transitively, dependencies first; what the registry lacks is named", RegistryTests::resolveDeps);
         test("platform: VERSION read; requires.platform is a minimum, checked down the dependencies", RegistryTests::platform);
@@ -184,7 +184,7 @@ public class RegistryTests {
         Files.writeString(t.resolve("XTool.java"), "///usr/bin/env jbang\n//SOURCES ../../../../kernel/KernelEvent.java\n"
                 + "//SOURCES ../../helpers/Workspace.java\n//SOURCES ../../helpers/Pairing.java\npublic class XTool {}");
         Files.writeString(t.resolve("plugin.json"), "{\"id\":\"x-tool\",\"type\":\"tool\",\"version\":\"1.2.0\",\"description\":\"x\","
-                + "\"launch\":{\"command\":[\"jbang\",\"XTool.java\"]},\"capabilities\":[{\"name\":\"tool.x\",\"description\":\"d\",\"triggerEvent\":\"capability.tool.x\"}]}");
+                + "\"launch\":{\"command\":[\"jbang\",\"XTool.java\"]},\"capabilities\":[{\"name\":\"tool.x\",\"description\":\"d\",\"triggerEvent\":\"capability.tool.x\",\"inputSchema\":{},\"outputSchema\":{}}]}");
         Files.writeString(t.resolve("README.md"), "# X");
         Files.writeString(t.resolve("regression.json"), "{\"cases\":[]}");
         Files.writeString(t.resolve(".env"), "K=v");
@@ -286,5 +286,18 @@ public class RegistryTests {
         check(e.getMessage().contains("README.md is missing") && e.getMessage().contains("regression.json is missing")
                 && e.getMessage().contains("Keys.txt: looks like a literal secret"), e.getMessage());
         check(!Files.exists(out.resolve("x-tool")), "nothing left behind");
+
+        // A system plugin: no capabilities and no regression.json are allowed; the README is not.
+        Path s = a.resolve("system/x-observer");
+        Files.createDirectories(s);
+        Files.writeString(s.resolve("plugin.json"), """
+            {"id":"x-observer","type":"system","version":"1.0.0","description":"watches",
+             "launch":{"name":"X","command":["jbang","Observer.java"]},"observe":true}""");
+        Files.writeString(s.resolve("Observer.java"), "///usr/bin/env jbang \"$0\" \"$@\" ; exit $?\nclass Observer {}\n");
+        e = expectThrows(IllegalStateException.class, () -> RegistryTool.pack(a, Plugins.find(a, "x-observer"), out));
+        check(e.getMessage().contains("README.md is missing") && !e.getMessage().contains("no capabilities")
+                && !e.getMessage().contains("regression.json"), "system: only the README is asked: " + e.getMessage());
+        Files.writeString(s.resolve("README.md"), "# x-observer\nWatches.\n");
+        check(RegistryTool.pack(a, Plugins.find(a, "x-observer"), out).files().contains("plugin.json"), "then it packs");
     }
 }

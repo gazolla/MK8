@@ -2,7 +2,8 @@
   "id": "dashboard",
   "type": "system",
   "version": "1.0.0",
-  "description": "Real-time MK7 monitoring dashboard — HTTP + SSE on port 8080.",
+  "requires": { "platform": ">=1.0.0" },
+  "description": "Real-time view of the system in the browser (HTTP + SSE on localhost:8080): plugins, agents, traces, logs, blackboard, diagnostics. Read-only.",
   "lifecycle": { "mode": "persistent" },
 
   "subscribes": [

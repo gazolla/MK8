@@ -430,19 +430,23 @@ public class RegistryTool {
             String java = pj.path("launch").path("command").path(1).asText("");
             if (!java.endsWith(".java") || !Files.isRegularFile(dir.resolve(java))) bad.add("plugin.json: launch.command must name its .java file");
         } else if (!Files.isRegularFile(dir.resolve("persona.md"))) bad.add("an agent needs persona.md");
-        if (pj.path("capabilities").isEmpty()) bad.add("plugin.json: no capabilities");
+        // A system plugin may offer none: a channel (console), an observer (dashboard), a scheduler (heartbeat).
+        if (pj.path("capabilities").isEmpty() && !"system".equals(type)) bad.add("plugin.json: no capabilities");
         for (JsonNode s : pj.path("secrets"))
             s.fieldNames().forEachRemaining(f -> { if (!Set.of("key", "prompt", "help", "optional").contains(f))
                 bad.add("secret " + s.path("key").asText() + ": field '" + f + "' is not allowed (never a value)"); });
         for (JsonNode c : pj.path("capabilities")) {
             String n = c.path("name").asText("?");
             if (!c.path("name").isTextual() || !c.path("description").isTextual()) bad.add(n + ": name and description are required");
+            if (!c.path("inputSchema").isObject() || !c.path("outputSchema").isObject()) bad.add(n + ": inputSchema and outputSchema are required");
             if (!"agent".equals(type) && c.path("triggerEvent").asText("").isBlank()) bad.add(n + ": triggerEvent is required");
             if ("agent".equals(type) && c.has("triggerEvent")) bad.add(n + ": an agent capability has no triggerEvent");
         }
         Path readme = dir.resolve("README.md");
         if (!Files.isRegularFile(readme) || Files.readString(readme).isBlank()) bad.add("README.md is missing (say what it does, its setup and its capabilities)");
-        if (!"agent".equals(type) && !Files.isRegularFile(dir.resolve("regression.json")))
+        // Cases are capability calls on an isolated kernel: required of a tool; a system plugin is
+        // tested by its application's suites, and may add cases where it offers capabilities.
+        if ("tool".equals(type) && !Files.isRegularFile(dir.resolve("regression.json")))
             bad.add("regression.json is missing (at least one case the installer runs before installing it)");
         try (var walk = Files.walk(dir)) {
             for (Path f : walk.filter(Files::isRegularFile).toList()) {

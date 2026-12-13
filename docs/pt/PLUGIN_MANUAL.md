@@ -560,6 +560,23 @@ O caso de regressão dele (`regression.json`): uma capability de sistema passa p
   trabalho de inicialização que fala com o bus.
 - Uma capability num plugin de sistema funciona igual à de uma tool (`triggerEvent` + uma resposta).
 
+**Os papéis de um plugin de sistema.** Um tipo só, `system`, faz papéis diferentes. Nenhum campo
+diz o papel; o que o plugin declara mostra qual é:
+
+| Papel | O que faz | Exemplo | Capabilities |
+|---|---|---|---|
+| **serviço** | oferece capabilities que outros plugins e agentes chamam | vault, triage, workflow, budget | sim |
+| **canal** | leva as mensagens do dono para dentro e as respostas para fora (§11) | console, telegram, discord | opcionais (ex.: `send`, `setup`) |
+| **observador** | olha o bus (`"observe": true`, ou muitas assinaturas) e o mostra | dashboard | nenhuma |
+| **agendador** | age por relógio e inicia trabalho com `capability.invoke` | heartbeat | nenhuma |
+
+Por isso um plugin de sistema **pode não oferecer capability**, e o `regression.json` dele é
+opcional: os casos são chamadas de capability num kernel isolado, que um canal, um observador ou um
+agendador não responde. Um plugin assim é testado pelas suítes da sua aplicação; um que oferece
+capabilities ainda pode trazer casos para elas, e eles entram no gate do instalador. Uma tool
+precisa dos dois: ao menos uma capability e o seu `regression.json`. Todo plugin publicado no mk8.tools
+precisa de um `README.md`.
+
 ## 11. Plugins de canal
 
 Um canal liga as conversas do dono a algum lugar (um app de chat, um terminal) e ao bus. Os

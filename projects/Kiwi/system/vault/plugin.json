@@ -1,7 +1,8 @@
 {
   "id": "vault",
   "type": "system",
-  "version": "1.1.0",
+  "version": "1.2.0",
+  "requires": { "platform": ">=1.0.0" },
   "core": true,
   "description": "Secrets store — holds API keys/passwords for generated tools so secrets never live in plugin.json or reach the LLM.",
   "lifecycle": { "mode": "persistent" },
@@ -24,18 +25,41 @@
       "triggerEvent": "capability.system.secret.set",
       "replyEvent": "capability.result",
       "inputSchema": {
-        "required": ["key", "value"],
+        "required": [
+          "key",
+          "value"
+        ],
         "properties": {
-          "key":   { "type": "string", "description": "Secret name, e.g. EMAIL_SMTP_PASSWORD" },
-          "value": { "type": "string", "description": "Secret value (stored encrypted, never logged)" }
+          "key": {
+            "type": "string",
+            "description": "Secret name, e.g. EMAIL_SMTP_PASSWORD"
+          },
+          "value": {
+            "type": "string",
+            "description": "Secret value (stored encrypted, never logged)"
+          }
         }
       },
       "internal": true,
       "sensitive": true,
-      "allowedCallerTypes": ["system"],
+      "allowedCallerTypes": [
+        "system"
+      ],
       "exclusive": false,
       "bidWeight": 1.0,
-      "tags": ["secret", "vault"]
+      "tags": [
+        "secret",
+        "vault"
+      ],
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "description": "\"stored: <key>\""
+          }
+        }
+      }
     },
     {
       "name": "secret.get",
@@ -44,15 +68,37 @@
       "triggerEvent": "capability.system.secret.get",
       "replyEvent": "capability.result",
       "inputSchema": {
-        "required": ["key"],
-        "properties": { "key": { "type": "string", "description": "Secret name to fetch" } }
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Secret name to fetch"
+          }
+        }
       },
       "internal": true,
       "sensitive": true,
-      "allowedCallerTypes": ["system", "tool"],
+      "allowedCallerTypes": [
+        "system",
+        "tool"
+      ],
       "exclusive": false,
       "bidWeight": 1.0,
-      "tags": ["secret", "vault"]
+      "tags": [
+        "secret",
+        "vault"
+      ],
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "description": "the secret value"
+          }
+        }
+      }
     },
     {
       "name": "secret.has",
@@ -61,15 +107,37 @@
       "triggerEvent": "capability.system.secret.has",
       "replyEvent": "capability.result",
       "inputSchema": {
-        "required": ["key"],
-        "properties": { "key": { "type": "string", "description": "Secret name to check" } }
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Secret name to check"
+          }
+        }
       },
       "internal": true,
       "sensitive": true,
-      "allowedCallerTypes": ["system", "tool"],
+      "allowedCallerTypes": [
+        "system",
+        "tool"
+      ],
       "exclusive": false,
       "bidWeight": 1.0,
-      "tags": ["secret", "vault"]
+      "tags": [
+        "secret",
+        "vault"
+      ],
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "description": "\"true\" or \"false\""
+          }
+        }
+      }
     },
     {
       "name": "secret.request",
@@ -78,16 +146,38 @@
       "triggerEvent": "capability.system.secret.request",
       "replyEvent": "capability.result",
       "inputSchema": {
-        "required": ["key", "prompt"],
+        "required": [
+          "key",
+          "prompt"
+        ],
         "properties": {
-          "key":    { "type": "string", "description": "Secret name the user must provide, e.g. EMAIL_SMTP_PASSWORD" },
-          "prompt": { "type": "string", "description": "Message shown to the user asking for the secret" }
+          "key": {
+            "type": "string",
+            "description": "Secret name the user must provide, e.g. EMAIL_SMTP_PASSWORD"
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Message shown to the user asking for the secret"
+          }
         }
       },
       "internal": false,
       "exclusive": false,
       "bidWeight": 1.0,
-      "tags": ["secret", "vault", "elicitation"]
+      "tags": [
+        "secret",
+        "vault",
+        "elicitation"
+      ],
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "description": "that the owner was asked"
+          }
+        }
+      }
     }
   ],
 

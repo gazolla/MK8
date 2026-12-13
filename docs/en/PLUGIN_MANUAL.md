@@ -551,6 +551,22 @@ Its regression case (`regression.json`) — a system capability is gate-checked 
   start-up work that talks to the bus.
 - A capability on a system plugin works exactly like a tool's (`triggerEvent` + one reply).
 
+**The roles of a system plugin.** One type, `system`, plays different roles. No field names the
+role; what the plugin declares shows it:
+
+| Role | What it does | Example | Capabilities |
+|---|---|---|---|
+| **service** | offers capabilities other plugins and agents call | vault, triage, workflow, budget | yes |
+| **channel** | carries the owner's messages in and the answers out (§11) | console, telegram, discord | optional (e.g. `send`, `setup`) |
+| **observer** | watches the bus (`"observe": true`, or many subscriptions) and shows it | dashboard | none |
+| **scheduler** | acts on a clock and starts work with `capability.invoke` | heartbeat | none |
+
+So a system plugin **may offer no capability**, and its `regression.json` is optional: the cases
+are capability calls on an isolated kernel, which a channel, an observer or a scheduler does not
+answer. Such a plugin is tested by its application's suites; one that offers capabilities may still
+ship cases for them, and they join the installer's gate. A tool needs both: at least one capability
+and its `regression.json`. Every plugin published on mk8.tools needs a `README.md`.
+
 ## 11. Channel plugins
 
 A channel connects the owner's conversations somewhere (a chat app, a terminal) to the bus.

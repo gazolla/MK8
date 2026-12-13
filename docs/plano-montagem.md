@@ -332,6 +332,16 @@ Ele achou um defeito que o Onboard antigo também tinha: o teste da chave usava 
 OpenRouter responde a qualquer um — uma chave falsa era "aceita". Agora é `/key` na OpenRouter
 (401 com chave errada; conferido com uma falsa e com a real).
 
+**M3 — pacotes prontos (2026-12-13), falta publicar.** Decisão do dono: plugin `system` pode não ter
+capability e o `regression.json` dele é opcional (os casos são chamadas de capability; um canal, um
+observador ou um agendador não responde). Os quatro papéis (serviço, canal, observador, agendador)
+ficam descritos no Plugin Manual §10, sem campo novo. Regra mudada nos dois lados: o empacotador
+(mk8-registry 1.3.0, que também passou a exigir `inputSchema`/`outputSchema`, como o servidor) e o
+validador do mk8.tools (branch local `feat/system-plugins`). README para os 12 que faltavam;
+`requires.platform` nos manifestos; o cofre ganhou `outputSchema` (1.2.0). Os 13 pacotes (12 core
+menos o tool-datetime, já publicado, mais dashboard e mcp) empacotam e passam no validador novo.
+Falta: o deploy do validador, publicar os 13 e o `fetch` montar o core num app vazio.
+
 **O que muda para quem usa:** `jbang mk8 onboard Kiwi` em vez de `jbang projects/Kiwi/Onboard.java`;
 as perguntas são as mesmas, na mesma ordem (LLM → variáveis → passos dos plugins). Perde-se o
 histórico de linha do Æsh no Onboard (é uma tela de poucas perguntas).
