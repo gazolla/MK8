@@ -76,7 +76,7 @@ export OPENROUTER_API_KEY=sk-or-...          # Linux / macOS
 $env:OPENROUTER_API_KEY = "sk-or-..."        # Windows PowerShell
 ```
 
-Ao iniciar com `jbang projects/Kiwi/Start.java` sem `.env` e sem chave no ambiente, o Kiwi também oferece rodar o `Onboard.java` automaticamente antes de subir (`--no-onboard` pula essa pergunta). A primeira execução baixa as dependências e compila; as seguintes iniciam rápido.
+Ao iniciar com `jbang mk8 start Kiwi` sem `.env` e sem chave no ambiente, o Kiwi também oferece rodar o `Onboard.java` automaticamente antes de subir (`--no-onboard` pula essa pergunta). A primeira execução baixa as dependências e compila; as seguintes iniciam rápido.
 
 ## 3. Os projetos de demonstração
 
@@ -100,12 +100,16 @@ Eles também rodam direto do GitHub, sem clonar:
 ## 4. Iniciar e parar o Kiwi
 
 ```bash
-jbang projects/Kiwi/Start.java                  # tudo + o console no terminal
-jbang projects/Kiwi/Boot.java --dev             # sem console; fica no ar até Ctrl+C
-jbang projects/Kiwi/Start.java --clean          # limpa os logs antes
-jbang projects/Kiwi/Start.java --reset-memory   # esquece todas as conversas antes
-jbang projects/Kiwi/dev/Stop.java               # para o sistema em execução
+jbang mk8 start Kiwi                  # tudo + o console no terminal
+jbang mk8 dev Kiwi                    # sem console; fica no ar até Ctrl+C
+jbang mk8 start Kiwi --clean          # limpa os logs antes
+jbang mk8 start Kiwi --reset-memory   # esquece todas as conversas antes
+jbang mk8 stop                        # para o sistema em execução
 ```
+
+`jbang mk8` é o comando da plataforma (`launcher/`): funciona de qualquer pasta dentro do MK8 e recebe
+o nome da aplicação (`jbang mk8 apps` lista as que existem); `jbang projects/Kiwi/Start.java` faz o
+mesmo que `jbang mk8 start Kiwi`.
 
 As opções se combinam (`--dev --clean`). O que acontece no boot:
 
@@ -124,7 +128,7 @@ seu histórico), e um canal só mostra as suas conversas.
 
 ### Console
 
-`jbang projects/Kiwi/Start.java` abre o console. Digite e tecle Enter.
+`jbang mk8 start Kiwi` abre o console. Digite e tecle Enter.
 
 | Comando | Efeito |
 |---|---|
@@ -458,18 +462,18 @@ está definida é ignorado.
   suas tarefas e **quem está com ele agora e há quanto tempo** ("🔄 creator → agent.code.review · há 3 min"). Em loopback (`127.0.0.1`) valida `Host`/`Origin`; ao expor fora de
   `127.0.0.1` (ou definir `MK8_DASHBOARD_AUTH=required`) exige token efêmero por boot (`/?token=…`
   ou `Authorization: Bearer …`).
-- **Health check**: `jbang projects/Kiwi/dev/Health.java` verifica variáveis de ambiente,
+- **Health check**: `jbang mk8 health Kiwi` verifica variáveis de ambiente,
   kernel, capacidades registradas e workspace.
 - **Linha de comando** (com o Kiwi no ar):
   ```bash
-  jbang projects/Kiwi/dev/Dev.java --prompt "qual a capital do Peru?"     # pergunta ao assistant
-  jbang projects/Kiwi/dev/Dev.java --invoke tool.weather.get '{"city":"Lisboa"}'
-  jbang projects/Kiwi/dev/Dev.java --assert-capability tool.weather.get
+  jbang mk8 dev Kiwi --prompt "qual a capital do Peru?"     # pergunta ao assistant
+  jbang mk8 dev Kiwi --invoke tool.weather.get '{"city":"Lisboa"}'
+  jbang mk8 dev Kiwi --assert-capability tool.weather.get
   ```
 - **Logs**: `projects/Kiwi/logs/` tem um arquivo por componente (`Assistant.log`,
   `Kernel.log`, …) com tudo o que ele imprimiu, inclusive erros e stack traces; o `system.log` põe
   numa linha do tempo só os componentes que usam a API `Log` (agentes e plugins de sistema).
-- **Como a equipe está indo**: `jbang projects/Kiwi/dev/TeamReport.java [--since AAAA-MM-DD]` lê
+- **Como a equipe está indo**: `jbang mk8 report Kiwi [--since AAAA-MM-DD]` lê
   dos logs uma linha por delegação e mostra, por agente, quantos pedidos recebeu, quantos deram
   certo, foram negados na revisão, viraram relatório de falha, erro ou estouro de tempo, e quanto
   demoram; para a equipe, quanto tempo a conversa ficou presa esperando e a parcela de falhas. Um
@@ -517,12 +521,12 @@ Faça backup de `mind/`, `data/` e `~/.kiwi/` para preservar a memória do Kiwi.
 
 | Sintoma | Causa / solução |
 |---|---|
-| "a kernel is already running on …" | Outro Kiwi usa este socket: `jbang projects/Kiwi/dev/Stop.java`, ou defina outro `MK8_SOCKET` |
+| "a kernel is already running on …" | Outro Kiwi usa este socket: `jbang mk8 stop`, ou defina outro `MK8_SOCKET` |
 | A partida mostra `[BOOT] WARNING: OPENROUTER_API_KEY is not set` e o Kiwi responde "I cannot reach my language model" | A chave da LLM não está definida *neste* terminal: defina-a (seção 2) e inicie de novo |
 | As respostas dizem que o serviço de IA está indisponível | Id de modelo errado ou provedor fora do ar; acrescente `fallbacks` ([seção 15](#15-escolher-o-provedor-de-llm)); a causa fica em `logs/<Agente>.log` |
 | O Kiwi responde "my language model provider refused the key" | A chave está errada, revogada ou sem crédito: corrija e inicie de novo |
 | A partida mostra `[BOOT] Telegram: … ERROR: Telegram refused TELEGRAM_BOT_TOKEN` | O token do bot está errado ou foi revogado: pegue o atual no @BotFather |
-| A partida mostra `… another program is reading this bot (409 …)` | Outro Kiwi (`dev/Stop.java`) ou um webhook usa o mesmo bot |
+| A partida mostra `… another program is reading this bot (409 …)` | Outro Kiwi (`jbang mk8 stop`) ou um webhook usa o mesmo bot |
 | O Kiwi inicia e fica em silêncio | Ele nunca fala primeiro: mande uma mensagem. Os problemas que um plugin registra como `ERROR:` aparecem na partida; no Telegram, confira o `TELEGRAM_ALLOWED_USERS` |
 | Uma nota `⚠️ #N Precisa de você: …` | A triagem reconheceu o problema (`system/triage/runbook.json`) e diz o passo; "como está o #N?" mostra o que aconteceu |
 | A primeira resposta de um especialista é lenta | Ele é compilado e iniciado no primeiro uso; as chamadas seguintes são rápidas |

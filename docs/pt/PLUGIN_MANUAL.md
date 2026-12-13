@@ -298,10 +298,10 @@ As quatro regras que ele segue: ignorar eventos que não são o seu gatilho; ler
 payload; responder **uma vez**, com `withCorrelation` e o `correlationId` da invocação;
 transformar toda falha em `capability.error` com um motivo.
 
-**Passo 4 — experimente.** Inicie o Kiwi (`jbang projects/Kiwi/Boot.java --dev`) e rode:
+**Passo 4 — experimente.** Inicie o Kiwi (`jbang mk8 dev Kiwi`) e rode:
 
 ```bash
-jbang projects/Kiwi/dev/Dev.java --invoke tool.text.stats '{"text":"One two three. Four!"}'
+jbang mk8 dev Kiwi --invoke tool.text.stats '{"text":"One two three. Four!"}'
 ```
 
 O kernel inicia a tool no primeiro uso (alguns segundos na primeira vez), e ela responde
@@ -460,7 +460,7 @@ public class TextReportTool {
 
 Repare em `capability.invoke` em `publishes`, e em que a falha de uma capability que você chama
 vira o *seu* `capability.error`, com o motivo dela. Resposta:
-`jbang projects/Kiwi/dev/Dev.java --invoke tool.text.report '{"text":"Hello world. Bye now."}'`
+`jbang mk8 dev Kiwi --invoke tool.text.report '{"text":"Hello world. Bye now."}'`
 → `2026-11-29: 4 words, 2 sentences`.
 
 ## 10. Plugins de sistema (`uptime`)
@@ -735,7 +735,7 @@ nome: o runtime passa a lista real de tools de forma nativa, e os nomes mudam.
 `agent.summarize`. Ou chame direto:
 
 ```bash
-jbang projects/Kiwi/dev/Dev.java --invoke agent.summarize '{"text":"…"}'
+jbang mk8 dev Kiwi --invoke agent.summarize '{"text":"…"}'
 ```
 
 **Como o runtime funciona** (para a persona poder contar com isso):
@@ -1082,7 +1082,7 @@ não tem nenhum — por exemplo `{"capability": "tool.email.send", "input": {…
 lugar dele, chame `PluginInstallerTool.prebuild(dir, javaFile, null)` e depois
 `PluginInstallerTool.smokeGate(mk8Root, dir, pluginJson, null, loadSuite(dir), n, null)`.
 
-**Contra um sistema no ar**: `dev/Dev.java --invoke <capability> '<json>'`, e
+**Contra um sistema no ar**: `jbang mk8 dev Kiwi --invoke <capability> '<json>'`, e
 `--assert-capability <nome>` para conferir se ela foi registrada.
 
 **Testes unitários**: chame o seu `handle(json, out)` direto com um `ByteArrayOutputStream` e leia

@@ -292,10 +292,10 @@ The four rules it follows: ignore events that are not your trigger; read `input`
 payload; answer **once**, with `withCorrelation` and the invoke's `correlationId`; turn every
 failure into `capability.error` with a reason.
 
-**Step 4 — try it.** Start Kiwi (`jbang projects/Kiwi/Boot.java --dev`), then:
+**Step 4 — try it.** Start Kiwi (`jbang mk8 dev Kiwi`), then:
 
 ```bash
-jbang projects/Kiwi/dev/Dev.java --invoke tool.text.stats '{"text":"One two three. Four!"}'
+jbang mk8 dev Kiwi --invoke tool.text.stats '{"text":"One two three. Four!"}'
 ```
 
 The kernel spawns the tool on first use (a few seconds the first time), and it answers
@@ -451,7 +451,7 @@ public class TextReportTool {
 
 Note `capability.invoke` in `publishes`, and that a failure of a capability you call becomes
 *your* `capability.error`, with its reason. Answer:
-`jbang projects/Kiwi/dev/Dev.java --invoke tool.text.report '{"text":"Hello world. Bye now."}'`
+`jbang mk8 dev Kiwi --invoke tool.text.report '{"text":"Hello world. Bye now."}'`
 → `2026-11-29: 4 words, 2 sentences`.
 
 ## 10. System plugins (`uptime`)
@@ -724,7 +724,7 @@ runtime passes the real tool list natively, and names change.
 ask the assistant "resuma este texto: …" — it delegates to `agent.summarize` — or call it directly:
 
 ```bash
-jbang projects/Kiwi/dev/Dev.java --invoke agent.summarize '{"text":"…"}'
+jbang mk8 dev Kiwi --invoke agent.summarize '{"text":"…"}'
 ```
 
 **How the runtime works** (so the persona can rely on it):
@@ -1065,7 +1065,7 @@ none — e.g. `{"capability": "tool.email.send", "input": {…}, "error": true, 
 place, `PluginInstallerTool.prebuild(dir, javaFile, null)`, then
 `PluginInstallerTool.smokeGate(mk8Root, dir, pluginJson, null, loadSuite(dir), n, null)`.
 
-**Against a running system** — `dev/Dev.java --invoke <capability> '<json>'`, and
+**Against a running system** — `jbang mk8 dev Kiwi --invoke <capability> '<json>'`, and
 `--assert-capability <name>` to check it registered.
 
 **Unit tests** — call your `handle(json, out)` directly with a `ByteArrayOutputStream` and read

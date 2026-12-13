@@ -2,7 +2,8 @@
 //JAVA 21+
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
 //DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
-//SOURCES ../../../kernel/KernelEvent.java
+//SOURCES ../kernel/KernelEvent.java
+//SOURCES App.java
 //SOURCES DevClient.java
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -11,7 +12,7 @@ import java.nio.file.*;
 import java.util.*;
 
 /**
- * Health — shows the status of a running Kiwi system.
+ * Health — shows the status of a running MK8 application.
  *
  * Checks:
  *   1. Environment variables (API keys)
@@ -20,7 +21,7 @@ import java.util.*;
  *      `system.capability.list` capability (MK8), instead of MK7's CapReg.log
  *   4. workspace/ contents
  *
- * Works from any directory (projects/Kiwi/ or projects/Kiwi/dev/).
+ * Usage: jbang mk8 health <app> (or launcher/Health.java --app <app>, or from inside the application).
  * Usage: jbang Health.java
  */
 public class Health {
@@ -33,8 +34,8 @@ public class Health {
                         Y = "[33m", B = "[1m", X = "[0m";
 
     public static void main(String[] args) throws Exception {
-        Path root = projectRoot();
-        System.out.println(B + "── Kiwi Health ────────────────────────────────" + X);
+        Path root = projectRoot(args);
+        System.out.println(B + "── " + root.getFileName() + " Health ────────────────────────────────" + X);
 
         showEnv();
         System.out.println();
@@ -165,9 +166,10 @@ public class Health {
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    /** Project root whether we run from projects/Kiwi/ or projects/Kiwi/dev/. */
-    static Path projectRoot() {
-        Path dir = Path.of(System.getProperty("user.dir"));
-        return dir.getFileName().toString().equals("dev") ? dir.getParent() : dir;
+    /** The application's folder: --app, or the one the current directory is in (see App). */
+    static Path projectRoot(String[] args) {
+        Path root = App.mk8Root(Path.of(System.getProperty("user.dir")));
+        if (root == null) throw new IllegalStateException("run inside the MK8 folder (no kernel/Kernel.java above " + System.getProperty("user.dir") + ")");
+        return App.dir(root, args);
     }
 }

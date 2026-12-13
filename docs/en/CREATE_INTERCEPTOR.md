@@ -20,7 +20,7 @@ Interceptors are loaded at boot from positional CLI arguments — no registratio
 jbang Kernel.java IdempotencyInterceptor CapabilityInterceptor PluginInterceptor BlackboardInterceptor LogInterceptor MyInterceptor
 ```
 
-A project's launcher builds this command line: Kiwi lists its interceptors in `projects/Kiwi/Boot.java`.
+A project's launcher builds this command line: Kiwi lists its interceptors in `launcher/Boot.java` (the platform launcher).
 
 Order matters: each interceptor sees the event before the ones listed after it.
 
@@ -406,7 +406,7 @@ Before shipping your interceptor, verify:
 - [ ] Background threads (if any) are started in `onStart()`, not the constructor.
 - [ ] `bus.removePendingRoute()` is called whenever a result is delivered.
 - [ ] The class is added to `//SOURCES` in `Kernel.java` if it lives in a separate file.
-- [ ] The class name is added to the kernel command line built by the project's launcher (`Boot.java` in Kiwi, `Start.java` in the demos).
+- [ ] The class name is added to the kernel command line built by the project's launcher (`launcher/Boot.java` for applications, `Start.java` in the demos).
 - [ ] The kernel stays generic: no plugin id, project name or plugin-defined event in the interceptor.
 - [ ] `jbang tests/KernelTests.java` passes, with a test for the new behavior.
 

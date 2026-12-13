@@ -161,7 +161,7 @@ public class WorkflowTests {
     }
 
     static void nonAgentOriginChats() throws Exception {
-        var bus = freshEngine();   // isAgent → false (e.g. dev/Dev.java submitted it)
+        var bus = freshEngine();   // isAgent → false (e.g. launcher/Dev.java submitted it)
         submit("{\"tasks\":[{\"id\":\"t1\",\"capability\":\"tool.fetch\"}]}", bus);
         answer(invokeOf(bus, "tool.fetch"), "ok", bus);
         check(published(bus, "workflow.dag.result") != null, "outcome event published");

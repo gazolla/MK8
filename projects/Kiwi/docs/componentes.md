@@ -182,7 +182,7 @@ conhecidas estão em [concorrencia.md](concorrencia.md).
 
 | Arquivo | Papel |
 |---|---|
-| `Boot.java` | o único mecanismo de partida: sobe o kernel com os interceptors e os plugins persistentes (os sob demanda sobem quando chamados) |
+| `launcher/Boot.java` (plataforma) | o único mecanismo de partida: sobe o kernel com os interceptors e os plugins persistentes (os sob demanda sobem quando chamados) |
 | `Start.java` | partida interativa: o `Boot` + o console |
 | `dev/` | ferramentas de desenvolvimento: `Dev` (conversar/invocar sem console), `Stop`, `Health`, `TeamReport`, `InspectSchemas` |
 

@@ -7,7 +7,7 @@ import java.util.*;
 /**
  * SecurityInterceptor — Pluggable generic capability access-control interceptor (zero domain coupling).
  *
- * Activated when included in Kernel's interceptor args (e.g. projects/Kiwi/Boot.java).
+ * Activated when included in Kernel's interceptor args (e.g. launcher/Boot.java).
  * Enforces declarative metadata declared in plugin.json capabilities & manifests using the
  * Kernel-authenticated {@code event.source()}:
  *   - "deniedCallers":      [pluginId...]  — explicitly refused callers

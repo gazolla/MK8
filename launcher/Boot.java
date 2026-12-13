@@ -2,10 +2,11 @@
 //JAVA 21+
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
 //DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
-//SOURCES ../../helpers/BootHelper.java
-//SOURCES ../../kernel/KernelEvent.java
-//SOURCES ../../kernel/interceptors/plugin/PluginConfig.java
-//SOURCES ../../agent/LlmEndpoints.java
+//SOURCES ../helpers/BootHelper.java
+//SOURCES ../kernel/KernelEvent.java
+//SOURCES ../kernel/interceptors/plugin/PluginConfig.java
+//SOURCES ../agent/LlmEndpoints.java
+//SOURCES App.java
 
 import com.fasterxml.jackson.databind.*;
 import java.io.*;
@@ -13,19 +14,19 @@ import java.nio.file.*;
 import java.util.*;
 
 /**
- * Boot — dynamic launcher for the Kiwi distro. The single boot mechanism; both
- * Start.java (interactive) and Dev.java (headless, for tests) delegate to it.
+ * Boot — the platform's launcher for an MK8 application (a folder under projects/ with agents/,
+ * system/ and tools/). The single boot mechanism: mk8.java start|dev, an application's own
+ * Start.java and Dev.java all delegate to it.
  *
- * Discovers what to launch by scanning the Kiwi plugin.json files that carry a "launch"
+ * Discovers what to launch by scanning the application's plugin.json files that carry a "launch"
  * block (skipping on-demand plugins — the PluginInterceptor spawns those lazily). Only the
  * Kernel is hardcoded: it has no plugin.json and it receives the interceptor stack as args.
  *
- * Usage (from the MK8 root or projects/Kiwi/):
- *   jbang Boot.java               — start with the interactive Console
- *   jbang Boot.java --dev         — headless (no Console); stay up until Ctrl+C
- *   jbang Boot.java --clean       — clear logs before starting
- *   jbang Boot.java --reset-memory — delete session DBs before starting
- * Flags combine: jbang Boot.java --dev --clean
+ * Usage (from the MK8 root; or from inside the application's folder, without --app):
+ *   jbang mk8 start <app>                  — start with the interactive Console
+ *   jbang mk8 dev <app>                    — headless (no Console); stay up until Ctrl+C
+ *   jbang launcher/Boot.java --app <app> [--dev] [--clean] [--reset-memory] [--no-onboard]
+ *   --clean: clear logs before starting · --reset-memory: delete session DBs before starting
  *
  * Socket: follows KernelSocket (-Dmk8.socket, env MK8_SOCKET, /tmp/mk8/kernel.sock). A live kernel
  * on that socket aborts the boot; a stale socket file left by a crash is removed.
@@ -50,8 +51,9 @@ public class Boot {
     static volatile Process kernelProcess;       // its death ends the boot (exit 1)
     static volatile Process interactiveProcess;  // the Console; its exit ends the boot (exit 0)
     static volatile Map<String, String> dotEnv = Map.of();
+    static volatile String appName = "app";
 
-    /** The Kiwi interceptor stack, passed to the Kernel as launch args. */
+    /** The interceptor stack, passed to the Kernel as launch args. */
     static final String[] INTERCEPTORS = {
         "SecurityInterceptor", "IdempotencyInterceptor", "CapabilityInterceptor",
         "PluginInterceptor", "BlackboardInterceptor", "LogInterceptor"
@@ -66,7 +68,7 @@ public class Boot {
 
     /**
      * Where an instance keeps its state. The owner's instance sets none (the defaults under
-     * projects/Kiwi/ and ~/.kiwi); an isolated one (its own MK8_SOCKET) must set them all — Boot
+     * projects/<app>/ and ~/.kiwi); an isolated one (its own MK8_SOCKET) must set them all — Boot
      * refuses a partial set, so a test instance can never write into the owner's data.
      */
     static final List<String> INSTANCE_VARS = List.of(
@@ -83,7 +85,10 @@ public class Boot {
         boolean resetMemory = argList.contains("--reset-memory");
 
         Path root       = BootHelper.findOrDownloadRoot(args);
-        Path projectDir = root.resolve("projects/Kiwi");
+        Path projectDir;
+        try { projectDir = App.dir(root, args); }
+        catch (IllegalArgumentException e) { System.err.println("[BOOT] ERROR: " + e.getMessage()); System.exit(2); return; }
+        appName         = projectDir.getFileName().toString();
         dotEnv          = BootHelper.loadDotEnv(root, projectDir);
 
         Map<String, String> env = new HashMap<>(System.getenv());
@@ -120,7 +125,7 @@ public class Boot {
         }
 
         Map<String, Long> logSizesAtStart = logSizes(logsDir);   // logs append across runs: this boot starts here
-        System.out.printf("[BOOT] Starting Kiwi (%s) from %s%n", dev ? "headless" : "interactive", projectDir);
+        System.out.printf("[BOOT] Starting " + appName + " (%s) from %s%n", dev ? "headless" : "interactive", projectDir);
         System.out.println("[BOOT] Logs → " + logsDir.getAbsolutePath() + "/");
 
         // Guard BEFORE the shutdown hook exists: a live kernel means another instance is up (a
@@ -130,12 +135,12 @@ public class Boot {
             KernelSocket.claim(SOCKET);
         } catch (IllegalStateException e) {
             System.err.println("[BOOT] ERROR: " + e.getMessage());
-            System.err.println("[BOOT] Another instance is running. Run dev/Stop.java first.");
+            System.err.println("[BOOT] Another instance is running. Run `jbang mk8 stop` first.");
             System.exit(1);
         }
 
         Runtime.getRuntime().addShutdownHook(new Thread(Boot::shutdown));
-        // dev/Stop.java ends this boot's process tree through this pid (see KernelSocket.pidFile).
+        // mk8 stop (launcher/Stop.java) ends this boot's process tree through this pid (see KernelSocket.pidFile).
         Files.createDirectories(SOCKET.toAbsolutePath().getParent());
         Files.writeString(KernelSocket.pidFile(SOCKET), Long.toString(ProcessHandle.current().pid()));
 
@@ -260,7 +265,8 @@ public class Boot {
 
     /**
      * When starting interactively without a .env file and with missing primary LLM keys,
-     * offers to launch Onboard.java before starting the kernel, then reloads .env.
+     * offers to launch the application's Onboard.java (when it has one) before starting the kernel,
+     * then reloads .env.
      */
     static Map<String, String> maybeRunOnboard(List<String> args, boolean dev,
                                                Path root, Path projectDir,
@@ -268,6 +274,7 @@ public class Boot {
         if (dev || args.contains("--no-onboard") || System.console() == null) return currentDotEnv;
         if (Files.isRegularFile(projectDir.resolve(".env"))) return currentDotEnv;
         if (missingLlmKeys(projectDir, currentDotEnv).isEmpty()) return currentDotEnv;
+        if (!Files.isRegularFile(projectDir.resolve("Onboard.java"))) return currentDotEnv;
 
         System.out.println("[BOOT] No .env file found and required LLM key(s) are not set.");
         System.out.print("[BOOT] Run interactive onboarding (Onboard.java) now? [Y/n]: ");
@@ -315,7 +322,7 @@ public class Boot {
      */
     static void logMissingLlmKeys(Path logsDir, Map<String, List<String>> missing) {
         String ts = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS"));
-        StringBuilder b = new StringBuilder("[" + ts + "] [INFO] [boot] Kiwi starting" + System.lineSeparator());   // a problem of the last start not seen now is gone
+        StringBuilder b = new StringBuilder("[" + ts + "] [INFO] [boot] " + appName + " starting" + System.lineSeparator());   // a problem of the last start not seen now is gone
         missing.forEach((key, ids) -> b.append("[").append(ts).append("] [ERROR] [boot] environment variable ").append(key)
                 .append(" is not set — ").append(String.join(", ", ids)).append(" cannot reach the LLM").append(System.lineSeparator()));
         try {

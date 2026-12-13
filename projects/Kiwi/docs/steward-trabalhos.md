@@ -529,7 +529,7 @@ explicitamente, é R3, sejam quais forem as partes.
 - **Conjunto de avaliação:** de 40 a 60 mensagens rotuladas com a rota esperada, em português e
   em inglês, incluindo as ambíguas (R3 × R5, R0 × R2). Um teste ao vivo (`tests/RoutingEval.java`,
   fora da suíte rápida, como as verificações com LLM real) manda cada mensagem pelo
-  `dev/Dev.java` e compara a **primeira tool chamada** com o rótulo. Meta: ≥ 90 % de acerto;
+  `launcher/Dev.java` e compara a **primeira tool chamada** com o rótulo. Meta: ≥ 90 % de acerto;
   erros entre R0 e R2 valem menos que erros envolvendo R4 e R5.
 - **Telemetria:** o dashboard já segue as missões ao vivo; a rota de cada turno (a primeira tool
   chamada, ou nenhuma) entra na visão geral. Assim se mede quantas mensagens são R0, a latência

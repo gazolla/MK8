@@ -1,0 +1,78 @@
+# The MK8 launcher
+
+The platform's launcher for its applications — a folder under `projects/` with its plugins in
+`agents/`, `system/` and `tools/` (Kiwi is one). One command, `jbang mk8`, named by
+`jbang-catalog.json` at the MK8 root, works from anywhere inside MK8:
+
+```bash
+jbang mk8 apps                     # the applications under projects/
+jbang mk8 start  <app> [--clean] [--reset-memory] [--no-onboard]   # with the interactive Console
+jbang mk8 dev    <app> [flags]     # headless, and the test client (below)
+jbang mk8 stop   [<app>]           # the system on this MK8_SOCKET
+jbang mk8 health <app>
+jbang mk8 report <app> [--since YYYY-MM-DD]
+jbang mk8 inspect <app>
+jbang mk8 version                  # the platform's version (VERSION)
+```
+
+Inside an application's folder the name can be left out. Each tool also runs on its own with
+`--app <name>` (e.g. `jbang launcher/Boot.java --app Kiwi --dev`); an application may keep its own
+`Start.java` that calls `Boot` for its folder (Kiwi does). The tools act on the system of the
+current `MK8_SOCKET` (default `/tmp/mk8/kernel.sock`). Day-to-day use is in the User Manual
+([en](../docs/en/USER_MANUAL.md#16-monitoring-dashboard-health-logs) ·
+[pt](../docs/pt/USER_MANUAL.md#16-monitoramento-dashboard-health-logs)).
+
+| Tool | What it does |
+|---|---|
+| `mk8.java` | The command above: names the application and hands over to the tool |
+| `Boot.java` | The single boot: the kernel with the interceptor stack, then every plugin of the application with a `launch` block, tier by tier; offers the application's `Onboard.java` on a first unconfigured interactive start |
+| `Dev.java` | Boots the application headless when no kernel is up (and tears it down when it exits), or connects to the running one; sends prompts and invokes capabilities |
+| `Health.java` | Environment variables, kernel socket, live capabilities (`system.capability.list`), workspace contents |
+| `Stop.java` | Stops the system on this socket — Boot's recorded pid with its whole process tree; if Boot is gone, every process running an entry point of the application (on Windows found through WMI) — and removes the socket |
+| `TeamReport.java` | The team's indicators from the logs: per capability (calls, ok, rejected, failure reports, errors, timeouts, average and longest time), per agent (who delegates, in the chat, in the background), and for the team (time the owner's chat was held, share of failed delegations). Flags a capability with half of 3+ calls failed — changing its model or prompt is the owner's decision. `--since YYYY-MM-DD`, `--logs <dir>` |
+| `InspectSchemas.java` | Static report of every `plugin.json`: the capability table and the publish/subscribe matrix |
+| `DevClient.java` · `App.java` | The small kernel client the tools share, and which application a command acts on (not entry points) |
+
+## `mk8 dev`
+
+```bash
+jbang mk8 dev Kiwi                                   # start headless and stay up
+jbang mk8 dev Kiwi --clean                           # … clearing the logs first
+jbang mk8 dev Kiwi --wait-ready [--timeout 30]       # wait until the kernel accepts connections
+jbang mk8 dev Kiwi --prompt "qual a capital do Peru?"                  # full assistant flow
+jbang mk8 dev Kiwi --invoke tool.weather.get '{"city":"São Paulo"}'    # one capability, no agent
+jbang mk8 dev Kiwi --assert-capability tool.weather.get                # is it registered?
+```
+
+`--timeout <s>` overrides the wait of `--prompt` / `--invoke`. `--prompt` first waits (up to 60 s)
+for the assistant to register — a chat message sent before it is up reaches no one. `--invoke`
+prints the `result`: text as is, objects and arrays as JSON; an error exits with code 1.
+
+## Typical workflows
+
+**A dev session** — `jbang mk8 dev Kiwi --clean` in one terminal; in another, `jbang mk8
+health Kiwi`, then `--prompt` or `--invoke` what you are working on; read
+`logs/<Component>.log` or `logs/system.log`; `jbang mk8 stop` at the end.
+
+**After changing a persona, a `plugin.json` or `agent/`** — agents and tools that are on-demand
+pick up the change the next time they start (after their idle timeout, or a restart:
+`system.plugin.restart`); persistent ones need a restart of the application.
+
+**A second, isolated instance** (tests that must not touch your real data):
+
+```bash
+export MK8_SOCKET=/tmp/kiwi-test.sock MK8_MIND_DIR=/tmp/kiwi-test/mind \
+       MK8_WORKFLOW_DB=/tmp/kiwi-test/workflows.db MK8_BUDGET_FILE=/tmp/kiwi-test/budget.json \
+       MK8_WORKSPACE_DIR=/tmp/kiwi-test/workspace MK8_SCRATCH_DIR=/tmp/kiwi-test/scratch \
+       MK8_SESSIONS_DIR=/tmp/kiwi-test/sessions MK8_VAULT_DIR=/tmp/kiwi-test/vault \
+       MK8_LOGS_DIR=/tmp/kiwi-test/logs MK8_TRIAGE_FILE=/tmp/kiwi-test/triage.json \
+       MK8_MCP_CONFIG=/tmp/kiwi-test/mcp.json MK8_DASHBOARD_PORT=18080
+jbang mk8 dev Kiwi
+```
+
+All or none: an instance on its own `MK8_SOCKET` must set every state variable
+(`Boot.INSTANCE_VARS`), and Boot refuses a partial set and names what is missing. Otherwise a
+forgotten one (say `MK8_TRIAGE_FILE`) makes the test instance write into your real files, with
+no lock between the two instances.
+
+On Windows keep the socket path short (Unix-domain socket paths have a length limit).

@@ -1,0 +1,83 @@
+// Shared launcher file — included via //SOURCES by the launcher tools and mk8.java. No JBang header.
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Stream;
+
+/**
+ * App — which MK8 application a launcher command acts on: a folder under {@code <MK8>/projects/}
+ * holding its plugins in agents/, system/ and tools/.
+ *
+ * Named with {@code --app <name>} (or {@code --app=<name>}); without it, the application whose folder
+ * the command runs in. The MK8 root is the nearest folder upward with kernel/Kernel.java.
+ */
+final class App {
+
+    private App() {}
+
+    static final List<String> PLUGIN_FOLDERS = List.of("agents", "system", "tools");
+
+    /** The MK8 root above {@code from}, or null. */
+    static Path mk8Root(Path from) {
+        for (Path p = from.toAbsolutePath().normalize(); p != null; p = p.getParent())
+            if (Files.isRegularFile(p.resolve("kernel/Kernel.java"))) return p;
+        return null;
+    }
+
+    /** The value of --app, or null. */
+    static String named(String[] args) {
+        for (int i = 0; i < args.length; i++) {
+            if (args[i].startsWith("--app=")) return args[i].substring(6);
+            if (args[i].equals("--app") && i + 1 < args.length) return args[i + 1];
+        }
+        return null;
+    }
+
+    /** The arguments without --app and its value (what the command itself reads). */
+    static String[] withoutApp(String[] args) {
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < args.length; i++) {
+            if (args[i].startsWith("--app=")) continue;
+            if (args[i].equals("--app")) { i++; continue; }
+            out.add(args[i]);
+        }
+        return out.toArray(String[]::new);
+    }
+
+    /** Whether {@code dir} holds an MK8 application (one of agents/, system/, tools/). */
+    static boolean isApp(Path dir) {
+        return PLUGIN_FOLDERS.stream().anyMatch(f -> Files.isDirectory(dir.resolve(f)));
+    }
+
+    /** The applications under projects/, by folder name. */
+    static List<String> list(Path root) {
+        try (Stream<Path> s = Files.list(root.resolve("projects"))) {
+            return s.filter(Files::isDirectory).filter(App::isApp).map(p -> p.getFileName().toString()).sorted().toList();
+        } catch (Exception e) { return List.of(); }
+    }
+
+    /**
+     * The application's folder: --app, else the one the current directory is in. Throws with the
+     * list of applications when neither names one.
+     */
+    static Path dir(Path root, String[] args) {
+        String name = named(args);
+        if (name != null) {
+            if (name.isBlank() || name.contains("/") || name.contains("\\") || name.startsWith("."))
+                throw new IllegalArgumentException("--app takes the name of a folder under projects/, not a path: '" + name + "'");
+            Path d = root.resolve("projects").resolve(name);
+            if (!isApp(d)) throw new IllegalArgumentException("no application '" + name + "' under " + root.resolve("projects")
+                    + " (applications: " + String.join(", ", list(root)) + ")");
+            return d;
+        }
+        Path projects = root.resolve("projects").toAbsolutePath().normalize();
+        Path cwd = Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize();
+        if (cwd.startsWith(projects) && cwd.getNameCount() > projects.getNameCount()) {
+            Path d = projects.resolve(cwd.getName(projects.getNameCount()));
+            if (isApp(d)) return d;
+        }
+        throw new IllegalArgumentException("name the application with --app <name> (applications: " + String.join(", ", list(root)) + ")");
+    }
+}

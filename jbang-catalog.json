@@ -1,0 +1,8 @@
+{
+  "aliases": {
+    "mk8": {
+      "script-ref": "launcher/mk8.java",
+      "description": "The MK8 platform's command: start, dev, stop, health, report, inspect an application under projects/"
+    }
+  }
+}

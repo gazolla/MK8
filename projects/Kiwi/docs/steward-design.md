@@ -469,7 +469,7 @@ Restrições duras no **Soul.md** (lidas/obedecidas pelo Steward):
 
 Princípios do roadmap: **cada fase entrega valor sozinha, é reversível, e não habilita o
 próximo degrau de autonomia sem o guardrail correspondente.** Cada fase tem critério de
-aceite **testável headless** (via `dev/Dev.java --invoke/--prompt` + `Stop.java`). Esforço é
+aceite **testável headless** (via `jbang mk8 dev Kiwi --invoke/--prompt` + `Stop.java`). Esforço é
 relativo (P/M/G); risco é o de *operação* (não de implementação).
 
 ### Visão geral

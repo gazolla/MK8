@@ -288,7 +288,7 @@ public class TriagePlugin {
         save();
     }
 
-    static final Pattern BOOT_LINE = Pattern.compile("^\\[(\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d)[.\\d]*\\] \\[INFO\\] \\[boot\\] Kiwi starting$");
+    static final Pattern BOOT_LINE = Pattern.compile("^\\[(\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d)[.\\d]*\\] \\[INFO\\] \\[boot\\] \\S+ starting$");
 
     static synchronized boolean counted(String source, String message, LocalDateTime at) {
         String sig = signature(source, message);

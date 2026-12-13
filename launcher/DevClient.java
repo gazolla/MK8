@@ -1,4 +1,4 @@
-// Shared dev helper — included via //SOURCES by the Kiwi dev CLIs. No JBang header.
+// Shared dev helper — included via //SOURCES by the launcher tools. No JBang header.
 
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -12,12 +12,12 @@ import java.util.List;
 import java.util.function.Predicate;
 
 /**
- * DevClient — minimal transient kernel client for the Kiwi dev tools.
+ * DevClient — minimal transient kernel client for the launcher tools.
  *
  * The MK7 dev CLIs connected to the kernel through the monolithic {@code Event.connectAndRun}.
  * MK8 split that into {@code KernelEvent} + {@code PluginConfig} + plugin-side {@code PluginBase};
  * since the dev tools are short-lived clients (not managed plugins) and we must NOT touch
- * {@code kernel/} or {@code agent/}, this Kiwi-local helper reimplements just the bit they need:
+ * {@code kernel/} or {@code agent/}, this launcher helper reimplements just the bit they need:
  * open the UDS, register as a transient subscriber, and read/write length-prefixed frames.
  *
  * Routing model (see kernel/Kernel.java#register): the FIRST frame a connection sends must be a

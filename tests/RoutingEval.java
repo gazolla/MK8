@@ -1,7 +1,7 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
-//SOURCES ../projects/Kiwi/dev/Dev.java
-//SOURCES ../projects/Kiwi/dev/TeamReport.java
+//SOURCES ../launcher/Dev.java
+//SOURCES ../launcher/TeamReport.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.file.*;
@@ -213,9 +213,9 @@ public class RoutingEval {
         System.out.println("[EVAL] removed plugin created by the run: " + p);
     }
 
-    /** Boot.java --dev on the private socket, everything stateful in tmp. */
+    /** launcher/Boot.java --dev --app=Kiwi on the private socket, everything stateful in tmp. */
     static Process boot(Path tmp, Path sock) throws Exception {
-        ProcessBuilder pb = new ProcessBuilder(Jbang.cmd("jbang", "projects/Kiwi/Boot.java", "--dev"))
+        ProcessBuilder pb = new ProcessBuilder(Jbang.cmd("jbang", "launcher/Boot.java", "--dev", "--app=Kiwi"))
                 .directory(ROOT.toFile())
                 .redirectErrorStream(true)
                 .redirectOutput(tmp.resolve("boot.log").toFile());

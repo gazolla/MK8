@@ -1,7 +1,7 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
 //SOURCES ../agent/Agent.java
-//SOURCES ../projects/Kiwi/dev/TeamReport.java
+//SOURCES ../launcher/TeamReport.java
 
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.model.chat.request.json.*;

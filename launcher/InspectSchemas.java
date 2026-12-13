@@ -2,6 +2,7 @@
 //JAVA 21+
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
 //DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
+//SOURCES App.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -12,7 +13,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * InspectSchemas — project-wide static inspector for Kiwi plugins.
+ * InspectSchemas — project-wide static inspector for an MK8 application's plugins.
  *
  * Recursively discovers all `plugin.json` configurations in the codebase,
  * parses their parameters, and generates two comprehensive cross-reference tables:
@@ -53,8 +54,8 @@ public class InspectSchemas {
     ) {}
 
     public static void main(String[] args) throws Exception {
-        Path root = projectRoot();
-        System.out.println(BOLD + CYAN + "=== KIWI PLUGIN & SCHEMA SYSTEM CRAWLER ===" + RESET);
+        Path root = projectRoot(args);
+        System.out.println(BOLD + CYAN + "=== MK8 PLUGIN & SCHEMA INSPECTOR ===" + RESET);
         System.out.println(GRAY + "Scanning root directory: " + root.toAbsolutePath() + RESET);
 
         List<PluginMetadata> plugins = new ArrayList<>();
@@ -217,9 +218,10 @@ public class InspectSchemas {
         return text.substring(0, length - 3) + "...";
     }
 
-    private static Path projectRoot() {
-        Path dir = Path.of(System.getProperty("user.dir"));
-        if (dir.getFileName().toString().equals("dev")) return dir.getParent();
-        return dir;
+    /** The application's folder: --app, or the one the current directory is in (see App). */
+    static Path projectRoot(String[] args) {
+        Path root = App.mk8Root(Path.of(System.getProperty("user.dir")));
+        if (root == null) throw new IllegalStateException("run inside the MK8 folder (no kernel/Kernel.java above " + System.getProperty("user.dir") + ")");
+        return App.dir(root, args);
     }
 }

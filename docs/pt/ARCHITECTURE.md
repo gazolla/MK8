@@ -123,14 +123,14 @@ bus.removePendingRoute(corrId)           // retrieve and clean up
 
 #### `KernelSocket`
 A regra única para o caminho do socket e o seu estado, compartilhada pelo kernel, pelo SDK (o
-`KernelEvent` a inclui), por todo launcher (via `BootHelper`) e pelas ferramentas `dev/` do Kiwi.
+`KernelEvent` a inclui), por todo launcher (via `BootHelper`) e pelo launcher da plataforma (`launcher/`).
 Sem dependências.
 
 - **`PATH`**: `-Dmk8.socket`, depois a variável de ambiente `MK8_SOCKET`, depois `/tmp/mk8/kernel.sock`. A variável é herdada pelos processos filhos, então um kernel iniciado num socket privado o passa a todo plugin que ele (ou o seu launcher) inicia.
 - **`isAlive(path)`**: distingue um kernel que aceita conexões de um arquivo de socket velho.
 - **`claim(path)`**: recusa um kernel vivo e remove um arquivo velho. Todo iniciador o chama antes de lançar um kernel.
 - **`awaitAlive(path, timeout)`**: espera até um kernel aceitar conexões.
-- **`pidFile(path)`**: `<socket>.pid`, onde um launcher grava o seu próprio pid para que uma ferramenta de parada encerre exatamente o sistema daquele socket (o `Boot` e o `dev/Stop.java` do Kiwi); sem ele (ou com o Boot já morto), o `Stop` procura os pontos de entrada do Kiwi nas linhas de comando, que no Windows lê pelo WMI porque o JDK não consegue.
+- **`pidFile(path)`**: `<socket>.pid`, onde um launcher grava o seu próprio pid para que uma ferramenta de parada encerre exatamente o sistema daquele socket (o `Boot` e o `jbang mk8 stop` do Kiwi); sem ele (ou com o Boot já morto), o `Stop` procura os pontos de entrada do Kiwi nas linhas de comando, que no Windows lê pelo WMI porque o JDK não consegue.
 
 #### `ProcessTree`
 Para um processo **com os seus descendentes**: `destroy()` educado na árvore inteira, um período

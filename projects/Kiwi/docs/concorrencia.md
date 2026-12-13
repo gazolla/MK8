@@ -87,11 +87,11 @@ Achados ao preparar o plano; já derrubavam plugins com uma pessoa só.
   comando com `Jbang.cmd` já ganha isso (o `tests/Smoke.java`, que chamava o `jbang.cmd` direto,
   passou a usá-lo). Teste: `KernelTests` ("jbang: launches paced across processes").
 - **Isolamento de instâncias.** Uma instância de teste com parte das variáveis `MK8_*` gravou nos
-  `logs/` e no `triage.json` do dono (a receita do `dev/README.md` não tinha `MK8_TRIAGE_FILE` nem
+  `logs/` e no `triage.json` do dono (a receita do `dev/README.md` (hoje `launcher/README.md`) não tinha `MK8_TRIAGE_FILE` nem
   `MK8_MCP_CONFIG`). Agora é tudo ou nada: numa instância com socket próprio, todas as variáveis de
   estado (`Boot.INSTANCE_VARS`) definidas; na do dono, nenhuma. Um conjunto parcial faz o Boot
   recusar a partida, dizendo o que falta (`BootHelper.missingIsolationVars`). Receita do
-  `dev/README.md` e o `RoutingEval` completados. Teste: `SecurityTests` ("partial isolation refused").
+  `dev/README.md` (hoje `launcher/README.md`) e o `RoutingEval` completados. Teste: `SecurityTests` ("partial isolation refused").
 - **Regressão que dependia da internet.** No `ToolsTests`, um caso que não alcança a API pública
   (timeout, DNS, conexão recusada) conta como SKIP, com o motivo, e não como falha da tool.
 

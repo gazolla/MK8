@@ -1,5 +1,6 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
+//SOURCES App.java
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -15,10 +16,10 @@ import java.util.stream.*;
  * outcome: ok · rejected (a review said no) · sbar (a failure report) · timeout · error.
  * mode: chat (the owner waits on it) · background (a one-task workflow) · task (inside a mission).
  *
- * Usage (from the repository root or projects/Kiwi):
- *   jbang projects/Kiwi/dev/TeamReport.java                  all of projects/Kiwi/logs
- *   jbang projects/Kiwi/dev/TeamReport.java --since 2026-12-04
- *   jbang projects/Kiwi/dev/TeamReport.java --logs <dir>
+ * Usage:
+ *   jbang mk8 report <app>                      all of projects/<app>/logs
+ *   jbang mk8 report <app> --since 2026-12-04
+ *   jbang launcher/TeamReport.java --logs <dir>
  *
  * A capability with 3 or more calls and half of them failed (sbar, error, timeout) is flagged:
  * replacing its model or rewriting its prompt is the owner's decision, never automatic.
@@ -39,7 +40,11 @@ public class TeamReport {
             if (args[i].equals("--logs"))  logs  = Path.of(args[++i]);
             if (args[i].equals("--since")) since = args[++i];
         }
-        if (logs == null) logs = Files.isDirectory(Path.of("projects/Kiwi/logs")) ? Path.of("projects/Kiwi/logs") : Path.of("logs");
+        if (logs == null) {
+            Path root = App.mk8Root(Path.of(System.getProperty("user.dir")));
+            if (root == null) throw new IllegalStateException("run inside the MK8 folder, or give --logs <dir>");
+            logs = App.dir(root, args).resolve("logs");
+        }
         List<Call> calls = read(logs, since);
         System.out.print(report(calls));
     }

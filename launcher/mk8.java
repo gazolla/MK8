@@ -1,0 +1,71 @@
+///usr/bin/env jbang "$0" "$@" ; exit $?
+//JAVA 21+
+//SOURCES Boot.java
+//SOURCES Dev.java
+//SOURCES Stop.java
+//SOURCES Health.java
+//SOURCES InspectSchemas.java
+//SOURCES TeamReport.java
+
+import java.nio.file.*;
+import java.util.*;
+
+/**
+ * mk8 — the platform's command for its applications (folders under projects/ with agents/, system/
+ * and tools/). The jbang-catalog.json at the MK8 root names it, so from anywhere inside MK8:
+ *
+ *   jbang mk8 apps                          the applications under projects/
+ *   jbang mk8 start  <app> [--clean] [--reset-memory] [--no-onboard]   with the interactive Console
+ *   jbang mk8 dev    <app> [Dev flags]      headless; --prompt, --invoke, --assert-capability, --wait-ready
+ *   jbang mk8 stop   [<app>]                the system on this MK8_SOCKET
+ *   jbang mk8 health <app>                  environment, kernel, capabilities, workspace
+ *   jbang mk8 report <app> [--since YYYY-MM-DD]   the team's indicators from the logs
+ *   jbang mk8 inspect <app>                 every plugin.json: capabilities and events
+ *   jbang mk8 version                       the platform's version (VERSION)
+ *
+ * Inside an application's folder the name can be left out.
+ */
+public class mk8 {
+
+    static final String USAGE = """
+            usage: jbang mk8 <command> [<app>] [flags]
+              apps                         the applications under projects/
+              start  <app> [flags]         start with the interactive Console (--clean, --reset-memory, --no-onboard)
+              dev    <app> [flags]         headless (--prompt, --invoke, --assert-capability, --wait-ready, --clean)
+              stop   [<app>]               stop the system on this MK8_SOCKET
+              health <app>                 environment, kernel, capabilities, workspace
+              report <app> [--since D]     the team's indicators from the logs
+              inspect <app>                every plugin.json: capabilities and events
+              version                      the platform's version
+            Inside an application's folder the name can be left out.""";
+
+    public static void main(String[] args) throws Exception {
+        if (args.length == 0 || args[0].equals("help") || args[0].equals("--help")) { System.out.println(USAGE); return; }
+        Path root = App.mk8Root(Path.of(System.getProperty("user.dir")));
+        if (root == null) { System.err.println("mk8: run inside the MK8 folder (no kernel/Kernel.java above here)"); System.exit(2); }
+
+        String cmd = args[0];
+        String[] rest = toAppFlag(Arrays.copyOfRange(args, 1, args.length));
+        switch (cmd) {
+            case "apps"    -> App.list(root).forEach(System.out::println);
+            case "version" -> System.out.println(Files.isRegularFile(root.resolve("VERSION"))
+                                    ? Files.readString(root.resolve("VERSION")).strip() : "0.0.0");
+            case "start"   -> Boot.main(rest);
+            case "dev"     -> Dev.main(rest);
+            case "stop"    -> Stop.main(rest);
+            case "health"  -> Health.main(rest);
+            case "report"  -> TeamReport.main(rest);
+            case "inspect" -> InspectSchemas.main(rest);
+            default -> { System.err.println("mk8: unknown command '" + cmd + "'\n" + USAGE); System.exit(2); }
+        }
+    }
+
+    /** A first argument that is not a flag names the application: it becomes --app=<name> (checked by App). */
+    static String[] toAppFlag(String[] args) {
+        if (args.length == 0 || args[0].startsWith("-") || App.named(args) != null) return args;
+        String[] out = new String[args.length];
+        out[0] = "--app=" + args[0];
+        System.arraycopy(args, 1, out, 1, args.length - 1);
+        return out;
+    }
+}

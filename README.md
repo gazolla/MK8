@@ -74,20 +74,23 @@ jbang projects/PluginProject/Start.java
 jbang projects/InterceptorsProject/Start.java
 jbang projects/ChatAI/Start.java
 jbang projects/LogStorm/Start.java
-jbang projects/Kiwi/Start.java        # full multi-agent system (see below)
+jbang mk8 start Kiwi        # full multi-agent system (see below)
 ```
 
 ### Kiwi — the full multi-agent system
 
 ```bash
-jbang projects/Kiwi/Start.java                    # boot everything + interactive console
-jbang projects/Kiwi/Boot.java --dev               # headless; stays up until Ctrl+C
-jbang projects/Kiwi/Start.java --clean            # clear logs first
-jbang projects/Kiwi/Start.java --reset-memory     # delete the agents' session databases first
-jbang projects/Kiwi/dev/Stop.java                 # stop a running system
+jbang mk8 start Kiwi                    # boot everything + interactive console
+jbang mk8 dev Kiwi                      # headless; stays up until Ctrl+C
+jbang mk8 start Kiwi --clean            # clear logs first
+jbang mk8 start Kiwi --reset-memory     # delete the agents' session databases first
+jbang mk8 stop                          # stop a running system
+jbang mk8 apps                          # the applications under projects/
 ```
 
-Flags combine (`--dev --clean`). Environment:
+`jbang mk8` is the platform's command (`launcher/mk8.java`, named by `jbang-catalog.json` at the
+root); it works from anywhere inside MK8, and inside an application's folder the name can be left
+out. Flags combine (`jbang mk8 dev Kiwi --clean`). Environment:
 
 | Variable | Purpose |
 |---|---|
@@ -262,7 +265,15 @@ MK8/
 │   └── …                                # AgentConfig, CapabilityRouter, BlackboardClient, SessionStore
 │
 ├── helpers/
-│   └── BootHelper.java                  # Project root resolution + GitHub download fallback
+│   ├── BootHelper.java                  # Project root resolution + GitHub download fallback
+│   └── Recipe.java                      # The recipe format (recipes/*.json)
+│
+├── launcher/                            # The platform's launcher for applications: jbang mk8 <command> <app>
+│   ├── mk8.java                         # start, dev, stop, health, report, inspect, apps, version
+│   ├── Boot.java                        # The single boot: kernel + interceptors + the app's launch blocks
+│   └── Dev · Stop · Health · TeamReport · InspectSchemas · DevClient · App
+│
+├── recipes/                             # Test copies of the application recipes (kiwi.json)
 │
 ├── projects/                            # Runnable examples (Layer 3)
 │   ├── SimpleProject/                   # Raw UDS producer/consumer — no PluginBase
@@ -287,12 +298,11 @@ MK8/
 │   │   └── console/                     # System plugin — stdin → chat.prompt → display
 │   │
 │   ├── Kiwi/                            # Full multi-agent system
-│   │   ├── Start.java · Boot.java       # Interactive / headless boot
+│   │   ├── Start.java · Onboard.java    # = jbang mk8 start Kiwi · first-run setup
 │   │   ├── agents/                      # assistant, steward, troubleshooter, researcher, planner, writer, coder, creator
 │   │   ├── tools/                       # search, weather, rss, browser, filesystem, email, …
 │   │   ├── system/                      # budget, console, context, dashboard, heartbeat, telegram, triage, vault, workflow, plugin-installer
 │   │   ├── helpers/                     # Workspace, KernelClient, SecretClient (shared via //SOURCES)
-│   │   ├── dev/                         # Dev, Stop, Health, DevClient
 │   │   └── docs/                        # steward-design.md (Phases 0–6 done), troubleshooter-design.md (problem solving, incidents), family-design.md (multi-user: families and small teams, planned), concorrencia.md (concurrency plan, precedes multi-user), componentes.md (map of Kiwi components, helpers and data)
 │   │
 │   ├── Agents/ · BlackboardProject/ · SupervisorProject/   # Smaller demos

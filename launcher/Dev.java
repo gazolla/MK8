@@ -2,23 +2,24 @@
 //JAVA 21+
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
 //DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
-//SOURCES ../../../kernel/KernelEvent.java
+//SOURCES ../kernel/KernelEvent.java
 //SOURCES DevClient.java
-//SOURCES ../Boot.java
+//SOURCES Boot.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.file.*;
 import java.util.*;
 
 /**
- * Dev — headless boot + test client for the Kiwi distro.
+ * Dev — headless boot + test client for an MK8 application.
  *
  * Boots the system through Boot when the kernel socket is absent, then drives chat/capability
  * flows as a transient client (via DevClient). If Dev booted the system, its JVM exit tears it
  * down (Boot's shutdown hook) — ideal for one-shot scripted tests. If the system is already up
  * (started via Start.java), Dev just connects and leaves it running.
  *
- * Usage (from projects/Kiwi/ or projects/Kiwi/dev/):
+ * Usage: jbang mk8 dev <app> [flags] — or launcher/Dev.java --app <app> [flags], or from inside the
+ * application's folder without --app:
  *
  *   Start headless and stay up (no action):
  *     jbang Dev.java
@@ -50,8 +51,20 @@ public class Dev {
     static final int  DEFAULT_TIMEOUT_WAIT   = 60;
     static final String CLIENT_ID            = "dev-client";
 
+    static String[] appArgs = new String[0];
+
+    /** Boot's arguments: headless, the application, and --clean when asked. */
+    static String[] bootArgs(boolean clean) {
+        List<String> b = new ArrayList<>(List.of("--dev"));
+        b.addAll(Arrays.asList(appArgs));
+        if (clean) b.add("--clean");
+        return b.toArray(String[]::new);
+    }
+
     public static void main(String[] args) throws Exception {
-        Args a = Args.parse(args);
+        String app = App.named(args);
+        appArgs = app == null ? new String[0] : new String[]{"--app=" + app};
+        Args a = Args.parse(App.withoutApp(args));
 
         // Boot the system via Boot if it isn't already up. With actions, boot headless in the
         // background and then drive it as a client; without actions, just boot headless and block.
@@ -62,7 +75,7 @@ public class Dev {
                 startBackground(a.clean);
                 waitReady(a.timeout(DEFAULT_TIMEOUT_WAIT));
             } else {
-                Boot.main(a.clean ? new String[]{"--dev", "--clean"} : new String[]{"--dev"});
+                Boot.main(bootArgs(a.clean));
                 return; // headless boot blocks until Ctrl+C
             }
         }
@@ -78,9 +91,8 @@ public class Dev {
 
     /** Boot the full system headless in a background virtual thread (delegates to Boot). */
     static void startBackground(boolean clean) {
-        String[] bootArgs = clean ? new String[]{"--dev", "--clean"} : new String[]{"--dev"};
         Thread.ofVirtual().start(() -> {
-            try { Boot.main(bootArgs); } catch (Exception e) { e.printStackTrace(); }
+            try { Boot.main(bootArgs(clean)); } catch (Exception e) { e.printStackTrace(); }
         });
     }
 

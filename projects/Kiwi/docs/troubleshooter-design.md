@@ -190,7 +190,7 @@ A **F3 teria pegado a regressão da chave** logo na partida, sem esperar o prime
 
 ### G. Fora do runtime (só relatório)
 
-Ferramentas de desenvolvimento (`dev/Stop.java`, `Boot`), bugs do kernel ou do `agent/`: o
+Ferramentas de desenvolvimento (`jbang mk8 stop`, `Boot`), bugs do kernel ou do `agent/`: o
 troubleshooter **não conserta** — escreve um **relatório de bug** em
 `workspace/incidentes/<data>-<fonte>.md` (sintoma, trecho do log mascarado, hipótese, como
 reproduzir) e avisa. Quem corrige é o desenvolvedor.

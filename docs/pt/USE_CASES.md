@@ -90,11 +90,11 @@ regressão antes de instalar código**, **Telegram negado por padrão**, **paine
 
 | # | Modo | Para quem | Como começa | Maturidade |
 |---|---|---|---|---|
-| A | **Assistente de conversa** | qualquer um | `jbang projects/Kiwi/Start.java` ou Telegram | ✅ pronto |
+| A | **Assistente de conversa** | qualquer um | `jbang mk8 start Kiwi` ou Telegram | ✅ pronto |
 | B | **Pesquisador + redator** | quem produz relatórios, estudos, artigos | "Pesquise X e escreva um relatório" | ✅ pronto |
 | C | **Fábrica de plugins** | devs; quem precisa de uma integração nova | "Crie uma tool que …" | ✅ tools · ⚠️ agentes e sistema (§5) |
 | D | **Executor de workflows sob demanda** | tarefas de várias etapas, com paralelismo | "Faça A e B em paralelo e depois C" | ✅ pronto |
-| E | **Workflows recorrentes** | briefings, monitores, relatórios periódicos | agendador externo + `dev/Dev.java` | ⚠️ funciona com contorno (§7) |
+| E | **Workflows recorrentes** | briefings, monitores, relatórios periódicos | agendador externo + `jbang mk8 dev` | ⚠️ funciona com contorno (§7) |
 | F | **Guardião de objetivo** (steward) | metas de semanas/meses | "Novo objetivo: …" | ✅ pronto, com limites deliberados (§8) |
 | G | **Hub de integrações** (MCP) | quem já tem servidores MCP | `data/mcp.json` | ✅ pronto |
 | H | **Plataforma para construir agentes** (MK8) | devs Java | `docs/pt/PLUGIN_MANUAL.md` | ✅ pronto |
@@ -163,7 +163,7 @@ mudança numa tool instalada precisa passar em **todos** os testes que a versão
 - **Se precisar de chave de API:** diga o nome do segredo ("a chave vem do vault como
   `OPENWEATHER_KEY`"). Tools que dependem de segredo podem instalar só com o teste
   "sobe e registra", sem chamada real.
-- **Verificar:** `jbang projects/Kiwi/dev/Dev.java --invoke tool.cep.lookup '{"cep":"01001000"}'`
+- **Verificar:** `jbang mk8 dev Kiwi --invoke tool.cep.lookup '{"cep":"01001000"}'`
   e a pasta `projects/Kiwi/tools/cep-tool/` (com `regression.json`).
 
 ### 5.2 Melhorar uma tool existente (pronto ✅, duas aprovações)
@@ -243,7 +243,7 @@ sempre; só as tarefas que são agentes usam LLM):
 ```
 
 ```powershell
-jbang projects/Kiwi/dev/Dev.java --invoke system.workflow.submit (Get-Content briefing-dag.json -Raw)
+jbang mk8 dev Kiwi --invoke system.workflow.submit (Get-Content briefing-dag.json -Raw)
 ```
 
 ### 6.3 O que o motor garante
@@ -281,14 +281,14 @@ um objetivo**, não para **rodar uma rotina**.
 
 ### 7.3 Contorno que funciona hoje: agendador do sistema operacional + `Dev.java`
 
-1. Deixe o Kiwi rodando: `jbang projects/Kiwi/Boot.java --dev` (ou `Start.java`). **Importante:**
+1. Deixe o Kiwi rodando: `jbang mk8 dev Kiwi` (ou `Start.java`). **Importante:**
    se o Kiwi não estiver no ar, o `Dev.java` sobe um sistema temporário e o derruba ao sair — o
-   DAG morreria junto. Confira com `jbang projects/Kiwi/dev/Health.java`.
+   DAG morreria junto. Confira com `jbang mk8 health Kiwi`.
 2. Salve o DAG (§6.2) num arquivo, p.ex. `C:\kiwi-jobs\briefing-dag.json`.
 3. Crie `C:\kiwi-jobs\briefing.ps1`:
    ```powershell
    Set-Location C:\Java\MK8
-   jbang projects/Kiwi/dev/Dev.java --invoke system.workflow.submit (Get-Content C:\kiwi-jobs\briefing-dag.json -Raw)
+   jbang mk8 dev Kiwi --invoke system.workflow.submit (Get-Content C:\kiwi-jobs\briefing-dag.json -Raw)
    ```
 4. Agende (todo dia às 7h):
    ```powershell

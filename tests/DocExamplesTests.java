@@ -97,7 +97,7 @@ public class DocExamplesTests {
 
     static void linksResolve() throws Exception {
         List<Path> docs = new ArrayList<>(List.of(ROOT.resolve("README.md"), ROOT.resolve("CONTRIBUTING.md"),
-                KIWI.resolve("README.md"), KIWI.resolve("dev/README.md")));
+                KIWI.resolve("README.md"), ROOT.resolve("launcher/README.md")));
         try (Stream<Path> w = Files.walk(ROOT.resolve("docs"))) { w.filter(p -> p.toString().endsWith(".md")).forEach(docs::add); }
         List<String> broken = new ArrayList<>();
         int count = 0;

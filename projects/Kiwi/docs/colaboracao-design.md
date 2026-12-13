@@ -336,7 +336,7 @@ e o chat livre.
 
 - **Indicadores (§9 itens 6, 27)**: o runtime escreve uma linha `[TEAM]` por delegação (quem → qual
   capacidade, duração, resultado ok · negado · SBAR · erro · estouro, modo conversa · segundo
-  plano · tarefa — `MissionRunner.teamLine`). `projects/Kiwi/dev/TeamReport.java` soma por
+  plano · tarefa — `MissionRunner.teamLine`). `launcher/TeamReport.java` soma por
   capacidade e por agente e mede os coletivos de §7 (conversa presa > 60 s, parcela de falhas);
   sinaliza quem falha em metade de 3+ chamadas — trocar modelo ou prompt é decisão do dono.
 - **Lições aprendidas (itens 24, 25)**: `mind/Lessons.md` (escopo `lessons` do `context`; antes `equipe/licoes.md` no workspace, que não é perene), uma linha por caso

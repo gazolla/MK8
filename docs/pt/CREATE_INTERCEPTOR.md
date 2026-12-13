@@ -30,7 +30,7 @@ jbang Kernel.java IdempotencyInterceptor CapabilityInterceptor PluginInterceptor
 ```
 
 O launcher de cada projeto monta essa linha de comando: o Kiwi lista os seus interceptors em
-`projects/Kiwi/Boot.java`.
+`launcher/Boot.java` (the platform launcher).
 
 A ordem importa: cada interceptor vê o evento antes dos que vêm depois dele na lista.
 
@@ -432,7 +432,7 @@ Antes de entregar o seu interceptor, confira:
 - [ ] Threads em segundo plano (se houver) iniciam em `onStart()`, não no construtor.
 - [ ] `bus.removePendingRoute()` é chamado sempre que um resultado é entregue.
 - [ ] A classe está nos `//SOURCES` de `Kernel.java`, se ficar num arquivo separado.
-- [ ] O nome da classe está na linha de comando do kernel montada pelo launcher do projeto (`Boot.java` no Kiwi, `Start.java` nas demos).
+- [ ] O nome da classe está na linha de comando do kernel montada pelo launcher do projeto (`launcher/Boot.java` para as aplicações, `Start.java` nas demos).
 - [ ] O kernel continua genérico: nenhum id de plugin, nome de projeto ou evento definido por plugin no interceptor.
 - [ ] `jbang tests/KernelTests.java` passa, com um teste para o comportamento novo.
 

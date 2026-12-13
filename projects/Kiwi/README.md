@@ -6,12 +6,10 @@ Kiwi is a multi-agent system built on the MK8 event-driven microkernel. Componen
 
 ## Directory Layout
 
-* `Boot.java`: Orchestrates the system startup process, launching the kernel and configured plugins.
 * `Onboard.java`: Interactive setup wizard (`--all`, `--check`) that scans plugin manifests dynamically to configure LLM keys, `envFrom` variables, Playwright Chromium (when no system Edge/Chrome is installed), and optional Vault `secrets` into `.env` / `~/.kiwi/`.
-* `Start.java`: Serves as the interactive entry point, starting the system (offering `Onboard.java` on a first unconfigured boot) and handing control to the terminal console.
+* `Start.java`: Kiwi's own entry point, the same as `jbang mk8 start Kiwi`: the platform's launcher (`launcher/Boot.java` at the MK8 root) starts the kernel and the plugins (offering `Onboard.java` on a first unconfigured boot) and hands control to the terminal console.
 * `agents/`: Contains configuration files and instruction documents for autonomous agents.
 * `data/`: Stores database files for sessions.
-* `dev/`: Contains utilities for health checks, command-line invocation, and system shutdown.
 * `helpers/`: Contains shared helper code, such as the vault client.
 * `logs/`: Stores log outputs for each component.
 * `mind/`: Kiwi's identity files (`Soul.md`, `User.md`, `Journal.md`, the team's `Lessons.md`, one file per goal in `goals/<pasta>.md` and its summary in `summaries/<pasta>.md`) and the journal's search index (`memory.db`), created at runtime by `system/context` and ignored by git (override with `MK8_MIND_DIR`).
@@ -132,7 +130,7 @@ jbang Start.java
 
 To start the system in headless mode (no console UI, remains active until stopped):
 ```bash
-jbang Boot.java --dev
+jbang mk8 dev Kiwi
 ```
 
 To clear logs before starting:
@@ -147,7 +145,7 @@ jbang Start.java --reset-memory
 
 ### Boot behaviour
 
-* **One instance per socket.** If a live kernel already listens on the socket, `Boot` exits with code 1 ("run `dev/Stop.java` first"). A socket file left behind by a crash is removed and the boot continues.
+* **One instance per socket.** If a live kernel already listens on the socket, `Boot` exits with code 1 ("run `jbang mk8 stop` first"). A socket file left behind by a crash is removed and the boot continues.
 * **Socket and ports.** The socket follows `MK8_SOCKET` (default `/tmp/mk8/kernel.sock`); every component inherits it. The dashboard listens on `127.0.0.1:8080`; override with `MK8_DASHBOARD_PORT` (and `MK8_DASHBOARD_HOST`).
 * **Reliable start.** Each tier's entry scripts are pre-compiled one at a time (output in `logs/prebuild.log`) before the tier starts, plugins are launched at least 750 ms apart, and a plugin that dies within a few seconds of starting is relaunched (one at a time) up to twice — concurrent `jbang` runs can collide on JBang's cache, notably on Windows.
 * **Scan rules.** Both the kernel catalog and Boot's launch list skip `workspace/`, `data/`, `logs/` and any folder starting with `.` or `_` (e.g. the installer's `_staging-…`/`_backup-…`), so agent drafts and leftovers of an interrupted install are never loaded.
@@ -158,7 +156,7 @@ jbang Start.java --reset-memory
 
 To stop active processes and delete the kernel socket file:
 ```bash
-jbang dev/Stop.java
+jbang mk8 stop
 ```
 
 `Boot` records its pid next to the socket (`<socket>.pid`); `Stop` ends that process with its whole tree (kernel, plugins, on-demand children) — only the system on this `MK8_SOCKET`, on any OS. Without a pid file it falls back to matching command lines (not available on Windows). The socket is removed only when no kernel listens on it any more.
@@ -167,24 +165,24 @@ jbang dev/Stop.java
 
 * **Health Status**: To verify environment variables, socket connectivity, live registered capabilities, and workspace contents:
   ```bash
-  jbang dev/Health.java
+  jbang mk8 health Kiwi
   ```
 
 * **Transient Prompts**: To send a message to the assistant and print the response from the command line:
   ```bash
-  jbang dev/Dev.java --prompt "message"
+  jbang mk8 dev Kiwi --prompt "message"
   ```
 
 * **Direct Capability Invocation**: To execute a capability without using an agent:
   ```bash
-  jbang dev/Dev.java --invoke <capability_name> '<input_json>'
+  jbang mk8 dev Kiwi --invoke <capability_name> '<input_json>'
   ```
   Example:
   ```bash
-  jbang dev/Dev.java --invoke tool.weather.get '{"city":"London"}'
+  jbang mk8 dev Kiwi --invoke tool.weather.get '{"city":"London"}'
   ```
 
 * **Capability Verification**: To test if a capability is registered:
   ```bash
-  jbang dev/Dev.java --assert-capability <capability_name>
+  jbang mk8 dev Kiwi --assert-capability <capability_name>
   ```

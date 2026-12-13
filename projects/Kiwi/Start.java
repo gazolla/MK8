@@ -1,22 +1,21 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
-//SOURCES Boot.java
+//SOURCES ../../launcher/Boot.java
 
 /**
- * Start — interactive entry point for the Kiwi distro.
- *
- * Thin wrapper over Boot: boots the full system (Kernel + interceptor stack + persistent
- * plugins) and hands the terminal to the interactive Console. Flags are passed through to
- * Boot (e.g. --clean, --reset-memory, --update).
+ * Start — the Kiwi application's own entry point: the platform's Boot for this folder.
+ * The same as `jbang mk8 start Kiwi` from anywhere inside MK8. Flags pass through
+ * (e.g. --clean, --reset-memory, --update).
  *
  *   jbang projects/Kiwi/Start.java          (from the MK8 root)
  *   jbang Start.java                         (from projects/Kiwi/)
- *   jbang Start.java --clean
- *
- * For headless/test boots use dev/Dev.java (which also delegates to Boot).
  */
 public class Start {
     public static void main(String[] args) throws Exception {
-        Boot.main(args);
+        if (App.named(args) != null) { Boot.main(args); return; }
+        String[] withApp = new String[args.length + 1];
+        withApp[0] = "--app=Kiwi";
+        System.arraycopy(args, 0, withApp, 1, args.length);
+        Boot.main(withApp);
     }
 }

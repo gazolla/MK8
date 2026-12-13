@@ -320,7 +320,7 @@ public class TelegramPlugin {
             case 401, 404 -> "Telegram refused TELEGRAM_BOT_TOKEN (" + code + " " + description + "): the token is wrong or was "
                     + "revoked. Get the current one from @BotFather (/token) and set TELEGRAM_BOT_TOKEN again.";
             case 409 -> "Telegram says another program is reading this bot (409 " + description + "): another Kiwi, "
-                    + "or a webhook. Stop it (dev/Stop.java, or deleteWebhook) — messages will not arrive until then.";
+                    + "or a webhook. Stop it (jbang mk8 stop, or deleteWebhook) — messages will not arrive until then.";
             default  -> "Telegram refused the request (" + code + " " + description + ")";
         };
     }

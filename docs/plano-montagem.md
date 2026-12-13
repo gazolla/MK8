@@ -195,7 +195,7 @@ Até a M8, o `projects/Kiwi` atual continua funcionando como hoje: nada quebra n
 | Fase | Escopo | Pronto quando |
 |---|---|---|
 | M1 ✅ | **Formato e versões.** Esquema da receita e do `app.json`; versão da plataforma (`VERSION` + tags `v1.0.0` no GitHub); `requires.platform` no `plugin.json`, verificado pelo instalador | um plugin que pede uma plataforma mais nova é recusado com mensagem clara |
-| M2 | **Plataforma.** `Boot`, `Start`, `Onboard`, `Stop` e `dev/` para o MK8, recebendo a pasta do app (`mk8.java start <nome>`); `projects/Kiwi` passa a usá-los | o Kiwi atual sobe, para e passa no Smoke pelos comandos novos |
+| M2a ✅ · M2b | **Plataforma.** `Boot`, `Start`, `Onboard`, `Stop` e `dev/` para o MK8, recebendo a pasta do app (`mk8.java start <nome>`); `projects/Kiwi` passa a usá-los | o Kiwi atual sobe, para e passa no Smoke pelos comandos novos |
 | M3 | **Core publicado.** Os 12 plugins core no mk8.tools (com `core`, `requires` e `requires.platform`); os testes de plugin dentro dos pacotes. Também dashboard, mcp e google-calendar, se o dono quiser (Q2) | `mk8-registry fetch` monta o core inteiro num app vazio |
 | M4 | **Gerador.** `jbang mk8 new <receita> <nome>`: esqueleto, origem no `app.json`, cache, verificação, ativação tudo-ou-nada, Onboard | `mk8 new kiwi teste` a partir de uma receita local gera um Kiwi que sobe e responde |
 | M5 | **Testes sobre receitas.** Smoke, RoutingEval e testes de agentes com `--recipe` | RoutingEval com `--recipe kiwi` ≥ 27/28, como hoje |
@@ -223,6 +223,27 @@ Até a M8, o `projects/Kiwi` atual continua funcionando como hoje: nada quebra n
   `requires.platform` e mostra na página do plugin.
 - Testes: `RecipeTests` 5/5 (novo), Registry 13/13 (+ plataforma), Installer 22/22 (+ plataforma
   nova recusada), AgentPlugins 35/35, Security 21/21; mk8-tools 18/18.
+
+### M2a — feito (2026-12-12)
+
+- `launcher/` na raiz do MK8: `Boot`, `Dev`, `Stop`, `Health`, `TeamReport`, `InspectSchemas`,
+  `DevClient` (movidos de `projects/Kiwi/` com o histórico) e `App.java` — qual aplicação o comando
+  usa: `--app <nome>`, ou a pasta onde se está; um nome que não existe é recusado com a lista.
+- `jbang mk8 <comando> <app>` (`launcher/mk8.java`, nomeado pelo `jbang-catalog.json` da raiz):
+  `apps`, `start`, `dev`, `stop`, `health`, `report`, `inspect`, `version`.
+- O `Boot` não sabe mais o nome "Kiwi": a linha de partida no `system.log` é `<app> starting` (a
+  triagem aceita qualquer nome) e o Onboard só é oferecido se a aplicação tiver um `Onboard.java`.
+- `projects/Kiwi/Start.java` continua: chama o `Boot` com `--app=Kiwi` (o Smoke e quem já usa).
+- Verificado: o Kiwi sobe isolado por `jbang mk8 dev Kiwi --assert-capability chat.respond`
+  (socket e estado numa pasta temporária) e o assistente registra; `mk8 stop`, `inspect`, `report`.
+
+### M2b — o Onboard (a fazer)
+
+O `Onboard.java` ficou no Kiwi: ele compila código de plugins (`VaultPlugin` — o formato do cofre —,
+`helpers/Chromium` e `ConsoleTheme`). Levá-lo para a plataforma pede separar isso sem duplicar:
+o que é da plataforma (ler os `plugin.json`, chaves de LLM, `envFrom`, escrever o `.env`) vai para
+`launcher/Onboard.java`; o que é do cofre o Onboard pede ao próprio plugin do cofre. Plano próprio
+antes de mexer.
 
 ## 8. Riscos
 

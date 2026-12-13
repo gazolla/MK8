@@ -14,7 +14,7 @@ import java.util.zip.*;
 /**
  * BootHelper — Project root resolution (with GitHub fallback) and shared launcher primitives.
  *
- * Used by every Start.java runner and Kiwi Boot.java. Resolution order:
+ * Used by every Start.java runner and the platform launcher (launcher/Boot.java). Resolution order:
  *   1. Walk up from user.dir looking for kernel/Kernel.java  (local clone)
  *   2. Check ~/.jbang/mk8/ for a previously downloaded copy  (local cache)
  *   3. Download the repo zip from GitHub, extract to cache    (first remote run)
