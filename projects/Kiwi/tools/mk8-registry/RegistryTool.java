@@ -225,6 +225,67 @@ public class RegistryTool {
         return c > 0 ? "update-available" : c < 0 ? "changed-here" : "published";
     }
 
+    // ── authorship ────────────────────────────────────────────────────────────
+
+    /** Where an installed plugin came from: app.json (written by jbang mk8 new) — by whom, which version. */
+    record Origin(String author, String version, String sha256) {}
+
+    /** The plugin's origin on mk8.tools, from the application's app.json; null when it was made here. */
+    static Origin origin(Path root, String id) throws IOException {
+        Path f = root.resolve("app.json");
+        if (!Files.isRegularFile(f)) return null;
+        JsonNode e = KernelEvent.MAPPER.readTree(f.toFile()).path("plugins").path(id);
+        if (!"mk8.tools".equals(e.path("origin").asText())) return null;
+        return new Origin(e.path("author").asText(""), e.path("version").asText(""), e.path("sha256").asText(""));
+    }
+
+    /**
+     * The files of a package that differ from the version downloaded from mk8.tools ("changed: x",
+     * "added: y", "removed: z"); line endings are not a difference.
+     */
+    static List<String> differences(Path packDir, byte[] originalZip, String id) throws Exception {
+        Path orig = Files.createTempDirectory("mk8orig-");
+        try {
+            RegistryClient.unpack(originalZip, id, orig);
+            Map<String, String> a = files(orig), b = files(packDir);
+            List<String> out = new ArrayList<>();
+            for (var e : b.entrySet()) {
+                String o = a.get(e.getKey());
+                if (o == null) out.add("added: " + e.getKey());
+                else if (!o.equals(e.getValue())) out.add("changed: " + e.getKey());
+            }
+            for (String k : a.keySet()) if (!b.containsKey(k)) out.add("removed: " + k);
+            Collections.sort(out);
+            return out;
+        } finally { RegistryClient.deleteTree(orig); }
+    }
+
+    private static Map<String, String> files(Path dir) throws IOException {
+        Map<String, String> out = new TreeMap<>();
+        try (var w = Files.walk(dir)) {
+            for (Path f : w.filter(Files::isRegularFile).toList())
+                out.put(dir.relativize(f).toString().replace('\\', '/'),
+                        new String(Files.readAllBytes(f), StandardCharsets.ISO_8859_1).replace("\r\n", "\n"));
+        }
+        return out;
+    }
+
+    /**
+     * Why {@code me} may not publish this plugin as its id, or null when it may: it is another
+     * author's, downloaded from mk8.tools — unchanged there is nothing to publish; changed, it is a
+     * derivative (a new id, derivedFrom).
+     */
+    static String authorship(String id, Origin origin, String me, List<String> differences) {
+        if (me == null || origin == null || me.equalsIgnoreCase(origin.author())) return null;
+        String whose = id + " is @" + origin.author() + "'s plugin, installed from " + RegistryClient.base + " (" + origin.version() + ")";
+        if (differences.isEmpty()) return whose + ", unchanged here: there is nothing to publish.";
+        return whose + "; it was changed here (" + String.join(", ", differences.subList(0, Math.min(8, differences.size())))
+                + (differences.size() > 8 ? ", …" : "") + "), and @" + me + " cannot publish it as " + id + "."
+                + " Publish the change as a derivative of your own: copy it to a new id (e.g. " + id + "-" + me.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9-]", "")
+                + "), give its capabilities names of their own, add \"derivedFrom\": \"" + id + "@" + origin.version() + "\" to its plugin.json,"
+                + " then publish that id. Or propose the change to @" + origin.author() + ".";
+    }
+
     // ── publish ───────────────────────────────────────────────────────────────
 
     static final String TOKEN = "MK8_TOOLS_TOKEN";
@@ -255,6 +316,32 @@ public class RegistryTool {
         String id = idOf(in);
         Plugins.Local p = Plugins.find(Workspace.PROJECT_ROOT, id);
         if (p == null) throw new IllegalArgumentException("no installed plugin has the id '" + id + "'");
+        String token = SecretClient.get(TOKEN);
+        token = token == null || token.isBlank() || token.strip().equals("-") ? null : token.strip();
+
+        // Authorship: a plugin downloaded from mk8.tools (app.json says by whom) is published as its id
+        // only by its author. Anyone else's changed copy is a derivative: a new id, derivedFrom.
+        Origin origin = origin(Workspace.PROJECT_ROOT, id);
+        if (origin != null) {
+            String me = token != null ? RegistryClient.whoami(token) : null;
+            if (me != null && !me.equalsIgnoreCase(origin.author())) {
+                Pack mine = pack(Workspace.PROJECT_ROOT, p, Workspace.ROOT.resolve("publish"));
+                try {
+                    String refusal = authorship(id, origin, me, differences(mine.dir(), RegistryClient.cachedBundle(id, origin.version(), false), id));
+                    if (refusal != null) throw new IllegalStateException(refusal);
+                } finally {
+                    RegistryClient.deleteTree(mine.dir());
+                    Files.deleteIfExists(mine.zip());
+                }
+            }
+        }
+        String derived = p.manifest().path("derivedFrom").asText("");
+        if (!derived.isEmpty()) {                                        // the original must be published
+            int at = derived.lastIndexOf('@');
+            JsonNode d = RegistryClient.detailOrNull(derived.substring(0, at));
+            try { if (d == null) throw new IllegalArgumentException(); RegistryClient.versionEntry(d, derived.substring(at + 1)); }
+            catch (IllegalArgumentException e) { throw new IllegalStateException("derivedFrom " + derived + " is not published on " + RegistryClient.base); }
+        }
         String remote = null;
         try { remote = detail(id).path("latestVersion").asText(null); } catch (IllegalArgumentException notThere) { }
         if (remote != null && Plugins.compareVersions(p.version(), remote) <= 0)
@@ -286,12 +373,21 @@ public class RegistryTool {
                     + " confirm true and, if the owner gave them, changelog and repositoryUrl.");
             return r;
         }
-        String token = SecretClient.get(TOKEN);
-        if (token == null || token.isBlank() || token.strip().equals("-"))
+        if (origin != null && !origin.author().isEmpty())
+            r.put("origin", "installed from " + RegistryClient.base + ", by @" + origin.author() + " (" + origin.version() + ")");
+        if (!derived.isEmpty()) r.put("derivedFrom", derived);
+        if (token == null)
             throw new IllegalStateException(TOKEN + " is not set. Ask the owner for it with the secret elicitation tool: a publishing"
                     + " token from " + RegistryClient.base + "/tokens (sign in with GitHub → Create token; it is shown once). Then call"
                     + " tool.registry.publish again with the same id and confirm true.");
-        JsonNode answer = upload(k.zip(), token.strip(), in.path("changelog").asText(""), in.path("repositoryUrl").asText(""));
+        if (origin != null) {                                            // the token is known now: check who it is
+            String me = RegistryClient.whoami(token);
+            if (me != null && !me.equalsIgnoreCase(origin.author())) {
+                String refusal = authorship(id, origin, me, differences(k.dir(), RegistryClient.cachedBundle(id, origin.version(), false), id));
+                if (refusal != null) throw new IllegalStateException(refusal);
+            }
+        }
+        JsonNode answer = upload(k.zip(), token, in.path("changelog").asText(""), in.path("repositoryUrl").asText(""));
         RegistryClient.deleteTree(k.dir());
         Files.deleteIfExists(k.zip());
         r.remove("check");
@@ -421,6 +517,14 @@ public class RegistryTool {
         if (!TYPE.matcher(type).matches()) bad.add("plugin.json: type must be tool, agent or system");
         if (!SEMVER.matcher(pj.path("version").asText("")).matches()) bad.add("plugin.json: version must be SemVer (1.2.3)");
         if (pj.path("description").asText("").isBlank()) bad.add("plugin.json: description is empty");
+        if (pj.has("derivedFrom")) {
+            String d = pj.path("derivedFrom").asText(""), self = pj.path("id").asText("");
+            int at = d.lastIndexOf('@');
+            if (!pj.path("derivedFrom").isTextual() || at < 1 || !ID.matcher(d.substring(0, at)).matches() || !SEMVER.matcher(d.substring(at + 1)).matches())
+                bad.add("plugin.json: derivedFrom must name the original as \"id@version\" (e.g. \"researcher@1.2.0\")");
+            else if (d.substring(0, at).equals(self))
+                bad.add("plugin.json: derivedFrom names the plugin itself (a new version is not a derivative)");
+        }
         if (!"agent".equals(type)) {
             String java = pj.path("launch").path("command").path(1).asText("");
             if (!java.endsWith(".java") || !Files.isRegularFile(dir.resolve(java))) bad.add("plugin.json: launch.command must name its .java file");

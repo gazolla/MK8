@@ -524,6 +524,20 @@ GeneratorTests 11/11 (3 novos, com o servidor falso servindo receitas), Registry
 DocExamples 7/7, Installer 22/22, Onboard 7/7, Smoke OK. Docs: User Manual EN/PT, README,
 `launcher/README.md`.
 
+**P4 — feita (2026-12-13).** mk8-registry 1.5.0 (não publicado: a receita segue com a 1.4.0 até a
+P5). `RegistryClient.whoami` (`GET /api/me`: de quem é o token; null num site sem a rota).
+`tool.registry.publish`: um plugin que o `app.json` diz ter vindo do mk8.tools, de outro autor, é
+recusado: sem alteração, "não há o que publicar"; alterado, a recusa lista o que mudou (alterado,
+novo, removido; fim de linha não conta) e explica o derivado (id novo, ex. `x-tool-bob`, nomes de
+capacidade próprios, `"derivedFrom": "x-tool@1.2.0"`) ou propor ao autor. Confere na prévia quando
+o token já existe, e sempre no `confirm`. O autor publica normalmente; um plugin feito aqui (fora do
+`app.json`) também. O empacotador valida `derivedFrom` (formato, não o próprio id) e o `publish`
+exige o original publicado. Falso positivo conferido: os 34 pacotes reais da receita `kiwi`,
+instalados e empacotados de novo, não têm diferença (teste temporário). RegistryTests 15/15 (2
+novos), Generator 11/11, DocExamples 7/7, Installer 22/22, Tools 42/43 (a falha conhecida do
+contrato do mk8-registry), Smoke OK. Docs: Plugin Manual §20 e referência (`derivedFrom`), EN/PT;
+README do mk8-registry.
+
 ## 8. Riscos
 
 | Risco | Efeito | Mitigação |

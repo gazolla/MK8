@@ -35,6 +35,8 @@ public class RegistryTests {
         test("pack: registry rules — README, regression, no secrets; a system plugin may have no capabilities nor cases", RegistryTests::packRules);
         test("pack: an agent takes its shared team rules along (shared/team.md)", RegistryTests::packAgentTeam);
         test("requires: resolved transitively, dependencies first; what the registry lacks is named", RegistryTests::resolveDeps);
+        test("authorship: app.json origin; an unchanged copy and a changed one of another author refused; own and new allowed", RegistryTests::authorship);
+        test("pack: derivedFrom must be \"id@version\" and not the plugin itself", RegistryTests::packDerivedFrom);
         test("platform: VERSION read; requires.platform is a minimum, checked down the dependencies", RegistryTests::platform);
         if (!(args.length > 0 && args[0].equals("offline"))) {
             test("live: search finds the published plugins",            RegistryTests::liveSearch);
@@ -205,6 +207,71 @@ public class RegistryTests {
         check(RegistryTool.pack(a, Plugins.find(a, "x-tool"), out).sha256().equals(k.sha256()), "same files, same sha256");
         var names = RegistryClient.unpack(Files.readAllBytes(k.zip()), "x-tool", a.resolve("workspace/back"));
         check(names.equals(k.files()), "the zip unpacks as the registry expects: " + names);
+    }
+
+    static void authorship() throws Exception {
+        Path a = app(), out = Files.createDirectories(a.resolve("workspace/publish"));
+        // The version downloaded from mk8.tools: the package as it was published
+        var k = RegistryTool.pack(a, Plugins.find(a, "x-tool"), out);
+        byte[] original = Files.readAllBytes(k.zip());
+        RegistryClient.deleteTree(k.dir());
+
+        check(RegistryTool.origin(a, "x-tool") == null, "no app.json: made here");
+        Files.writeString(a.resolve("app.json"), """
+            {"name":"t","recipe":"r@1.0.0","plugins":{
+              "x-tool":{"version":"1.2.0","type":"tool","author":"alice","sha256":"%s","origin":"mk8.tools"},
+              "y-tool":{"version":"1.0.0","type":"tool","author":"","origin":"here"}}}""".formatted(RegistryClient.sha256(original)));
+        var o = RegistryTool.origin(a, "x-tool");
+        check(o != null && o.author().equals("alice") && o.version().equals("1.2.0"), "origin: " + o);
+        check(RegistryTool.origin(a, "y-tool") == null && RegistryTool.origin(a, "z-tool") == null, "not from mk8.tools: no origin");
+
+        // Packed again as installed: no difference (CRLF is not one)
+        Path xt = a.resolve("tools/x-tool/XTool.java");
+        Files.writeString(xt, Files.readString(xt).replace("\n", "\r\n"));
+        k = RegistryTool.pack(a, Plugins.find(a, "x-tool"), out);
+        var diff = RegistryTool.differences(k.dir(), original, "x-tool");
+        check(diff.isEmpty(), "unchanged: " + diff);
+        String r = RegistryTool.authorship("x-tool", o, "bob", diff);
+        check(r != null && r.contains("nothing to publish") && r.contains("@alice"), "another author, unchanged: " + r);
+        RegistryClient.deleteTree(k.dir());
+
+        // Changed and added
+        Files.writeString(xt, Files.readString(xt) + "\n// bob's change\n");
+        Files.writeString(a.resolve("tools/x-tool/Extra.md"), "more");
+        k = RegistryTool.pack(a, Plugins.find(a, "x-tool"), out);
+        diff = RegistryTool.differences(k.dir(), original, "x-tool");
+        check(diff.contains("changed: XTool.java") && diff.contains("added: Extra.md") && diff.size() == 2, "differences: " + diff);
+        r = RegistryTool.authorship("x-tool", o, "Bob", diff);
+        check(r != null && r.contains("cannot publish it as x-tool") && r.contains("\"derivedFrom\": \"x-tool@1.2.0\"")
+                && r.contains("x-tool-bob") && r.contains("changed: XTool.java"), "a derivative is explained: " + r);
+
+        // Its author may; so may anyone when the registry cannot say who the token is
+        check(RegistryTool.authorship("x-tool", o, "ALICE", diff) == null, "the author (case ignored)");
+        check(RegistryTool.authorship("x-tool", o, null, diff) == null, "unknown account: the registry decides");
+        check(RegistryTool.authorship("x-tool", null, "bob", diff) == null, "made here");
+        RegistryClient.deleteTree(k.dir());
+
+        // A removed file is a difference too
+        Path back = Files.createTempDirectory("mk8pack");
+        RegistryClient.unpack(original, "x-tool", back);
+        Files.delete(back.resolve("Other.java"));
+        check(RegistryTool.differences(back, original, "x-tool").equals(List.of("removed: Other.java")), "removed");
+        RegistryClient.deleteTree(back);
+    }
+
+    static void packDerivedFrom() throws Exception {
+        Path a = app(), out = Files.createDirectories(a.resolve("workspace/publish")), pj = a.resolve("tools/x-tool/plugin.json");
+        String base = Files.readString(pj);
+        for (String[] c : List.of(new String[]{"\"x-tool\"", "must name the original"}, new String[]{"\"Other@1.0.0\"", "must name the original"},
+                new String[]{"\"other@latest\"", "must name the original"}, new String[]{"7", "must name the original"},
+                new String[]{"\"x-tool@1.0.0\"", "names the plugin itself"})) {
+            Files.writeString(pj, base.replaceFirst("\\{", "{\"derivedFrom\":" + c[0] + ","));
+            var e = expectThrows(IllegalStateException.class, () -> RegistryTool.pack(a, Plugins.find(a, "x-tool"), out));
+            check(e.getMessage().contains(c[1]), c[0] + " → " + e.getMessage());
+        }
+        Files.writeString(pj, base.replaceFirst("\\{", "{\"derivedFrom\":\"weather-tool@1.0.0\","));
+        var k = RegistryTool.pack(a, Plugins.find(a, "x-tool"), out);
+        check(Files.readString(k.dir().resolve("plugin.json")).contains("\"derivedFrom\":\"weather-tool@1.0.0\""), "kept in the package");
     }
 
     static void packAgentTeam() throws Exception {

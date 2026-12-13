@@ -153,6 +153,19 @@ final class RegistryClient {
         return b;
     }
 
+    /**
+     * The mk8.tools account a publishing token belongs to (GET /api/me); null when the registry
+     * cannot say (an older one, without /api/me). IllegalStateException when it refuses the token.
+     */
+    static String whoami(String token) throws Exception {
+        Answer r = get("/api/me", "application/json", Duration.ofSeconds(20), 100_000, token);
+        if (r.status() == 401) throw new IllegalStateException(base + " refused the publishing token: it may be revoked");
+        if (r.status() == 404) return null;
+        if (r.status() != 200) throw new IOException(base + "/api/me answered HTTP " + r.status());
+        String u = KernelEvent.MAPPER.readTree(new String(r.body(), StandardCharsets.UTF_8)).path("username").asText("");
+        return u.isBlank() ? null : u;
+    }
+
     // ── recipes ───────────────────────────────────────────────────────────────
 
     static final Pattern RECIPE_VERSION = Pattern.compile("\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?");
@@ -239,9 +252,14 @@ final class RegistryClient {
     record Answer(int status, java.net.http.HttpHeaders headers, byte[] body) {}
 
     private static Answer get(String path, String accept, Duration timeout, long maxBytes) throws Exception {
-        HttpResponse<InputStream> r = HTTP.send(HttpRequest.newBuilder(URI.create(base + path)).timeout(timeout)
-                .header("Accept", accept).header("User-Agent", "MK8 registry client").GET().build(),
-                HttpResponse.BodyHandlers.ofInputStream());
+        return get(path, accept, timeout, maxBytes, null);
+    }
+
+    private static Answer get(String path, String accept, Duration timeout, long maxBytes, String token) throws Exception {
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path)).timeout(timeout)
+                .header("Accept", accept).header("User-Agent", "MK8 registry client").GET();
+        if (token != null) b.header("Authorization", "Bearer " + token);
+        HttpResponse<InputStream> r = HTTP.send(b.build(), HttpResponse.BodyHandlers.ofInputStream());
         byte[] body;
         try (InputStream in = r.body()) {
             body = in.readNBytes((int) Math.min(Integer.MAX_VALUE - 8, maxBytes + 1));

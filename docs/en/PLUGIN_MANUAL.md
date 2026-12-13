@@ -1127,6 +1127,13 @@ by the coder and calls the installer with a smoke test.
   `tool.plugin.apply {proposalId}` installs it only over the exact version it was made against,
   reruns the gates and keeps the replaced version in `previous/`. This is how the steward
   improves a capability, with the owner's approval at each step.
+- **Publishing a change** — a plugin of your own goes back to mk8.tools as a new version of its id
+  (`tool.registry.publish`). A plugin **another author** published stays theirs: mk8.tools refuses
+  their id to anyone else, and an application built by `jbang mk8 new` knows (in `app.json`) who
+  wrote each plugin it downloaded, so `tool.registry.publish` refuses another author's plugin —
+  unchanged there is nothing to publish; changed, it says what changed. Publish the change as a
+  **derivative**: a new id, capability names of its own, and `"derivedFrom": "<original>@<version>"`
+  in its `plugin.json`; its page on mk8.tools links the original. Or propose the change to the author.
 
 ---
 
@@ -1146,6 +1153,7 @@ by the coder and calls the installer with a smoke test.
 | `launch` | yes to run | `name`, `command`, `order`, `delayAfterMs`, `interactive`, `prebuild` |
 | `requires` | no | what the plugin needs to run: `platform` (the minimum MK8 version, e.g. `">=1.0.0"`, compared with the `VERSION` file at the MK8 root), `plugins` (ids) and `capabilities` (names). The installer refuses a plugin whose needs are not met; mk8-registry `fetch` downloads the plugins it needs from mk8.tools and names what it cannot provide (a newer platform, a plugin that is part of the application) |
 | `core` | no | `true`: part of the application, never removed |
+| `derivedFrom` | no | a derivative names the plugin version it was made from: `"researcher@1.2.0"` — another plugin, published on mk8.tools; shown and linked on the derivative's page |
 | `capabilities` | no | see below |
 | `subscribes` / `publishes` | yes | event types; `subscribes` decides what you receive |
 | `wildcardSubscribes` | no | prefixes ending in `*`, e.g. `blackboard.updated.session.*` |

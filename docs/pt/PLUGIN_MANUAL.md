@@ -1146,6 +1146,14 @@ revisar e chama o installer com um smoke test.
   `tool.plugin.apply {proposalId}` a instala só sobre a versão exata contra a qual ela foi feita,
   roda os testes de novo e guarda a versão substituída em `previous/`. É assim que o steward
   melhora uma capability, com a aprovação do dono em cada passo.
+- **Publicar uma alteração**: um plugin seu volta ao mk8.tools como versão nova do mesmo id
+  (`tool.registry.publish`). Um plugin que **outro autor** publicou continua dele: o mk8.tools
+  recusa o id dele a qualquer outro, e uma aplicação montada pelo `jbang mk8 new` sabe (no
+  `app.json`) quem escreveu cada plugin que baixou; então o `tool.registry.publish` recusa o plugin
+  de outro autor: sem alteração, não há o que publicar; alterado, ele diz o que mudou. Publique a
+  alteração como **derivado**: um id novo, nomes de capacidade próprios e
+  `"derivedFrom": "<original>@<versão>"` no `plugin.json`; a página dele no mk8.tools aponta o
+  original. Ou proponha a alteração ao autor.
 
 ---
 
@@ -1165,6 +1173,7 @@ revisar e chama o installer com um smoke test.
 | `launch` | sim, para rodar | `name`, `command`, `order`, `delayAfterMs`, `interactive`, `prebuild` |
 | `requires` | não | o que o plugin precisa para rodar: `platform` (a versão mínima do MK8, por exemplo `">=1.0.0"`, comparada com o arquivo `VERSION` na raiz do MK8), `plugins` (ids) e `capabilities` (nomes). O instalador recusa um plugin cujas necessidades não estão atendidas; o `fetch` do mk8-registry baixa do mk8.tools os plugins de que ele precisa e diz o que não consegue fornecer (uma plataforma mais nova, um plugin que é parte da aplicação) |
 | `core` | não | `true`: parte da aplicação, nunca removido |
+| `derivedFrom` | não | um derivado nomeia a versão do plugin de onde veio: `"researcher@1.2.0"`, outro plugin, publicado no mk8.tools; mostrado com link na página do derivado |
 | `capabilities` | não | veja abaixo |
 | `subscribes` / `publishes` | sim | tipos de evento; `subscribes` decide o que você recebe |
 | `wildcardSubscribes` | não | prefixos terminados em `*`, por exemplo `blackboard.updated.session.*` |
