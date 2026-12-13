@@ -664,6 +664,19 @@ kiwi kiwi` recusa ("already exists"), porque o Windows não distingue `projects/
 
 **M8 concluída.**
 
+**Merge e deploy (2026-12-13, com o sim do dono).** O `feat/montagem` entrou no `main` do MK8 por
+avanço direto, sem checkout do `main` antigo (que apagaria os plugins do `projects/Kiwi` local), e
+foi para o GitHub com a tag `v1.0.0`. O `feat/recipes` do mk8-tools entrou no `main` (suíte
+23/23) e o push publicou o site: `/api/recipes` e `/recipes` no ar, `/api/me` com 401 sem login.
+
+**P5 — feita (2026-12-13).** O mk8-registry 1.5.0 já tinha saído na Q1. A receita `kiwi@1.0.0`
+foi publicada no mk8.tools (sim do dono). `jbang mk8 new kiwi zz-p5` veio do site
+(`recipeFrom: https://mk8.tools`, 34 plugins, 82 capacidades, 34 vivas, 38 casos; o contador de
+downloads da receita foi a 1); o app temporário foi removido. O `/api/me` real responde como o
+`RegistryClient.whoami` espera: o usuário com credencial válida, 401 sem login ou com token
+inválido. A checagem de autoria com o token de publicação do cofre do dono não foi exercida ao
+vivo (o cofre não é aberto por mim); o caminho está coberto pelo RegistryTests com servidor falso.
+
 ## 8. Riscos
 
 | Risco | Efeito | Mitigação |
