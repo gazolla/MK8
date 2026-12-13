@@ -201,7 +201,7 @@ Até a M8, o `projects/Kiwi` atual continua funcionando como hoje: nada quebra n
 | M5 ✅ | **Testes sobre receitas.** Smoke, RoutingEval e testes de agentes com `--recipe` | RoutingEval com `--recipe kiwi` ≥ 27/28, como hoje |
 | M6 (P1–P5) | **Cadastro de receitas e derivados no mk8.tools.** Tipo receita (envio, validação, API, página, busca); `derivedFrom`; `publish` do mk8-registry recusando alterado sem id novo | `mk8 new kiwi` busca a receita no site; publicar um plugin baixado e alterado sem id novo é recusado |
 | M7 | **Instalador do site.** `install.ps1` / `install.sh` clonam a última versão marcada do MK8 e rodam `mk8 new kiwi`; o comando `kiwi` inicia a instância | uma máquina limpa chega a um Kiwi rodando com um comando |
-| M8 | **Corte.** Apagar `projects/Kiwi` do git; `projects/*` (menos as demos) no `.gitignore`; docs e testes apontando para receitas | o repositório não tem Kiwi; `mk8 new kiwi kiwi` recria um igual |
+| M8 (Q1–Q5) | **Corte.** Apagar `projects/Kiwi` do git; `projects/*` (menos as demos) no `.gitignore`; docs e testes apontando para receitas | o repositório não tem Kiwi; `mk8 new kiwi kiwi` recria um igual |
 | M9 | **Variações.** Primeiras receitas além do `kiwi` (ex.: só pesquisa e escrita; atendimento por Telegram) e `overrides` | duas receitas no cadastro, cada uma com seu RoutingEval |
 
 **Regra do branch:** uma fase por commit, testes completos antes de cada um; cada push no mk8-tools
@@ -537,6 +537,50 @@ instalados e empacotados de novo, não têm diferença (teste temporário). Regi
 novos), Generator 11/11, DocExamples 7/7, Installer 22/22, Tools 42/43 (a falha conhecida do
 contrato do mk8-registry), Smoke OK. Docs: Plugin Manual §20 e referência (`derivedFrom`), EN/PT;
 README do mk8-registry.
+
+### M8 — o corte (plano)
+
+**Levantamento (2026-12-13).**
+
+- **28 arquivos do repositório citam `projects/Kiwi`.** 24 são testes; 21 deles compilam código de
+  plugin com `//SOURCES ../projects/Kiwi/…` (plugin-installer, budget, telegram, as tools…).
+  Também citam: o `MissionRunner` (só um comentário), o README do `template/` e os docs.
+- **`projects/Kiwi` não é igual ao publicado.** Os plugins do Kiwi foram empacotados e comparados
+  com as versões que a receita fixa:
+  - 25 iguais;
+  - os 7 agentes têm `requires.platform` (da M1) sem versão nova publicada;
+  - `tool-datetime`: o `plugin.json` mudou;
+  - `discord`: tem `Pairing.java` e mudanças no código;
+  - `mk8-registry`: 1.5.0 local, 1.4.0 publicada;
+  - fora da receita ficam `google-calendar` (espera a Q2) e `conversor-km-milhas` (sem
+    versionamento, do dono).
+
+  Depois do corte, o que não estiver publicado só existe no histórico do git e na pasta local.
+
+**Decisão: onde rodam os testes de plugin.**
+
+- **Opção A (recomendada):** os testes de plugin compilam o código de uma aplicação montada da
+  receita, num caminho fixo: `projects/t-kiwi`, fora do git. Um passo de preparo
+  (`jbang tests/Setup.java`, também a primeira etapa do Smoke) a monta e mantém em dia, com
+  `--offline` pelo cache. Os testes passam a testar o código publicado, que é o que um usuário
+  recebe, como pede a D6.
+- **Opção B (o §6 original):** cada pacote leva os seus testes (`tests/` do pacote), e o
+  gerador/instalador os roda. É o destino, mas exige republicar uns 20 plugins e desenhar o
+  executor. Fica para quando cada plugin ganhar versão nova.
+
+**Fases**
+
+| Fase | O quê | Aceite |
+|---|---|---|
+| Q1 | Publicar o que só existe aqui (**com o sim do dono**): os 7 agentes com `requires.platform` (patch), `tool-datetime`, `discord` (beta.2) e o mk8-registry 1.5.0 (o `/api/me` ausente só desliga a checagem de autoria). A receita `kiwi` passa para essas versões | o empacotamento do `projects/Kiwi` = o publicado, para os 34 |
+| Q2 | Opção A: `tests/Setup.java` monta `projects/t-kiwi` da receita; os 21 testes e os helpers que eles usam (`Channel`, `Chromium` vêm dentro dos pacotes) apontam para lá | todas as suítes verdes sobre `t-kiwi` |
+| Q3 | O corte: `git rm -r --cached projects/Kiwi` (a pasta local continua); `.gitignore` com `projects/*` menos as 8 demos; o README do `template/` e o comentário do `MissionRunner` | `git ls-files projects/Kiwi` vazio; a pasta local intacta |
+| Q4 | Docs: README, User Manual, Plugin Manual, PROMPTS, CONTRIBUTING, `docs/README`, exemplos (EN/PT). "Iniciar o Kiwi" vira `jbang mk8 new kiwi kiwi` + `jbang mk8 start kiwi`. Os planos antigos ficam como histórico | nenhum doc vivo manda usar `projects/Kiwi` do repositório |
+| Q5 | Aceite: um clone limpo (pasta temporária) não tem Kiwi; `jbang mk8 new kiwi kiwi` monta um igual ao publicado; suítes e Smoke verdes | — |
+
+**Cuidado:** outra máquina que der `git pull` depois do corte perde a pasta `projects/Kiwi`,
+porque os arquivos rastreados são apagados. Antes, copiar `.env`, `mind/`, `data/` e o que for
+local. Nesta máquina, o `--cached` não apaga nada.
 
 ## 8. Riscos
 
