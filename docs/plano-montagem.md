@@ -825,3 +825,18 @@ DocExamples 7, Smoke OK.
 - **No mesmo branch do mk8-tools** há commits do dono (página inicial e passos de instalação,
   `/tokens`, `/admin`, e as asserções antigas do instalador mantidas no `ApiIntegrationTest`). A
   R4 parte deles.
+
+**R4 — feita (2026-12-13), sobre a página que o dono evoluiu** (mk8-tools `b8f354e`). Mudou só o
+que o instalador novo deixou desatualizado, em EN e PT:
+- o git entra nos pré-requisitos;
+- a aba do zip vira "Manual (git)": a última tag e `jbang mk8 new kiwi kiwi`, com os mesmos ids de
+  aba;
+- "o que o instalador faz": `~/.mk8/platform` na última versão, o Kiwi montado e verificado pela
+  receita, os comandos `kiwi` e `mk8`, rodar de novo atualiza;
+- o primeiro boot com `kiwi` e `mk8`;
+- as demos rodam a partir de `~/.mk8/platform`;
+- troubleshooting: PATH no macOS/Linux, navegador, instalação antiga.
+
+O `/download/mk8-kiwi.zip` continua contando e leva à `/install`. O `ApiIntegrationTest` confere a
+página e o link. Suíte do site 25/25; a página foi vista renderizada num site local (EN, PT e a aba
+manual).
