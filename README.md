@@ -269,7 +269,7 @@ MK8/
 │   └── Recipe.java                      # The recipe format (recipes/*.json)
 │
 ├── launcher/                            # The platform's launcher for applications: jbang mk8 <command> <app>
-│   ├── mk8.java                         # start, dev, stop, health, report, inspect, apps, version
+│   ├── mk8.java                         # start, dev, onboard, stop, health, report, inspect, apps, version
 │   ├── Boot.java                        # The single boot: kernel + interceptors + the app's launch blocks
 │   └── Dev · Stop · Health · TeamReport · InspectSchemas · DevClient · App
 │

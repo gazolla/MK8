@@ -6,6 +6,7 @@
 //SOURCES Health.java
 //SOURCES InspectSchemas.java
 //SOURCES TeamReport.java
+//SOURCES Onboard.java
 
 import java.nio.file.*;
 import java.util.*;
@@ -17,6 +18,7 @@ import java.util.*;
  *   jbang mk8 apps                          the applications under projects/
  *   jbang mk8 start  <app> [--clean] [--reset-memory] [--no-onboard]   with the interactive Console
  *   jbang mk8 dev    <app> [Dev flags]      headless; --prompt, --invoke, --assert-capability, --wait-ready
+ *   jbang mk8 onboard <app> [--check]       first-run setup: LLM keys, variables, the plugins' setup steps
  *   jbang mk8 stop   [<app>]                the system on this MK8_SOCKET
  *   jbang mk8 health <app>                  environment, kernel, capabilities, workspace
  *   jbang mk8 report <app> [--since YYYY-MM-DD]   the team's indicators from the logs
@@ -32,6 +34,7 @@ public class mk8 {
               apps                         the applications under projects/
               start  <app> [flags]         start with the interactive Console (--clean, --reset-memory, --no-onboard)
               dev    <app> [flags]         headless (--prompt, --invoke, --assert-capability, --wait-ready, --clean)
+              onboard <app> [--check]      first-run setup: LLM keys, variables, the plugins' setup steps
               stop   [<app>]               stop the system on this MK8_SOCKET
               health <app>                 environment, kernel, capabilities, workspace
               report <app> [--since D]     the team's indicators from the logs
@@ -51,6 +54,7 @@ public class mk8 {
             case "version" -> System.out.println(Files.isRegularFile(root.resolve("VERSION"))
                                     ? Files.readString(root.resolve("VERSION")).strip() : "0.0.0");
             case "start"   -> Boot.main(rest);
+            case "onboard" -> Onboard.main(rest);
             case "dev"     -> Dev.main(rest);
             case "stop"    -> Stop.main(rest);
             case "health"  -> Health.main(rest);

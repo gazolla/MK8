@@ -1133,8 +1133,29 @@ by the coder and calls the installer with a smoke test.
 | `wildcardSubscribes` | no | prefixes ending in `*`, e.g. `blackboard.updated.session.*` |
 | `observe` | no | `true`: a copy of every routed non-private event except `log.*`, before any interceptor consumes it (never twice and never its own); for monitors such as the dashboard |
 | `envFrom` | no | env var names to inherit when `PluginInterceptor` spawns this plugin (alongside OS base vars, `MK8_*` and the key of each `llm` entry — its `apiKeyEnv`, else `<PROVIDER>_API_KEY` from `provider`; pass `--inherit-env` to inherit all) |
+| `setup` | no | the plugin's first-run step, run by `jbang mk8 onboard <app>` before the kernel: `{"command": [...], "title": "..."}` — see below |
 | `llm`, `agent`, `thinking`, `eventTriggers` | agents (`llm` also AI tools) | see Part III |
 | any other block | no | your own config, read with `PluginConfig.raw()` (e.g. `mcp`, `budget`, `workspace`) |
+
+**`setup`: a plugin's first-run step**
+
+What only the plugin knows how to prepare — its secrets in the vault, a browser to install, a bot
+to pair — it does in its own step; the platform's Onboard (`jbang mk8 onboard <app>`) runs every
+step after the LLM keys and the `envFrom` variables, in the owner's terminal, before the kernel
+starts.
+
+```json
+"setup": { "command": ["jbang", "PairSetup.java"], "title": "Pair the bot" }
+```
+
+- It runs in the plugin's folder and gets `MK8_APP_DIR` (the application's folder) and the `.env`
+  just written. Flags the Onboard does not know (e.g. `--all`) are passed on.
+- `--check`: only say whether something is missing — exit `0` ready, anything else missing; the
+  last line printed is shown as the reason. Ask nothing.
+- Without `--check`: ask for what is missing; Enter skips. Never print a secret.
+- Two plugins whose command names the same script share one step (it runs once).
+- It is trusted like `launch`: only installed plugins of the application run one. A `setup` block
+  without a non-empty `command` array is reported and not run.
 
 **Capability**
 

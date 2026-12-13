@@ -8,6 +8,7 @@ The platform's launcher for its applications — a folder under `projects/` with
 jbang mk8 apps                     # the applications under projects/
 jbang mk8 start  <app> [--clean] [--reset-memory] [--no-onboard]   # with the interactive Console
 jbang mk8 dev    <app> [flags]     # headless, and the test client (below)
+jbang mk8 onboard <app> [--check]  # first-run setup: keys, variables, the plugins' setup steps
 jbang mk8 stop   [<app>]           # the system on this MK8_SOCKET
 jbang mk8 health <app>
 jbang mk8 report <app> [--since YYYY-MM-DD]
@@ -25,7 +26,8 @@ current `MK8_SOCKET` (default `/tmp/mk8/kernel.sock`). Day-to-day use is in the 
 | Tool | What it does |
 |---|---|
 | `mk8.java` | The command above: names the application and hands over to the tool |
-| `Boot.java` | The single boot: the kernel with the interceptor stack, then every plugin of the application with a `launch` block, tier by tier; offers the application's `Onboard.java` on a first unconfigured interactive start |
+| `Boot.java` | The single boot: the kernel with the interceptor stack, then every plugin of the application with a `launch` block, tier by tier; offers the onboarding on a first unconfigured interactive start (the application's own `Onboard.java` while it has one, else the platform's) |
+| `Onboard.java` | First-run setup (`jbang mk8 onboard <app> [--check]`): the LLM keys (tested against the provider), the `envFrom` variables, the `.env` (owner-only), then each plugin's own `setup` step (see the Plugin Manual, §21) |
 | `Dev.java` | Boots the application headless when no kernel is up (and tears it down when it exits), or connects to the running one; sends prompts and invokes capabilities |
 | `Health.java` | Environment variables, kernel socket, live capabilities (`system.capability.list`), workspace contents |
 | `Stop.java` | Stops the system on this socket — Boot's recorded pid with its whole process tree; if Boot is gone, every process running an entry point of the application (on Windows found through WMI) — and removes the socket |

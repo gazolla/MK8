@@ -265,8 +265,8 @@ public class Boot {
 
     /**
      * When starting interactively without a .env file and with missing primary LLM keys,
-     * offers to launch the application's Onboard.java (when it has one) before starting the kernel,
-     * then reloads .env.
+     * offers the onboarding before starting the kernel, then reloads .env: the application's own
+     * Onboard.java while it still has one, else the platform's (launcher/Onboard.java).
      */
     static Map<String, String> maybeRunOnboard(List<String> args, boolean dev,
                                                Path root, Path projectDir,
@@ -274,17 +274,19 @@ public class Boot {
         if (dev || args.contains("--no-onboard") || System.console() == null) return currentDotEnv;
         if (Files.isRegularFile(projectDir.resolve(".env"))) return currentDotEnv;
         if (missingLlmKeys(projectDir, currentDotEnv).isEmpty()) return currentDotEnv;
-        if (!Files.isRegularFile(projectDir.resolve("Onboard.java"))) return currentDotEnv;
 
         System.out.println("[BOOT] No .env file found and required LLM key(s) are not set.");
-        System.out.print("[BOOT] Run interactive onboarding (Onboard.java) now? [Y/n]: ");
+        System.out.print("[BOOT] Run the onboarding now? [Y/n]: ");
         System.out.flush();
         String ans = System.console().readLine();
         if (ans != null && !ans.isBlank()) {
             String t = ans.strip().toLowerCase(Locale.ROOT);
             if (!t.startsWith("y") && !t.startsWith("s")) return currentDotEnv;
         }
-        int code = new ProcessBuilder(Jbang.cmd("jbang", "Onboard.java", "--from-boot"))
+        boolean own = Files.isRegularFile(projectDir.resolve("Onboard.java"));
+        String[] onboard = own ? new String[]{"jbang", "Onboard.java", "--from-boot"}
+                : new String[]{"jbang", root.resolve("launcher/Onboard.java").toString(), "--app=" + appName, "--from-boot"};
+        int code = new ProcessBuilder(Jbang.cmd(onboard))
                 .directory(projectDir.toFile())
                 .inheritIO()
                 .start()

@@ -276,13 +276,22 @@ Contrato (um só, documentado no manual):
 
 | Fase | O que entra | Pronto quando |
 |---|---|---|
-| B1 | `launcher/Onboard.java`: descobrir, chaves de LLM (com o teste), `envFrom`/`envMeta`, `.env`, `--check`, e os passos `setup` dos plugins. `jbang mk8 onboard <app>`; o `Boot` oferece este Onboard (não mais o da aplicação). Interface simples (`java.io.Console`, senha mascarada, cores ANSI só em terminal); sem Æsh | o Onboard do Kiwi e o da plataforma dão o mesmo `.env` para o mesmo `plugin.json` |
+| B1 ✅ | `launcher/Onboard.java`: descobrir, chaves de LLM (com o teste), `envFrom`/`envMeta`, `.env`, `--check`, e os passos `setup` dos plugins. `jbang mk8 onboard <app>`; o `Boot` oferece este Onboard (não mais o da aplicação). Interface simples (`java.io.Console`, senha mascarada, cores ANSI só em terminal); sem Æsh | o Onboard do Kiwi e o da plataforma dão o mesmo `.env` para o mesmo `plugin.json` |
 | B2 | Cofre: `system/vault/VaultSetup.java` (usa as funções do próprio `VaultPlugin`) lê os `secrets` dos plugins da aplicação e grava no cofre; `--all` pede todos os grupos | os segredos gravados pelo passo são lidos pelo cofre no ar |
 | B3 | Navegador: o passo do Chromium (probe e instalação do Playwright) no `tools/browser`, e o `tools/render` aponta para o mesmo comando | `--check` diz qual navegador será usado |
 | B4 | Telegram: teste do token e captura do chat id no `system/telegram/TelegramSetup.java` | o mesmo fluxo de hoje, iniciado pelo Onboard da plataforma |
 | B5 | Sai o `projects/Kiwi/Onboard.java`; `OnboardTests` passa a testar o da plataforma e os passos; manual (contrato do `setup`, EN/PT), User Manual e README do Kiwi | Smoke, suítes, e um onboard de verdade de ponta a ponta numa pasta isolada |
 
 Cada fase é um commit; até a B5 o Onboard do Kiwi continua funcionando.
+
+**B1 — feito (2026-12-12).** `launcher/Onboard.java` e `jbang mk8 onboard <app> [--check]`; o contrato
+do `setup` no manual (EN/PT, §21). Diferenças do plano: o `Boot` só oferece o Onboard da plataforma a
+uma aplicação **sem** `Onboard.java` próprio — o Kiwi continua oferecendo o dele até a B5, para a
+primeira partida não perder cofre, navegador e Telegram antes de os passos existirem. Sem terminal
+(entrada por pipe), o Onboard nunca inicia a aplicação no fim, e lê a entrada sem buffer para o que
+sobra chegar aos passos. O `--check` da plataforma dá, para o Kiwi, as mesmas chaves e variáveis que
+o do Kiwi. Testes: `PlatformOnboardTests` 5/5, e uma rodada interativa de ponta a ponta numa
+aplicação temporária.
 
 **O que muda para quem usa:** `jbang mk8 onboard Kiwi` em vez de `jbang projects/Kiwi/Onboard.java`;
 as perguntas são as mesmas, na mesma ordem (LLM → variáveis → passos dos plugins). Perde-se o
