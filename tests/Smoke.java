@@ -1,6 +1,7 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
 //SOURCES ../kernel/Jbang.java
+//SOURCES RecipeApp.java
 
 import java.io.*;
 import java.net.StandardProtocolFamily;
@@ -19,6 +20,7 @@ import java.util.stream.Stream;
  *
  *   jbang tests/Smoke.java            # build every entry point + run every project smoke
  *   jbang tests/Smoke.java --no-build # only the project smokes
+ *   jbang tests/Smoke.java --recipe kiwi   # also: the recipe assembles, boots isolated and passes its cases
  *
  * Stage 1 (build): `jbang build` on every file carrying the JBang header — catches compile
  *                  errors in plugins that the kernel tests never load.
@@ -44,6 +46,22 @@ public class Smoke {
             new Demo("InterceptorsProject", "Idempotency & Collapsing successfully validated")
     );
 
+    /** The recipe's application: built by the generator (which verifies it), then removed. */
+    static boolean runRecipe(Path root, String[] args) {
+        System.out.println("\n=== Recipe ===");
+        RecipeApp.App app = null;
+        try {
+            app = RecipeApp.of(root, args, true);
+            System.out.println("  OK    " + app.name() + ": assembled, booted isolated, cases passed");
+            return true;
+        } catch (Exception e) {
+            System.out.println("  FAIL  recipe: " + e.getMessage());
+            return false;
+        } finally {
+            if (app != null) app.remove();
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         Path root = findRoot();
         boolean ok = true;
@@ -53,6 +71,7 @@ public class Smoke {
         ok &= runLogStormAuction(root);
         ok &= runConsoleSmoke(root, "ChatAI");
         ok &= runConsoleSmoke(root, "Agents");
+        if (RecipeApp.named(args)) ok &= runRecipe(root, args);
 
         System.out.println(ok ? "\nSMOKE OK" : "\nSMOKE FAILED");
         System.exit(ok ? 0 : 1);

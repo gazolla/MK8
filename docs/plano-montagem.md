@@ -198,7 +198,7 @@ Até a M8, o `projects/Kiwi` atual continua funcionando como hoje: nada quebra n
 | M2 ✅ | **Plataforma.** `Boot`, `Start`, `Onboard`, `Stop` e `dev/` para o MK8, recebendo a pasta do app (`mk8.java start <nome>`); `projects/Kiwi` passa a usá-los | o Kiwi atual sobe, para e passa no Smoke pelos comandos novos |
 | M3 ✅ | **Core publicado.** Os 12 plugins core no mk8.tools (com `core`, `requires` e `requires.platform`); os testes de plugin dentro dos pacotes. Também dashboard (não core, na receita `kiwi` por padrão — Q5), mcp e google-calendar (Q2) | `mk8-registry fetch` monta o core inteiro num app vazio |
 | M4 ✅ | **Gerador.** `jbang mk8 new <receita> <nome>`: esqueleto, origem no `app.json`, cache, verificação, ativação tudo-ou-nada, Onboard | `mk8 new kiwi teste` a partir de uma receita local gera um Kiwi que sobe e responde |
-| M5 | **Testes sobre receitas.** Smoke, RoutingEval e testes de agentes com `--recipe` | RoutingEval com `--recipe kiwi` ≥ 27/28, como hoje |
+| M5 ✅ | **Testes sobre receitas.** Smoke, RoutingEval e testes de agentes com `--recipe` | RoutingEval com `--recipe kiwi` ≥ 27/28, como hoje |
 | M6 | **Cadastro de receitas e derivados no mk8.tools.** Tipo receita (envio, validação, API, página, busca); `derivedFrom`; `publish` do mk8-registry recusando alterado sem id novo | `mk8 new kiwi` busca a receita no site; publicar um plugin baixado e alterado sem id novo é recusado |
 | M7 | **Instalador do site.** `install.ps1` / `install.sh` clonam a última versão marcada do MK8 e rodam `mk8 new kiwi`; o comando `kiwi` inicia a instância | uma máquina limpa chega a um Kiwi rodando com um comando |
 | M8 | **Corte.** Apagar `projects/Kiwi` do git; `projects/*` (menos as demos) no `.gitignore`; docs e testes apontando para receitas | o repositório não tem Kiwi; `mk8 new kiwi kiwi` recria um igual |
@@ -448,6 +448,16 @@ não respondeu em 10 s, e logo depois em 1 s): um caso que falha roda de novo um
 (3) no Windows, um processo da verificação ainda saindo segura arquivos da pasta: a renomeação tenta
 de novo por até 30 s. Docs: User Manual (EN/PT) §2 "O seu Kiwi a partir de uma receita", README
 (comando e árvore).
+
+**M5 — feita (2026-12-13).** `tests/RecipeApp.java`: com `--recipe <nome>` (ou `--recipe-file`), o
+Smoke, o RoutingEval e o AgentPluginsTests rodam sobre uma aplicação que o gerador monta para a
+execução (`projects/t-<receita>-<n>/`, apagada no fim); sem o flag, sobre `projects/Kiwi`. O gerador
+é chamado como comando (`jbang mk8 new`), para os testes não compilarem as dependências dele. O
+teste de integração é o teste de montagem: se a receita não monta e verifica, nada roda.
+Resultados com `--recipe kiwi`: AgentPluginsTests 35/35, Smoke OK (a receita montada, verificada,
+apagada), **RoutingEval 28/28 (100%)** com LLM real (antes, sobre `projects/Kiwi`: 27/28). Achado:
+no pacote, as regras do time ficam em `shared/team.md` de cada agente, não em `agents/team.md`; o
+teste aceita os dois.
 
 ## 8. Riscos
 

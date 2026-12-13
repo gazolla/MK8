@@ -336,7 +336,10 @@ MK8/
 │   ├── AgentPluginsTests.java           # Kiwi agents: plugin.json contract, prompt file refs, tools they can see
 │   ├── RoutingEval.java                 # LIVE: the assistant's routes (fixtures/routing-cases.json) on an isolated Kiwi
 │   ├── LoadEval.java                    # LIVE: memory, prompt order and parallel load on an isolated Kiwi (concorrencia.md)
-│   └── Smoke.java                       # Builds every entry point + runs all demo projects end-to-end
+│   ├── GeneratorTests.java              # jbang mk8 new: template, package cache, all-or-nothing assembly
+│   ├── RecipeApp.java                   # --recipe <name>: the integration tests on an app built from a recipe
+│   ├── recipes/mini.json                # The generator's small test recipe
+│   └── Smoke.java                       # Builds every entry point + runs all demo projects end-to-end (--recipe: + the recipe)
 │
 └── docs/                                # Documentation (index: docs/README.md)
     ├── en/                              # English: USER_MANUAL, PROMPTS, PLUGIN_MANUAL, CONCEPTS, ARCHITECTURE, CREATE_INTERCEPTOR
@@ -364,6 +367,18 @@ jbang tests/RoutingEval.java   # LIVE (real LLM, minutes): where the assistant s
 jbang tests/LoadEval.java      # LIVE (real LLM, minutes): instance memory, prompt order, 1/5/10 parallel conversations
 jbang tests/Smoke.java         # builds every JBang entry point, then runs all demo projects end-to-end
 jbang tests/Smoke.java --no-build
+jbang tests/GeneratorTests.java # jbang mk8 new: template, package cache, all-or-nothing assembly (live: the mini recipe)
+```
+
+**On a recipe.** `Smoke`, `RoutingEval` and `AgentPluginsTests` take `--recipe <name>` (or
+`--recipe-file <file>`): instead of `projects/Kiwi`, they run on an application the generator builds
+from that recipe for the run (`projects/t-<recipe>-<n>/`, removed at the end). The integration test
+is the assembly test: if the recipe does not assemble and verify, nothing runs.
+
+```bash
+jbang tests/Smoke.java --recipe kiwi            # + the recipe assembles, boots isolated, passes its cases
+jbang tests/AgentPluginsTests.java --recipe kiwi
+jbang tests/RoutingEval.java --recipe kiwi      # LIVE
 ```
 
 All exit with code `0` on success, on Linux, macOS and Windows. The [decoupling rules](docs/en/ARCHITECTURE.md#decoupling-rules) they protect: plugins and kernel share only the protocol and capability/event contracts.

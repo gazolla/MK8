@@ -2,6 +2,8 @@
 //JAVA 21+
 //SOURCES ../agent/Agent.java
 //SOURCES ../projects/Kiwi/system/plugin-installer/PluginInstallerTool.java
+//SOURCES ../kernel/Jbang.java
+//SOURCES RecipeApp.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -30,8 +32,8 @@ import java.util.stream.Stream;
 public class AgentPluginsTests {
 
     static final Path ROOT   = Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize();
-    static final Path KIWI   = ROOT.resolve("projects/Kiwi");
-    static final Path AGENTS = KIWI.resolve("agents");
+    static Path KIWI   = ROOT.resolve("projects/Kiwi");      // or the application built from --recipe
+    static Path AGENTS = KIWI.resolve("agents");
     static int passed = 0, failed = 0;
 
     static final Set<String> AGENT_KEYS = Set.of("skillsDir", "maxRounds", "maxDelegations", "maxToolCalls",
@@ -45,6 +47,9 @@ public class AgentPluginsTests {
     static final Pattern FILE_REF  = Pattern.compile("`((?:agents/[\\w./-]+)|(?:[\\w-]+\\.md))`");
 
     public static void main(String[] args) throws Exception {
+        RecipeApp.App app = RecipeApp.of(ROOT, args, false);    // the agents' files: no boot needed
+        KIWI = app.dir();
+        AGENTS = KIWI.resolve("agents");
         String catalog = catalog();
         List<Path> agents;
         try (Stream<Path> s = Files.list(AGENTS)) {
@@ -107,7 +112,10 @@ public class AgentPluginsTests {
     }
 
     static void teamRulesOnly() throws Exception {
-        String rules = Files.readString(AGENTS.resolve("team.md"));
+        // In the repository the team's rules are agents/team.md; in an application built from a
+        // recipe each agent's package carries them as shared/team.md.
+        Path shared = AGENTS.resolve("team.md");
+        String rules = Files.readString(Files.isRegularFile(shared) ? shared : AGENTS.resolve("writer/shared/team.md"));
         for (String id : agentIds())
             if (Pattern.compile("\\b" + id + "\\b").matcher(rules).find())
                 throw new AssertionError("team.md names the agent " + id + ": who is on the team comes from the catalog");

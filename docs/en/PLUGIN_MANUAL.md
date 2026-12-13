@@ -1089,7 +1089,9 @@ the frames back with `KernelEvent.readFrame` (see `tests/WorkspaceTests.java`).
 
 **The repository suites** — `jbang tests/<Name>Tests.java` (Kernel, Agent, Installer, Workflow,
 Context, Budget, Heartbeat, Mcp, Workspace, Channel, DocExamples) and `jbang tests/Smoke.java`
-(builds every entry point and runs all demo projects). All exit 0 on success.
+(builds every entry point and runs all demo projects). All exit 0 on success. `Smoke`,
+`RoutingEval` and `AgentPluginsTests` also run on an application built from a recipe:
+`--recipe kiwi` (the generator assembles and verifies it first, then it is removed).
 
 ## 19. Installing a plugin
 

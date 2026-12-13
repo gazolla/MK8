@@ -2,6 +2,8 @@
 //JAVA 21+
 //SOURCES ../launcher/Dev.java
 //SOURCES ../launcher/TeamReport.java
+//SOURCES ../kernel/Jbang.java
+//SOURCES RecipeApp.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.file.*;
@@ -37,9 +39,11 @@ public class RoutingEval {
 
     public static void main(String[] args) throws Exception {
         Path tmp = Files.createTempDirectory("kiwi-routing-");
-        Set<Path> before = plugins();                           // the cases create plugins: removed at the end
         Path sock = tmp.resolve("kernel.sock");
         System.setProperty("mk8.socket", sock.toString());     // before anything reads KernelEvent
+        APP = RecipeApp.of(ROOT, args, true);                   // projects/Kiwi, or --recipe <name>
+        args = RecipeApp.rest(args);
+        Set<Path> before = plugins();                           // the cases create plugins: removed at the end
 
         int only = Integer.MAX_VALUE, waitSec = 180, from = 1;
         for (int i = 0; i < args.length; i++) {
@@ -84,6 +88,7 @@ public class RoutingEval {
         } finally {
             ProcessTree.stop(kiwi, 10_000);
             for (Path p : plugins()) if (!before.contains(p)) deleteTree(p);
+            APP.remove();
         }
         System.out.println();
         misses.forEach(m -> System.out.println("  ✗ " + m));
@@ -200,11 +205,14 @@ public class RoutingEval {
         return "other " + cap;
     }
 
-    /** Plugin folders of the project (tools/, agents/): the eval leaves the repository as it found it. */
+    /** The application under test: projects/Kiwi, or one built from --recipe. */
+    static RecipeApp.App APP;
+
+    /** Plugin folders of the application (tools/, agents/): the eval leaves the repository as it found it. */
     static Set<Path> plugins() throws Exception {
         Set<Path> out = new HashSet<>();
-        for (String dir : List.of("projects/Kiwi/tools", "projects/Kiwi/agents"))
-            try (var s = Files.list(ROOT.resolve(dir))) { s.filter(Files::isDirectory).forEach(out::add); }
+        for (String dir : List.of("tools", "agents"))
+            try (var s = Files.list(APP.dir().resolve(dir))) { s.filter(Files::isDirectory).forEach(out::add); }
         return out;
     }
 
@@ -213,9 +221,9 @@ public class RoutingEval {
         System.out.println("[EVAL] removed plugin created by the run: " + p);
     }
 
-    /** launcher/Boot.java --dev --app=Kiwi on the private socket, everything stateful in tmp. */
+    /** launcher/Boot.java --dev --app=<the app> on the private socket, everything stateful in tmp. */
     static Process boot(Path tmp, Path sock) throws Exception {
-        ProcessBuilder pb = new ProcessBuilder(Jbang.cmd("jbang", "launcher/Boot.java", "--dev", "--app=Kiwi"))
+        ProcessBuilder pb = new ProcessBuilder(Jbang.cmd("jbang", "launcher/Boot.java", "--dev", "--app=" + APP.name(), "--no-onboard"))
                 .directory(ROOT.toFile())
                 .redirectErrorStream(true)
                 .redirectOutput(tmp.resolve("boot.log").toFile());
@@ -235,7 +243,7 @@ public class RoutingEval {
         env.put("MK8_HEARTBEAT_SECONDS", "864000");
         env.put("TELEGRAM_BOT_TOKEN", " ");                       // blank: the Telegram plugin stays idle
         Files.createDirectories(tmp.resolve("workspace"));
-        System.out.println("[EVAL] Booting an isolated Kiwi (log: " + tmp.resolve("boot.log") + ")");
+        System.out.println("[EVAL] Booting an isolated " + APP.name() + " (log: " + tmp.resolve("boot.log") + ")");
         return pb.start();
     }
 }

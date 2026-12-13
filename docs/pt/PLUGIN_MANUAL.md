@@ -1108,7 +1108,9 @@ os frames de volta com `KernelEvent.readFrame` (veja `tests/WorkspaceTests.java`
 **As suítes do repositório**: `jbang tests/<Nome>Tests.java` (Kernel, Agent, Installer,
 Workflow, Context, Budget, Heartbeat, Mcp, Workspace, Channel, DocExamples) e
 `jbang tests/Smoke.java` (compila todo ponto de entrada e roda todos os projetos demo). Todas terminam com
-código 0 quando passam.
+código 0 quando passam. O `Smoke`, o `RoutingEval` e o `AgentPluginsTests` também rodam sobre uma
+aplicação montada de uma receita: `--recipe kiwi` (o gerador a monta e verifica antes, e ela é
+apagada no fim).
 
 ## 19. Instalar um plugin
 
