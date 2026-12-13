@@ -237,13 +237,60 @@ Até a M8, o `projects/Kiwi` atual continua funcionando como hoje: nada quebra n
 - Verificado: o Kiwi sobe isolado por `jbang mk8 dev Kiwi --assert-capability chat.respond`
   (socket e estado numa pasta temporária) e o assistente registra; `mk8 stop`, `inspect`, `report`.
 
-### M2b — o Onboard (a fazer)
+### M2b — o Onboard na plataforma (plano)
 
-O `Onboard.java` ficou no Kiwi: ele compila código de plugins (`VaultPlugin` — o formato do cofre —,
-`helpers/Chromium` e `ConsoleTheme`). Levá-lo para a plataforma pede separar isso sem duplicar:
-o que é da plataforma (ler os `plugin.json`, chaves de LLM, `envFrom`, escrever o `.env`) vai para
-`launcher/Onboard.java`; o que é do cofre o Onboard pede ao próprio plugin do cofre. Plano próprio
-antes de mexer.
+**O problema.** O `projects/Kiwi/Onboard.java` (833 linhas) faz duas coisas misturadas:
+
+| Parte | O que faz | De quem é |
+|---|---|---|
+| Descobrir | lê os `plugin.json` da aplicação: blocos `llm` (via `agent/LlmEndpoints`), `envFrom`/`envMeta`, `secrets` | plataforma |
+| Chaves de LLM | pede, testa a chave no provedor e grava no `.env` | plataforma |
+| Variáveis `envFrom` | pede cada uma (com o texto do `envMeta`), grava no `.env` na ordem do `.env.example` | plataforma |
+| `--check` | diz o que falta, sem perguntar nada | plataforma |
+| Segredos do cofre | grava no cofre cifrado com `VaultPlugin.loadFrom/saveTo/key` | **do plugin do cofre** (o formato é dele) |
+| Navegador | `helpers/Chromium.probe` e instala o Chromium do Playwright | **dos plugins que usam o Chromium** (browser, render) |
+| Telegram | testa o token no `getMe` e captura o chat id da primeira mensagem | **do plugin do Telegram** |
+| Visual | Æsh + `ConsoleTheme` do console | do plugin do console |
+
+Copiar as partes dos plugins para a plataforma duplicaria código e prenderia a plataforma ao Kiwi.
+E o Onboard roda **antes** do kernel, então ele não pode pedir isso aos plugins pelo barramento.
+
+**A proposta: passos de preparação dos próprios plugins (`setup`).** Um plugin pode declarar no
+`plugin.json` um comando de preparação, rodado pelo Onboard da plataforma no terminal, antes do
+kernel:
+
+```json
+"setup": { "command": ["jbang", "VaultSetup.java"], "title": "Segredos do cofre" }
+```
+
+Contrato (um só, documentado no manual):
+- roda na pasta do plugin, com o terminal do dono; recebe `MK8_APP_DIR` (a pasta da aplicação) e as
+  variáveis do `.env` já gravadas;
+- `--check`: só diz se falta algo — sai `0` (pronto) ou `1` (falta), com uma linha de motivo;
+- sem flag: pergunta o que falta; `Enter` pula; nunca imprime um segredo;
+- comandos iguais rodam uma vez só (o browser e o render apontam para o mesmo passo do Chromium);
+- mesma confiança que o `launch`: só plugins instalados da aplicação; nenhum passo de rede é
+  obrigatório.
+
+**Fases:**
+
+| Fase | O que entra | Pronto quando |
+|---|---|---|
+| B1 | `launcher/Onboard.java`: descobrir, chaves de LLM (com o teste), `envFrom`/`envMeta`, `.env`, `--check`, e os passos `setup` dos plugins. `jbang mk8 onboard <app>`; o `Boot` oferece este Onboard (não mais o da aplicação). Interface simples (`java.io.Console`, senha mascarada, cores ANSI só em terminal); sem Æsh | o Onboard do Kiwi e o da plataforma dão o mesmo `.env` para o mesmo `plugin.json` |
+| B2 | Cofre: `system/vault/VaultSetup.java` (usa as funções do próprio `VaultPlugin`) lê os `secrets` dos plugins da aplicação e grava no cofre; `--all` pede todos os grupos | os segredos gravados pelo passo são lidos pelo cofre no ar |
+| B3 | Navegador: o passo do Chromium (probe e instalação do Playwright) no `tools/browser`, e o `tools/render` aponta para o mesmo comando | `--check` diz qual navegador será usado |
+| B4 | Telegram: teste do token e captura do chat id no `system/telegram/TelegramSetup.java` | o mesmo fluxo de hoje, iniciado pelo Onboard da plataforma |
+| B5 | Sai o `projects/Kiwi/Onboard.java`; `OnboardTests` passa a testar o da plataforma e os passos; manual (contrato do `setup`, EN/PT), User Manual e README do Kiwi | Smoke, suítes, e um onboard de verdade de ponta a ponta numa pasta isolada |
+
+Cada fase é um commit; até a B5 o Onboard do Kiwi continua funcionando.
+
+**O que muda para quem usa:** `jbang mk8 onboard Kiwi` em vez de `jbang projects/Kiwi/Onboard.java`;
+as perguntas são as mesmas, na mesma ordem (LLM → variáveis → passos dos plugins). Perde-se o
+histórico de linha do Æsh no Onboard (é uma tela de poucas perguntas).
+
+**Por que isso serve à montagem:** uma instância gerada por receita (M4) traz só os plugins da
+receita; o Onboard pergunta exatamente o que eles declaram — inclusive os passos de plugins da
+comunidade que a plataforma não conhece.
 
 ## 8. Riscos
 
