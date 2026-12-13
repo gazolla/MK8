@@ -582,6 +582,18 @@ README do mk8-registry.
 porque os arquivos rastreados são apagados. Antes, copiar `.env`, `mind/`, `data/` e o que for
 local. Nesta máquina, o `--cached` não apaga nada.
 
+**Q1 — feita (2026-12-13), opção A escolhida pelo dono.** Publicados no mk8.tools (sim do dono),
+todos aprovados antes pelo validador do site, e os de código compilados num app vazio:
+- coder, creator, planner, researcher, steward e writer 1.2.1, troubleshooter 1.1.1:
+  `requires.platform`;
+- tool-datetime 1.1.1: `core`;
+- discord 1.0.0-beta.2: o pareamento no helper `Pairing`;
+- mk8-registry 1.5.0.
+
+O assistant já estava em dia (1.1.0). A receita `kiwi` passou para essas versões. O empacotamento
+dos 34 plugins do `projects/Kiwi` é idêntico ao publicado, versão e conteúdo (baixados e
+conferidos). O Smoke `--recipe kiwi` passou: 82 capacidades, 34 vivas, 38 casos. Recipe 5/5.
+
 ## 8. Riscos
 
 | Risco | Efeito | Mitigação |

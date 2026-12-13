@@ -1,7 +1,7 @@
 {
   "id": "creator",
   "type": "agent",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "requires": {"platform": ">=1.0.0", "plugins": ["coder", "plugin-installer"]},
   "description": "On-demand plugin creation agent. Orchestrates the full pipeline: code generation → code review → installation → spawn. Creates new MK8 plugins (tool, agent, or system) from a natural language spec.",
   "lifecycle": {
