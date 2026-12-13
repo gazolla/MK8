@@ -394,10 +394,19 @@ comunidade que a plataforma não conhece.
 | N1 | `helpers/RegistryClient.java`; o mk8-registry passa a usá-lo (1.4.0) | RegistryTests e ToolsTests como antes; o pacote do mk8-registry compila numa instância |
 | N2 | `launcher/template/` (Start + helpers garantidos); cache `~/.mk8/cache/<id>-<versão>.zip` com sha256; `--offline` | um teste baixa, guarda e reusa do cache sem rede |
 | N3 | `jbang mk8 new <receita> <nome> [--recipe-file f] [--offline]`: validar, resolver, baixar, montar em `projects/.<nome>-tmp`, `app.json`, verificar (compilar, subir, casos, `frontDoor`), ativar (renomear: tudo ou nada), oferecer o Onboard, dizer como iniciar; `mk8 list` | uma receita de teste pequena monta; uma que falha não deixa nada em `projects/` |
-| N4 | A receita `kiwi` em dia: publicar telegram 1.2.0, tool-browser 1.3.0, tool-render 1.2.0 e email-sender-tool (com `README.md`); o google-calendar sai da receita até a Q2 | toda versão da receita existe no catálogo |
+| N4 | A receita `kiwi` em dia: publicar mk8-registry 1.4.0, plugin-installer 1.2.0, telegram 1.2.0, tool-browser 1.3.0, tool-render 1.2.0 e email-sender-tool (com `README.md`); o google-calendar sai da receita até a Q2 | toda versão da receita existe no catálogo |
 | N5 | Aceitação e docs: `mk8 new --recipe-file recipes/kiwi.json teste` gera um Kiwi que sobe e responde de verdade; User Manual (EN/PT), README, este plano | o critério da M4 |
 
 Cada fase: testes, Smoke, commit no `feat/montagem`. Publicar no mk8.tools só com o sim do dono.
+
+**N1 — feita (2026-12-13).** `helpers/RegistryClient.java` (plataforma): catálogo, página de um
+plugin, `bundle` (download com sha256 do catálogo e do cabeçalho, sem seguir redirecionamentos),
+`unpack` seguro e `resolve`. O `Plugins.java` também passou para `helpers/` (versões, `requires.platform`,
+plugins instalados). O mk8-registry (1.4.0) e o plugin-installer (1.2.0) usam os dois por
+`../../../../helpers/`, como usam o kernel: os pacotes não levam mais cópia do `Plugins.java` e
+compilam numa instância vazia (conferido). Receita: mk8-registry@1.4.0 e plugin-installer@1.2.0, a
+publicar na N4. Registry 13/13, Installer 22/22, Recipe 5/5, Security 21/21, DocExamples 7/7, Smoke
+OK; Tools 42/43 (a falha conhecida do contrato do mk8-registry).
 
 ## 8. Riscos
 

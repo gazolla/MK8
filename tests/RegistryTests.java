@@ -46,9 +46,9 @@ public class RegistryTests {
 
     static void unpackLayouts() throws Exception {
         Path d = Files.createTempDirectory("reg").resolve("b");
-        var names = RegistryTool.unpack(zip(Map.of("x-tool/plugin.json", "{}", "x-tool/X.java", "class X{}", "x-tool/sub/README.md", "#")), "x-tool", d);
+        var names = RegistryClient.unpack(zip(Map.of("x-tool/plugin.json", "{}", "x-tool/X.java", "class X{}", "x-tool/sub/README.md", "#")), "x-tool", d);
         check(names.equals(List.of("X.java", "plugin.json", "sub/README.md")) && Files.isRegularFile(d.resolve("sub/README.md")), "nested: " + names);
-        names = RegistryTool.unpack(zip(Map.of("plugin.json", "{}", "X.java", "class X{}")), "x-tool", d);
+        names = RegistryClient.unpack(zip(Map.of("plugin.json", "{}", "X.java", "class X{}")), "x-tool", d);
         check(names.equals(List.of("X.java", "plugin.json")) && !Files.exists(d.resolve("sub")), "root, folder replaced: " + names);
     }
 
@@ -56,17 +56,17 @@ public class RegistryTests {
         Path d = Files.createTempDirectory("reg").resolve("b");
         for (String bad : List.of("../evil.java", "x/../../evil.java", ".env", "a/.git/config", "_staging/x", "lib.jar",
                                   "run.sh", "/abs.java", "C:/win.java"))
-            expectThrows(SecurityException.class, () -> RegistryTool.unpack(zip(Map.of("plugin.json", "{}", bad, "x")), "x", d));
+            expectThrows(SecurityException.class, () -> RegistryClient.unpack(zip(Map.of("plugin.json", "{}", bad, "x")), "x", d));
         check(!Files.exists(d), "nothing unpacked");
-        expectThrows(java.io.IOException.class, () -> RegistryTool.unpack(zip(Map.of("README.md", "#")), "x", d));
+        expectThrows(java.io.IOException.class, () -> RegistryClient.unpack(zip(Map.of("README.md", "#")), "x", d));
     }
 
     static void unpackLimits() throws Exception {
         Path d = Files.createTempDirectory("reg").resolve("b");
         Map<String, String> many = new TreeMap<>();
-        for (int i = 0; i <= RegistryTool.MAX_FILES; i++) many.put("f" + i + ".txt", "x");
+        for (int i = 0; i <= RegistryClient.MAX_FILES; i++) many.put("f" + i + ".txt", "x");
         many.put("plugin.json", "{}");
-        var e = expectThrows(SecurityException.class, () -> RegistryTool.unpack(zip(many), "x", d));
+        var e = expectThrows(SecurityException.class, () -> RegistryClient.unpack(zip(many), "x", d));
         check(e.getMessage().contains("more than"), e.getMessage());
         check(!Files.exists(d), "nothing kept");
     }
@@ -122,8 +122,8 @@ public class RegistryTests {
             proposal = p.replaceAll("^proposal (\\S+) .*$", "$1");
             check(p.contains("smoke gate: passed") && p.contains("tool.gmail"), "gated: " + p);
         } finally {
-            RegistryTool.deleteTree(bundle);
-            if (proposal != null) RegistryTool.deleteTree(kiwi.resolve("data/proposals").resolve(proposal));
+            RegistryClient.deleteTree(bundle);
+            if (proposal != null) RegistryClient.deleteTree(kiwi.resolve("data/proposals").resolve(proposal));
         }
     }
 
@@ -203,7 +203,7 @@ public class RegistryTests {
         check(p.contains("//SOURCES ../../helpers/KernelClient.java") && p.contains("//SOURCES Other.java"), p);
         check(k.zip().getFileName().toString().equals("x-tool-1.2.0.zip"), "zip name");
         check(RegistryTool.pack(a, Plugins.find(a, "x-tool"), out).sha256().equals(k.sha256()), "same files, same sha256");
-        var names = RegistryTool.unpack(Files.readAllBytes(k.zip()), "x-tool", a.resolve("workspace/back"));
+        var names = RegistryClient.unpack(Files.readAllBytes(k.zip()), "x-tool", a.resolve("workspace/back"));
         check(names.equals(k.files()), "the zip unpacks as the registry expects: " + names);
     }
 
@@ -236,17 +236,17 @@ public class RegistryTests {
         pub.accept("files-tool", "{}");
         pub.accept("tool-search", "{}");
         JsonNode catalog = M.readTree("[{\"id\":\"files-tool\",\"capabilities\":[\"tool.files.op\"]},{\"id\":\"tool-search\",\"capabilities\":[\"tool.search.query\"]}]");
-        var d = RegistryTool.resolve(M.readTree("{\"plugins\":[\"coder\",\"plugin-installer\"]}"), "creator",
+        var d = RegistryClient.resolve(M.readTree("{\"plugins\":[\"coder\",\"plugin-installer\"]}"), "creator",
                 Set.of("plugin-installer"), Set.of(), registry::get, () -> catalog);
         check(d.fetch().equals(List.of("files-tool", "coder")) && d.app().isEmpty(), "transitive, dependencies first: " + d);
-        d = RegistryTool.resolve(M.readTree("{\"plugins\":[\"coder\"]}"), "creator", Set.of(), Set.of("tool.files.op"), registry::get, () -> catalog);
+        d = RegistryClient.resolve(M.readTree("{\"plugins\":[\"coder\"]}"), "creator", Set.of(), Set.of("tool.files.op"), registry::get, () -> catalog);
         check(d.fetch().equals(List.of("coder")), "a capability already here needs nothing: " + d);
-        d = RegistryTool.resolve(M.readTree("{\"plugins\":[\"workflow\",\"tool-search\"],\"capabilities\":[\"tool.none\"]}"), "steward",
+        d = RegistryClient.resolve(M.readTree("{\"plugins\":[\"workflow\",\"tool-search\"],\"capabilities\":[\"tool.none\"]}"), "steward",
                 Set.of(), Set.of(), registry::get, () -> catalog);
         check(d.fetch().equals(List.of("tool-search")), "what the registry has is fetched: " + d);
         check(d.app().size() == 2 && d.app().get(0).contains("workflow") && d.app().get(0).contains("part of the application")
                 && d.app().get(1).contains("tool.none"), "what it lacks is named: " + d.app());
-        check(RegistryTool.resolve(M.readTree("{}"), "x", Set.of(), Set.of(), registry::get, () -> catalog).fetch().isEmpty(), "no requires, nothing");
+        check(RegistryClient.resolve(M.readTree("{}"), "x", Set.of(), Set.of(), registry::get, () -> catalog).fetch().isEmpty(), "no requires, nothing");
     }
 
     static void platform() throws Exception {
@@ -269,11 +269,11 @@ public class RegistryTests {
         check(gap != null && gap.contains("unreadable"), "a typo is refused, not ignored: " + gap);
         Map<String, JsonNode> registry = Map.of(
                 "new-dep", M.readTree("{\"id\":\"new-dep\",\"version\":{\"manifest\":{\"requires\":{\"platform\":\">=3.0.0\"}}}}"));
-        var d = RegistryTool.resolve(M.readTree("{\"platform\":\">=1.0.0\",\"plugins\":[\"new-dep\"]}"), "agent-x",
+        var d = RegistryClient.resolve(M.readTree("{\"platform\":\">=1.0.0\",\"plugins\":[\"new-dep\"]}"), "agent-x",
                 Set.of(), Set.of(), registry::get, () -> none, "2.0.0");
         check(d.app().size() == 1 && d.app().get(0).contains("3.0.0") && d.app().get(0).contains("needed by new-dep"),
                 "a dependency that needs a newer platform is named: " + d.app());
-        d = RegistryTool.resolve(M.readTree("{\"platform\":\">=5.0.0\"}"), "agent-x", Set.of(), Set.of(), registry::get, () -> none, "2.0.0");
+        d = RegistryClient.resolve(M.readTree("{\"platform\":\">=5.0.0\"}"), "agent-x", Set.of(), Set.of(), registry::get, () -> none, "2.0.0");
         check(d.app().size() == 1 && d.app().get(0).contains("needed by agent-x"), "the plugin itself: " + d.app());
     }
 

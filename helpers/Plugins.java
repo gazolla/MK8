@@ -1,4 +1,4 @@
-// Shared file — included via //SOURCES by the plugin installer and the registry tool. No JBang header.
+// Shared file (platform) — included via //SOURCES by the generator, the plugin installer and the registry tool. No JBang header.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.file.Files;

@@ -10,7 +10,8 @@
 //SOURCES ../../helpers/Net.java
 //SOURCES ../../helpers/Workspace.java
 //SOURCES ../../helpers/SecretClient.java
-//SOURCES ../../helpers/Plugins.java
+//SOURCES ../../../../helpers/Plugins.java
+//SOURCES ../../../../helpers/RegistryClient.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.*;
@@ -20,12 +21,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
-import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.*;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 /**
@@ -49,12 +48,8 @@ public class RegistryTool {
     static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9-]{1,62}");
     static final Pattern VERSION = Pattern.compile("\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?");
     static final Pattern TYPE = Pattern.compile("tool|agent|system");
-    static final Pattern REFUSED = Pattern.compile("(?i).*\\.(class|jar|db|sqlite|key|env|exe|dll|so|dylib|bat|cmd|ps1|sh)$");
-    static final int MAX_FILES = 200;
-    static final long MAX_UNPACKED = 20L * 1024 * 1024;
+    static final Pattern REFUSED = RegistryClient.REFUSED;
 
-    static String base = "https://mk8.tools";
-    static long maxBundleBytes = 5L * 1024 * 1024;
     static int catalogFallback = 50;
 
     interface Handler { Object run(JsonNode in) throws Exception; }
@@ -67,8 +62,8 @@ public class RegistryTool {
 
     public static void main(String[] args) throws Exception {
         JsonNode cfg = KernelEvent.MAPPER.readTree(Files.readString(Path.of("plugin.json"))).path("config");
-        base = cfg.path("baseUrl").asText(base).replaceAll("/+$", "");
-        maxBundleBytes = cfg.path("maxBundleBytes").asLong(maxBundleBytes);
+        RegistryClient.base = cfg.path("baseUrl").asText(RegistryClient.base).replaceAll("/+$", "");
+        RegistryClient.maxBundleBytes = cfg.path("maxBundleBytes").asLong(RegistryClient.maxBundleBytes);
         catalogFallback = cfg.path("catalogFallback").asInt(catalogFallback);
         PluginBase.run("plugin.json", KernelEvent.DEFAULT_SOCKET, RegistryTool::handle);
     }
@@ -97,10 +92,10 @@ public class RegistryTool {
         String query = in.path("query").asText("").trim();
         String type  = typeOf(in);
         Set<String> installed = installedIds();
-        JsonNode page = getJson("/api/plugins?limit=" + catalogFallback + param("q", query) + param("type", type));
+        JsonNode page = RegistryClient.getJson("/api/plugins?limit=" + catalogFallback + param("q", query) + param("type", type));
         Map<String, Object> r = new LinkedHashMap<>();
         if (!query.isEmpty() && page.path("items").isEmpty()) {
-            page = getJson("/api/plugins?limit=" + catalogFallback + param("type", type));
+            page = RegistryClient.getJson("/api/plugins?limit=" + catalogFallback + param("type", type));
             r.put("note", "nothing matched '" + query + "' (the catalog is in English); this is the whole catalog"
                     + (type.isEmpty() ? "" : " of type " + type) + ": pick what fits the request");
         }
@@ -134,14 +129,14 @@ public class RegistryTool {
     }
 
     static JsonNode detail(String id) throws Exception {
-        return getJson("/api/plugins/" + id);
+        return RegistryClient.detail(id);
     }
 
     /** What the owner needs to decide: who published it, which version, what it can do and needs. */
     static Map<String, Object> describe(JsonNode d, String wanted, Set<String> installed) {
         String id = d.path("id").asText();
         String version = wanted.isEmpty() ? d.path("latestVersion").asText() : wanted;
-        JsonNode v = versionEntry(d, version);
+        JsonNode v = RegistryClient.versionEntry(d, version);
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("id", id);
         r.put("type", d.path("type").asText());
@@ -152,7 +147,7 @@ public class RegistryTool {
         r.put("verified", d.path("verified").asBoolean(false));
         r.put("downloads", d.path("downloads").asInt(0));
         r.put("repositoryUrl", d.path("repositoryUrl").asText(""));
-        r.put("page", base + "/plugins/" + id);
+        r.put("page", RegistryClient.base + "/plugins/" + id);
         r.put("sha256", v.path("sha256").asText());
         r.put("sizeBytes", v.path("sizeBytes").asLong(0));
         r.put("publishedAt", v.path("createdAt").asText(""));
@@ -190,7 +185,7 @@ public class RegistryTool {
         Map<String, String> latest = new HashMap<>();
         String note = null;
         try {
-            for (JsonNode p : getJson("/api/plugins?limit=500").path("items")) latest.put(p.path("id").asText(), p.path("latestVersion").asText());
+            for (JsonNode p : RegistryClient.getJson("/api/plugins?limit=500").path("items")) latest.put(p.path("id").asText(), p.path("latestVersion").asText());
         } catch (Exception e) { note = "mk8.tools could not be reached (" + e.getMessage() + "): registry status unknown"; }
         List<Map<String, Object>> plugins = new ArrayList<>();
         Map<String, Integer> count = new TreeMap<>();
@@ -286,7 +281,7 @@ public class RegistryTool {
         r.put("secrets", secrets);
         if (!in.path("confirm").asBoolean(false)) {
             r.put("next", "Show the owner, in the conversation's language: id, version (and the published one), the files, the check"
-                    + " and that publishing makes this code public on " + base + " under the owner's GitHub account, permanently for"
+                    + " and that publishing makes this code public on " + RegistryClient.base + " under the owner's GitHub account, permanently for"
                     + " this version. Ask once. Only on the owner's own yes, call tool.registry.publish again with the same id,"
                     + " confirm true and, if the owner gave them, changelog and repositoryUrl.");
             return r;
@@ -294,15 +289,15 @@ public class RegistryTool {
         String token = SecretClient.get(TOKEN);
         if (token == null || token.isBlank() || token.strip().equals("-"))
             throw new IllegalStateException(TOKEN + " is not set. Ask the owner for it with the secret elicitation tool: a publishing"
-                    + " token from " + base + "/tokens (sign in with GitHub → Create token; it is shown once). Then call"
+                    + " token from " + RegistryClient.base + "/tokens (sign in with GitHub → Create token; it is shown once). Then call"
                     + " tool.registry.publish again with the same id and confirm true.");
         JsonNode answer = upload(k.zip(), token.strip(), in.path("changelog").asText(""), in.path("repositoryUrl").asText(""));
-        deleteTree(k.dir());
+        RegistryClient.deleteTree(k.dir());
         Files.deleteIfExists(k.zip());
         r.remove("check");
         r.put("published", true);
         r.put("sha256", answer.path("sha256").asText(k.sha256()));
-        r.put("page", base + "/plugins/" + id);
+        r.put("page", RegistryClient.base + "/plugins/" + id);
         return r;
     }
 
@@ -329,7 +324,7 @@ public class RegistryTool {
      */
     static Pack pack(Path appRoot, Plugins.Local p, Path outRoot) throws Exception {
         Path dir = outRoot.resolve(p.id());
-        deleteTree(dir);
+        RegistryClient.deleteTree(dir);
         Files.createDirectories(dir);
         try (var walk = Files.walk(p.dir())) {
             for (Path f : walk.filter(Files::isRegularFile).toList()) {
@@ -370,7 +365,7 @@ public class RegistryTool {
         JsonNode pj = KernelEvent.MAPPER.readTree(dir.resolve("plugin.json").toFile());
         List<String> problems = validatePackage(dir, pj);
         if (!problems.isEmpty()) {
-            deleteTree(dir);
+            RegistryClient.deleteTree(dir);
             throw new IllegalStateException(p.id() + " cannot be published yet:\n- " + String.join("\n- ", problems));
         }
         List<String> names = new ArrayList<>();
@@ -389,9 +384,9 @@ public class RegistryTool {
                 z.closeEntry();
             }
         }
-        if (bytes.size() > maxBundleBytes) throw new IllegalStateException("the package is " + bytes.size() + " bytes (limit " + maxBundleBytes + ")");
+        if (bytes.size() > RegistryClient.maxBundleBytes) throw new IllegalStateException("the package is " + bytes.size() + " bytes (limit " + RegistryClient.maxBundleBytes + ")");
         Files.write(zip, bytes.toByteArray());
-        String sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes.toByteArray()));
+        String sha = RegistryClient.sha256(bytes.toByteArray());
         return new Pack(dir, zip, sha, bytes.size(), names, pj);
     }
 
@@ -471,7 +466,7 @@ public class RegistryTool {
                 + "\"\r\nContent-Type: application/zip\r\n\r\n").getBytes(StandardCharsets.UTF_8));
         body.writeBytes(Files.readAllBytes(zip));
         body.writeBytes(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
-        URI uri = URI.create(base + "/api/plugins");
+        URI uri = URI.create(RegistryClient.base + "/api/plugins");
         Net.requirePublic(uri);
         HttpResponse<String> r = Net.CLIENT.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(60))
                 .header("Authorization", "Bearer " + token)
@@ -483,64 +478,11 @@ public class RegistryTool {
         if (r.statusCode() == 201) return j;
         String why = j.path("error").asText(r.body());
         if (r.statusCode() == 401) throw new IllegalStateException("mk8.tools refused the token (" + why + "): it may be revoked —"
-                + " ask the owner for a new one from " + base + "/tokens with the secret elicitation tool (" + TOKEN + ")");
+                + " ask the owner for a new one from " + RegistryClient.base + "/tokens with the secret elicitation tool (" + TOKEN + ")");
         throw new IllegalStateException("mk8.tools answered HTTP " + r.statusCode() + ": " + why);
     }
 
-    static JsonNode versionEntry(JsonNode d, String version) {
-        for (JsonNode x : d.path("versions")) if (version.equals(x.path("version").asText())) return x;
-        if (version.equals(d.path("version").path("version").asText())) return d.path("version");
-        throw new IllegalArgumentException(d.path("id").asText() + " has no version " + version);
-    }
-
     // ── fetch ─────────────────────────────────────────────────────────────────
-
-    /**
-     * What a plugin's requires still needs here, in install order (dependencies first, transitively).
-     * fetch: plugins on mk8.tools to download and install before it — a required plugin, or the one
-     * that offers a required capability; app: what this application must already have and the
-     * registry cannot give (e.g. Kiwi's workflow or context), each with who needs it.
-     */
-    record Deps(List<String> fetch, List<String> app) {}
-
-    static Deps resolve(JsonNode requires, String forId, Set<String> installedIds, Set<String> installedCaps,
-                        java.util.function.Function<String, JsonNode> detailOrNull, java.util.function.Supplier<JsonNode> catalog) {
-        return resolve(requires, forId, installedIds, installedCaps, detailOrNull, catalog, null);
-    }
-
-    /** As above; with {@code platform} (this MK8's version) a plugin that needs a newer one is listed in app. */
-    static Deps resolve(JsonNode requires, String forId, Set<String> installedIds, Set<String> installedCaps,
-                        java.util.function.Function<String, JsonNode> detailOrNull, java.util.function.Supplier<JsonNode> catalog,
-                        String platform) {
-        List<String> fetch = new ArrayList<>(), app = new ArrayList<>();
-        Set<String> seen = new HashSet<>(installedIds);
-        JsonNode[] items = {null};
-        class Walk {
-            void requires(JsonNode req, String by) {
-                String gap = platform == null ? null : Plugins.platformGap(req, platform);
-                if (gap != null) app.add(gap + " (needed by " + by + ")");
-                for (JsonNode n : req.path("plugins")) plugin(n.asText(), by);
-                for (JsonNode n : req.path("capabilities")) {
-                    String c = n.asText();
-                    if (installedCaps.contains(c)) continue;
-                    if (items[0] == null) items[0] = catalog.get();
-                    String offer = null;
-                    for (JsonNode it : items[0]) for (JsonNode x : it.path("capabilities")) if (x.asText().equals(c)) { offer = it.path("id").asText(); break; }
-                    if (offer != null) plugin(offer, by);
-                    else app.add("the capability " + c + " (needed by " + by + "; no plugin on mk8.tools offers it)");
-                }
-            }
-            void plugin(String id, String by) {
-                if (!seen.add(id)) return;
-                JsonNode d = detailOrNull.apply(id);
-                if (d == null) { app.add("the plugin " + id + " (needed by " + by + "; part of the application, not on mk8.tools)"); return; }
-                requires(d.path("version").path("manifest").path("requires"), id);     // its own needs first
-                fetch.add(id);
-            }
-        }
-        new Walk().requires(requires, forId);
-        return new Deps(fetch, app);
-    }
 
     /** Capabilities the plugins installed here declare (their plugin.json files). */
     static Set<String> installedCapabilities() {
@@ -549,19 +491,13 @@ public class RegistryTool {
         return caps;
     }
 
-    static JsonNode detailOrNull(String id) {
-        try { return detail(id); }
-        catch (IllegalArgumentException notThere) { return null; }
-        catch (Exception e) { throw new IllegalStateException("could not read " + id + " from the registry: " + e.getMessage(), e); }
-    }
-
     static Object fetch(JsonNode in) throws Exception {
         String id = idOf(in);
         Set<String> installed = installedIds();
         Map<String, Object> r = download(id, versionOf(in), installed);
         JsonNode pj = (JsonNode) r.remove("manifest");
-        Deps deps = resolve(pj.path("requires"), id, installed, installedCapabilities(), RegistryTool::detailOrNull, () -> {
-            try { return getJson("/api/plugins?limit=500").path("items"); } catch (Exception e) { throw new IllegalStateException(e); }
+        RegistryClient.Deps deps = RegistryClient.resolve(pj.path("requires"), id, installed, installedCapabilities(), RegistryClient::detailOrNull, () -> {
+            try { return RegistryClient.catalog(); } catch (Exception e) { throw new IllegalStateException(e); }
         }, Plugins.platformVersion(Workspace.MK8_ROOT));
         String rel = (String) r.get("bundlePath");
         boolean isInstalled = (boolean) r.get("installed");
@@ -606,26 +542,15 @@ public class RegistryTool {
     static Map<String, Object> download(String id, String wanted, Set<String> installed) throws Exception {
         Map<String, Object> info = describe(detail(id), wanted, installed);
         String version = (String) info.get("version");
-        String expected = ((String) info.get("sha256")).toLowerCase(Locale.ROOT);
-        if (!expected.matches("[0-9a-f]{64}")) throw new IllegalStateException("the catalog lists no SHA-256 for " + id + " " + version);
-
-        URI uri = URI.create(base + "/api/plugins/" + id + "/versions/" + version + "/download");
-        HttpResponse<byte[]> resp = Net.get(uri, u -> HttpRequest.newBuilder(u).timeout(Duration.ofSeconds(60))
-                .header("Accept", "application/zip"), Net.limitedBytes(maxBundleBytes));
-        if (resp.statusCode() != 200) throw new IOException("download of " + id + " " + version + " answered HTTP " + resp.statusCode());
-        String actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(resp.body()));
-        String header = resp.headers().firstValue("X-Checksum-Sha256").orElse("").toLowerCase(Locale.ROOT);
-        if (!actual.equals(expected) || (!header.isEmpty() && !header.equals(expected)))
-            throw new SecurityException("checksum mismatch for " + id + " " + version + ": catalog " + expected
-                    + ", header " + (header.isEmpty() ? "(none)" : header) + ", downloaded " + actual + " — nothing was unpacked");
+        byte[] zip = RegistryClient.bundle(id, version, (String) info.get("sha256"));
 
         String rel = "registry/" + id + "-" + version;
         Path dir = Workspace.ROOT.resolve(rel).normalize();
-        List<String> files = unpack(resp.body(), id, dir);
+        List<String> files = RegistryClient.unpack(zip, id, dir);
         JsonNode pj = KernelEvent.MAPPER.readTree(Files.readString(dir.resolve("plugin.json")));
         if (!id.equals(pj.path("id").asText()) || !version.equals(pj.path("version").asText())
                 || !info.get("type").equals(pj.path("type").asText())) {
-            deleteTree(dir);
+            RegistryClient.deleteTree(dir);
             throw new SecurityException("the package's plugin.json (" + pj.path("id").asText() + " " + pj.path("version").asText()
                     + ", " + pj.path("type").asText() + ") does not match the catalog entry — nothing kept");
         }
@@ -636,68 +561,6 @@ public class RegistryTool {
         r.put("files", files);
         r.put("manifest", pj);
         return r;
-    }
-
-    /**
-     * Unpacks a bundle into {@code dir} (replaced): files at the zip root or inside one "<id>/" folder.
-     * Refuses absolute or escaping names, hidden or "_" entries, binaries and scripts, and too many or
-     * too large files (counted while reading, so a zip bomb stops early). Nothing is kept on failure.
-     */
-    static List<String> unpack(byte[] zip, String id, Path dir) throws Exception {
-        record Entry(String name, byte[] data) {}
-        List<Entry> entries = new ArrayList<>();
-        long total = 0;
-        try (ZipInputStream z = new ZipInputStream(new ByteArrayInputStream(zip))) {
-            ZipEntry e;
-            byte[] buf = new byte[16 * 1024];
-            while ((e = z.getNextEntry()) != null) {
-                String name = e.getName().replace('\\', '/');
-                if (e.isDirectory()) continue;
-                if (entries.size() >= MAX_FILES) throw new SecurityException("package has more than " + MAX_FILES + " files");
-                ByteArrayOutputStream data = new ByteArrayOutputStream();
-                int n;
-                while ((n = z.read(buf)) > 0) {
-                    total += n;
-                    if (total > MAX_UNPACKED) throw new SecurityException("package unpacks to more than " + MAX_UNPACKED + " bytes");
-                    data.write(buf, 0, n);
-                }
-                entries.add(new Entry(name, data.toByteArray()));
-            }
-        }
-        if (entries.isEmpty()) throw new IOException("empty package");
-        boolean nested = entries.stream().allMatch(x -> x.name().startsWith(id + "/"));
-        List<String> names = new ArrayList<>();
-        for (Entry x : entries) {
-            String name = nested ? x.name().substring(id.length() + 1) : x.name();
-            checkName(name);
-            names.add(name);
-        }
-        if (!names.contains("plugin.json")) throw new IOException("package without plugin.json at its root");
-
-        deleteTree(dir);
-        Files.createDirectories(dir);
-        try {
-            for (int i = 0; i < entries.size(); i++) {
-                Path t = dir.resolve(names.get(i)).normalize();
-                if (!t.startsWith(dir)) throw new SecurityException("entry escapes the folder: " + names.get(i));
-                Files.createDirectories(t.getParent());
-                Files.write(t, entries.get(i).data(), StandardOpenOption.CREATE_NEW);
-            }
-        } catch (Exception e) {
-            deleteTree(dir);
-            throw e;
-        }
-        Collections.sort(names);
-        return names;
-    }
-
-    static void checkName(String name) {
-        if (name.isEmpty() || name.startsWith("/") || name.contains(":") || name.indexOf('\0') >= 0)
-            throw new SecurityException("unsafe entry name: " + name);
-        for (String part : name.split("/"))
-            if (part.isEmpty() || part.equals("..") || part.startsWith(".") || part.startsWith("_"))
-                throw new SecurityException("unsafe entry name: " + name);
-        if (REFUSED.matcher(name).matches()) throw new SecurityException("binary or script file refused: " + name);
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
@@ -724,15 +587,6 @@ public class RegistryTool {
         return v.isEmpty() ? "" : "&" + k + "=" + URLEncoder.encode(v, StandardCharsets.UTF_8);
     }
 
-    static JsonNode getJson(String path) throws Exception {
-        HttpResponse<byte[]> r = Net.get(URI.create(base + path), u -> HttpRequest.newBuilder(u)
-                .timeout(Duration.ofSeconds(20)).header("Accept", "application/json"), Net.limitedBytes(2_000_000));
-        String body = new String(r.body(), StandardCharsets.UTF_8);
-        if (r.statusCode() == 404) throw new IllegalArgumentException("not in the registry (" + base + path + ")");
-        if (r.statusCode() != 200) throw new IOException(base + path + " answered HTTP " + r.statusCode());
-        return KernelEvent.MAPPER.readTree(body);
-    }
-
     /** Ids of the plugins installed here (their folders). */
     static Set<String> installedIds() {
         Set<String> ids = new HashSet<>();
@@ -740,10 +594,5 @@ public class RegistryTool {
         return ids;
     }
 
-    static void deleteTree(Path dir) throws IOException {
-        if (!Files.exists(dir)) return;
-        try (var w = Files.walk(dir)) {
-            for (Path p : w.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(p);
-        }
-    }
+
 }

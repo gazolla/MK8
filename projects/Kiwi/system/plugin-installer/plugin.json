@@ -1,7 +1,7 @@
 {
   "id": "plugin-installer",
   "type": "system",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "requires": { "platform": ">=1.0.0" },
   "description": "Installs, checks and removes plugins: an install validates, stages, compiles, checks what the plugin requires and runs a smoke gate on an isolated kernel before replacing the installed version (with rollback); a persistent plugin starts at once. Changes to an installed plugin can go through a reviewed proposal (propose → owner approval → apply). Remove stops a plugin and deletes its folder (core plugins never). Writes into the application tree — not sandboxed to workspace/.",
   "lifecycle": {

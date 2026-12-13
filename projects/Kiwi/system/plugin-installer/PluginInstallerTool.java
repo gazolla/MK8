@@ -9,7 +9,7 @@
 //SOURCES ../../../../kernel/ProcessTree.java
 //SOURCES ../../helpers/Workspace.java
 //SOURCES ../../helpers/KernelClient.java
-//SOURCES ../../helpers/Plugins.java
+//SOURCES ../../../../helpers/Plugins.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
