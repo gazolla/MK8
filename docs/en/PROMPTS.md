@@ -99,7 +99,7 @@ answer comes in the same conversation.
 
 ## 7. Files and the workspace
 
-Agents write only to `projects/Kiwi/workspace/`
+Agents write only to `projects/kiwi/workspace/`
 ([manual section 8](USER_MANUAL.md#8-files-and-the-workspace)).
 
 | Request | What happens |

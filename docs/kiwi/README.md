@@ -4,9 +4,15 @@
 
 Kiwi is a multi-agent system built on the MK8 event-driven microkernel. Components within the system communicate via JSON messages sent over a UNIX domain socket. The project is implemented in Java 21+ and executes using JBang.
 
+**Getting it.** Kiwi is not a folder of the repository: it is the `kiwi` recipe on
+[mk8.tools](https://mk8.tools/recipes), and `jbang mk8 new kiwi kiwi` builds it into
+`projects/kiwi/` (yours, outside git; `app.json` records each plugin's version and origin). Each
+plugin's own README is on its mk8.tools page and inside its folder. The plugin folders are named by
+id (`tools/tool-filesystem`, `system/telegram`, …); below, the short names are used.
+
 ## Directory Layout
 
-* `Start.java`: Kiwi's own entry point, the same as `jbang mk8 start Kiwi`: the platform's launcher (`launcher/Boot.java` at the MK8 root) starts the kernel and the plugins (offering `Onboard.java` on a first unconfigured boot) and hands control to the terminal console.
+* `Start.java`: Kiwi's own entry point, the same as `jbang mk8 start kiwi`: the platform's launcher (`launcher/Boot.java` at the MK8 root) starts the kernel and the plugins (offering `Onboard.java` on a first unconfigured boot) and hands control to the terminal console.
 * `agents/`: Contains configuration files and instruction documents for autonomous agents.
 * `data/`: Stores database files for sessions.
 * `helpers/`: Contains shared helper code, such as the vault client.
@@ -93,7 +99,7 @@ Tools are plugins that run on-demand to provide specific capabilities. They comp
 * **Email Sender (`tools/email-sender-tool`)**: Sends an email via SMTP to one recipient, optionally attaching a file from `workspace/`; the sender address and app password come from the vault, read on every send (a corrected secret counts at once). A sender that is not one bare address is refused naming `EMAIL_SMTP_USERNAME` (never showing its value); a refused login explains the Gmail app password; every failure is logged.
 * **MK8 Registry (`tools/mk8-registry`)**: The bridge to the public plugin registry [mk8.tools](https://mk8.tools). `tool.registry.search {query?, type?, installed?}` (English keywords; no match → the whole catalog), `tool.registry.inspect {id, version?}` (author, verified, versions, SHA-256, capabilities, secrets, requires, installed?) and `tool.registry.fetch {id, version?}` — downloads that exact version, checks its SHA-256 against the catalog and the `X-Checksum-Sha256` header, unpacks it safely into `workspace/registry/<id>-<version>/` (no Zip Slip, hidden, `_`, binary or script entries; size and count limits) and returns the `bundlePath` plus a `next` field saying how to ask the owner and, on the owner's yes, how to hand it to the installer (a one-task workflow with `tool.plugin.install`, or `tool.plugin.propose` when already installed). `fetch` resolves the plugin's `requires` first: what it needs from mk8.tools (a plugin, or the one offering a required capability, transitively) is downloaded and checked too, and `next` is one workflow installing the dependencies first and the plugin last after one yes; what the registry cannot give (a part of the application) is named in `missing` and nothing is installed. `search {installed: true}` lists instead the plugins installed here, each with its version, `core`, and its status against mk8.tools — `published`, `update-available`, `changed-here` (newer here than published) or `not-published` (e.g. one Kiwi created) — plus how to update (`fetch`), remove (`tool.plugin.remove` in a one-task workflow) or publish it; `search` and `inspect` also show `installedVersion` and `updateAvailable`. `tool.registry.publish {id, confirm?, changelog?, repositoryUrl?}` publishes a plugin installed here: it packages it into `workspace/publish/` self-contained (every helper outside the guaranteed set — KernelClient, SecretClient, Net, Workspace — copied in, and the helpers those use), checks the registry's rules (README.md, regression.json, no hidden/binary files, no literal secrets, SemVer newer than the published version), runs `tool.plugin.check` on the package, and returns what would go out; only with `confirm: true` (the owner's yes) does it upload — a deterministic zip — with the owner's publishing token `MK8_TOOLS_TOKEN` (vault; created at mk8.tools/tokens, sign-in with GitHub). It installs nothing itself, and the agents carry no registry rule: the guidance lives in the plugin. See [tools/mk8-registry/README.md](https://mk8.tools/plugins/mk8-registry).
 * **Gmail (`tools/gmail`)**: The owner's Gmail end to end over IMAP with Gmail's own extensions (X-GM-RAW search, X-GM-LABELS, X-GM-MSGID/THRID) and SMTP — no Google Cloud project or OAuth screen, just the vault pair `EMAIL_SMTP_USERNAME` + `EMAIL_SMTP_PASSWORD` (a Google app password) that the email sender already uses. Ten capabilities: `tool.gmail.search` (the Gmail search-box syntax, newest first, with snippets and links), `read` (a message or its whole thread; never marks as read), `send` / `reply` (in thread, reply-all without the owner) / `forward` (with the original attachments) — each can save a draft instead, `organize` (read/star/archive/important/trash/spam and user labels, on ids or every match of a search; nothing is deleted for good), `labels` (list with counts, create/rename/delete), `attachments` (saved to `workspace/gmail/<date>-<subject>/` and delivered), `digest` (an inbox briefing as data: categories, top senders, important unread, mail from real people) and `unsubscribe` (RFC 8058 one-click or mailto, public https only). Mail content is returned as untrusted data. See [tools/gmail/README.md](https://mk8.tools/plugins/gmail).
-* **Filesystem (`tools/filesystem`)**: Performs file operations (read, write, append, list, exists, touch, delete). `op:ls` with optional `details: true` lists recent files (up to depth 2, excluding hidden/internal `.`/`_` entries) with `sizeKB` and `updatedAt` newest-first so the assistant can check and reuse recent workspace artifacts instead of regenerating or re-downloading them. One path, one place: a relative path is the `workspace/` for every op, so what an agent writes it reads back with the same path. The MK8 repository is read-only with the `mk8/` prefix (`mk8/kernel/KernelEvent.java`, `mk8/projects/Kiwi/agents/writer/templates/…`); runtime state (`mind/`, `data/` except proposals, `logs/`, `scratch/`, `.git`, `.env`) stays unreadable. A not-found error names where it looked and hints at the prefix.
+* **Filesystem (`tools/filesystem`)**: Performs file operations (read, write, append, list, exists, touch, delete). `op:ls` with optional `details: true` lists recent files (up to depth 2, excluding hidden/internal `.`/`_` entries) with `sizeKB` and `updatedAt` newest-first so the assistant can check and reuse recent workspace artifacts instead of regenerating or re-downloading them. One path, one place: a relative path is the `workspace/` for every op, so what an agent writes it reads back with the same path. The MK8 repository is read-only with the `mk8/` prefix (`mk8/kernel/KernelEvent.java`, `mk8/projects/kiwi/agents/writer/templates/…`); runtime state (`mind/`, `data/` except proposals, `logs/`, `scratch/`, `.git`, `.env`) stays unreadable. A not-found error names where it looked and hints at the prefix.
 * **Audio (`tools/audio`)**: Speech to text and text to speech through OpenRouter's audio API, paid with the same `OPENROUTER_API_KEY` (environment, else the vault). `tool.audio.transcribe {file, language?}` reads an audio file in `workspace/` (ogg/opus, mp3, wav, m4a, flac, webm; at most 25 MB) and returns its text — `openai/whisper-large-v3-turbo` by default (about US$ 0.0002 per minute; it got short Portuguese questions right where `openai/gpt-transcribe` did not). `tool.audio.speak {text, output, language?, voice?, preview?}` writes an MP3 (at most 4000 characters) — `microsoft/mai-voice-2.1-flash` (US$ 15 per million characters), the voice being the model's first of the language (`pt-BR` by default) unless one is given; announced unless `preview`. `MK8_TRANSCRIBE_MODEL`, `MK8_SPEECH_MODEL` and `MK8_SPEECH_VOICE` change the defaults.
 * **Render (`tools/render`)**: Turns text that describes something visual into a PNG or PDF in `workspace/`: SVG, HTML, Markdown, Mermaid (diagrams) and Vega-Lite (charts). Drawn locally in a headless Chromium through Playwright — the Edge or Chrome already installed, or `MK8_BROWSER` — with Markdown converted by flexmark and the Mermaid/Vega libraries kept in `tools/render/lib/`. The page reaches no network (every request outside the page, its libraries and workspace files is aborted), so nothing leaves the machine. The file is announced (Telegram sends it) unless `preview: true` — an agent checks its drawing first, and a Mermaid or Vega-Lite mistake comes back as an error it can fix. An isolated agent (the steward) reads and writes its own scratch, unannounced, as with the filesystem tool. Tag `render`: the writer, coder and steward have it; the assistant and troubleshooter see every tool.
 * **RSS News (`tools/rss-news-tool`)**: Parses RSS feeds to extract headlines and content. A feed whose newest item is over 7 days old is reported `stale` (some big outlets froze theirs — CNN's stopped in 2023), so agents turn to the news search instead of presenting old items as the latest news.
@@ -116,8 +122,8 @@ The platform's onboarding reads Kiwi's plugins: the LLM key (tested), the plugin
 each plugin's own setup step — Telegram (`system/telegram/TelegramSetup.java`), the vault's secrets
 (`system/vault/VaultSetup.java`) and a browser for browser/render (`helpers/ChromiumSetup.java`):
 ```bash
-jbang mk8 onboard Kiwi            # interactive (--all: every plugin's vault secrets)
-jbang mk8 onboard Kiwi --check    # read-only: what is set and what is missing
+jbang mk8 onboard kiwi            # interactive (--all: every plugin's vault secrets)
+jbang mk8 onboard kiwi --check    # read-only: what is set and what is missing
 ```
 
 If you run `jbang Start.java` interactively with no `.env` file and missing LLM keys, `Boot` offers to run the onboarding automatically before starting (skip with `--no-onboard`).
@@ -131,7 +137,7 @@ jbang Start.java
 
 To start the system in headless mode (no console UI, remains active until stopped):
 ```bash
-jbang mk8 dev Kiwi
+jbang mk8 dev kiwi
 ```
 
 To clear logs before starting:
@@ -166,24 +172,24 @@ jbang mk8 stop
 
 * **Health Status**: To verify environment variables, socket connectivity, live registered capabilities, and workspace contents:
   ```bash
-  jbang mk8 health Kiwi
+  jbang mk8 health kiwi
   ```
 
 * **Transient Prompts**: To send a message to the assistant and print the response from the command line:
   ```bash
-  jbang mk8 dev Kiwi --prompt "message"
+  jbang mk8 dev kiwi --prompt "message"
   ```
 
 * **Direct Capability Invocation**: To execute a capability without using an agent:
   ```bash
-  jbang mk8 dev Kiwi --invoke <capability_name> '<input_json>'
+  jbang mk8 dev kiwi --invoke <capability_name> '<input_json>'
   ```
   Example:
   ```bash
-  jbang mk8 dev Kiwi --invoke tool.weather.get '{"city":"London"}'
+  jbang mk8 dev kiwi --invoke tool.weather.get '{"city":"London"}'
   ```
 
 * **Capability Verification**: To test if a capability is registered:
   ```bash
-  jbang mk8 dev Kiwi --assert-capability <capability_name>
+  jbang mk8 dev kiwi --assert-capability <capability_name>
   ```

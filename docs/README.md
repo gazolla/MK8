@@ -17,8 +17,8 @@ mesmos nomes de arquivo: para trocar de idioma, troque a pasta.
 | Explore future interceptor ideas · Ver ideias futuras de interceptors | [Interceptor Ideas](en/INTERCEPTOR_IDEAS.md) | [Ideias de Interceptors](pt/INTERCEPTOR_IDEAS.md) |
 
 **Examples · Exemplos** — [`examples/`](examples/): the plugins the Plugin Manual builds, ready
-to copy into `projects/Kiwi/`, tested by `jbang tests/DocExamplesTests.java` · os plugins que o
-Manual de Plugins constrói, prontos para copiar em `projects/Kiwi/`, testados por
+to copy into your Kiwi (`projects/kiwi/`, built with `jbang mk8 new kiwi kiwi`), tested by `jbang tests/DocExamplesTests.java` · os plugins que o
+Manual de Plugins constrói, prontos para copiar no seu Kiwi (`projects/kiwi/`), testados por
 `jbang tests/DocExamplesTests.java`.
 
 **Elsewhere · Em outros lugares** — [README](../README.md) (overview, quick start, guarantees,

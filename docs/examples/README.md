@@ -2,7 +2,7 @@
 
 The plugins built step by step in the Plugin Manual ([en](../en/PLUGIN_MANUAL.md) ·
 [pt](../pt/PLUGIN_MANUAL.md)). Copy a folder into the same kind of folder of a Kiwi project —
-`tools/text-stats/` → `projects/Kiwi/tools/text-stats/` — so its `//SOURCES` paths resolve.
+`tools/text-stats/` → `projects/kiwi/tools/text-stats/` (your Kiwi, built with `jbang mk8 new kiwi kiwi`) — so its `//SOURCES` paths resolve.
 Os plugins construídos passo a passo no Manual de Plugins. Copie uma pasta para o mesmo tipo de
 pasta de um projeto Kiwi, para que os caminhos `//SOURCES` resolvam.
 

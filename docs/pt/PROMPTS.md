@@ -98,7 +98,7 @@ na mesma conversa.
 
 ## 7. Arquivos e workspace
 
-Os agentes só escrevem em `projects/Kiwi/workspace/`
+Os agentes só escrevem em `projects/kiwi/workspace/`
 ([seção 8 do manual](USER_MANUAL.md#8-arquivos-e-o-workspace)).
 
 | Pedido | O que acontece |

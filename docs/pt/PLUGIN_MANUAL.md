@@ -152,7 +152,7 @@ da tool de arquivos).
 
 O stdout/stderr do plugin também vão para o seu arquivo de log próprio (`logs/<launch.name>.log`).
 
-**Helpers do Kiwi** (em `projects/Kiwi/helpers/`, incluídos com `//SOURCES ../../helpers/…`):
+**Helpers da aplicação** (em `projects/<app>/helpers/`, incluídos com `//SOURCES ../../helpers/…`). Os quatro primeiros estão em toda aplicação gerada (`jbang mk8 new`), então um plugin publicado os usa sem levar cópia. `Chromium` e `Channel` vão dentro dos plugins que os usam (`tools/tool-browser/`, `system/console/`): copie o arquivo para o `helpers/` da sua aplicação — ao publicar, o empacotador põe qualquer outro helper ao lado do plugin:
 
 | Helper | Uso |
 |---|---|
@@ -189,7 +189,7 @@ iniciá-la.
 Objetivo: uma capability `tool.text.stats` que conta as palavras, os caracteres e as frases de
 um texto.
 
-**Passo 1 — a pasta.** Crie `projects/Kiwi/tools/text-stats/`.
+**Passo 1 — a pasta.** Crie `projects/kiwi/tools/text-stats/`.
 
 **Passo 2 — o `plugin.json`.**
 
@@ -298,10 +298,10 @@ As quatro regras que ele segue: ignorar eventos que não são o seu gatilho; ler
 payload; responder **uma vez**, com `withCorrelation` e o `correlationId` da invocação;
 transformar toda falha em `capability.error` com um motivo.
 
-**Passo 4 — experimente.** Inicie o Kiwi (`jbang mk8 dev Kiwi`) e rode:
+**Passo 4 — experimente.** Inicie o Kiwi (`jbang mk8 dev kiwi`) e rode:
 
 ```bash
-jbang mk8 dev Kiwi --invoke tool.text.stats '{"text":"One two three. Four!"}'
+jbang mk8 dev kiwi --invoke tool.text.stats '{"text":"One two three. Four!"}'
 ```
 
 O kernel inicia a tool no primeiro uso (alguns segundos na primeira vez), e ela responde
@@ -460,7 +460,7 @@ public class TextReportTool {
 
 Repare em `capability.invoke` em `publishes`, e em que a falha de uma capability que você chama
 vira o *seu* `capability.error`, com o motivo dela. Resposta:
-`jbang mk8 dev Kiwi --invoke tool.text.report '{"text":"Hello world. Bye now."}'`
+`jbang mk8 dev kiwi --invoke tool.text.report '{"text":"Hello world. Bye now."}'`
 → `2026-11-29: 4 words, 2 sentences`.
 
 ## 10. Plugins de sistema (`uptime`)
@@ -580,7 +580,7 @@ precisa de um `README.md`.
 ## 11. Plugins de canal
 
 Um canal liga as conversas do dono a algum lugar (um app de chat, um terminal) e ao bus. Os
-canais Telegram e Console do Kiwi compartilham um contrato, `projects/Kiwi/helpers/Channel.java`,
+canais Telegram e Console do Kiwi compartilham um contrato, `Channel.java` (empacotado dentro de cada plugin de canal, ex.: `system/console/Channel.java`),
 então um canal novo (WhatsApp, Discord, …) implementa só duas coisas:
 
 1. uma **`Channel.Surface`**, que diz como mostrar as coisas numa conversa; e
@@ -649,7 +649,7 @@ Assine `chat.response`, `chat.thinking`, `chat.typing`, `workspace.file.updated`
 Objetivo: `agent.summarize`, que resume um texto ou uma página da web em pontos-chave, com o seu
 sentimento (usando a tool `sentiment` da [seção 17](#17-tutorial-uma-tool-que-chama-uma-llm-sentiment)).
 
-**Passo 1 — a pasta** `projects/Kiwi/agents/summarizer/`, sem arquivo Java.
+**Passo 1 — a pasta** `projects/kiwi/agents/summarizer/`, sem arquivo Java.
 
 **Passo 2 — o `plugin.json`.**
 
@@ -752,7 +752,7 @@ nome: o runtime passa a lista real de tools de forma nativa, e os nomes mudam.
 `agent.summarize`. Ou chame direto:
 
 ```bash
-jbang mk8 dev Kiwi --invoke agent.summarize '{"text":"…"}'
+jbang mk8 dev kiwi --invoke agent.summarize '{"text":"…"}'
 ```
 
 **Como o runtime funciona** (para a persona poder contar com isso):
@@ -760,7 +760,7 @@ jbang mk8 dev Kiwi --invoke agent.summarize '{"text":"…"}'
 1. O system prompt é o `persona.md`, depois todo outro `*.md` do nível de cima em ordem
    alfabética (menos o `README.md`, que é para pessoas), depois uma seção de identidade automática (id, capabilities, limites, modelo,
    data, caminhos). Subpastas não são carregadas: cite-as e deixe o agente lê-las com a tool de
-   arquivos (arquivos do repositório levam o prefixo `mk8/`, ex.: `mk8/projects/Kiwi/agents/writer/templates/x.md`,
+   arquivos (arquivos do repositório levam o prefixo `mk8/`, ex.: `mk8/projects/kiwi/agents/writer/templates/x.md`,
    ou o diretório absoluto das skills; um caminho relativo simples é o workspace).
 2. As tools vêm do catálogo do kernel: toda capability não interna que casa com `toolTags`
    (vazio ou `["*"]` = todas), exceto as dele mesmo. Uma capability `tool.text.stats` vira a
@@ -1099,7 +1099,7 @@ não tem nenhum — por exemplo `{"capability": "tool.email.send", "input": {…
 lugar dele, chame `PluginInstallerTool.prebuild(dir, javaFile, null)` e depois
 `PluginInstallerTool.smokeGate(mk8Root, dir, pluginJson, null, loadSuite(dir), n, null)`.
 
-**Contra um sistema no ar**: `jbang mk8 dev Kiwi --invoke <capability> '<json>'`, e
+**Contra um sistema no ar**: `jbang mk8 dev kiwi --invoke <capability> '<json>'`, e
 `--assert-capability <nome>` para conferir se ela foi registrada.
 
 **Testes unitários**: chame o seu `handle(json, out)` direto com um `ByteArrayOutputStream` e leia

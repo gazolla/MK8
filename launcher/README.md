@@ -42,12 +42,12 @@ current `MK8_SOCKET` (default `/tmp/mk8/kernel.sock`). Day-to-day use is in the 
 ## `mk8 dev`
 
 ```bash
-jbang mk8 dev Kiwi                                   # start headless and stay up
-jbang mk8 dev Kiwi --clean                           # … clearing the logs first
-jbang mk8 dev Kiwi --wait-ready [--timeout 30]       # wait until the kernel accepts connections
-jbang mk8 dev Kiwi --prompt "qual a capital do Peru?"                  # full assistant flow
-jbang mk8 dev Kiwi --invoke tool.weather.get '{"city":"São Paulo"}'    # one capability, no agent
-jbang mk8 dev Kiwi --assert-capability tool.weather.get                # is it registered?
+jbang mk8 dev kiwi                                   # start headless and stay up
+jbang mk8 dev kiwi --clean                           # … clearing the logs first
+jbang mk8 dev kiwi --wait-ready [--timeout 30]       # wait until the kernel accepts connections
+jbang mk8 dev kiwi --prompt "qual a capital do Peru?"                  # full assistant flow
+jbang mk8 dev kiwi --invoke tool.weather.get '{"city":"São Paulo"}'    # one capability, no agent
+jbang mk8 dev kiwi --assert-capability tool.weather.get                # is it registered?
 ```
 
 `--timeout <s>` overrides the wait of `--prompt` / `--invoke`. `--prompt` first waits (up to 60 s)
@@ -56,7 +56,7 @@ prints the `result`: text as is, objects and arrays as JSON; an error exits with
 
 ## Typical workflows
 
-**A dev session** — `jbang mk8 dev Kiwi --clean` in one terminal; in another, `jbang mk8
+**A dev session** — `jbang mk8 dev kiwi --clean` in one terminal; in another, `jbang mk8
 health Kiwi`, then `--prompt` or `--invoke` what you are working on; read
 `logs/<Component>.log` or `logs/system.log`; `jbang mk8 stop` at the end.
 
@@ -73,7 +73,7 @@ export MK8_SOCKET=/tmp/kiwi-test.sock MK8_MIND_DIR=/tmp/kiwi-test/mind \
        MK8_SESSIONS_DIR=/tmp/kiwi-test/sessions MK8_VAULT_DIR=/tmp/kiwi-test/vault \
        MK8_LOGS_DIR=/tmp/kiwi-test/logs MK8_TRIAGE_FILE=/tmp/kiwi-test/triage.json \
        MK8_MCP_CONFIG=/tmp/kiwi-test/mcp.json MK8_DASHBOARD_PORT=18080
-jbang mk8 dev Kiwi
+jbang mk8 dev kiwi
 ```
 
 All or none: an instance on its own `MK8_SOCKET` must set every state variable

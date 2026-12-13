@@ -38,7 +38,7 @@ processes (*plugins*) talk, using events over a local socket. Plugins are of thr
 | **agent** | Reasons with an LLM, calls tools, delegates to other agents | assistant, researcher, writer |
 | **system** | Infrastructure | console, Telegram, workflows, budget, vault |
 
-**Kiwi** (`projects/Kiwi/`) is the complete assistant built on MK8: you chat with the
+**Kiwi** is the complete assistant built on MK8, assembled from published plugins (section 2): you chat with the
 **assistant**, which researches, writes, plans, creates new tools when one is missing, and —
 through the **steward** — keeps track of your long-term goals. Anything irreversible waits for
 your approval.
@@ -58,15 +58,44 @@ git clone https://github.com/gazolla/MK8.git
 cd MK8
 ```
 
+### Building your Kiwi
+
+Kiwi is not in the repository: it is a **recipe** on [mk8.tools](https://mk8.tools/recipes) — which
+plugins, each at a pinned version. `jbang mk8 new` builds it into a folder of yours under
+`projects/` (outside git); every plugin comes from mk8.tools, its SHA-256 checked:
+
+```bash
+jbang mk8 new kiwi kiwi            # builds projects/kiwi from kiwi's latest version, verifies it, offers the onboarding
+jbang mk8 start kiwi
+```
+
+Before it exists, the new application is checked: every plugin compiles, it starts on its own
+(beside any Kiwi already running), every capability registers and every plugin's regression cases
+pass. If anything fails, nothing is left in `projects/`. The first build downloads dependencies and
+compiles (a few minutes); later starts are fast.
+
+```bash
+jbang mk8 recipes                  # the recipes on mk8.tools (jbang mk8 recipes <search>)
+jbang mk8 new kiwi@1.0.0 my-kiwi   # an exact version of the recipe, under another name
+jbang mk8 apps                     # the applications, and the recipe each came from
+```
+
+Recipes and packages are kept in `~/.mk8/cache`, so the next time `--offline` builds it without the
+network. `--recipe-file <file>` uses a recipe of your own; a recipe not on mk8.tools yet falls back
+to the repository's copy (`recipes/<recipe>.json`).
+
+### The onboarding
+
 Run the onboarding (the platform's; it reads Kiwi's plugins): the LLM key, tested with the
 provider; the plugins' variables; then each plugin's own setup step — Telegram (token checked, your
 user id detected from a message you send the bot), the vault's secrets (optional: Kiwi can also ask
 for them in the chat) and a browser (Edge/Chrome, or Playwright's Chromium downloaded). It writes
-`projects/Kiwi/.env` (owner-only) and the vault in `~/.kiwi/`:
+`projects/kiwi/.env` (owner-only) and the vault in `~/.kiwi/`. `jbang mk8 new` offers it at the end;
+to run it again:
 
 ```bash
-jbang mk8 onboard Kiwi             # interactive (--all: every plugin's vault secrets without asking per plugin)
-jbang mk8 onboard Kiwi --check     # only what is set and what is missing
+jbang mk8 onboard kiwi             # interactive (--all: every plugin's vault secrets without asking per plugin)
+jbang mk8 onboard kiwi --check     # only what is set and what is missing
 ```
 
 Or set the key directly in your shell (never write it into a tracked file):
@@ -78,28 +107,7 @@ export OPENROUTER_API_KEY=sk-or-...          # Linux / macOS
 $env:OPENROUTER_API_KEY = "sk-or-..."        # Windows PowerShell
 ```
 
-When running `jbang mk8 start Kiwi` interactively with no `.env` file and missing LLM keys, Kiwi also offers to run the onboarding before booting (`--no-onboard` skips the prompt). The first run downloads dependencies and compiles; later runs start fast.
-
-### Your own Kiwi from a recipe
-
-`projects/Kiwi` is the one in the repository. You can also build your own copy from the `kiwi`
-recipe (which plugins, at which versions). Recipes are on [mk8.tools](https://mk8.tools/recipes),
-like the plugins; every plugin comes from there, its SHA-256 checked:
-
-```bash
-jbang mk8 recipes                  # the recipes on mk8.tools (jbang mk8 recipes <search>)
-jbang mk8 new kiwi my-kiwi         # builds projects/my-kiwi from kiwi's latest version, verifies it, offers the onboarding
-jbang mk8 new kiwi@1.0.0 my-kiwi   # an exact version of the recipe
-jbang mk8 start my-kiwi
-jbang mk8 apps                     # the applications, and the recipe each came from
-```
-
-Before it exists, the new application is checked: every plugin compiles, it starts on its own
-(beside any Kiwi already running), every capability registers and every plugin's regression cases
-pass. If anything fails, nothing is left in `projects/`. Recipes and packages are kept in
-`~/.mk8/cache`, so the next time `--offline` builds it without the network. `--recipe-file <file>`
-uses a recipe of your own; a recipe not on mk8.tools yet falls back to the repository's copy
-(`recipes/<recipe>.json`).
+When running `jbang mk8 start kiwi` interactively with no `.env` file and missing LLM keys, Kiwi also offers to run the onboarding before booting (`--no-onboard` skips the prompt).
 
 ## 3. The demo projects
 
@@ -123,21 +131,21 @@ They also run straight from GitHub, without cloning:
 ## 4. Starting and stopping Kiwi
 
 ```bash
-jbang mk8 start Kiwi                  # everything + the terminal console
-jbang mk8 dev Kiwi                    # headless (no console); stays up until Ctrl+C
-jbang mk8 start Kiwi --clean          # clear the logs first
-jbang mk8 start Kiwi --reset-memory   # forget all conversations first
+jbang mk8 start kiwi                  # everything + the terminal console
+jbang mk8 dev kiwi                    # headless (no console); stays up until Ctrl+C
+jbang mk8 start kiwi --clean          # clear the logs first
+jbang mk8 start kiwi --reset-memory   # forget all conversations first
 jbang mk8 stop                        # stop the running system
 ```
 
 `jbang mk8` is the platform's command (`launcher/`): it works from anywhere inside MK8 and takes the
-application's name (`jbang mk8 apps` lists them); `jbang projects/Kiwi/Start.java` does the same as
-`jbang mk8 start Kiwi`.
+application's name (`jbang mk8 apps` lists them); `jbang projects/kiwi/Start.java` does the same as
+`jbang mk8 start kiwi`.
 
 Flags combine (`--dev --clean`). What happens at boot:
 
 - The kernel starts, then the plugins in tiers (system → tools → agents → console). Each tier
-  is compiled first; progress is in `projects/Kiwi/logs/prebuild.log`.
+  is compiled first; progress is in `projects/kiwi/logs/prebuild.log`.
 - **Tools and most agents are not started at boot**: they start on first use and stop after
   some idle minutes. So the first question to a specialist takes a little longer.
 - Only one Kiwi runs per socket. To run a second one side by side (e.g. for tests), give it its
@@ -151,7 +159,7 @@ Kiwi has two **channels**. Both follow the same rules: each conversation has its
 
 ### Console
 
-`jbang mk8 start Kiwi` opens it. Type and press Enter.
+`jbang mk8 start kiwi` opens it. Type and press Enter.
 
 | Command | Effect |
 |---|---|
@@ -279,7 +287,7 @@ on] silences it; **"esqueça o que aprendeu do #N"** [forget what you learned fr
 
 ## 8. Files and the workspace
 
-- Everything agents write goes to **`projects/Kiwi/workspace/`** — they cannot write anywhere
+- Everything agents write goes to **`projects/kiwi/workspace/`** — they cannot write anywhere
   else. They can *read* the repository, to understand the system, but not Kiwi's private state:
   `mind/`, `data/` (except a proposal's diff), `logs/`, the drafts in `scratch/` and `.env` files.
 - An e-mail can only attach a file from the workspace, and goes to exactly one recipient.
@@ -288,7 +296,7 @@ on] silences it; **"esqueça o que aprendeu do #N"** [forget what you learned fr
 - In Telegram, files produced during your request are sent to you; in the console the path is
   printed.
 - The **steward** never writes your workspace directly: its files go to its own draft folder,
-  `projects/Kiwi/scratch/steward/`, and reach your workspace only when you approve
+  `projects/kiwi/scratch/steward/`, and reach your workspace only when you approve
   ("traga o rascunho do steward" also works).
 
 ## 9. Secrets (API keys, passwords)
@@ -331,7 +339,7 @@ line it runs at most once an hour. With several goals each cycle works on one: t
 been waiting longest; the others wait their turn. In each cycle it may do **one small step that is reversible** — research, lookups,
 drafts in its scratch folder — within its daily budget. It works on the most urgent milestone
 first, keeps what it observes in `<folder>/observacoes.csv` and the deliverable as it stands in
-`<folder>/entregavel.md`, both in its draft (`projects/Kiwi/scratch/steward/`). It does not
+`<folder>/entregavel.md`, both in its draft (`projects/kiwi/scratch/steward/`). It does not
 converse with you: the assistant relays what matters. The exception is **short notes** — at
 most 3 a day — only when something needs your attention: a Vigiar rule triggered, a milestone
 was reached or is due within 7 days, or a blocker only you can resolve. They show in every
@@ -390,7 +398,7 @@ changing capabilities is never part of one. Ask "quais combinados estão valendo
 The steward has daily limits (cycles, workflows, tasks) and a list of capabilities it may use on
 its own. Both are enforced outside the agent — by the workflow engine and the heartbeat — so the
 steward cannot exceed them, whatever the LLM decides. The 📌 notes count too (3 a day). Ask "qual o orçamento de hoje?" to see what
-is used and left. The limits live in `projects/Kiwi/system/budget/plugin.json`.
+is used and left. The limits live in `projects/kiwi/system/budget/plugin.json`.
 
 ## 13. New and improved capabilities
 
@@ -406,7 +414,7 @@ creation fails, it asks for **one** second attempt, saying why; if that fails to
 
 1. The creator only **proposes** the change. It must pass the tool's **regression suite** (all
    the cases the old version passed) and keep every capability it had. You get a reviewable
-   diff in `projects/Kiwi/data/proposals/<id>/diff.txt` ("mostra o diff" asks the assistant to
+   diff in `projects/kiwi/data/proposals/<id>/diff.txt` ("mostra o diff" asks the assistant to
    read and summarize it).
 2. Applying the proposal is a second approval. It is refused if the installed version changed
    meanwhile; the gates run again; the replaced version is kept in `previous/` inside the
@@ -415,7 +423,7 @@ creation fails, it asks for **one** second attempt, saying why; if that fails to
 ## 14. External tools (MCP servers)
 
 Kiwi can use tools from any [MCP](https://modelcontextprotocol.io) server. Create
-`projects/Kiwi/data/mcp.json` in the usual MCP-client shape:
+`projects/kiwi/data/mcp.json` in the usual MCP-client shape:
 
 ```json
 {
@@ -479,18 +487,18 @@ ignored.
   **who holds it now and for how long** ("🔄 creator → agent.code.review · 3 min"). Localhost (`127.0.0.1`) validates `Host`/`Origin`; exposing it beyond
   loopback (or setting `MK8_DASHBOARD_AUTH=required`) enforces an ephemeral per-boot token
   (`/?token=…` or `Authorization: Bearer …`).
-- **Health check** — `jbang mk8 health Kiwi`: environment variables, kernel,
+- **Health check** — `jbang mk8 health kiwi`: environment variables, kernel,
   registered capabilities, workspace.
 - **Command line** (with Kiwi running):
   ```bash
-  jbang mk8 dev Kiwi --prompt "qual a capital do Peru?"     # ask the assistant
-  jbang mk8 dev Kiwi --invoke tool.weather.get '{"city":"Lisboa"}'
-  jbang mk8 dev Kiwi --assert-capability tool.weather.get
+  jbang mk8 dev kiwi --prompt "qual a capital do Peru?"     # ask the assistant
+  jbang mk8 dev kiwi --invoke tool.weather.get '{"city":"Lisboa"}'
+  jbang mk8 dev kiwi --assert-capability tool.weather.get
   ```
-- **Logs** — `projects/Kiwi/logs/`: one file per component (`Assistant.log`, `Kernel.log`, …)
+- **Logs** — `projects/kiwi/logs/`: one file per component (`Assistant.log`, `Kernel.log`, …)
   holds everything it printed, errors and stack traces included; `system.log` puts the components
   that use the `Log` API (agents and system plugins) in one timeline.
-- **How the team is doing** — `jbang mk8 report Kiwi [--since YYYY-MM-DD]` reads
+- **How the team is doing** — `jbang mk8 report kiwi [--since YYYY-MM-DD]` reads
   one line per delegation from the logs and shows, per agent, how many requests it got, how many
   worked, were rejected in review, became a failure report, an error or a timeout, and how long
   they take; for the team, how long the chat was held waiting and the share of failures. An agent
@@ -509,11 +517,11 @@ ignored.
 
 | Path | Content | In git? |
 |---|---|---|
-| `projects/Kiwi/mind/` | `Soul.md`, `User.md`, `Journal.md`, `Lessons.md` (the team's lessons), `goals/<folder>.md`, `summaries/<folder>.md`, journal index (an old `Goal.md` moves to `goals/` by itself) | no |
-| `projects/Kiwi/data/` | conversations (`sessions-*.db`), workflows, budget, approvals, incidents (`triage.json`), `mcp.json`, proposals | no |
-| `projects/Kiwi/workspace/` | files the agents produced for you | no |
-| `projects/Kiwi/scratch/` | agents' drafts (steward) | no |
-| `projects/Kiwi/logs/` | logs | no |
+| `projects/kiwi/mind/` | `Soul.md`, `User.md`, `Journal.md`, `Lessons.md` (the team's lessons), `goals/<folder>.md`, `summaries/<folder>.md`, journal index (an old `Goal.md` moves to `goals/` by itself) | no |
+| `projects/kiwi/data/` | conversations (`sessions-*.db`), workflows, budget, approvals, incidents (`triage.json`), `mcp.json`, proposals | no |
+| `projects/kiwi/workspace/` | files the agents produced for you | no |
+| `projects/kiwi/scratch/` | agents' drafts (steward) | no |
+| `projects/kiwi/logs/` | logs | no |
 | `~/.kiwi/` | encrypted vault and its key | — |
 
 Back up `mind/`, `data/` and `~/.kiwi/` to keep Kiwi's memory.
@@ -551,4 +559,4 @@ Back up `mind/`, `data/` and `~/.kiwi/` to keep Kiwi's memory.
 | Telegram: "Access denied" | Add the id it shows to `TELEGRAM_ALLOWED_USERS` and restart |
 | The steward does nothing | Goal paused, no active goal, or today's budget is used up ("qual o orçamento de hoje?") |
 | A created tool "already exists" | Kiwi never overwrites a tool silently; ask to *improve* it instead ([section 13](#13-new-and-improved-capabilities)) |
-| See what happened | `projects/Kiwi/logs/system.log`, or the dashboard's traces |
+| See what happened | `projects/kiwi/logs/system.log`, or the dashboard's traces |

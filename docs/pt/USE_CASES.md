@@ -90,7 +90,7 @@ regressão antes de instalar código**, **Telegram negado por padrão**, **paine
 
 | # | Modo | Para quem | Como começa | Maturidade |
 |---|---|---|---|---|
-| A | **Assistente de conversa** | qualquer um | `jbang mk8 start Kiwi` ou Telegram | ✅ pronto |
+| A | **Assistente de conversa** | qualquer um | `jbang mk8 start kiwi` ou Telegram | ✅ pronto |
 | B | **Pesquisador + redator** | quem produz relatórios, estudos, artigos | "Pesquise X e escreva um relatório" | ✅ pronto |
 | C | **Fábrica de plugins** | devs; quem precisa de uma integração nova | "Crie uma tool que …" | ✅ tools · ⚠️ agentes e sistema (§5) |
 | D | **Executor de workflows sob demanda** | tarefas de várias etapas, com paralelismo | "Faça A e B em paralelo e depois C" | ✅ pronto |
@@ -125,7 +125,7 @@ num workflow, e o steward passa a usá-la sozinho no ciclo dele.
 - **Como pedir:** "Escreva um relatório executivo sobre … e salve como `relatorio-x.md`."
 - **Por dentro:** researcher → writer, que escolhe um template (relatório de pesquisa,
   comparativo, brief executivo, how-to, tutorial, artigo técnico, docs de API). O arquivo vai
-  para `projects/Kiwi/workspace/`; no Telegram, chega como documento.
+  para `projects/kiwi/workspace/`; no Telegram, chega como documento.
 - **Combine com e-mail:** "…e mande para fulano@exemplo.com" (uma pessoa por e-mail, anexo só do
   workspace; a primeira vez pede a senha SMTP pelo vault).
 
@@ -163,8 +163,8 @@ mudança numa tool instalada precisa passar em **todos** os testes que a versão
 - **Se precisar de chave de API:** diga o nome do segredo ("a chave vem do vault como
   `OPENWEATHER_KEY`"). Tools que dependem de segredo podem instalar só com o teste
   "sobe e registra", sem chamada real.
-- **Verificar:** `jbang mk8 dev Kiwi --invoke tool.cep.lookup '{"cep":"01001000"}'`
-  e a pasta `projects/Kiwi/tools/cep-tool/` (com `regression.json`).
+- **Verificar:** `jbang mk8 dev kiwi --invoke tool.cep.lookup '{"cep":"01001000"}'`
+  e a pasta `projects/kiwi/tools/cep-tool/` (com `regression.json`).
 
 ### 5.2 Melhorar uma tool existente (pronto ✅, duas aprovações)
 
@@ -172,7 +172,7 @@ mudança numa tool instalada precisa passar em **todos** os testes que a versão
 - **Como pedir:** "Melhore a `datetime`: aceite `format=time` para devolver só a hora."
 - **Por dentro:** creator em modo `modify` lê a versão instalada, gera a nova e só **propõe**
   (`tool.plugin.propose`): build + suíte de regressão inteira + o caso novo. Você recebe o diff em
-  `projects/Kiwi/data/proposals/<id>/diff.txt` ("mostra o diff"). Aplicar é um segundo pedido
+  `projects/kiwi/data/proposals/<id>/diff.txt` ("mostra o diff"). Aplicar é um segundo pedido
   ("aplique a proposta"); a versão antiga fica em `previous/`.
 - **Garantias:** a nova versão não pode remover uma capacidade declarada nem pular a suíte; se a
   versão instalada mudou desde a proposta, a aplicação é recusada.
@@ -204,7 +204,7 @@ mudança numa tool instalada precisa passar em **todos** os testes que a versão
 1. Uma capacidade por tool, campos de entrada simples (texto/número).
 2. Sempre um **smoke test com `contains`**; sem ele a tool só prova que sobe.
 3. APIs **sem autenticação** primeiro; chave via vault depois.
-4. Ao falhar, leia `projects/Kiwi/logs/` (o installer e o creator dizem a etapa) e peça de novo
+4. Ao falhar, leia `projects/kiwi/logs/` (o installer e o creator dizem a etapa) e peça de novo
    com o erro no texto — o creator tem só um ciclo de correção por pedido.
 
 ---
@@ -243,7 +243,7 @@ sempre; só as tarefas que são agentes usam LLM):
 ```
 
 ```powershell
-jbang mk8 dev Kiwi --invoke system.workflow.submit (Get-Content briefing-dag.json -Raw)
+jbang mk8 dev kiwi --invoke system.workflow.submit (Get-Content briefing-dag.json -Raw)
 ```
 
 ### 6.3 O que o motor garante
@@ -281,14 +281,14 @@ um objetivo**, não para **rodar uma rotina**.
 
 ### 7.3 Contorno que funciona hoje: agendador do sistema operacional + `Dev.java`
 
-1. Deixe o Kiwi rodando: `jbang mk8 dev Kiwi` (ou `Start.java`). **Importante:**
+1. Deixe o Kiwi rodando: `jbang mk8 dev kiwi` (ou `Start.java`). **Importante:**
    se o Kiwi não estiver no ar, o `Dev.java` sobe um sistema temporário e o derruba ao sair — o
-   DAG morreria junto. Confira com `jbang mk8 health Kiwi`.
+   DAG morreria junto. Confira com `jbang mk8 health kiwi`.
 2. Salve o DAG (§6.2) num arquivo, p.ex. `C:\kiwi-jobs\briefing-dag.json`.
 3. Crie `C:\kiwi-jobs\briefing.ps1`:
    ```powershell
    Set-Location C:\Java\MK8
-   jbang mk8 dev Kiwi --invoke system.workflow.submit (Get-Content C:\kiwi-jobs\briefing-dag.json -Raw)
+   jbang mk8 dev kiwi --invoke system.workflow.submit (Get-Content C:\kiwi-jobs\briefing-dag.json -Raw)
    ```
 4. Agende (todo dia às 7h):
    ```powershell
@@ -340,7 +340,7 @@ rodar **depois de reiniciar** o Kiwi. É o caminho natural para virar recurso na
 ## 9. Integrações: MCP, Telegram, e-mail
 
 - **MCP** — quando: você já usa servidores MCP (notas, GitHub, banco de dados, calendário).
-  Liste-os em `projects/Kiwi/data/mcp.json`; cada tool vira `mcp.<servidor>.<tool>` para o
+  Liste-os em `projects/kiwi/data/mcp.json`; cada tool vira `mcp.<servidor>.<tool>` para o
   assistant e o planner. O servidor roda isolado (sem socket do kernel, sem vault). O steward
   precisa de aprovação para usá-los.
 - **Telegram** — quando: usar o Kiwi pelo celular e receber arquivos/notificações. Sempre com

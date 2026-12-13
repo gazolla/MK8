@@ -12,12 +12,12 @@ As an experimental project utilizing **Java 21+ Virtual Threads**, **Unix Domain
 - Check the open issues in the repository to ensure the bug has not already been reported.
 - If it is new, open a new issue. Clearly describe the problem, including:
   - Your environment (OS, JRE/JDK vendor, and version).
-  - Terminal stdout logs from running `jbang projects/<App>/Start.java` (for example, `jbang projects/Kiwi/Start.java`).
+  - Terminal stdout logs from running `jbang projects/<App>/Start.java` (for example, `jbang projects/kiwi/Start.java`, the Kiwi you built with `jbang mk8 new kiwi kiwi`).
   - Content of target files under `projects/<App>/logs/` (e.g., `Kernel.log`, `system.log`, or component logs).
   - Clear steps to reproduce the issue.
 
 ### 2. Implementing Plugins (Tools and Agents)
-MK8 thrives on its decoupled, dynamic plugin architecture. You can contribute new plugins inside a project folder (for example, `projects/Kiwi/tools/` or `projects/Kiwi/system/`):
+MK8 thrives on its decoupled, dynamic plugin architecture. You can contribute new plugins inside an application folder (for example, `projects/kiwi/tools/` or `projects/kiwi/system/` of a Kiwi built from its recipe) and publish them on [mk8.tools](https://mk8.tools):
 - **Tools:** Specialized mathematical or operational computational units running in `"on-demand"` lifecycle mode (e.g., Sentiment Analysis, File System tools).
 - **Agents:** Intelligent orchestrators utilizing prompt instructions and structured skill specs.
 - Ensure your plugin contains a compliant `plugin.json` declaring its type, launcher parameters, subscribes/publishes namespaces, and capability schemas (following the **Plugin Manual**, [en](docs/en/PLUGIN_MANUAL.md#21-pluginjson-reference) · [pt](docs/pt/PLUGIN_MANUAL.md#21-referência-do-pluginjson)).

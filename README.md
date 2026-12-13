@@ -74,25 +74,30 @@ jbang projects/PluginProject/Start.java
 jbang projects/InterceptorsProject/Start.java
 jbang projects/ChatAI/Start.java
 jbang projects/LogStorm/Start.java
-jbang mk8 start Kiwi        # full multi-agent system (see below)
+jbang mk8 new kiwi kiwi     # Kiwi, the full multi-agent system, built from its recipe (see below)
+jbang mk8 start kiwi
 ```
 
 ### Kiwi — the full multi-agent system
 
+Kiwi is not in the repository: it is a **recipe** on [mk8.tools](https://mk8.tools) (the list of
+its published plugins, each at a pinned version), and `jbang mk8 new` builds it into
+`projects/<name>/` — yours, outside git. Build it once, then start it:
+
 ```bash
-jbang mk8 start Kiwi                    # boot everything + interactive console
-jbang mk8 dev Kiwi                      # headless; stays up until Ctrl+C
-jbang mk8 start Kiwi --clean            # clear logs first
-jbang mk8 start Kiwi --reset-memory     # delete the agents' session databases first
+jbang mk8 new kiwi kiwi                 # build projects/kiwi from the kiwi recipe (then the onboarding)
+jbang mk8 start kiwi                    # boot everything + interactive console
+jbang mk8 dev kiwi                      # headless; stays up until Ctrl+C
+jbang mk8 start kiwi --clean            # clear logs first
+jbang mk8 start kiwi --reset-memory     # delete the agents' session databases first
 jbang mk8 stop                          # stop a running system
 jbang mk8 apps                          # the applications under projects/ (and their recipes)
 jbang mk8 recipes                       # the application recipes on mk8.tools
-jbang mk8 new kiwi my-kiwi              # your own Kiwi, built from the kiwi recipe on mk8.tools
 ```
 
 `jbang mk8` is the platform's command (`launcher/mk8.java`, named by `jbang-catalog.json` at the
 root); it works from anywhere inside MK8, and inside an application's folder the name can be left
-out. Flags combine (`jbang mk8 dev Kiwi --clean`). Environment:
+out. Flags combine (`jbang mk8 dev kiwi --clean`). Environment:
 
 | Variable | Purpose |
 |---|---|
@@ -101,14 +106,14 @@ out. Flags combine (`jbang mk8 dev Kiwi --clean`). Environment:
 | `TELEGRAM_ALLOWED_USERS` | Comma-separated Telegram user ids allowed to talk to the bot — **deny-by-default**; `*` opens it to anyone (not recommended) |
 | `MK8_SOCKET` | Kernel socket path; set it to run a second system side by side |
 | `MK8_DASHBOARD_HOST` / `MK8_DASHBOARD_PORT` | Dashboard bind address (default `127.0.0.1:8080`; it has no authentication) |
-| `MK8_WORKFLOW_DB` | Workflow database path (default `projects/Kiwi/data/workflows.db`) |
-| `MK8_MIND_DIR` | Kiwi identity files folder (default `projects/Kiwi/mind/`) |
-| `MK8_BUDGET_FILE` | Kiwi budget usage file (default `projects/Kiwi/data/budget.json`) |
+| `MK8_WORKFLOW_DB` | Workflow database path (default `projects/<app>/data/workflows.db`) |
+| `MK8_MIND_DIR` | Kiwi identity files folder (default `projects/<app>/mind/`) |
+| `MK8_BUDGET_FILE` | Kiwi budget usage file (default `projects/<app>/data/budget.json`) |
 | `MK8_HEARTBEAT_SECONDS` | How often the Kiwi heartbeat checks whether a cycle is due (default 900; minimum 10) |
-| `MK8_MCP_CONFIG` | Kiwi MCP servers file (default `projects/Kiwi/data/mcp.json`) |
+| `MK8_MCP_CONFIG` | Kiwi MCP servers file (default `projects/<app>/data/mcp.json`) |
 | `MK8_VAULT_DIR` | Kiwi's encrypted secrets, `secrets.enc` and `vault.key` (default `~/.kiwi/`) |
 | `MK8_SESSIONS_DIR` | Agents' conversation histories, `sessions-<agent>.db` (default `<project>/data/`) |
-| `MK8_WORKSPACE_DIR` / `MK8_SCRATCH_DIR` | Kiwi owner workspace (default `projects/Kiwi/workspace/`) and per-agent scratches (default `projects/Kiwi/scratch/`) |
+| `MK8_WORKSPACE_DIR` / `MK8_SCRATCH_DIR` | Kiwi owner workspace (default `projects/<app>/workspace/`) and per-agent scratches (default `projects/<app>/scratch/`) |
 
 Details: [docs/kiwi/README.md](docs/kiwi/README.md).
 
@@ -304,13 +309,11 @@ MK8/
 │   │   ├── agent/                       # Persistent LLM agent (reads config from plugin.json)
 │   │   └── console/                     # System plugin — stdin → chat.prompt → display
 │   │
-│   ├── Kiwi/                            # Full multi-agent system
-│   │   ├── Start.java                   # = jbang mk8 start Kiwi
-│   │   ├── agents/                      # assistant, steward, troubleshooter, researcher, planner, writer, coder, creator
-│   │   ├── tools/                       # search, weather, rss, browser, filesystem, email, …
-│   │   ├── system/                      # budget, console, context, dashboard, heartbeat, telegram, triage, vault, workflow, plugin-installer
-│   │   ├── helpers/                     # Workspace, KernelClient, SecretClient (shared via //SOURCES)
-│   │   └── docs/                        # steward-design.md (Phases 0–6 done), troubleshooter-design.md (problem solving, incidents), family-design.md (multi-user: families and small teams, planned), concorrencia.md (concurrency plan, precedes multi-user), componentes.md (map of Kiwi components, helpers and data)
+│   ├── <your apps>/                     # Generated by jbang mk8 new <recipe> <name> (e.g. kiwi): not versioned
+│   │   ├── Start.java                   # = jbang mk8 start <name>
+│   │   ├── app.json                     # the recipe it came from and each plugin's version, author, sha256
+│   │   ├── agents/ · tools/ · system/   # the recipe's plugins, one folder per id
+│   │   └── helpers/                     # KernelClient, SecretClient, Net, Workspace (the guaranteed helpers)
 │   │
 │   ├── Agents/ · BlackboardProject/ · SupervisorProject/   # Smaller demos
 │   │
@@ -344,6 +347,7 @@ MK8/
 │   └── Smoke.java                       # Builds every entry point + runs all demo projects end-to-end (--recipe: + the recipe)
 │
 └── docs/                                # Documentation (index: docs/README.md)
+    ├── kiwi/                            # Kiwi: README (services, agents, tools) and design docs (steward, troubleshooter, family, evolver, concurrency, components)
     ├── en/                              # English: USER_MANUAL, PROMPTS, PLUGIN_MANUAL, CONCEPTS, ARCHITECTURE, CREATE_INTERCEPTOR
     ├── pt/                              # Português: the same files
     └── examples/                        # Tested example plugins (tools, system, agents)
@@ -374,7 +378,7 @@ jbang tests/GeneratorTests.java # jbang mk8 new: template, package cache, recipe
 ```
 
 **On a recipe.** `Smoke`, `RoutingEval` and `AgentPluginsTests` take `--recipe <name>` (or
-`--recipe-file <file>`): instead of `projects/Kiwi`, they run on an application the generator builds
+`--recipe-file <file>`): instead of `projects/t-kiwi`, they run on an application the generator builds
 from that recipe for the run (`projects/t-<recipe>-<n>/`, removed at the end). The integration test
 is the assembly test: if the recipe does not assemble and verify, nothing runs.
 

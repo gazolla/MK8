@@ -629,6 +629,25 @@ de Markdown aponta mais para `projects/Kiwi`. O README do template e o comentár
 GoogleCalendarTests ainda compila de `projects/Kiwi`: num clone limpo ele falha até o plugin do
 calendário ser publicado. DocExamples 7, Generator 11, Recipe 5, Onboard 7, Smoke OK.
 
+**Q4 — feita (2026-12-13).** "Iniciar o Kiwi" virou `jbang mk8 new kiwi kiwi` + `jbang mk8 start
+kiwi` (o nome é minúsculo, como pede o `mk8 new`):
+- README: o início rápido, a seção do Kiwi (ele é uma receita no mk8.tools, montada numa pasta sua
+  fora do git), a árvore (`<suas apps>/` com `app.json`, e `docs/kiwi/`), as variáveis com
+  `projects/<app>/`;
+- User Manual EN/PT: §1 sem a pasta do repositório; §2 ganha "Montar o seu Kiwi" antes do
+  onboarding, e a antiga "O seu Kiwi a partir de uma receita" foi absorvida; os comandos e os
+  caminhos passam a `kiwi` / `projects/kiwi/`;
+- Plugin Manual EN/PT: os helpers da aplicação (os quatro garantidos; `Chromium` e `Channel` vêm
+  dentro dos plugins que os usam, e o empacotador os leva ao publicar), o contrato de canal, os
+  passos e os comandos;
+- PROMPTS, USE_CASES, CONTRIBUTING, `docs/README`, `docs/examples/README`, `launcher/README` e o
+  README do Kiwi (com uma nota de como obtê-lo).
+
+Os planos antigos e os documentos de design ficam como histórico. Nenhum doc vivo manda usar o
+`projects/Kiwi` do repositório. DocExamples 7/7 (links e âncoras). Nesta máquina, `jbang mk8 new
+kiwi kiwi` recusa ("already exists"), porque o Windows não distingue `projects/Kiwi` de
+`projects/kiwi`.
+
 ## 8. Riscos
 
 | Risco | Efeito | Mitigação |
