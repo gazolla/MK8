@@ -54,6 +54,7 @@ public class GeneratorTests {
         test("recipe from mk8.tools: latest or exact, kept in the cache, offline from it; app.json says where", GeneratorTests::recipeFromRegistry);
         test("recipe: not on mk8.tools → the repository's copy; unknown, bad name, another recipe, offline refused", GeneratorTests::recipeRefusals);
         test("mk8 recipes: the registry's list, and its search", GeneratorTests::recipeList);
+        test("registry: a gateway error is tried again (3 in all); a 404 is not", GeneratorTests::registryRetries);
         if (!Arrays.asList(args).contains("--offline"))
             test("live: the mini recipe from mk8.tools assembles, boots isolated and passes its cases", GeneratorTests::liveMini);
         System.out.println(passed + " passed, " + failed + " failed");
@@ -115,6 +116,39 @@ public class GeneratorTests {
         s.start();
         RegistryClient.base = "http://127.0.0.1:" + s.getAddress().getPort();
         return new Fake(s, n, Map.of("real", real));
+    }
+
+    static void registryRetries() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        java.util.concurrent.atomic.AtomicReference<int[]> codes = new java.util.concurrent.atomic.AtomicReference<>();
+        HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        s.createContext("/api/plugins/x-tool", ex -> {
+            int[] c = codes.get();
+            int code = c[Math.min(calls.getAndIncrement(), c.length - 1)];
+            byte[] b = (code == 200 ? "{\"id\":\"x-tool\"}" : "{\"error\":\"x\"}").getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(code, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        s.start();
+        String before = RegistryClient.base;
+        long delay = RegistryClient.retryDelayMs;
+        RegistryClient.base = "http://127.0.0.1:" + s.getAddress().getPort();
+        RegistryClient.retryDelayMs = 10;
+        try {
+            codes.set(new int[]{502, 503, 200}); calls.set(0);
+            check(RegistryClient.detail("x-tool").path("id").asText().equals("x-tool") && calls.get() == 3, "502, 503, then 200: " + calls.get() + " calls");
+            codes.set(new int[]{504}); calls.set(0);
+            expectThrows(Exception.class, () -> RegistryClient.detail("x-tool"));
+            check(calls.get() == RegistryClient.ATTEMPTS, "always 504: " + calls.get() + " calls");
+            codes.set(new int[]{404}); calls.set(0);
+            expectThrows(Exception.class, () -> RegistryClient.detail("x-tool"));
+            check(calls.get() == 1, "404 is an answer, not tried again: " + calls.get() + " calls");
+        } finally {
+            RegistryClient.base = before;
+            RegistryClient.retryDelayMs = delay;
+            s.stop(0);
+        }
     }
 
     static byte[] zip() throws Exception { return zip("class XTool { public static void main(String[] a) {} }"); }

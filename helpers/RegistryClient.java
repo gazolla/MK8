@@ -255,7 +255,29 @@ final class RegistryClient {
         return get(path, accept, timeout, maxBytes, null);
     }
 
+    /** Tries of one GET: a gateway error (502, 503, 504) or a failed connection is tried again. */
+    static final int ATTEMPTS = 3;
+    /** The wait before the n-th retry is n times this (tests shorten it). */
+    static long retryDelayMs = 2_000;
+
+    /**
+     * One GET to mk8.tools. A GET changes nothing, so a passing failure of the site's gateway, or of
+     * the connection, is tried again ({@link #ATTEMPTS} in all, waiting a little more each time): a
+     * new application downloads dozens of packages in a row, and one bad answer would undo it all.
+     */
     private static Answer get(String path, String accept, Duration timeout, long maxBytes, String token) throws Exception {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                Answer a = getOnce(path, accept, timeout, maxBytes, token);
+                if (attempt >= ATTEMPTS || (a.status() != 502 && a.status() != 503 && a.status() != 504)) return a;
+            } catch (java.net.ConnectException | java.net.http.HttpTimeoutException e) {
+                if (attempt >= ATTEMPTS) throw e;
+            }
+            Thread.sleep(retryDelayMs * attempt);
+        }
+    }
+
+    private static Answer getOnce(String path, String accept, Duration timeout, long maxBytes, String token) throws Exception {
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path)).timeout(timeout)
                 .header("Accept", accept).header("User-Agent", "MK8 registry client").GET();
         if (token != null) b.header("Authorization", "Bearer " + token);
