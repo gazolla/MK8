@@ -1,9 +1,10 @@
 {
   "id": "tool-render",
   "type": "tool",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Renders text that describes something visual (SVG, HTML, Markdown, Mermaid, Vega-Lite) into a PNG or PDF in the workspace, locally in a headless browser.",
   "lifecycle": { "mode": "on-demand", "idleTimeoutSeconds": 300 },
+  "setup": { "command": ["jbang", "RenderSetup.java"], "id": "chromium", "title": "Browser for web pages, PDFs and charts" },
 
   "workspace": {
     "isolated": ["steward"]

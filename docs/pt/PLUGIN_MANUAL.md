@@ -1151,7 +1151,7 @@ revisar e chama o installer com um smoke test.
 | `wildcardSubscribes` | não | prefixos terminados em `*`, por exemplo `blackboard.updated.session.*` |
 | `observe` | não | `true`: uma cópia de todo evento roteado não privado, exceto `log.*`, antes que um interceptor o consuma (nunca duas vezes e nunca os seus); para monitores como o dashboard |
 | `envFrom` | não | nomes de variáveis de ambiente herdadas quando o `PluginInterceptor` sobe este plugin (junto das variáveis base de SO, `MK8_*` e a chave de cada entrada de `llm` — seu `apiKeyEnv`, senão `<PROVIDER>_API_KEY` do `provider`; passe `--inherit-env` para herdar tudo) |
-| `setup` | não | o passo de primeira execução do plugin, rodado pelo `jbang mk8 onboard <app>` antes do kernel: `{"command": [...], "title": "..."}` — veja abaixo |
+| `setup` | não | o passo de primeira execução do plugin, rodado pelo `jbang mk8 onboard <app>` antes do kernel: `{"command": [...], "title": "...", "id": "..."}` — veja abaixo |
 | `llm`, `agent`, `thinking`, `eventTriggers` | agentes (`llm` também tools com IA) | veja a Parte III |
 | qualquer outro bloco | não | configuração sua, lida com `PluginConfig.raw()` (por exemplo `mcp`, `budget`, `workspace`) |
 
@@ -1171,7 +1171,8 @@ subir.
 - `--check`: só diz se falta algo — sai `0` pronto, qualquer outro código falta; a última linha
   impressa aparece como o motivo. Não pergunta nada.
 - Sem `--check`: pergunta o que falta; Enter pula. Nunca imprime um segredo.
-- Dois plugins cujo comando aponta para o mesmo script dividem um passo (ele roda uma vez).
+- O mesmo passo roda uma vez: passos com o mesmo `"id"` (por exemplo `"chromium"` — plugins que
+  levam cada um uma cópia do mesmo helper), ou dois plugins cujo comando aponta para o mesmo script.
 - Tem a mesma confiança que o `launch`: só plugins instalados da aplicação rodam um. Um bloco
   `setup` sem um array `command` não vazio é relatado e não roda.
 

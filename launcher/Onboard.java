@@ -32,8 +32,8 @@ import java.util.*;
  *
  * A setup step runs in its plugin's folder with the owner's terminal, and gets MK8_APP_DIR plus the
  * .env just written. "--check" asks it only to say whether something is missing (exit 0 ready, 1
- * missing, one line of reason); without it, it asks for what is missing. The same command (two plugins
- * pointing at one script) runs once. Flags this tool does not know (e.g. --all) pass on to the steps.
+ * missing, one line of reason); without it, it asks for what is missing. The same step runs once: the
+ * same "id" (e.g. "chromium"), or two plugins pointing at one script. Flags this tool does not know (e.g. --all) pass on to the steps.
  *
  *   jbang mk8 onboard <app>            interactive
  *   jbang mk8 onboard <app> --check    read-only: what is set and what is missing (exit 1: an LLM key
@@ -114,7 +114,7 @@ public class Onboard {
                 List<String> cmd = new ArrayList<>();
                 json.path("setup").path("command").forEach(c -> cmd.add(c.asText()));
                 String title = json.path("setup").path("title").asText(id);
-                String identity = identity(pf.getParent(), cmd);
+                String identity = identity(pf.getParent(), cmd, json.path("setup").path("id").asText(""));
                 Step known = steps.get(identity);
                 if (known == null) steps.put(identity, new Step(title, pf.getParent(), cmd, new ArrayList<>(List.of(id))));
                 else known.plugins().add(id);
@@ -138,11 +138,17 @@ public class Onboard {
         if (!cmd.isArray() || cmd.isEmpty()) return "needs \"command\": a non-empty array";
         for (JsonNode c : cmd) if (!c.isTextual() || c.asText().isBlank()) return "\"command\" holds only non-blank strings";
         if (setup.has("title") && !setup.path("title").isTextual()) return "\"title\" is a string";
+        if (setup.has("id") && !(setup.path("id").isTextual() && setup.path("id").asText().matches("[a-z0-9][a-z0-9-]{0,40}")))
+            return "\"id\" is a short lowercase name (letters, digits, '-')";
         return null;
     }
 
-    /** Two plugins pointing at one script share the step: the script's real path, else the command line. */
-    static String identity(Path dir, List<String> cmd) {
+    /**
+     * Steps that are the same run once: the same "id" (plugins that each carry a copy of one helper,
+     * e.g. "chromium"), else the same script's real path, else the same command line in the same folder.
+     */
+    static String identity(Path dir, List<String> cmd, String id) {
+        if (!id.isBlank()) return "id:" + id.strip();
         for (String c : cmd)
             if (c.endsWith(".java") || c.endsWith(".jar")) return dir.resolve(c).toAbsolutePath().normalize().toString();
         return dir.toAbsolutePath().normalize() + " " + String.join(" ", cmd);

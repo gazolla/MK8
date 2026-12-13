@@ -1,9 +1,10 @@
 {
   "id": "tool-browser",
   "type": "tool",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "HTTP fetch and binary download of public internet URLs (no localhost or private network). read opens the page in a real (headless) browser and returns Markdown, fetch returns raw text, download saves bytes to workspace/ (max 100 MB).",
   "lifecycle": { "mode": "on-demand", "idleTimeoutSeconds": 300 },
+  "setup": { "command": ["jbang", "BrowserSetup.java"], "id": "chromium", "title": "Browser for web pages, PDFs and charts" },
 
   "capabilities": [
     {
