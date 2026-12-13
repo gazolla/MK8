@@ -199,7 +199,7 @@ Até a M8, o `projects/Kiwi` atual continua funcionando como hoje: nada quebra n
 | M3 ✅ | **Core publicado.** Os 12 plugins core no mk8.tools (com `core`, `requires` e `requires.platform`); os testes de plugin dentro dos pacotes. Também dashboard (não core, na receita `kiwi` por padrão — Q5), mcp e google-calendar (Q2) | `mk8-registry fetch` monta o core inteiro num app vazio |
 | M4 ✅ | **Gerador.** `jbang mk8 new <receita> <nome>`: esqueleto, origem no `app.json`, cache, verificação, ativação tudo-ou-nada, Onboard | `mk8 new kiwi teste` a partir de uma receita local gera um Kiwi que sobe e responde |
 | M5 ✅ | **Testes sobre receitas.** Smoke, RoutingEval e testes de agentes com `--recipe` | RoutingEval com `--recipe kiwi` ≥ 27/28, como hoje |
-| M6 | **Cadastro de receitas e derivados no mk8.tools.** Tipo receita (envio, validação, API, página, busca); `derivedFrom`; `publish` do mk8-registry recusando alterado sem id novo | `mk8 new kiwi` busca a receita no site; publicar um plugin baixado e alterado sem id novo é recusado |
+| M6 (P1–P5) | **Cadastro de receitas e derivados no mk8.tools.** Tipo receita (envio, validação, API, página, busca); `derivedFrom`; `publish` do mk8-registry recusando alterado sem id novo | `mk8 new kiwi` busca a receita no site; publicar um plugin baixado e alterado sem id novo é recusado |
 | M7 | **Instalador do site.** `install.ps1` / `install.sh` clonam a última versão marcada do MK8 e rodam `mk8 new kiwi`; o comando `kiwi` inicia a instância | uma máquina limpa chega a um Kiwi rodando com um comando |
 | M8 | **Corte.** Apagar `projects/Kiwi` do git; `projects/*` (menos as demos) no `.gitignore`; docs e testes apontando para receitas | o repositório não tem Kiwi; `mk8 new kiwi kiwi` recria um igual |
 | M9 | **Variações.** Primeiras receitas além do `kiwi` (ex.: só pesquisa e escrita; atendimento por Telegram) e `overrides` | duas receitas no cadastro, cada uma com seu RoutingEval |
@@ -458,6 +458,39 @@ Resultados com `--recipe kiwi`: AgentPluginsTests 35/35, Smoke OK (a receita mon
 apagada), **RoutingEval 28/28 (100%)** com LLM real (antes, sobre `projects/Kiwi`: 27/28). Achado:
 no pacote, as regras do time ficam em `shared/team.md` de cada agente, não em `agents/team.md`; o
 teste aceita os dois.
+
+### M6 — receitas e derivados no mk8.tools (plano)
+
+**Decisões de desenho**
+
+- **A receita não é um pacote de plugin.** Ela é JSON declarativo (§2), pequena e sem código:
+  fica em tabelas próprias (`recipes`, `recipe_versions`), com o JSON guardado inteiro, sem zip e
+  sem armazenamento de arquivos. O catálogo de plugins não muda e os clientes atuais não a veem.
+- **Mesmas regras de autoria dos plugins:** o primeiro a publicar um nome é o dono; só ele publica
+  versões novas; uma versão publicada não muda.
+- **O site valida o que o MK8 valida** (`helpers/Recipe.java`: campos, nome, versões, descrição) e
+  mais: cada `plugin@versão` existe no mk8.tools, e a `frontDoor` é um agente da lista.
+- **`derivedFrom` fica no `plugin.json`** (`"derivedFrom": "researcher@1.2.0"`). O site já guarda o
+  manifesto inteiro: sem migração. Ele confere que o original existe, que não é o próprio id, e
+  mostra "derivado de" com link na página.
+- **Quem publica:** `GET /api/me` devolve a conta do token. O `publish` do mk8-registry compara com
+  o `author` gravado no `app.json`: plugin baixado de outro autor e alterado → recusa e explica o
+  derivado (id novo, capacidades próprias, `derivedFrom`). Em `projects/Kiwi` (sem `app.json`)
+  nada muda.
+- **`mk8 new kiwi` busca a receita no site** (a última versão, ou `kiwi@1.0.0`), guardada no cache
+  como os pacotes; `--offline` usa o cache; `--recipe-file` continua para uma receita local (os
+  testes de integração usam a cópia de teste, Q4). Novo: `mk8 recipes [busca]`.
+
+**Fases**
+
+| Fase | Onde | O quê | Aceite |
+|---|---|---|---|
+| P1 | mk8-tools | Receitas: migração V5, repositório (memória e Postgres), validação, `POST/GET /api/recipes`, `GET /api/recipes/{nome}[/versions/{v}]`, busca; páginas `/recipes` e `/recipes/{nome}`; `GET /api/me` | testes do site: publicar, recusar inválida, plugin inexistente, outro dono, versão repetida |
+| P2 | mk8-tools | `derivedFrom`: validação e "derivado de" na página | testes: formato, original inexistente, o próprio id |
+| — | Railway | Deploy de P1+P2 (**com o sim do dono**) | `/api/recipes` responde em produção |
+| P3 | MK8 | `RegistryClient.recipe` + cache; `mk8 new <receita>` busca no site; `mk8 recipes` | GeneratorTests com o servidor falso; `mk8 new` offline pelo cache |
+| P4 | MK8 | mk8-registry 1.5.0: `/api/me`, recusa de alterado de outro autor, o packer valida `derivedFrom` | RegistryTests: recusa, derivado aceito, próprio autor aceito |
+| P5 | ambos | Publicar mk8-registry 1.5.0 e a receita `kiwi@1.0.0` (**com o sim do dono**); aceite: `jbang mk8 new kiwi <nome>` sem `--recipe-file`; docs | o Kiwi vem da receita do site; publicar um alterado de outro autor é recusado |
 
 ## 8. Riscos
 
