@@ -107,6 +107,46 @@ final class RegistryClient {
         return r.body();
     }
 
+    // ── cache ─────────────────────────────────────────────────────────────────
+
+    /** Where downloaded packages are kept: MK8_CACHE_DIR, or ~/.mk8/cache. */
+    static Path cacheDir() {
+        String env = System.getenv("MK8_CACHE_DIR");
+        return env != null && !env.isBlank() ? Path.of(env) : Path.of(System.getProperty("user.home"), ".mk8", "cache");
+    }
+
+    /**
+     * One exact version, from the cache when it is there and intact, else downloaded (checked) and
+     * kept: {@code <id>-<version>.zip} beside its {@code .sha256}. A cached zip whose hash no longer
+     * matches its .sha256 is discarded and fetched again; offline it is an error, never used.
+     * Offline nothing is asked of mk8.tools: a version not in the cache is an error.
+     */
+    static byte[] cachedBundle(String id, String version, boolean offline) throws Exception {
+        return cachedBundle(cacheDir(), id, version, offline);
+    }
+
+    static byte[] cachedBundle(Path dir, String id, String version, boolean offline) throws Exception {
+        if (!id.matches("[a-z0-9][a-z0-9-]{1,62}") || !version.matches("\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?"))
+            throw new IllegalArgumentException("not a plugin id and version: " + id + "@" + version);
+        Path zip = dir.resolve(id + "-" + version + ".zip"), sum = dir.resolve(id + "-" + version + ".sha256");
+        if (Files.isRegularFile(zip) && Files.isRegularFile(sum)) {
+            byte[] b = Files.readAllBytes(zip);
+            if (sha256(b).equals(Files.readString(sum).strip())) return b;
+            Files.deleteIfExists(zip);
+            Files.deleteIfExists(sum);
+            if (offline) throw new SecurityException(id + " " + version + " in the cache (" + dir + ") was altered; it was removed — connect to fetch it again");
+        }
+        if (offline) throw new IOException(id + " " + version + " is not in the cache (" + dir + "); connect to mk8.tools once");
+        String expected = versionEntry(detail(id), version).path("sha256").asText("");
+        byte[] b = bundle(id, version, expected);
+        Files.createDirectories(dir);
+        Path tmp = Files.createTempFile(dir, "." + id, ".part");
+        Files.write(tmp, b);
+        Files.move(tmp, zip, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        Files.writeString(sum, sha256(b) + "\n");
+        return b;
+    }
+
     static String sha256(byte[] data) throws Exception {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
     }

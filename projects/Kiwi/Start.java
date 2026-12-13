@@ -3,7 +3,7 @@
 //SOURCES ../../launcher/Boot.java
 
 /**
- * Start — the Kiwi application's own entry point: the platform's Boot for this folder.
+ * Start — this application's own entry point: the platform's Boot for this folder.
  * The same as `jbang mk8 start Kiwi` from anywhere inside MK8. Flags pass through
  * (e.g. --clean, --reset-memory, --update).
  *

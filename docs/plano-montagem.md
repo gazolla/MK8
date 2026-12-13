@@ -408,6 +408,15 @@ compilam numa instância vazia (conferido). Receita: mk8-registry@1.4.0 e plugin
 publicar na N4. Registry 13/13, Installer 22/22, Recipe 5/5, Security 21/21, DocExamples 7/7, Smoke
 OK; Tools 42/43 (a falha conhecida do contrato do mk8-registry).
 
+**N2 — feita (2026-12-13).** `launcher/template/`: `Start.java` (o jbang não diz ao script onde ele
+está, então o modelo traz `__APP__`, que o gerador troca pelo nome) e os quatro helpers garantidos;
+o `Start.java` do Kiwi é agora exatamente o modelo com o nome dele. Cache no `RegistryClient`:
+`cachedBundle(id, versão, offline)` guarda `~/.mk8/cache/<id>-<versão>.zip` (ou `MK8_CACHE_DIR`) ao
+lado do `.sha256`; um zip alterado é apagado (offline: erro; online: baixa de novo); offline nada vai
+ao mk8.tools. O `--offline` em si entra no comando da N3. `GeneratorTests` 4/4 (modelo igual ao do
+Kiwi; cache com servidor falso local: baixa uma vez, serve sem rede, alterado, não está, checksum
+errado não guarda nada); Registry 13/13, Installer 22/22, DocExamples 7/7, Smoke OK.
+
 ## 8. Riscos
 
 | Risco | Efeito | Mitigação |
