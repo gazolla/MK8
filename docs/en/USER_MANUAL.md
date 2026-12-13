@@ -45,6 +45,30 @@ your approval.
 
 ## 2. Installation
 
+### In one command
+
+The installer of [mk8.tools](https://mk8.tools/install) does everything below: JDK 21+, git and
+JBang when missing, the MK8 platform at its latest release in `~/.mk8/platform`, Kiwi built from
+its recipe (`~/.mk8/platform/projects/kiwi`) and the onboarding, and two commands:
+
+```powershell
+irm https://mk8.tools/install.ps1 | iex             # Windows (PowerShell)
+```
+```bash
+curl -fsSL https://mk8.tools/install.sh | bash      # macOS / Linux
+```
+
+- `kiwi` starts Kiwi (the same as `jbang mk8 start kiwi` inside `~/.mk8/platform`);
+- `mk8 <command>` is `jbang mk8 <command>` from any folder: `mk8 onboard kiwi`, `mk8 apps`,
+  `mk8 recipes`, `mk8 health kiwi`…
+
+Running the installer again updates MK8 to the newest release and keeps Kiwi. With it, the
+commands in this manual are `kiwi` and `mk8 …` instead of `jbang mk8 …`. An older installation in
+`~/.mk8` (MK8 and Kiwi in one folder) is not migrated: move it away, keeping what you want from its
+`projects/Kiwi`, and run the installer again.
+
+### By hand (a clone of MK8)
+
 You need:
 
 - **JDK 21 or newer** (`java -version`).

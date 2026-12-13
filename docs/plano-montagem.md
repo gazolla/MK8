@@ -840,3 +840,17 @@ que o instalador novo deixou desatualizado, em EN e PT:
 O `/download/mk8-kiwi.zip` continua contando e leva à `/install`. O `ApiIntegrationTest` confere a
 página e o link. Suíte do site 25/25; a página foi vista renderizada num site local (EN, PT e a aba
 manual).
+
+**R5 — feita (2026-12-13).**
+- **README igual à página inicial do mk8.tools** (pedido do dono), com referências ao site: o
+  mascote, a chamada e o texto de abertura, os links (instalar, plugins, receitas, arquitetura), a
+  instalação em um comando, os três passos de "Step-by-Step Installation", os plugins e as
+  receitas no site, e a tabela de documentação.
+- **CONTRIBUTING:** o conteúdo técnico que estava no README foi para lá, inteiro, na seção
+  "Developing MK8": a figura e as três camadas (com `projects/<app>` gerado por receita), as demos,
+  as variáveis, as garantias, a estrutura e os testes. Os cabeçalhos desceram um nível.
+- **User Manual EN/PT, §2:** "Em um comando" (o instalador, `~/.mk8/platform`, os comandos `kiwi`
+  e `mk8`, rodar de novo atualiza, uma instalação antiga se reinstala) antes de "À mão (um clone
+  do MK8)".
+
+DocExamples 7/7 (links e âncoras, inclusive do CONTRIBUTING).
