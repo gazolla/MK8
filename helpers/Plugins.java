@@ -6,6 +6,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Plugins — the plugins installed in an MK8 application, read from their folders: tools/, system/
@@ -101,5 +103,74 @@ final class Plugins {
 
     private static long num(String[] parts, int i) {
         try { return i < parts.length ? Long.parseLong(parts[i]) : 0; } catch (NumberFormatException e) { return 0; }
+    }
+
+    // ── what runs is what was published ───────────────────────────────────────
+    //
+    // A plugin's SHA-256 covers its files. These rules keep it covering what runs: a command or a
+    // JBang directive that reaches outside the plugin's files at build or start (a URL, another
+    // Maven repository, a version that moves) would run code nobody checked. The registry
+    // (mk8.tools) applies the same rules when a plugin is published.
+
+    /** A launch or setup command: jbang (or java), then a local .java file, before any option. */
+    static String commandProblem(JsonNode cmd) {
+        if (cmd == null || !cmd.isArray() || cmd.size() < 2) return "a command is [\"jbang\", \"File.java\", …]";
+        String exe = cmd.get(0).asText(""), target = cmd.get(1).asText("");
+        if (!exe.equals("jbang") && !exe.equals("java")) return "a command runs jbang (or java), not '" + exe + "'";
+        if (!target.endsWith(".java") || target.startsWith("-"))
+            return "a command runs a .java file, not '" + target + "'";
+        for (JsonNode a : cmd) if (a.asText("").contains("://")) return "a command fetches nothing from the network: " + a.asText();
+        return null;
+    }
+
+    private static final Pattern DIRECTIVE = Pattern.compile("(?m)^\\s*//(REPOS|DEPS|SOURCES|FILES|JAVAAGENT|JAVA_OPTIONS|RUNTIME_OPTIONS)\\b(.*)$");
+    private static final Pattern MOVING_VERSION = Pattern.compile("(?i)LATEST|RELEASE|.*SNAPSHOT.*|.*[\\[\\](),+$].*");
+    private static final Pattern GRAB = Pattern.compile("@(Grab|GrabResolver|Grapes)\\b");
+
+    /** The JBang directives of one source file: Maven Central only, fixed versions, nothing from the network. */
+    static String directiveProblem(String source) {
+        Matcher g = GRAB.matcher(source);
+        if (g.find()) return g.group() + " is not allowed: name dependencies with //DEPS, at a fixed version";
+        Matcher m = DIRECTIVE.matcher(source);
+        while (m.find()) {
+            String d = m.group(1), v = m.group(2).strip();
+            if (v.contains("://")) return "//" + d + " fetches from the network: " + v;
+            switch (d) {
+                case "REPOS", "JAVAAGENT" -> { return "//" + d + " is not allowed (dependencies come from Maven Central only)"; }
+                case "DEPS" -> {
+                    for (String gav : v.split("[\\s,]+")) {
+                        if (gav.isEmpty()) continue;
+                        String[] parts = gav.split("@", 2)[0].split(":");
+                        if (parts.length < 3 || parts[2].isBlank() || MOVING_VERSION.matcher(parts[2]).matches())
+                            return "//DEPS needs a fixed version: " + gav;
+                    }
+                }
+                case "SOURCES", "FILES" -> { }                   // local files: the URL check above is the rule
+                default -> { if (v.matches("(?i).*-(javaagent|agentpath|agentlib).*")) return "//" + d + " loads no Java agent: " + v; }
+            }
+        }
+        return null;
+    }
+
+    /** What in a plugin's files breaks these rules (null when nothing does): its commands, its sources. */
+    static String runProblem(JsonNode manifest, java.util.Map<String, String> sources) {
+        String p = manifest.has("launch") ? commandProblem(manifest.path("launch").path("command")) : null;
+        if (p == null && manifest.path("setup").isObject()) p = commandProblem(manifest.path("setup").path("command"));
+        if (p != null) return "plugin.json: " + p;
+        for (var e : sources.entrySet()) {
+            String d = directiveProblem(e.getValue());
+            if (d != null) return e.getKey() + ": " + d;
+        }
+        return null;
+    }
+
+    /** The source files under a plugin folder (.java, .jsh, .kt, .groovy), by relative path, with their text. */
+    static java.util.Map<String, String> sources(Path dir) throws java.io.IOException {
+        java.util.Map<String, String> m = new java.util.TreeMap<>();
+        try (var w = Files.walk(dir)) {
+            for (Path f : w.filter(Files::isRegularFile).filter(f -> f.toString().matches("(?i).*\\.(java|jsh|kt|groovy)$")).toList())
+                m.put(dir.relativize(f).toString().replace('\\', '/'), Files.readString(f));
+        }
+        return m;
     }
 }

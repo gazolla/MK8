@@ -37,7 +37,8 @@ import java.util.zip.ZipInputStream;
  *   catalog / detail      the plugin list and one plugin's page (versions, manifest, sha256)
  *   bundle(id, version)   one exact version's zip, its SHA-256 checked against the catalog and the
  *                         X-Checksum-Sha256 header — a mismatch is refused before anything is unpacked
- *   unpack(zip, id, dir)  safely: no escaping or hidden names, no binaries or scripts, size limits
+ *   unpack(zip, id, dir)  safely: no escaping or hidden names, no binaries or scripts, size limits,
+ *                         and nothing that would run code the SHA-256 does not cover (Plugins.runProblem)
  *   resolve(requires, …)  what a plugin's requires still needs, dependencies first
  *   recipe(name, version) an application recipe (which plugins, at which versions); cachedRecipe
  *                         keeps it in the cache like the packages
@@ -327,6 +328,15 @@ final class RegistryClient {
             names.add(name);
         }
         if (!names.contains("plugin.json")) throw new IOException("package without plugin.json at its root");
+        java.util.Map<String, String> sources = new java.util.TreeMap<>();
+        JsonNode manifest = null;
+        for (int i = 0; i < entries.size(); i++) {
+            String n = names.get(i);
+            if (n.equals("plugin.json")) manifest = KernelEvent.MAPPER.readTree(entries.get(i).data());
+            else if (n.matches("(?i).*\\.(java|jsh|kt|groovy)$")) sources.put(n, new String(entries.get(i).data(), StandardCharsets.UTF_8));
+        }
+        String runs = Plugins.runProblem(manifest, sources);
+        if (runs != null) throw new SecurityException("package would run code its SHA-256 does not cover — " + runs);
 
         deleteTree(dir);
         Files.createDirectories(dir);
@@ -365,8 +375,9 @@ final class RegistryClient {
 
     /**
      * What a plugin's requires still needs, in install order (dependencies first, transitively).
-     * fetch: plugins on mk8.tools to get first — a required plugin, or the one that offers a required
-     * capability; app: what must already be there and the registry cannot give, each with who needs it.
+     * fetch: plugins on mk8.tools to get first — a required plugin, or the only one that offers a
+     * required capability (with several, none is chosen); app: what must already be there and the
+     * registry cannot give, each with who needs it.
      */
     record Deps(List<String> fetch, List<String> app) {}
 
@@ -390,10 +401,13 @@ final class RegistryClient {
                     String c = n.asText();
                     if (installedCaps.contains(c)) continue;
                     if (items[0] == null) items[0] = catalog.get();
-                    String offer = null;
-                    for (JsonNode it : items[0]) for (JsonNode x : it.path("capabilities")) if (x.asText().equals(c)) { offer = it.path("id").asText(); break; }
-                    if (offer != null) plugin(offer, by);
-                    else app.add("the capability " + c + " (needed by " + by + "; no plugin on mk8.tools offers it)");
+                    List<String> offers = new ArrayList<>();
+                    for (JsonNode it : items[0]) for (JsonNode x : it.path("capabilities")) if (x.asText().equals(c)) { offers.add(it.path("id").asText()); break; }
+                    // Only an unambiguous offer is fetched: with two, the newest would win, and anyone can publish.
+                    if (offers.size() == 1) plugin(offers.get(0), by);
+                    else if (offers.isEmpty()) app.add("the capability " + c + " (needed by " + by + "; no plugin on mk8.tools offers it)");
+                    else app.add("the capability " + c + " (needed by " + by + "; several plugins on mk8.tools offer it: "
+                            + String.join(", ", offers) + " — install the one you trust by its id)");
                 }
             }
             void plugin(String id, String by) {

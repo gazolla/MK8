@@ -3,6 +3,7 @@
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
 //DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
 //SOURCES ../helpers/BootHelper.java
+//SOURCES ../helpers/Plugins.java
 //SOURCES ../kernel/KernelEvent.java
 //SOURCES ../kernel/interceptors/plugin/PluginConfig.java
 //SOURCES ../agent/LlmEndpoints.java
@@ -140,6 +141,8 @@ public class Onboard {
         JsonNode cmd = setup.path("command");
         if (!cmd.isArray() || cmd.isEmpty()) return "needs \"command\": a non-empty array";
         for (JsonNode c : cmd) if (!c.isTextual() || c.asText().isBlank()) return "\"command\" holds only non-blank strings";
+        String runs = Plugins.commandProblem(cmd);
+        if (runs != null) return runs;
         if (setup.has("title") && !setup.path("title").isTextual()) return "\"title\" is a string";
         if (setup.has("id") && !(setup.path("id").isTextual() && setup.path("id").asText().matches("[a-z0-9][a-z0-9-]{0,40}")))
             return "\"id\" is a short lowercase name (letters, digits, '-')";
