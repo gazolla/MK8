@@ -81,6 +81,15 @@ quem é cada dado.
 14. **Cada fase preserva o uso individual.** O código do family existe também para quem usa
     sozinho; nenhuma fase pode mudar o que essa pessoa vê. Toda fase termina com (a) as suítes
     atuais passando **sem alteração** — elas testam o uso individual — e (b) o teste V0 (§4).
+15. **Um código, duas receitas** (14/12/2026). O código do family entra nos plugins, fase a fase,
+    e a receita `kiwi` também o recebe. A receita `family` é **curadoria**: tira o que confunde uma
+    família (coder, creator, crypto-quote-tool, mcp, rss-news-tool, tool-compute, discord) e põe os
+    plugins de família (§7). Uma receita só escolhe plugins; ela não liga modo nenhum — a decisão
+    13 continua: o modo vem do registro. A `family` só é publicada quando há convites (depois da F2).
+16. **`People.java` vai copiado em cada pacote que o usa** (14/12/2026), como o `Channel.java` dos
+    canais, com um teste que confere que as cópias são iguais. A plataforma não sabe o que é pessoa.
+    `roles` e `onboarding` entram como campos **opcionais** do `plugin.json`; o mk8.tools já aceita
+    campos que não conhece. O grupo por pessoa sai da Fase 4 e vira a F3 (§7).
 
 ### 1.1 Família x time — o mesmo modelo
 
@@ -387,6 +396,9 @@ O agente *sabe* para conversar bem; o código *garante*.
 
 ## 3. Fases
 
+> As fases abaixo são as do desenho original. A ordem e a numeração em vigor, com as funções de
+> família, estão no §7 (F0–F7); o resultado da Fase 0 está no §8.
+
 ### Fase 0 — Linha de base (sem mudar comportamento)
 - Pressupõe o [concorrencia.md](concorrencia.md) concluído (C0–C4); os números de carga do C0
   servem de linha de base para 5–10 pessoas.
@@ -507,3 +519,68 @@ O agente *sabe* para conversar bem; o código *garante*.
 | Senha digitada no grupo | onboarding só em conversa privada; redact quando possível |
 | Duas pessoas editam o mesmo item compartilhado | versão obrigatória em espaço compartilhado (concorrência, C2) |
 | Uma pessoa esgota o orçamento de todos | orçamento por pessoa (Fase 2) |
+
+---
+
+## 7. Fases em vigor e funções de família (14/12/2026)
+
+Cada fase: branch próprio (`feat/family-fN`); suítes atuais sem alteração, V0 e os testes da fase
+(`tests/FamilyTests.java`); Smoke e RoutingEval das receitas; docs; push e publicação só com o sim
+do dono. Kernel e `agent/` intocados.
+
+| Fase | O quê | Publica |
+|---|---|---|
+| F0 ✅ | Linha de base (§8) | nada |
+| F1 | Registro, papéis e recados: `users.json`, `People.java`, `person.*`, `space.set`, `space.notify`, migração do `.env`, canais com a allow-list do registro, `roles`, avisos dirigidos, perfil por pessoa; V1–V10 | kiwi@1.1.0 |
+| F2 | Dados por espaço (objetivos, diário e busca, workspace, rotinas com a sessão de quem cria, scratch, orçamento por pessoa, `version` obrigatória no compartilhado, dashboard só metadados); por último `/entrar` e o convite de visita (papel convidado, um espaço, expira); V11–V17, V23 | kiwi@1.2.0 |
+| F3 | Grupo com todos e o Kiwi: uma sessão por pessoa no grupo, responde quando chamado, nada pessoal; V22 | kiwi@1.3.0 |
+| F4 | Onda 1: `tool-lists` (compras, despensa, "onde está?", ideias de presente, cardápio → lista); despensa pela foto (o Telegram passa a receber fotos; `tool-vision`); recados na próxima conversa, com confirmação de leitura e por voz; memória da família com resumo semanal | **family@1.0.0** |
+| F5 | Contas e onboarding (antiga Fase 3); Gmail por pessoa; agenda pessoal e da família (`google-calendar`, depois da verificação OAuth); escola e vencimentos (só lembra, nunca paga); `SecretClient.get(key, sessão)` no template; V18–V21 | MK8 (template), kiwi@1.4.0, family@1.1.0 |
+| F6 | Onda 2: `family-care` (remédios com confirmação e escalonamento, rodízio de tarefas com placar, datas importantes); `family-decide` (amigo secreto no privado, decisão em família por enquete privada com síntese, votação rápida) | family@1.2.0 |
+| F7 | Modo criança (aprofundar o desenho antes) | family@1.3.0 |
+
+## 8. Fase 0 — resultado (14/12/2026)
+
+`tests/FamilyTests.java`: V0 passa (conversa e `/reset`, avisos, nome da chave capturada, envio,
+rotina); V1, V2, V4, V7 e o trabalho de fundo aparecem como XFAIL (o vazamento existe hoje); os
+outros ficam PENDING até existir o que testam. Só uma falha do V0 reprova a suíte.
+
+**Por onde a sessão passa.** Canal → agente → tools e delegações → tarefas do workflow: a sessão
+chega inteira. Ela se perde em:
+
+| Onde | Hoje | Fase que corrige |
+|---|---|---|
+| Rotinas | rodam com sessão nula; o `owner` é o plugin que salvou (`assistant`), não a pessoa | F2: a rotina guarda a sessão de quem a criou |
+| Gatilhos do steward | a sessão do turno é o `approvalId`/`workflowId` | F2: formato de fundo abaixo |
+| Chave capturada pelo canal | `secret.set` sem sessão | F5 |
+| `owner.notify`, `system.error`, `send` sem destino | vão a todas as conversas permitidas | F1: avisos dirigidos |
+| `send` com sessão | aceita a sessão de qualquer pessoa | F1 |
+| Grupo do Telegram | uma sessão só, `tg-<chatId>`, para o grupo inteiro | F3 |
+| Allow-list | fixa ao subir o canal | F1: lida do registro, recarregada por `people.changed` |
+| Plugin → plugin (`KernelClient`, `SecretClient`) | sem sessão | código de confiança; o `SecretClient` ganha a sessão na F5 |
+
+**Caminhos até uma tool e `roles`.** Todo caminho termina no plugin que atende a capacidade, que
+tem `event.sessionId()`: a LLM (pelo roteador do agente), o workflow (a sessão do `submit`), as
+rotinas e os canais (código de confiança cuja sessão as fases acima passam a pôr). A checagem no
+Kiwi (§2.7, opção 1) basta; a opção 2, no kernel, não é necessária.
+
+**Formato da sessão de fundo.** `<sessão da pessoa>-<fio>` — a mesma regra do sufixo do `/reset`,
+que o `People.resolve` já ignora. A rotina guarda a sessão de quem a criou; o workflow publica nos
+seus eventos um campo com `<sessão>-<workflowId>`, e o manifesto do steward passa a usá-lo como
+`sessionField`. Nenhuma mudança em `agent/`.
+
+**Verificações.**
+- Blackboard (interceptor do kernel): os agentes só usam o escopo `session` e o workflow o escopo
+  `workflow`; ninguém usa `global`. Já isola por pessoa; o kernel não muda. O dashboard lê o
+  blackboard: entra no "só metadados" da F2.
+- Scratch dos agentes: escrito pelo `Workspace.java` e pela tool de arquivos (lado dos plugins),
+  não pelo `agent/`.
+- `SecretClient`: é um dos helpers garantidos do template (`launcher/template/helpers/`). O
+  `get(key, sessão)` é uma sobrecarga nova — release da plataforma, não do kernel (F5).
+- mk8.tools: o validador do pacote ignora campos que não conhece; `roles` e `onboarding` passam.
+- Imagens: o runtime dos agentes não recebe imagem, e o Telegram não recebe fotos (só voz e áudio,
+  embora a mensagem de boas-vindas fale em fotos). A despensa pela foto precisa das duas coisas (F4).
+- Rotinas prontas: o workflow não recebe rotinas de um plugin; "escola" e "vencimentos" são rotinas
+  que o assistant salva a pedido (texto da persona), sem mecanismo novo.
+- O pareamento do Telegram (`/pair <código>`, contas vinculadas) já é um convite de uso único: a
+  base do `person.register` na F2.
