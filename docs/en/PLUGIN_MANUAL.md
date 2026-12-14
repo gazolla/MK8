@@ -1259,6 +1259,11 @@ starts.
 - Announce side effects (`workspace.file.updated`); don't make others watch folders.
 - Write only inside the workspace; keep secrets in the vault and keys in environment variables.
 - Answer every invoke exactly once.
+- Run only what is in the plugin's files: its SHA-256 covers them, nothing else. `launch` and
+  `setup` commands are `jbang <file>.java` (or `java`) with no URL; `//DEPS` come from Maven
+  Central at a fixed version (no `LATEST`, `RELEASE`, `SNAPSHOT`, ranges or `${…}`); no URL in
+  `//SOURCES` or `//FILES`, no `//REPOS`, `//JAVAAGENT`, `-javaagent` or `@Grab`. mk8.tools
+  refuses to publish a plugin that breaks this, and MK8 refuses to install one.
 
 **Tool**
 

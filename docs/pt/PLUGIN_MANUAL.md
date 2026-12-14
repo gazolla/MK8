@@ -1279,6 +1279,11 @@ subir.
 - Anuncie efeitos colaterais (`workspace.file.updated`); não faça os outros vigiarem pastas.
 - Escreva só dentro do workspace; guarde segredos no vault e chaves em variáveis de ambiente.
 - Responda toda invocação exatamente uma vez.
+- Rode só o que está nos arquivos do plugin: o SHA-256 cobre esses arquivos, nada além. Os
+  comandos de `launch` e `setup` são `jbang <arquivo>.java` (ou `java`), sem URL; os `//DEPS` vêm
+  do Maven Central com versão fixa (sem `LATEST`, `RELEASE`, `SNAPSHOT`, faixas ou `${…}`); sem
+  URL em `//SOURCES` ou `//FILES`, sem `//REPOS`, `//JAVAAGENT`, `-javaagent` ou `@Grab`. O
+  mk8.tools recusa publicar um plugin que quebre isso, e o MK8 recusa instalá-lo.
 
 **Tool**
 
