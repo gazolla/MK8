@@ -33,6 +33,7 @@ public class VaultSetupTests {
         test("store: the vault reads what the step wrote; other secrets kept", VaultSetupTests::stores);
         test("--check: exit 1 naming who misses secrets, 0 when all are there", VaultSetupTests::checks);
         test("asking: a key shared by plugins is asked once; 'n' skips a plugin; nothing printed back", VaultSetupTests::asks);
+        test("a secret already in the environment (the .env the Onboard passes on) is not asked again", VaultSetupTests::fromEnvironment);
         test("the vault's plugin.json declares the step", VaultSetupTests::declaredInPluginJson);
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -88,6 +89,16 @@ public class VaultSetupTests {
         check(live.equals(Map.of("SMTP_USER", "the-user", "SMTP_PASS", "s3cr3t-pass")), "stored: " + live.keySet());
     }
 
+    static void fromEnvironment() throws Exception {
+        Path app = app(), vault = Files.createTempDirectory("vault-setup-env");
+        Map<String, String> env = Map.of("SEARCH_KEY", "from-dotenv");
+        var r = run(app, vault, env, "", "--check");
+        check(r.code == 1 && r.last.equals("missing for mail, watch (asked in the chat when first used)"), "search is set: " + r);
+        r = run(app, vault, env, "n\n");                               // mail: no — search is never offered
+        check(r.code == 0 && !r.out.contains("search uses") && r.out.contains("search: secrets already set"), "not asked again: " + r.out);
+        check(!Files.isRegularFile(vault.resolve("secrets.enc")), "nothing copied into the vault");
+    }
+
     static void declaredInPluginJson() throws Exception {
         var j = VaultSetup.MAPPER.readTree(VAULT_PLUGIN.resolve("plugin.json").toFile());
         check(j.path("setup").path("command").toString().equals("[\"jbang\",\"VaultSetup.java\"]"), "setup: " + j.path("setup"));
@@ -98,12 +109,18 @@ public class VaultSetupTests {
 
     /** Runs the step as the Onboard does: in the plugin's folder, with the app and an isolated vault. */
     static Run run(Path app, Path vault, String input, String... flags) throws Exception {
+        return run(app, vault, Map.of(), input, flags);
+    }
+
+    static Run run(Path app, Path vault, Map<String, String> env, String input, String... flags) throws Exception {
         List<String> cmd = new ArrayList<>(List.of("jbang", "VaultSetup.java"));
         cmd.addAll(List.of(flags));
         ProcessBuilder pb = new ProcessBuilder(Jbang.cmd(cmd.toArray(String[]::new))).directory(VAULT_PLUGIN.toFile()).redirectErrorStream(true);
         pb.environment().put("MK8_APP_DIR", app.toString());
         pb.environment().put("MK8_VAULT_DIR", vault.toString());
         pb.environment().remove("KIWI_VAULT_KEY");
+        List.of("SMTP_USER", "SMTP_PASS", "SEARCH_KEY").forEach(pb.environment()::remove);
+        pb.environment().putAll(env);
         Process p = pb.start();
         try (var w = p.getOutputStream()) { w.write(input.getBytes(StandardCharsets.UTF_8)); }
         String out = new String(p.getInputStream().readAllBytes(), java.nio.charset.Charset.forName(System.getProperty("native.encoding", "UTF-8")));   // a piped JVM writes natively
