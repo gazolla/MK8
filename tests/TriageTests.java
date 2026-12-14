@@ -123,7 +123,8 @@ public class TriageTests {
     }
 
     static void masking() {
-        String m = TriagePlugin.mask("GET https://api.telegram.org/bot123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw/send chat 1234567890 "
+        // The token is fake, and built at run time so no secret scanner mistakes it for a real one.
+        String m = TriagePlugin.mask("GET https://api.telegram.org/bot123456789:" + "AAHdq".repeat(7) + "/send chat 1234567890 "
                 + "api_key=sk-or-v1-abcdefabcdef1234 \"apiKey\": \"zzzsecretzzz\" Bearer eyJhbGciOiJIUzI1 mail dono@example.com exit 409");
         check(!m.contains("AAHdq") && !m.contains("1234567890") && !m.contains("abcdefabcdef") && !m.contains("zzzsecretzzz")
                 && !m.contains("eyJhbG") && !m.contains("dono@") && m.contains("409") && m.contains("#id"), m);
