@@ -8,6 +8,9 @@
 //SOURCES ../projects/t-kiwi/system/workflow/WorkflowEngine.java
 //SOURCES ../projects/t-kiwi/system/context/ContextPlugin.java
 //SOURCES ../projects/t-kiwi/system/family/FamilyPlugin.java
+//SOURCES ../projects/t-kiwi/tools/tool-filesystem/FileSystemTool.java
+//SOURCES ../projects/t-kiwi/system/budget/BudgetPlugin.java
+//SOURCES ../projects/t-kiwi/system/dashboard/DashboardPlugin.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayInputStream;
@@ -63,21 +66,26 @@ public class FamilyTests {
         test("V9  a member's preference changes only her profile; the Soul is the house's", FamilyTests::v9OwnProfile);
         test("V10 who is who holds with the family plugin stopped",                FamilyTests::v10WithoutFamily);
         test("F1  person.add: admin only; she talks at once and joins familia",    FamilyTests::f1PersonAdd);
-        test("F1  keys, installs and routines are refused to a member",            FamilyTests::f1Guarded);
+        test("F1  keys, installs and the house's people are refused to a member",  FamilyTests::f1Guarded);
         test("F1  a captured key goes to the vault with her session",              FamilyTests::f1SecretCarriesSession);
         test("F1  migration: the accounts the channels allow are the owner's",     FamilyTests::f1Migration);
         test("F1  the family plugin is the one policy provider",                   FamilyTests::f1OneProvider);
 
+        System.out.println("\nF2 — data by area (must pass)");
+        test("V11 nothing of Pedro in Ana's context (goals, journal)",             FamilyTests::v11NothingOfPedro);
+        test("V23 a journal search never returns another area's entry",            FamilyTests::v23SearchByArea);
+        test("V12 Ana sees only the files of her areas",                           FamilyTests::v12FilesByArea);
+        test("V13 a non-member's file request is refused",                         FamilyTests::v13NonMemberRefused);
+
+        System.out.println("\nF2 — routines are someone's (must pass)");
+        test("V-bg a routine runs as the person who created it",                   FamilyTests::vbgRoutineIsHers);
+        test("V14 Ana's reminder reaches only Ana",                                FamilyTests::v14ReminderOnlyHers);
+        test("V15 dashboard: metadata yes, someone else's text no",                FamilyTests::v15DashboardMetadataOnly);
+        test("F2  budget: each person has the agent's quota; the house adds up",   FamilyTests::f2BudgetPerPerson);
+        test("V17 an invite code used twice / expired / guessed is refused",       FamilyTests::v17Invites);
+
         System.out.println("\nLeaks — expected to fail until their phase closes them");
-        leak("V-bg (F2) a routine runs as the person who created it",            FamilyTests::vbgRoutineHasNoPerson);
-        pending("V11 (F2) nothing of Pedro in Ana's context",                      "one mind/ and one journal for everybody");
-        pending("V12 (F2) Ana sees only the files of her spaces",                  "one workspace/ for everybody");
-        pending("V13 (F2) a non-member's file request is refused",                 "no spaces yet");
-        pending("V14 (F2) Ana's reminder reaches only Ana",                        "routines have no person");
-        pending("V15 (F2) dashboard/log: metadata yes, text no",                   "dashboard shows every text");
         pending("V16 (F2) Pedro's calendar never reaches Ana's context",           "no per-person accounts");
-        pending("V17 (F2) an invite code used twice / expired is refused",         "person.invite does not exist");
-        pending("V23 (F2) a journal search never returns another space's entry",   "memory.db has no space");
         pending("V22 (F3) nothing personal in the family group",                   "a group is one shared session");
         pending("V18 (F5) e-mail needs her own account, never the house's",         "vault has one key per name");
         pending("V19 (F5) \"minhas conexões\" shows only her services",             "no onboarding yet");
@@ -140,17 +148,6 @@ public class FamilyTests {
 
     // ── Leaks ───────────────────────────────────────────────────────────────────
 
-    /** A routine saved in 42's conversation runs with no session: no person to resolve. */
-    static boolean vbgRoutineHasNoPerson() throws Exception {
-        var bus = freshEngine();
-        handleWf("capability.system.workflow.routine.save",
-                "{\"name\":\"lembrete\",\"everyHours\":1,\"dag\":{\"tasks\":[{\"id\":\"t\",\"capability\":\"tool.x\"}]}}",
-                "assistant", "save", bus);
-        WorkflowEngine.runDue(bus);
-        var inv = invokes(bus);
-        return !inv.isEmpty() && inv.get(0).path("sessionId").asText().startsWith("tg-42");
-    }
-
     // ── F1: the household ───────────────────────────────────────────────────────
 
     static final Path REPO = Path.of(System.getProperty("user.dir"));
@@ -172,6 +169,7 @@ public class FamilyTests {
              "spaces": {"familia": ["dono", "ana"], "obra": ["dono", "pedro"]},
              "channels": {"telegram": "tg", "console": "console"}}""");
         plugins(home);
+        spread(null);                                                          // as on boot: the family publishes its policy
     }
 
     /** Points the family and the context at {@code root}; the context has heard no policy yet. */
@@ -180,9 +178,10 @@ public class FamilyTests {
         ContextPlugin.mindDir = root.resolve("mind");
         ContextPlugin.templatesDir = SYSTEM.resolve("context/templates");
         ContextPlugin.configure(KernelEvent.MAPPER.readTree(SYSTEM.resolve("context/plugin.json").toFile()).path("context"));
-        ContextPlugin.policy = null;
-        ContextPlugin.policyAsked = false;
-        ContextPlugin.policySource = () -> null;
+        FileSystemTool.WORKSPACE = Files.createDirectories(root.resolve("workspace"));
+        FileSystemTool.AREAS = root.resolve("areas");
+        FileSystemTool.SCRATCH = root.resolve("scratch");
+        FileSystemTool.ISOLATED = Set.of("steward");
         guard = null;
     }
 
@@ -198,7 +197,6 @@ public class FamilyTests {
         KernelEvent ev = policyEvent();
         check(!guard().intercept(ev, null), "the provider's policy goes on");
         if (ch != null) ch.handle(ev);
-        ContextPlugin.heard(KernelEvent.MAPPER.readTree(ev.payload()));
     }
 
     static Channel family(String allowed) throws Exception {
@@ -210,13 +208,15 @@ public class FamilyTests {
     // The kernel's AccessInterceptor, configured from the real manifests (what is "guarded", who offers a policy).
     static AccessInterceptor guard;
     static final List<String> refusals = new ArrayList<>();
+    static final List<KernelEvent> rerouted = new ArrayList<>();
 
     static AccessInterceptor guard() throws Exception {
         if (guard != null) return guard;
         refusals.clear();
+        rerouted.clear();
         KernelBus fake = new KernelBus() {
             @Override public void sendTo(String pluginId, String json) { refusals.add(json); }
-            @Override public void route(KernelEvent event) {}
+            @Override public void route(KernelEvent event) { rerouted.add(event); }
             @Override public void addPendingRoute(String corrId, String sourcePluginId) {}
             @Override public String removePendingRoute(String corrId) { return null; }
         };
@@ -225,16 +225,38 @@ public class FamilyTests {
         return guard;
     }
 
-    /** True when the kernel stops capability name, called from session, before any plugin sees it. */
+    /** True when the kernel refuses capability name, called from session, before any plugin sees it. */
     static boolean refused(String name, String session) throws Exception {
-        KernelEvent inv = KernelEvent.withCorrelation("capability.invoke", "{\"name\":\"" + name + "\",\"input\":{}}", "assistant", "c1", session);
-        return guard().intercept(inv, null);
+        int before = refusals.size();
+        kernel(name, "{}", "assistant", session);
+        return refusals.size() > before;
     }
 
-    /** A capability event as the kernel delivers it: capability.<name> {input}, from source, in session. */
+    /**
+     * What the kernel makes of a call: the payload the provider receives (stamped with who calls
+     * when the policy covers the session), or null when it is refused.
+     */
+    static String kernel(String name, String input, String source, String session) throws Exception {
+        KernelEvent inv = KernelEvent.withCorrelation("capability.invoke", "{\"name\":\"" + name + "\",\"input\":" + input + "}", source, "c1", session);
+        int before = refusals.size(), routed = rerouted.size();
+        boolean stopped = guard().intercept(inv, null);
+        if (refusals.size() > before) return null;
+        if (!stopped) return inv.payload();
+        KernelEvent copy = rerouted.get(routed);
+        check(!guard.intercept(copy, null), "a stamped copy goes straight on");
+        return copy.payload();
+    }
+
+    /** The "principal" the kernel stamps for a session (null: none). */
+    static JsonNode stampFor(String session) throws Exception {
+        return KernelEvent.MAPPER.readTree(kernel("tool.x", "{}", "assistant", session)).get("principal");
+    }
+
+    /** A capability event as the kernel delivers it to its provider: capability.<name>, stamped. */
     static String cap(String name, String input, String source, String session) throws Exception {
-        return KernelEvent.MAPPER.writeValueAsString(KernelEvent.withCorrelation("capability." + name,
-                "{\"name\":\"" + name + "\",\"input\":" + input + "}", source, "c1", session));
+        String payload = kernel(name, input, source, session);
+        if (payload == null) throw new AssertionError(name + " refused by the kernel in " + session + ": " + refusals);
+        return KernelEvent.MAPPER.writeValueAsString(KernelEvent.withCorrelation("capability." + name, payload, source, "c1", session));
     }
 
     static ByteArrayOutputStream famBus, ctxBus;
@@ -248,8 +270,12 @@ public class FamilyTests {
 
     /** context's reply to name(input) asked by the assistant in session. */
     static JsonNode ctx(String name, String input, String session) throws Exception {
+        return ctx(name, input, "assistant", session);
+    }
+
+    static JsonNode ctx(String name, String input, String source, String session) throws Exception {
         ctxBus = new ByteArrayOutputStream();
-        ContextPlugin.handle(cap(name, input, "assistant", session), ctxBus);
+        ContextPlugin.handle(cap(name, input, source, session), ctxBus);
         return reply(ctxBus);
     }
 
@@ -297,7 +323,7 @@ public class FamilyTests {
         ch.handle(KernelEvent.of("system.error", "{\"source\":\"MCP\",\"message\":\"down\"}", "kernel"));
         check(rec.shown.equals(List.of("text:42:🔔 steward pede aprovação", "text:42:⚠️ MCP: down")), "shown: " + rec.shown);
         ch.session("42");
-        check(ch.send("todos", null, "tg-42").equals("sent to 1 conversation(s)"), "to her conversations");
+        check(ch.send("todos", null, stampFor("tg-42"), "tg-42").equals("sent to 1 conversation(s)"), "to her conversations");
     }
 
     static void v1OwnerNoteToAdmin() throws Exception {
@@ -330,13 +356,13 @@ public class FamilyTests {
         var ch = family("42");
         ch.session("42");
         ch.session("77");
-        try { ch.send("mensagem forjada", "tg-77", "tg-88"); throw new AssertionError("Pedro sent to Ana's conversation"); }
+        try { ch.send("mensagem forjada", "tg-77", stampFor("tg-88"), "tg-88"); throw new AssertionError("Pedro sent to Ana's conversation"); }
         catch (IllegalArgumentException e) { check(e.getMessage().contains("recado"), e.getMessage()); }
-        try { ch.send("mensagem forjada", "42", "tg-77"); throw new AssertionError("Ana sent to the admin's"); }
+        try { ch.send("mensagem forjada", "42", stampFor("tg-77"), "tg-77"); throw new AssertionError("Ana sent to the admin's"); }
         catch (IllegalArgumentException expected) {}
         check(!rec.shown.contains("text:77:mensagem forjada") && !rec.shown.contains("text:42:mensagem forjada"), "shown: " + rec.shown);
-        check(ch.send("oi", "tg-77", "tg-77").equals("sent") && rec.last().equals("text:77:oi"), "to herself");
-        check(ch.send("todas", null, "tg-77").equals("sent to 1 conversation(s)") && rec.last().equals("text:77:todas"), "her conversations only");
+        check(ch.send("oi", "tg-77", stampFor("tg-77"), "tg-77").equals("sent") && rec.last().equals("text:77:oi"), "to herself");
+        check(ch.send("todas", null, stampFor("tg-77"), "tg-77").equals("sent to 1 conversation(s)") && rec.last().equals("text:77:todas"), "her conversations only");
     }
 
     static void v5Recado() throws Exception {
@@ -388,7 +414,7 @@ public class FamilyTests {
         var ch = family("42");
         ch.inbound("77", "77", "/reset", null);
         String s = ch.session("77");
-        check(s.startsWith("tg-77-") && ch.principalOfSession(s).id().equals("ana"), "still Ana for the channel: " + s);
+        check(s.startsWith("tg-77-") && stampFor(s).path("id").asText().equals("ana"), "still Ana: " + s);
         check(refused("secret.set", s) && !refused("secret.set", "tg-42-1a2b3c4d"), "and for the kernel");
         check(resultOf(fam("person.list", "{}", s)).path("you").path("id").asText().equals("ana"), "and for the family");
     }
@@ -412,8 +438,8 @@ public class FamilyTests {
         house();
         var ch = family("42");                                                  // heard once; the family is not asked again
         FamilyPlugin.file = home.resolve("data/family/gone.json");
-        check(ch.principalOfSession("tg-88-1a2b3c4d").id().equals("pedro") && ch.allowed("88"), "the channel knows Pedro");
-        check(ch.principalOfSession("tg--100123") == null && ch.principalOfSession(null) == null, "groups and strangers: nobody");
+        check(stampFor("tg-88-1a2b3c4d").path("id").asText().equals("pedro") && ch.allowed("88"), "the kernel and the channel know Pedro");
+        check(stampFor("tg--100123").isEmpty() && stampFor(null) == null, "groups and strangers: nobody");
         check(refused("secret.set", "tg--100123") && refused("secret.set", "tg-999") && !refused("secret.set", null),
                 "the kernel: a group or a stranger is refused, a plugin is not");
         check(resultOf(ctx("context.status", "{}", "console-local")).path("you").path("id").asText().equals("dono"), "the context knows the owner");
@@ -427,7 +453,7 @@ public class FamilyTests {
         JsonNode r = fam("person.add", "{\"name\":\"Bia\",\"channel\":\"telegram:99\"}", "tg-42");
         check(ok(r) && resultOf(r).path("added").asText().equals("bia"), "added: " + r);
         spread(ch);
-        check(ch.allowed("99") && ch.principalOfSession("tg-99").name().equals("Bia"), "she talks at once");
+        check(ch.allowed("99") && stampFor("tg-99").path("name").asText().equals("Bia"), "she talks at once");
         check(ok(fam("space.notify", "{\"to\":\"ana\",\"text\":\"oi\"}", "tg-99")), "in familia with Ana");
         check(!ok(fam("person.add", "{\"name\":\"Outra\",\"channel\":\"telegram:99\"}", "tg-42")), "an account is one person's");
         check(!ok(fam("person.add", "{\"name\":\"Sem\",\"channel\":\"99\"}", "tg-42")), "channel is <channel>:<id>");
@@ -437,13 +463,13 @@ public class FamilyTests {
         house();
         spread(null);
         for (String c : List.of("secret.set", "secret.request", "tool.plugin.install", "tool.plugin.apply", "tool.plugin.remove",
-                "system.workflow.routine.save", "system.workflow.routine.run", "system.workflow.routine.delete",
-                "person.add", "person.update", "person.remove", "space.set")) {
+                "person.add", "person.update", "person.remove", "space.set", "person.invite")) {
             check(refused(c, "tg-77"), c + ": Ana is refused");
             check(!refused(c, "tg-42"), c + ": the admin goes on");
             check(!refused(c, null), c + ": a plugin or a routine (no session) goes on");
         }
-        for (String c : List.of("secret.get", "secret.has", "system.workflow.routine.list", "person.list", "space.notify", "context.save"))
+        for (String c : List.of("secret.get", "secret.has", "system.workflow.routine.list", "person.list", "space.notify", "context.save",
+                "system.workflow.routine.save", "system.workflow.routine.run", "system.workflow.routine.delete"))   // F2: a routine is hers
             check(!refused(c, "tg-77"), c + " is not guarded");
     }
 
@@ -470,6 +496,242 @@ public class FamilyTests {
         check(list.path("people").get(1).path("accounts").toString().equals("[\"telegram:77\"]"), "Ana's stays Ana's: " + list);
         spread(null);
         check(!refused("secret.set", "dc-555"), "the owner on Discord, by its own prefix");
+    }
+
+    static void v11NothingOfPedro() throws Exception {
+        house();
+        String goal = "{\"scope\":\"goal\",\"pasta\":\"reforma\",\"content\":\"# Reforma\\nStatus: ativo\\nPasta: reforma\",\"version\":\"new\"}";
+        check(ok(ctx("context.save", goal, "steward", "tg-88")), "Pedro's goal, saved in his session");
+        check(ok(ctx("context.save", "{\"scope\":\"journal\",\"content\":\"Pedro pediu o orçamento do piso\"}", "steward", "tg-88")), "his journal");
+        check(Files.exists(home.resolve("mind/areas/pedro/goals/reforma.md")), "in his own area");
+        JsonNode ana = resultOf(ctx("context.status", "{}", "tg-77"));
+        check(ana.path("goals").isEmpty() && ana.path("journal").path("entries").asInt() == 0, "Ana sees none of it: " + ana);
+        check(!resultOf(ctx("context.load", "{\"scope\":\"journal\"}", "tg-77")).path("content").asText().contains("piso"), "nor in her journal");
+        JsonNode dono = resultOf(ctx("context.status", "{}", "tg-42"));
+        check(dono.path("goals").isEmpty(), "nor the admin, in his own: " + dono);
+        JsonNode other = ctx("context.load", "{\"scope\":\"journal\",\"area\":\"pedro\"}", "tg-77");
+        check(!ok(other) && reason(other).contains("not one of your areas"), "Ana cannot name Pedro's area: " + other);
+        JsonNode group = resultOf(ctx("context.status", "{}", "tg--100123"));
+        check(group.path("nobody").asBoolean() && !group.has("goals"), "a group sees nothing of anyone's: " + group);
+        check(resultOf(ctx("context.status", "{}", "tg-88")).path("goals").get(0).path("pasta").asText().equals("reforma"), "Pedro sees his");
+    }
+
+    static void v23SearchByArea() throws Exception {
+        house();
+        check(ok(ctx("context.save", "{\"scope\":\"journal\",\"content\":\"zebra no piso da obra\"}", "steward", "tg-88")), "Pedro's entry");
+        check(ok(ctx("context.save", "{\"scope\":\"journal\",\"content\":\"zebra no quintal\",\"area\":\"familia\"}", "steward", "tg-77")), "Ana's, in familia");
+        JsonNode ana = resultOf(ctx("context.search", "{\"query\":\"zebra\"}", "tg-77"));
+        check(ana.path("matches").isEmpty() && ana.path("totalEntries").asInt() == 0, "Ana: nothing of Pedro's, not even a count: " + ana);
+        check(resultOf(ctx("context.search", "{\"query\":\"zebra\",\"area\":\"familia\"}", "tg-42")).toString().contains("quintal"),
+                "the admin finds the family's, where he is a member");
+        check(!ok(ctx("context.search", "{\"query\":\"zebra\",\"area\":\"familia\"}", "tg-88")), "Pedro is not in familia");
+        check(resultOf(ctx("context.search", "{\"query\":\"zebra\"}", "tg-88")).toString().contains("piso"), "Pedro finds his own");
+    }
+
+    /** tool.filesystem.op {input} asked by source in session: the reply event. */
+    static JsonNode fs(String input, String source, String session) throws Exception {
+        var out = new ByteArrayOutputStream();
+        FileSystemTool.handle(cap("tool.filesystem.op", input, source, session), out);
+        return reply(out);
+    }
+
+    static JsonNode fs(String input, String session) throws Exception { return fs(input, "assistant", session); }
+
+    static void v12FilesByArea() throws Exception {
+        house();
+        check(ok(fs("{\"op\":\"write\",\"path\":\"notas.txt\",\"content\":\"do dono\"}", "tg-42")), "the admin writes in his home");
+        check(Files.readString(home.resolve("workspace/notas.txt")).equals("do dono"), "the primary's home is workspace/, as before");
+        check(ok(fs("{\"op\":\"write\",\"path\":\"notas.txt\",\"content\":\"da Ana\"}", "tg-77")), "Ana writes in hers");
+        check(Files.readString(home.resolve("areas/ana/notas.txt")).equals("da Ana"), "in areas/ana/");
+        check(resultOf(fs("{\"op\":\"read\",\"path\":\"notas.txt\"}", "tg-77")).asText().equals("da Ana"), "she reads her own: " );
+        check(!resultOf(fs("{\"op\":\"ls\",\"path\":\".\"}", "tg-88")).toString().contains("notas"), "Pedro's home is empty");
+        JsonNode shared = fs("{\"op\":\"write\",\"path\":\"familia:lista.txt\",\"content\":\"pão\"}", "tg-77");
+        check(!ok(shared) && reason(shared).contains("withVersion"), "a shared area needs the version: " + shared);
+        check(ok(fs("{\"op\":\"write\",\"path\":\"familia:lista.txt\",\"content\":\"pão\",\"version\":\"new\"}", "tg-77")), "a new file: version new");
+        check(resultOf(fs("{\"op\":\"read\",\"path\":\"familia:lista.txt\"}", "tg-42")).asText().equals("pão"), "the admin, a member, reads it");
+        String abs = home.resolve("areas/ana/notas.txt").toString().replace("\\", "/");
+        check(!ok(fs("{\"op\":\"read\",\"path\":\"" + abs + "\"}", "tg-88")), "Pedro cannot reach it by an absolute path");
+        String ws = home.resolve("workspace/notas.txt").toString().replace("\\", "/");
+        check(!ok(fs("{\"op\":\"read\",\"path\":\"" + ws + "\"}", "tg-77")), "nor Ana the admin's workspace");
+        check(!ok(fs("{\"op\":\"read\",\"path\":\"x.txt\"}", "tg--100123")), "a stranger's group: no files at all");
+        check(ok(fs("{\"op\":\"write\",\"path\":\"rascunho.txt\",\"content\":\"r\"}", "steward", "tg-77")), "an isolated agent, for Ana");
+        check(Files.exists(home.resolve("scratch/steward/@ana/rascunho.txt")), "goes to its scratch for her area");
+    }
+
+    static void v13NonMemberRefused() throws Exception {
+        house();
+        JsonNode r = fs("{\"op\":\"read\",\"path\":\"familia:lista.txt\"}", "tg-88");
+        check(!ok(r) && reason(r).contains("not one of your areas"), "Pedro is not in familia: " + r);
+        check(!ok(fs("{\"op\":\"write\",\"path\":\"ana:x.txt\",\"content\":\"x\",\"version\":\"new\"}", "tg-88")), "nor in Ana's");
+        check(!Files.exists(home.resolve("areas/ana/x.txt")), "nothing written");
+        check(ok(fs("{\"op\":\"write\",\"path\":\"obra:piso.txt\",\"content\":\"p\",\"version\":\"new\"}", "tg-88"))
+                && resultOf(fs("{\"op\":\"ls\",\"path\":\"obra:\"}", "tg-42")).toString().contains("piso.txt"), "his own space is his, and the admin's");
+    }
+
+    /** A workflow capability as the kernel delivers it (stamped with who asks in session). */
+    static void wfAs(String name, String input, String corr, String session, ByteArrayOutputStream out) throws Exception {
+        String payload = kernel(name, input, "assistant", session);
+        if (payload == null) throw new AssertionError(name + " refused by the kernel in " + session + ": " + refusals);
+        WorkflowEngine.handle(KernelEvent.MAPPER.writeValueAsString(
+                KernelEvent.withCorrelation("capability." + name, payload, "assistant", corr, session)), out);
+    }
+
+    /** What the kernel makes of an invoke the engine published: the stamped payload, or null when refused. */
+    static String throughKernel(JsonNode invoke) throws Exception {
+        JsonNode p = KernelEvent.MAPPER.readTree(invoke.path("payload").asText());
+        return kernel(p.path("name").asText(), p.path("input").toString(), "workflow", invoke.path("sessionId").asText(null));
+    }
+
+    static final String REMINDER = "{\"name\":\"lembrete-pao\",\"everyHours\":1,\"dag\":{\"tasks\":"
+            + "[{\"id\":\"t\",\"capability\":\"owner.inform\",\"input\":{\"text\":\"comprar pão\"}}]}}";
+
+    static void vbgRoutineIsHers() throws Exception {
+        house();
+        var bus = freshEngine();
+        wfAs("system.workflow.routine.save", REMINDER, "save", "tg-77", bus);
+        check(result(bus, "save").path("saved").asText().equals("lembrete-pao"), "Ana saves a routine: no longer the admin's alone");
+        WorkflowEngine.runDue(bus);
+        var inv = invokes(bus);
+        check(inv.size() == 1 && inv.get(0).path("sessionId").asText().equals("tg-77"), "it runs in her conversation: " + inv);
+        String stamped = throughKernel(inv.get(0));
+        check(stamped != null && KernelEvent.MAPPER.readTree(stamped).path("principal").path("id").asText().equals("ana"),
+                "the kernel knows it is hers: " + stamped);
+        var other = new ByteArrayOutputStream();
+        wfAs("system.workflow.routine.list", "{}", "list", "tg-88", other);
+        check(result(other, "list").isEmpty(), "Pedro does not see it: " + result(other, "list"));
+        wfAs("system.workflow.routine.delete", "{\"name\":\"lembrete-pao\"}", "del", "tg-88", other);
+        check(WorkflowEngine.store.routine("lembrete-pao").isPresent(), "nor delete it");
+        wfAs("system.workflow.routine.list", "{}", "adm", "tg-42", other);
+        check(result(other, "adm").size() == 1, "the admin sees it (he takes care of the house)");
+        check(ok(fam("person.remove", "{\"id\":\"ana\"}", "tg-42")), "the admin removes Ana");
+        spread(null);
+        check(throughKernel(inv.get(0)) == null, "her routine's next run is refused at once");
+    }
+
+    static void v14ReminderOnlyHers() throws Exception {
+        house();
+        var bus = freshEngine();
+        wfAs("system.workflow.routine.save", REMINDER, "save", "tg-77", bus);
+        WorkflowEngine.runDue(bus);
+        String stamped = throughKernel(invokes(bus).get(0));
+        Path state = Files.createTempDirectory("mk8budget");
+        BudgetPlugin.stateFile = state.resolve("budget.json");
+        BudgetPlugin.approvalsFile = state.resolve("approvals.json");
+        var out = new ByteArrayOutputStream();
+        BudgetPlugin.handle(KernelEvent.MAPPER.writeValueAsString(KernelEvent.withCorrelation("capability.owner.inform",
+                stamped, "workflow", "c1", "tg-77")), out);
+        JsonNode note = published(out, "owner.notify");
+        check(note != null && KernelEvent.MAPPER.readTree(note.path("payload").asText()).path("to").asText().equals("ana"),
+                "the note is addressed to her: " + events(out));
+        var ch = family("42");
+        ch.handle(KernelEvent.MAPPER.readValue(note.toString(), KernelEvent.class));
+        check(rec.shown.stream().anyMatch(x -> x.startsWith("text:77:") && x.contains("comprar pão"))
+                && rec.shown.stream().noneMatch(x -> x.startsWith("text:42:") || x.startsWith("text:88:")), "only Ana sees it: " + rec.shown);
+    }
+
+    static void v15DashboardMetadataOnly() throws Exception {
+        house();
+        var d = new DashboardPlugin(home.resolve("logs"), "127.0.0.1", 0, "", false);
+        var sink = new ByteArrayOutputStream();
+        KernelEvent prompt77 = KernelEvent.withSession("chat.prompt", "{\"text\":\"meu exame deu alterado\"}", "telegram", "tg-77-1a2b");
+        check(d.shown(prompt77) == prompt77, "no policy heard: shown as before");
+        d.handle(KernelEvent.MAPPER.writeValueAsString(KernelEvent.of("capability.register",
+                "{\"name\":\"access.policy\",\"pluginId\":\"family\"}", "family")), sink);
+        d.handle(KernelEvent.MAPPER.writeValueAsString(KernelEvent.of("access.policy",
+                "{\"principals\":[{\"id\":\"x\",\"primary\":true,\"sessions\":[\"tg-77\"]}]}", "intruso")), sink);
+        check(d.primarySessions == null, "a policy from anyone else is not believed");
+        d.handle(KernelEvent.MAPPER.writeValueAsString(policyEvent()), sink);
+        KernelEvent hidden = d.shown(prompt77);
+        check(!hidden.payload().contains("exame") && hidden.payload().contains("private")
+                && hidden.sessionId().equals("tg-77-1a2b") && hidden.type().equals("chat.prompt"), "Ana's text: metadata only: " + hidden);
+        KernelEvent inv = KernelEvent.withCorrelation("capability.invoke",
+                "{\"name\":\"tool.filesystem.op\",\"input\":{\"path\":\"exame.pdf\"}}", "assistant", "k1", "tg-88");
+        KernelEvent shownInv = d.shown(inv);
+        check(shownInv.payload().contains("tool.filesystem.op") && !shownInv.payload().contains("exame"), "the capability yes, its input no: " + shownInv);
+        KernelEvent mine = KernelEvent.withSession("chat.prompt", "{\"text\":\"oi\"}", "telegram", "tg-42-9f9f");
+        check(d.shown(mine) == mine, "the primary's own conversations: as before");
+        check(!d.repeated(inv) && d.repeated(inv), "the kernel's stamped copy of one invoke counts once");
+    }
+
+    /** What the family does with "/entrar <code>" typed by account {@code user} on Telegram. */
+    static ByteArrayOutputStream entrar(Channel ch, String user, String code) throws Exception {
+        bus = new ByteArrayOutputStream();                                  // what the channel publishes
+        var sink = bus;
+        ch.inbound(user, user, "/entrar " + code, null);
+        var out = new ByteArrayOutputStream();
+        for (JsonNode e : events(sink)) if (e.path("type").asText().equals("channel.join"))
+            FamilyPlugin.handle(KernelEvent.MAPPER.writeValueAsString(KernelEvent.MAPPER.readValue(e.toString(), KernelEvent.class)), out);
+        JsonNode policy = published(out, "access.policy");
+        if (policy != null) {                                               // the kernel and the channel hear it
+            KernelEvent ev = KernelEvent.MAPPER.readValue(policy.toString(), KernelEvent.class);
+            check(!guard().intercept(ev, null), "the provider's policy goes on");
+            ch.handle(ev);
+        }
+        return out;
+    }
+
+    static void v17Invites() throws Exception {
+        house();
+        FamilyPlugin.tries.clear();
+        java.time.Instant t0 = java.time.Instant.parse("2026-12-15T12:00:00Z");
+        FamilyPlugin.clock = () -> t0;
+        check(refused("person.invite", "tg-77"), "a member invites nobody");
+        JsonNode inv = resultOf(fam("person.invite", "{\"name\":\"Bia\",\"spaces\":[\"familia\"]}", "tg-42"));
+        String code = inv.path("code").asText();
+        check(code.matches("[A-Z2-9]{8}"), "a code to read aloud: " + inv);
+        var ch = family("42");
+        check(!ch.allowed("99"), "Bia is not in yet");
+        ch.inbound("-100", "99", "/entrar " + code, null);
+        check(!ch.allowed("99"), "not from a group");
+        var out = entrar(ch, "99", code.toLowerCase());
+        check(ch.allowed("99") && stampFor("tg-99").path("name").asText().equals("Bia"), "she is in, no id copied: " + events(out));
+        check(stampFor("tg-99").path("areas").toString().contains("familia"), "in the spaces of the invite");
+        check(events(out).stream().anyMatch(e -> e.path("type").asText().equals("owner.notify") && e.path("payload").asText().contains("\"to\":\"bia\"")),
+                "she is welcomed in her own conversation");
+        entrar(ch, "55", code);
+        check(!ch.allowed("55"), "the code is spent: used twice is refused");
+        String late = resultOf(fam("person.invite", "{\"name\":\"Caio\"}", "tg-42")).path("code").asText();
+        FamilyPlugin.clock = () -> t0.plus(java.time.Duration.ofHours(25));
+        entrar(ch, "66", late);
+        check(!ch.allowed("66"), "an expired code is refused");
+        FamilyPlugin.clock = () -> t0;
+        String good = resultOf(fam("person.invite", "{\"name\":\"Duda\"}", "tg-42")).path("code").asText();
+        for (int i = 0; i < 5; i++) entrar(ch, "44", "ZZZZZZZ" + i);
+        entrar(ch, "44", good);
+        check(!ch.allowed("44"), "after 5 wrong tries in an hour, not even the right code");
+        FamilyPlugin.clock = () -> t0.plus(java.time.Duration.ofMinutes(61));
+        entrar(ch, "44", good);
+        check(ch.allowed("44"), "an hour later the right code works");
+        FamilyPlugin.clock = java.time.Instant::now;
+    }
+
+    /** budget.authorize {subject, spend} for the assistant, asked in session (through the kernel). */
+    static JsonNode spend(String session, String extra) throws Exception {
+        var out = new ByteArrayOutputStream();
+        BudgetPlugin.handle(cap("budget.authorize", "{\"subject\":\"assistant\",\"spend\":{\"workflow\":1}" + extra + "}",
+                "workflow", session), out);
+        return resultOf(reply(out));
+    }
+
+    static void f2BudgetPerPerson() throws Exception {
+        house();
+        Path state = Files.createTempDirectory("mk8budget");
+        BudgetPlugin.stateFile = state.resolve("budget.json");
+        BudgetPlugin.approvalsFile = state.resolve("approvals.json");
+        var before = BudgetPlugin.policies;
+        BudgetPlugin.policies = java.util.Map.of("assistant", new BudgetPlugin.Policy(java.util.Map.of("workflow", 1), null, false));
+        try {
+            check(spend("tg-77", "").path("allowed").asBoolean(), "Ana spends her one workflow");
+            check(!spend("tg-77", "").path("allowed").asBoolean(), "her second is refused");
+            check(spend("tg-88", "").path("allowed").asBoolean(), "Pedro still has his");
+            check(spend("tg-42", "").path("allowed").asBoolean(), "the admin keeps the assistant's own counter");
+            check(!spend(null, ",\"person\":\"ninguem\"").path("allowed").asBoolean(), "a caller cannot name a person to get a fresh quota");
+            JsonNode used = KernelEvent.MAPPER.readTree(BudgetPlugin.stateFile.toFile()).path("used");
+            check(used.path("assistant@ana").path("workflow").asInt() == 1 && used.path("assistant@pedro").path("workflow").asInt() == 1
+                    && used.path("assistant@casa").path("workflow").asInt() == 3, "the house adds everybody up: " + used);
+        } finally {
+            BudgetPlugin.policies = before;
+        }
     }
 
     static void f1OneProvider() throws Exception {

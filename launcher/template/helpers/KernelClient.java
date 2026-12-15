@@ -46,6 +46,14 @@ public final class KernelClient {
 
     /** Invokes {@code capability} with {@code input} on the kernel at {@code socket}; null on timeout. */
     public static Reply invoke(Path socket, String capability, Object input, long timeoutMs) throws Exception {
+        return invoke(socket, capability, input, timeoutMs, null);
+    }
+
+    /**
+     * The same, asked in the conversation {@code sessionId} (null: none) — the kernel then treats
+     * the call as that conversation's (e.g. an access policy says whose it is).
+     */
+    public static Reply invoke(Path socket, String capability, Object input, long timeoutMs, String sessionId) throws Exception {
         try (SocketChannel ch = SocketChannel.open(UnixDomainSocketAddress.of(socket))) {
             OutputStream out = Channels.newOutputStream(ch);
             InputStream  in  = Channels.newInputStream(ch);
@@ -61,7 +69,7 @@ public final class KernelClient {
             String corrId  = UUID.randomUUID().toString();
             String payload = KernelEvent.MAPPER.writeValueAsString(Map.of("name", capability, "input", input));
             KernelEvent.writeFrame(out, KernelEvent.MAPPER.writeValueAsString(
-                    KernelEvent.withCorrelation("capability.invoke", payload, id, corrId, null)));
+                    KernelEvent.withCorrelation("capability.invoke", payload, id, corrId, sessionId)));
 
             var reply = new CompletableFuture<Reply>();
             Thread reader = Thread.ofVirtual().start(() -> {
@@ -90,6 +98,11 @@ public final class KernelClient {
 
     /** Same as {@link #invoke(Path, String, Object, long)} on the default kernel socket. */
     public static Reply invoke(String capability, Object input, long timeoutMs) throws Exception {
-        return invoke(Path.of(KernelEvent.DEFAULT_SOCKET), capability, input, timeoutMs);
+        return invoke(Path.of(KernelEvent.DEFAULT_SOCKET), capability, input, timeoutMs, null);
+    }
+
+    /** Same as {@link #invoke(Path, String, Object, long, String)} on the default kernel socket. */
+    public static Reply invoke(String capability, Object input, long timeoutMs, String sessionId) throws Exception {
+        return invoke(Path.of(KernelEvent.DEFAULT_SOCKET), capability, input, timeoutMs, sessionId);
     }
 }

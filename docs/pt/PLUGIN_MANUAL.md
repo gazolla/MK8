@@ -1267,8 +1267,18 @@ subir.
 | `workspace.file.updated` | produtor → canais | `{path, name}` |
 | `secret.elicit` | vault → canais | `{sessionId, key, prompt}` |
 | `owner.notify` | qualquer um → canais | `{text, icon?, to?}` — `to`: o id de um principal (ou lista): só as conversas dele |
-| `access.policy` | plugin `accessPolicy` → kernel, canais, … | `{version, principals: [{id, name, guarded, notices, primary, accounts: ["<canal>:<id>"], sessions: [prefixo]}], unknownSessions: "deny-guarded" \| "allow"}`; uma sessão é do principal quando é igual a um prefixo ou começa com ele mais `-`. Vinda de qualquer outro plugin, o kernel a descarta |
+| `access.policy` | plugin `accessPolicy` → kernel, canais, … | `{version, principals: [{id, name, guarded, notices, primary, accounts: ["<canal>:<id>"], sessions: [prefixo], home, areas: [área]}], unknownSessions: "deny-guarded" \| "allow", revokedSessions: [prefixo]}`; uma sessão é do principal quando é igual a um prefixo ou começa com ele mais `-`; toda chamada de uma sessão revogada é recusada. Vinda de qualquer outro plugin, o kernel a descarta |
 | `channel.accounts` | canal → plugin `accessPolicy` | `{channel, prefix, accounts}` — as contas que o canal permite pela própria configuração e o prefixo das suas sessões; ao subir e depois de um pareamento |
+| `channel.join` | canal → plugin `accessPolicy` | `{account, code}` — alguém que o canal ainda não deixa entrar mandou `/entrar <código>` na conversa privada; a conta é do canal que publica (a origem do evento) |
+
+**O carimbo do principal.** Com um plugin `accessPolicy` instalado, o `AccessInterceptor` do kernel
+carimba todo `capability.invoke` com uma sessão que a política cobre com `payload.principal` = os
+campos daquele principal (`id, name, guarded, notices, primary, home, areas`; nunca as sessões nem
+as contas), ou `{}` para uma conversa de ninguém que a política conhece. Um `principal` mandado
+pelo chamador é sempre removido. O provedor lê quem chama no carimbo — nunca na sessão — e, sem
+carimbo, age como antes. Áreas (`helpers/Workspace.java`: `locate`, `resolve`, `root`, `roots`): um
+caminho relativo fica na área `home` do principal, `<área>:caminho` em outra das suas `areas`; a
+home do `primary` é o próprio `workspace/`, qualquer outra área é `areas/<área>/`.
 | `system.error` | kernel → canais, heartbeat | `{source, message}`: um `Log.error`, um plugin que cai seguidamente ou nunca sobe; deduplicado por 10 min |
 | `workflow.dag.result` / `.partial` / `.error` / `.cancelled` | motor → todos | `{workflowId, originAgent, status, summary, outputs, …}` |
 | `blackboard.read` / `.write` / `.query` / `.purge`, `blackboard.updated.*` | plugin ↔ kernel | memória compartilhada |

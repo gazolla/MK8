@@ -7,6 +7,8 @@
 //      project root (first ancestor with Start.java) and the MK8 repository root (kernel/Kernel.java).
 //   2. announce(...) — publishes "workspace.file.updated" after a file was written, so
 //      interfaces (Telegram, …) learn about it from the bus instead of watching the folder.
+//   4. Areas (docs/kiwi/family-f2-plano.md §3): where a request's files live, from the
+//      "principal" the kernel stamps on it. No stamp: ROOT, exactly as before.
 //   3. Safe writes (docs/concorrencia.md C1/C2): writeAtomic/copyAtomic (temp file + rename, so a
 //      reader never sees half a file), version (short content hash, the same as the context's
 //      saves) and lockOf (one lock per file, for check-and-write and appends). A lock inside the
@@ -61,6 +63,83 @@ public final class Workspace {
     public static String caller(com.fasterxml.jackson.databind.JsonNode payload, KernelEvent event) {
         String c = payload.path("onBehalfOf").asText("");
         return c.isBlank() ? event.source() : c;
+    }
+
+    // ── Areas: whose files a request sees (generic: the kernel's "principal" stamp) ──
+    //
+    // A request from a conversation the access policy covers carries "principal": {id, primary,
+    // home, areas, …} ({} for a conversation of nobody the policy knows). Its files:
+    //   - a relative path is in its home area; "<area>:path" is in another of its areas;
+    //   - the primary principal's home is ROOT (workspace/, as before); any other area is
+    //     AREAS_ROOT/<area>/ (areas/ beside workspace/, never inside it);
+    //   - no stamp (no policy, or a plugin's own call): ROOT, and "x:" is just part of a name.
+
+    /** Root of the areas' folders (areas/<area>/); MK8_AREAS_DIR overrides. */
+    public static final Path AREAS_ROOT = java.util.Optional.ofNullable(System.getenv("MK8_AREAS_DIR")).filter(v -> !v.isBlank())
+            .map(v -> Path.of(v).toAbsolutePath().normalize()).orElse(PROJECT_ROOT.resolve("areas").normalize());
+
+    /** An area name; two characters at least, so "C:\…" is never read as one. */
+    public static final java.util.regex.Pattern AREA = java.util.regex.Pattern.compile("[a-z0-9][a-z0-9-]{1,63}");
+
+    /** A path inside one area: its folder, the area's name ("" with no stamp) and the path within it. */
+    public record Where(Path root, String area, String path, boolean home) {}
+
+    /** The kernel's "principal" stamp on a capability payload (null: none). */
+    public static com.fasterxml.jackson.databind.JsonNode principal(com.fasterxml.jackson.databind.JsonNode payload) {
+        var p = payload == null ? null : payload.get("principal");
+        return p != null && p.isObject() ? p : null;
+    }
+
+    /** The folder of an area, as the principal {@code who} sees it. */
+    public static Path areaRoot(com.fasterxml.jackson.databind.JsonNode who, String area) {
+        boolean primaryHome = who.path("primary").asBoolean(false) && area.equals(who.path("home").asText(""));
+        return primaryHome ? ROOT : AREAS_ROOT.resolve(area).normalize();
+    }
+
+    /**
+     * Where {@code path} of the request with {@code payload} lives. Refused for a conversation of
+     * nobody the policy knows, and for an area that is not one of the principal's.
+     */
+    public static Where locate(com.fasterxml.jackson.databind.JsonNode payload, String path) {
+        String p = path == null ? "" : path;
+        var who = principal(payload);
+        if (who == null) return new Where(ROOT, "", p, true);
+        String home = who.path("home").asText("");
+        if (!who.has("id") || home.isEmpty())
+            throw new SecurityException("this conversation belongs to nobody Kiwi knows: no files here");
+        int colon = p.indexOf(':');
+        String area = home, rest = p;
+        if (colon > 1 && AREA.matcher(p.substring(0, colon)).matches()) { area = p.substring(0, colon); rest = p.substring(colon + 1); }
+        boolean mine = false;
+        for (var a : who.path("areas")) if (a.asText().equals(area)) mine = true;
+        if (!mine) throw new SecurityException("'" + area + "' is not one of your areas " + who.path("areas"));
+        return new Where(areaRoot(who, area), area, rest, area.equals(home));
+    }
+
+    /**
+     * The file {@code path} names for the request with {@code payload}, kept inside its area's
+     * folder ("workspace/" prefix and leading slashes dropped). No stamp: inside ROOT, as before.
+     */
+    public static Path resolve(com.fasterxml.jackson.databind.JsonNode payload, String path) {
+        Where w = locate(payload, path);
+        String r = w.path().replace('\\', '/').strip();
+        if (r.startsWith("workspace/")) r = r.substring("workspace/".length());
+        while (r.startsWith("/")) r = r.substring(1);
+        Path root = w.root().toAbsolutePath().normalize(), p = root.resolve(r).normalize();
+        if (!p.startsWith(root)) throw new SecurityException("outside your area: " + path);
+        return p;
+    }
+
+    /** The folder of the request's home area: ROOT with no stamp. */
+    public static Path root(com.fasterxml.jackson.databind.JsonNode payload) { return locate(payload, "").root(); }
+
+    /** Every folder the request may see: ROOT with no stamp; else the roots of its areas. */
+    public static java.util.List<Path> roots(com.fasterxml.jackson.databind.JsonNode payload) {
+        var who = principal(payload);
+        if (who == null) return java.util.List.of(ROOT);
+        java.util.List<Path> l = new java.util.ArrayList<>();
+        if (who.has("id")) for (var a : who.path("areas")) if (AREA.matcher(a.asText()).matches()) l.add(areaRoot(who, a.asText()));
+        return l;
     }
 
     /** Announces a produced/updated workspace file on behalf of the request {@code origin}. */

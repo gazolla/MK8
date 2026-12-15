@@ -1247,8 +1247,18 @@ starts.
 | `workspace.file.updated` | producer → channels | `{path, name}` |
 | `secret.elicit` | vault → channels | `{sessionId, key, prompt}` |
 | `owner.notify` | any → channels | `{text, icon?, to?}` — `to`: a principal's id (or a list): only her conversations |
-| `access.policy` | the `accessPolicy` plugin → kernel, channels, … | `{version, principals: [{id, name, guarded, notices, primary, accounts: ["<channel>:<id>"], sessions: [prefix]}], unknownSessions: "deny-guarded" \| "allow"}`; a session is a principal's when it equals a prefix or starts with it plus `-`. From any other plugin it is dropped by the kernel |
+| `access.policy` | the `accessPolicy` plugin → kernel, channels, … | `{version, principals: [{id, name, guarded, notices, primary, accounts: ["<channel>:<id>"], sessions: [prefix], home, areas: [area]}], unknownSessions: "deny-guarded" \| "allow", revokedSessions: [prefix]}`; a session is a principal's when it equals a prefix or starts with it plus `-`; a revoked session's every call is refused. From any other plugin it is dropped by the kernel |
 | `channel.accounts` | channel → the `accessPolicy` plugin | `{channel, prefix, accounts}` — the accounts the channel allows by its own configuration, and its session prefix; on start and after a pairing |
+| `channel.join` | channel → the `accessPolicy` plugin | `{account, code}` — someone the channel does not let in yet sent `/entrar <code>` in her private conversation; the account is the publishing channel's (its source) |
+
+**The principal stamp.** With an `accessPolicy` plugin installed, the kernel's `AccessInterceptor`
+stamps every `capability.invoke` that carries a session the policy covers with `payload.principal`
+= that principal's fields (`id, name, guarded, notices, primary, home, areas`; never her sessions
+or accounts), or `{}` for a conversation of nobody the policy knows. A `principal` sent by the
+caller is always removed. The provider reads who asks from the stamp — never from the session —
+and with no stamp behaves as before. Areas (`helpers/Workspace.java`: `locate`, `resolve`, `root`,
+`roots`): a relative path is in the principal's `home` area, `<area>:path` in another of her
+`areas`; the primary's home is `workspace/` itself, any other area `areas/<area>/`.
 | `system.error` | kernel → channels, heartbeat | `{source, message}` — a `Log.error`, a plugin that keeps crashing or never starts; deduplicated for 10 min |
 | `workflow.dag.result` / `.partial` / `.error` / `.cancelled` | engine → all | `{workflowId, originAgent, status, summary, outputs, …}` |
 | `blackboard.read` / `.write` / `.query` / `.purge`, `blackboard.updated.*` | plugin ↔ kernel | shared memory |

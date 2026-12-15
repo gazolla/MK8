@@ -195,7 +195,10 @@ Incoming event
 │ AccessInterceptor (opcional / inerte sem plugin accessPolicy)        │
 │ "Esta conversa pode chamar esta capability protegida?"               │
 │   guarded + sessão + política nega     → capability.error STOP      │
+│   sessão revogada pela política        → capability.error STOP      │
 │   access.policy que não é do provedor  → descartada STOP            │
+│   invoke em sessão que a política cobre→ carimbado com "principal", │
+│                                          reemitido uma vez  STOP    │
 │   senão                                → CONTINUE (false)           │
 └──────────────────────────────────────────────────────────────────────┘
       │

@@ -537,7 +537,7 @@ do dono. Kernel e `agent/` intocados.
 |---|---|---|
 | F0 ✅ | Linha de base (§8) | nada |
 | F1 ✅ | Plugin `family` (registro, `person.*`, `space.set`, `space.notify`, migração pelo `channel.accounts`), `AccessInterceptor` + `"guarded"` (plataforma 1.0.3), canais e `context` aplicando a `access.policy`, avisos dirigidos, perfil por pessoa; V1–V10 (§9, `family-f1-redesenho.md`) | MK8 1.0.3, kiwi@1.1.0 (sem o `family`; ele se instala pelo installer) |
-| F2 | Dados por espaço (objetivos, diário e busca, workspace, rotinas com a sessão de quem cria, scratch, orçamento por pessoa, `version` obrigatória no compartilhado, dashboard só metadados); por último `/entrar` e o convite de visita (papel convidado, um espaço, expira); V11–V17, V23 | kiwi@1.2.0 |
+| F2 ✅ | Dados por espaço (objetivos, diário e busca, workspace, rotinas com a sessão de quem cria, scratch, orçamento por pessoa, `version` obrigatória no compartilhado, dashboard só metadados); por último `/entrar` e o convite de visita (papel convidado, um espaço, expira); V11–V17, V23 | kiwi@1.2.0 |
 | F3 | Grupo com todos e o Kiwi: uma sessão por pessoa no grupo, responde quando chamado, nada pessoal; V22 | kiwi@1.3.0 |
 | F4 | Onda 1: `tool-lists` (compras, despensa, "onde está?", ideias de presente, cardápio → lista); despensa pela foto (o Telegram passa a receber fotos; `tool-vision`); recados na próxima conversa, com confirmação de leitura e por voz; memória da família com resumo semanal | **family@1.0.0** |
 | F5 | Contas e onboarding (antiga Fase 3); Gmail por pessoa; agenda pessoal e da família (`google-calendar`, depois da verificação OAuth); escola e vencimentos (só lembra, nunca paga); `SecretClient.get(key, sessão)` no template; V18–V21 | MK8 (template), kiwi@1.4.0, family@1.1.0 |
@@ -617,3 +617,39 @@ V0a–V0f, V1–V10 e cinco testes F1 passam; V-bg (F2) segue XFAIL.
 **Para publicar** (cada passo com o "sim" do dono): plataforma 1.0.3 (o interceptor); os plugins
 nas versões acima; a receita `family` (ou o `family` na `kiwi`, decisão 2 do redesenho) só depois
 que os pacotes estiverem no mk8.tools.
+
+## 10. Fase 2 — resultado (15/12/2026)
+
+Branch `feat/family-f1` (decisão do dono: todas as fases na mesma branch, merge só no fim). Plano e
+motivos: `docs/kiwi/family-f2-plano.md`. `Kernel.java` e `agent/` não mudaram; sem o plugin
+`family`, todo plugin se comporta como antes (V0a–V0f).
+
+**A peça central: o carimbo.** O `AccessInterceptor` carimba todo `capability.invoke` com sessão
+coberta pela política com `payload.principal` (`id, name, guarded, notices, primary, home, areas`;
+`{}` para conversa de ninguém), remove o `principal` que o chamador mandar e reemite a cópia
+carimbada uma vez (`bus.route`); a correlação, a resposta ao chamador e o idempotency seguem iguais
+(`KernelTests.accessStampEndToEnd`). `revokedSessions` recusa qualquer chamada dessas sessões. Cada
+provedor lê quem chama no carimbo; nenhum resolve sessão.
+
+| Peça | Muda |
+|---|---|
+| `AccessInterceptor` (plataforma 1.0.3) | carimbo, `revokedSessions` |
+| `family` 1.0.0 | `home`/`areas`/`revokedSessions` na política; quem chama pelo carimbo; `person.invite` (guarded; código de 8 caracteres, 24 h, uso único) e `channel.join` (a conta é do canal que publica; 5 tentativas erradas por hora barram) |
+| Canais (`Channel.java`) | `send` pelo carimbo; `owner.notify {to}` aceita área; sessão revogada não entra; `/entrar <código>` na conversa privada → `channel.join`; entrega arquivos de `areas/` |
+| `context` 1.1.0 | sem busca de política: lê o carimbo; objetivos, resumos, diário, arquivo e índice de busca por área (`mind/areas/<área>/`, o `primary` em `mind/`); `area` opcional nas capacidades; conversa de ninguém não vê nada |
+| `helpers/Workspace.java` (template) | `locate`/`resolve`/`root`/`roots` e `AREAS_ROOT` (`areas/<área>/`, o `primary` em `workspace/`) |
+| `helpers/KernelClient.java` (template) | `invoke(…, sessionId)`: o pedido na conversa dada |
+| tool-filesystem 1.3.0 | área por pedido, `<área>:caminho`, scratch `scratch/<agente>/@<área>/`, `version` obrigatória no compartilhado, leitura do repositório não alcança área alheia |
+| tool-render 1.3.0, tool-compute 1.1.0, tool-browser 1.4.0, tool-audio 1.1.0, gmail 1.1.0, email-sender-tool 1.2.0 | arquivos na área de quem pede |
+| `workflow` 1.1.0 | rotina guarda sessão e pessoa, roda na conversa de quem criou; só a pessoa (ou quem tem `guarded`) lista, roda e apaga; o orçamento é perguntado na conversa do DAG; rotinas deixam de ser `guarded` |
+| `budget` 1.1.0 | contador e cota por pessoa (`<sujeito>@<pessoa>`; o `primary` mantém o contador do sujeito), total em `<sujeito>@casa`; `owner.inform` vai só para quem pediu |
+| dashboard 1.1.0 | com política (só do provedor registrado), texto só das conversas do `primary`; das outras, metadados; invoke reemitido conta uma vez |
+| assistant 1.2.0 | `mind.md` §6: convite, áreas, `familia:` |
+
+**Testes**: `AccessTests` 13/13; `KernelTests` 32/32; `FamilyTests` 30 passam — V0a–V0f, V1–V15,
+V17, V23, V-bg, F1 e o orçamento por pessoa; pendentes V16, V18–V21 (F5) e V22 (F3).
+
+**Fica para depois**: o convite de visita (papel convidado, um espaço, expira) — o convite atual
+aceita `membro` ou `admin`; o V16 (agenda por pessoa) na F5. Como um Kiwi já criado recebe os
+helpers novos do template (`Workspace.java`, `KernelClient.java`) segue em aberto, o mesmo ponto da
+F1, a decidir antes de publicar.

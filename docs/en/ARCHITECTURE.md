@@ -171,7 +171,10 @@ Incoming event
 │ AccessInterceptor (optional / inert without an accessPolicy plugin)  │
 │ "May this conversation call this guarded capability?"                │
 │   guarded + session + policy says no   → capability.error STOP      │
+│   session revoked by the policy        → capability.error STOP      │
 │   access.policy not from the provider  → dropped STOP               │
+│   invoke in a session the policy knows → stamped with "principal",  │
+│                                          re-routed once  STOP       │
 │   otherwise                            → CONTINUE (false)           │
 └──────────────────────────────────────────────────────────────────────┘
       │

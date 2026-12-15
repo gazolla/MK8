@@ -19,7 +19,21 @@ import java.util.*;
  *                a session belongs to a principal when it equals one of its prefixes or starts with
  *                it followed by "-" ("tg-77" covers "tg-77-1a2b3c4d").
  *
+ *   access.policy may also carry, per principal, any other generic fields (e.g. "home", "areas"),
+ *   and at the top "revokedSessions": [prefix…] — sessions that may no longer act at all.
+ *
+ * Who calls — the "principal" stamp (docs/kiwi/family-f2-plano.md §2): a capability.invoke whose
+ * session belongs to a principal of the believed policy reaches its provider with
+ *   "principal": {id, name, guarded, primary, …the principal's other generic fields}
+ * added to its payload (never its accounts or sessions) — or "principal": {} when the policy knows
+ * nobody in that conversation (a group, a stranger) — so a provider learns who calls by reading
+ * its own request — no policy to hear, no cache. Only the kernel writes that field: one sent by a
+ * caller is always removed. The event is immutable, so a stamped request is a copy re-routed
+ * through the interceptors (same type, source, correlation, session, trace); its second pass goes
+ * straight on. No policy: nothing is stamped, nothing changes.
+ *
  * Decisions, checked in memory on every capability.invoke (no call to anyone):
+ *   - a revoked session (any capability)                             → refused
  *   - not guarded, or no sessionId (a plugin, a routine)            → goes on (as always)
  *   - no policy provider installed                                   → goes on (as always)
  *   - a provider installed but no policy believed yet (or two)       → refused (fail-closed)
@@ -37,8 +51,13 @@ class AccessInterceptor implements EventInterceptor, InterceptorLifecycle {
     static final String EVT_READY  = "system.catalog.ready";
     static final String EVT_SYSERR = "system.error";
 
-    record Principal(String id, boolean guarded, List<String> sessions) {}
-    record Policy(List<Principal> principals, boolean allowUnknown) {}
+    record Principal(String id, boolean guarded, List<String> sessions, JsonNode stamp) {}
+    record Policy(List<Principal> principals, boolean allowUnknown, List<String> revoked) {}
+
+    /** Fields of a principal that never go into a stamp. */
+    static final Set<String> NOT_STAMPED = Set.of("sessions", "accounts");
+    /** Ids of the stamped copies this interceptor re-routed (their second pass goes straight on). */
+    private final Set<String> restamped = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private final KernelBus bus;
     private final Path scanRoot;
@@ -68,7 +87,7 @@ class AccessInterceptor implements EventInterceptor, InterceptorLifecycle {
         return switch (event.type()) {
             case EVT_READY  -> { reloadFromDisk(); yield false; }
             case EVT_POLICY -> !believe(event);
-            case EVT_INVOKE -> enforce(event);
+            case EVT_INVOKE -> onInvoke(event);
             default         -> false;
         };
     }
@@ -117,11 +136,11 @@ class AccessInterceptor implements EventInterceptor, InterceptorLifecycle {
             JsonNode p = KernelEvent.MAPPER.readTree(event.payload());
             List<Principal> list = new ArrayList<>();
             for (JsonNode n : p.path("principals")) {
-                List<String> s = new ArrayList<>();
-                n.path("sessions").forEach(x -> { if (!x.asText("").isBlank()) s.add(x.asText()); });
-                list.add(new Principal(n.path("id").asText(""), n.path("guarded").asBoolean(false), List.copyOf(s)));
+                var stamp = KernelEvent.MAPPER.createObjectNode();
+                n.fields().forEachRemaining(f -> { if (!NOT_STAMPED.contains(f.getKey())) stamp.set(f.getKey(), f.getValue()); });
+                list.add(new Principal(n.path("id").asText(""), n.path("guarded").asBoolean(false), texts(n.path("sessions")), stamp));
             }
-            policy = new Policy(List.copyOf(list), "allow".equals(p.path("unknownSessions").asText("")));
+            policy = new Policy(List.copyOf(list), "allow".equals(p.path("unknownSessions").asText("")), texts(p.path("revokedSessions")));
         } catch (Exception e) {
             System.err.println("[ACCESS] unreadable access.policy from " + from + ": " + e.getMessage());
             return false;
@@ -129,25 +148,55 @@ class AccessInterceptor implements EventInterceptor, InterceptorLifecycle {
         return true;
     }
 
-    // ── The check ─────────────────────────────────────────────────────────────
+    static List<String> texts(JsonNode a) {
+        List<String> l = new ArrayList<>();
+        a.forEach(x -> { if (!x.asText("").isBlank()) l.add(x.asText()); });
+        return List.copyOf(l);
+    }
 
-    boolean enforce(KernelEvent event) {
-        String session = event.sessionId();
-        if (session == null || session.isBlank()) return false;
-        String cap;
-        try { cap = KernelEvent.MAPPER.readTree(event.payload()).path("name").asText(""); }
-        catch (Exception e) { return false; }
-        if (!guarded.contains(cap)) return false;
+    // ── The check, then the stamp ─────────────────────────────────────────────
+
+    /** True when the request was refused or re-routed stamped (the original stops here). */
+    boolean onInvoke(KernelEvent event) {
+        if (restamped.remove(event.id())) return false;                  // our stamped copy: checked already
+        com.fasterxml.jackson.databind.node.ObjectNode payload;
+        try {
+            JsonNode n = KernelEvent.MAPPER.readTree(event.payload());
+            if (!n.isObject()) return false;
+            payload = (com.fasterxml.jackson.databind.node.ObjectNode) n;
+        } catch (Exception e) { return false; }
+        String cap = payload.path("name").asText(""), session = event.sessionId();
         String denied = denial(cap, session);
-        if (denied == null) return false;
-        System.err.println("[ACCESS] Blocked " + cap + " in session " + session + ": " + denied);
-        refuse(event, denied);
+        if (denied != null) {
+            System.err.println("[ACCESS] Blocked " + cap + " in session " + session + ": " + denied);
+            refuse(event, denied);
+            return true;
+        }
+        boolean known = session != null && !session.isBlank() && policy != null && providers.size() == 1;
+        Principal who = known ? principalOf(policy, session) : null;
+        if (!known && !payload.has("principal")) return false;          // nothing to stamp or remove
+        payload.remove("principal");
+        if (known) payload.set("principal", who != null ? who.stamp() : KernelEvent.MAPPER.createObjectNode());
+        try {
+            KernelEvent copy = new KernelEvent(java.util.UUID.randomUUID().toString(), event.type(),
+                    KernelEvent.MAPPER.writeValueAsString(payload), event.timestamp(), event.source(), event.correlationId(),
+                    event.sessionId(), event.workflowId(), event.replyTo(), event.traceId(), event.spanId());
+            restamped.add(copy.id());
+            bus.route(copy);
+        } catch (Exception e) {
+            System.err.println("[ACCESS] could not re-route a stamped request: " + e.getMessage());
+            refuse(event, "the request could not be stamped");
+        }
         return true;
     }
 
-    /** Null when the session may call this guarded capability; else why not. */
+    /** Null when the session may make this call; else why not. */
     String denial(String cap, String session) {
-        if (providers.isEmpty()) return null;
+        if (session == null || session.isBlank() || providers.isEmpty()) return null;
+        Policy known = policy;
+        if (known != null && providers.size() == 1 && owns(known.revoked(), session))
+            return "this conversation no longer has access";
+        if (!guarded.contains(cap)) return null;
         Policy p = policy;
         if (p == null || providers.size() > 1) return cap + " is guarded and the access policy is not loaded";
         Principal who = principalOf(p, session);
@@ -156,10 +205,14 @@ class AccessInterceptor implements EventInterceptor, InterceptorLifecycle {
     }
 
     static Principal principalOf(Policy p, String session) {
-        for (Principal pr : p.principals())
-            for (String s : pr.sessions())
-                if (session.equals(s) || session.startsWith(s + "-")) return pr;
+        for (Principal pr : p.principals()) if (owns(pr.sessions(), session)) return pr;
         return null;
+    }
+
+    /** A session is covered by a prefix when it equals it or starts with it followed by "-". */
+    static boolean owns(List<String> prefixes, String session) {
+        for (String s : prefixes) if (session.equals(s) || session.startsWith(s + "-")) return true;
+        return false;
     }
 
     static String owner(String source) {

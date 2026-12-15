@@ -1,6 +1,7 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
 //SOURCES ../kernel/Kernel.java
+//SOURCES ../kernel/interceptors/access/AccessInterceptor.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayInputStream;
@@ -42,6 +43,7 @@ public class KernelTests {
         test("idempotency: errors delivered but not cached",        KernelTests::idempotencyDoesNotCacheErrors);
         test("idempotency: in-flight expires with error",           KernelTests::idempotencyInFlightExpires);
         test("idempotency: equal requests collapse across corrIds", KernelTests::semanticCollapseAcrossCallers);
+        test("access: a stamped call reaches its provider once, its answer the caller", KernelTests::accessStampEndToEnd);
         test("idempotency: non-idempotent capability not collapsed", KernelTests::nonIdempotentNotCollapsed);
         test("idempotency: key ignores input key order",            KernelTests::requestKeyIsCanonical);
         test("idempotency: per-capability TTL respected",           KernelTests::perCapabilityTtl);
@@ -735,6 +737,43 @@ public class KernelTests {
     }
 
     /** A real Kernel on a private socket, plus raw UDS clients. */
+    /** AccessInterceptor in a real kernel: the stamped copy is routed like the original (docs/kiwi/family-f2-plano.md §2). */
+    static void accessStampEndToEnd() throws Exception {
+        Path scan = Files.createTempDirectory("mk8scan");
+        Files.createDirectories(scan.resolve("acme"));
+        Files.createDirectories(scan.resolve("wiki"));
+        Files.writeString(scan.resolve("acme/plugin.json"), "{\"id\":\"acme\",\"type\":\"system\",\"accessPolicy\":true,\"capabilities\":[]}");
+        Files.writeString(scan.resolve("wiki/plugin.json"), """
+                {"id":"wiki","type":"tool","capabilities":[{"name":"tool.wiki.lookup","triggerEvent":"capability.tool.wiki.lookup",
+                   "idempotent":true,"idempotentTtlSeconds":60}]}
+                """);
+        try (var k = TestKernel.start(List.of("SecurityInterceptor", "AccessInterceptor", "IdempotencyInterceptor",
+                "CapabilityInterceptor", "PluginInterceptor"), scan)) {
+            var acme = k.connect("acme");
+            var provider = k.connect("wiki", "capability.tool.wiki.lookup");
+            provider.send(KernelEvent.of("capability.register",
+                    "{\"name\":\"tool.wiki.lookup\",\"pluginId\":\"wiki\",\"triggerEvent\":\"capability.tool.wiki.lookup\"}", "wiki"));
+            var caller = k.connect("assistant");
+            Thread.sleep(200);
+            acme.send(KernelEvent.of("access.policy", "{\"principals\":[{\"id\":\"ana\",\"guarded\":false,\"home\":\"ana\",\"sessions\":[\"tg-77\"]}]}", "acme"));
+            Thread.sleep(200);
+
+            caller.send(KernelEvent.withCorrelation("capability.invoke",
+                    "{\"name\":\"tool.wiki.lookup\",\"input\":{\"q\":\"java\"},\"principal\":{\"id\":\"dono\"}}", "assistant", "corr-1", "tg-77-9f"));
+            KernelEvent work = provider.await("capability.tool.wiki.lookup", 3_000);
+            check(work != null, "the provider received the call");
+            JsonNode who = KernelEvent.MAPPER.readTree(work.payload()).path("principal");
+            check(who.path("id").asText().equals("ana") && who.path("home").asText().equals("ana") && !who.has("sessions"),
+                    "stamped with who calls, the forged one gone: " + who);
+            check("tg-77-9f".equals(work.sessionId()), "its session kept");
+            check(provider.await("capability.tool.wiki.lookup", 400) == null, "only once");
+            provider.send(KernelEvent.withCorrelation("capability.result", "{\"result\":\"ok\"}", "wiki", work.correlationId(), work.sessionId()));
+            KernelEvent r = caller.await("capability.result", 3_000);
+            check(r != null && "corr-1".equals(r.correlationId()), "the caller is answered with its correlationId");
+            check(caller.await("capability.result", 400) == null, "once");
+        }
+    }
+
     static class TestKernel implements AutoCloseable {
         final Kernel kernel = new Kernel();
         final Path   dir;
