@@ -108,6 +108,11 @@ Recipes and packages are kept in `~/.mk8/cache`, so the next time `--offline` bu
 network. `--recipe-file <file>` uses a recipe of your own; a recipe not on mk8.tools yet falls back
 to the repository's copy (`recipes/<recipe>.json`).
 
+The official recipes: `kiwi` (the whole team, mail, calendar and the tools), `family` (Kiwi for a
+household) and `kiwi-base` (a clean Kiwi: the assistant and the researcher, web search, Telegram,
+the vault and the plugin installer — everything else is installed from the chat when needed). Each
+has its manual beside it, `recipes/<recipe>.md`.
+
 ### The onboarding
 
 Run the onboarding (the platform's; it reads Kiwi's plugins): the LLM key, tested with the

@@ -111,6 +111,11 @@ As receitas e os pacotes ficam em `~/.mk8/cache`, então da próxima vez o `--of
 `--recipe-file <arquivo>` usa uma receita sua; uma receita que ainda não está no mk8.tools usa a
 cópia do repositório (`recipes/<receita>.json`).
 
+As receitas oficiais: `kiwi` (o time todo, e-mail, agenda e as ferramentas), `family` (o Kiwi para
+uma casa) e `kiwi-base` (um Kiwi limpo: o assistant e o researcher, busca na web, Telegram, o cofre
+e o instalador de plugins — o resto se instala pela conversa, quando precisar). Cada uma tem o seu
+manual ao lado, `recipes/<receita>.md`.
+
 ### O onboarding
 
 Rode o onboarding (o da plataforma; ele lê os plugins do Kiwi): a chave da LLM, testada no

@@ -23,6 +23,7 @@ public class RecipeTests {
     public static void main(String[] a) throws Exception {
         test("the official kiwi recipe (test copy) is valid; its plugins are the Kiwi's", RecipeTests::kiwiRecipe);
         test("the family recipe: the kiwi's curated for a household, with the family", RecipeTests::familyRecipe);
+        test("the kiwi-base recipe: a clean Kiwi to grow from, the assistant and the researcher", RecipeTests::kiwiBaseRecipe);
         test("each official recipe has its manual (recipes/<name>.md): the site's limits, every plugin named", RecipeTests::manuals);
         test("required fields; versions; plugins as id@version, once each",      RecipeTests::fields);
         test("unknown fields refused: no script, URL or secret rides along",      RecipeTests::unknownRefused);
@@ -58,13 +59,32 @@ public class RecipeTests {
         for (String id : List.of("coder", "creator", "crypto-quote-tool", "mcp", "rss-news-tool", "tool-compute", "discord"))
             check(!f.containsKey(id), "curated out: " + id);
         check(!k.containsKey("family") && k.containsKey("tool-lists") && k.containsKey("tool-vision"), "kiwi: lists and photos, no family");
-        for (var e : f.entrySet()) if (k.containsKey(e.getKey()))
-            check(k.get(e.getKey()).equals(e.getValue()), "one version of " + e.getKey() + " in both: " + k.get(e.getKey()) + " " + e.getValue());
+        pinnedAlike(k, f);
+    }
+
+    /** kiwi-base: the kiwi's front door and researcher, ready to grow, none of the rest of the team. */
+    static void kiwiBaseRecipe() throws Exception {
+        JsonNode kiwi = M.readTree(Files.readString(ROOT.resolve("recipes/kiwi.json")));
+        JsonNode base = M.readTree(Files.readString(ROOT.resolve("recipes/kiwi-base.json")));
+        check(Recipe.problems(base).isEmpty(), "problems: " + Recipe.problems(base));
+        var k = Recipe.plugins(kiwi, new ArrayList<>()); var b = Recipe.plugins(base, new ArrayList<>());
+        for (String id : List.of("assistant", "researcher", "tool-search", "tool-browser", "plugin-installer", "mk8-registry", "vault", "budget", "telegram"))
+            check(b.containsKey(id), "kiwi-base has " + id);
+        for (String id : List.of("writer", "planner", "coder", "creator", "steward", "troubleshooter", "gmail", "google-calendar", "discord", "mcp"))
+            check(!b.containsKey(id), "kiwi-base leaves out " + id);
+        check(k.keySet().containsAll(b.keySet()), "every kiwi-base plugin is a kiwi plugin");
+        pinnedAlike(k, b);
+    }
+
+    /** A plugin in two recipes is pinned alike (the tests build one application from their union). */
+    static void pinnedAlike(Map<String, String> a, Map<String, String> b) {
+        for (var e : b.entrySet()) if (a.containsKey(e.getKey()))
+            check(a.get(e.getKey()).equals(e.getValue()), "one version of " + e.getKey() + " in both: " + a.get(e.getKey()) + " " + e.getValue());
     }
 
     /** What mk8.tools takes with a recipe (README.md: UTF-8, not empty, at most 128 KB), and a manual that covers its plugins. */
     static void manuals() throws Exception {
-        for (String name : List.of("kiwi", "family")) {
+        for (String name : List.of("kiwi", "family", "kiwi-base")) {
             Path md = ROOT.resolve("recipes/" + name + ".md");
             check(Files.isRegularFile(md), name + ": recipes/" + name + ".md");
             byte[] bytes = Files.readAllBytes(md);

@@ -64,7 +64,10 @@ jbang mk8 onboard kiwi --check
 
 Every plugin of Kiwi is published on [mk8.tools](https://mk8.tools/plugins), and a **recipe** names
 which plugins, at which versions, make an application: `jbang mk8 recipes` lists them,
-`jbang mk8 new <recipe> <name>` builds one. Building your own plugin, and publishing it: the
+`jbang mk8 new <recipe> <name>` builds one. The official ones, each with its manual beside it:
+[`kiwi`](recipes/kiwi.md) (the whole team), [`family`](recipes/family.md) (a household) and
+[`kiwi-base`](recipes/kiwi-base.md) (the assistant and the researcher, to grow from the chat).
+Building your own plugin, and publishing it: the
 Plugin Manual ([en](docs/en/PLUGIN_MANUAL.md) · [pt](docs/pt/PLUGIN_MANUAL.md)).
 
 ## Documentation

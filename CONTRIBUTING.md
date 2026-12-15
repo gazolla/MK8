@@ -323,7 +323,7 @@ MK8/
 │   ├── Onboard.java                     # First-run setup: LLM keys, variables, the plugins' setup steps
 │   └── Dev · Stop · Health · TeamReport · InspectSchemas · DevClient · App
 │
-├── recipes/                             # Test copies of the application recipes (kiwi.json); the real ones are on mk8.tools
+├── recipes/                             # Test copies of the application recipes (kiwi, family, kiwi-base) and their manuals; the real ones are on mk8.tools
 │
 ├── projects/                            # Runnable examples (Layer 3)
 │   ├── SimpleProject/                   # Raw UDS producer/consumer — no PluginBase

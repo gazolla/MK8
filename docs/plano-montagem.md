@@ -892,3 +892,23 @@ publicada não muda, os manuais vêm em versões só de documentação, com os m
 inglês — os pedidos de exemplo também.
 `RecipeTests` exige o manual de cada receita oficial, dentro dos limites do site e citando cada
 plugin.
+
+## Receita `kiwi-base` (2026-12-15)
+Um Kiwi limpo, ponto de partida das receitas especializadas: `recipes/kiwi-base.json` 1.0.0, 17
+plugins com as mesmas versões da `kiwi` 1.1.2 — plataforma (`budget`, `context`, `heartbeat`,
+`workflow`, `triage`, `mk8-registry`), `vault`, `plugin-installer`, `console`, `dashboard`,
+`telegram`, `tool-datetime`, `tool-filesystem`, `tool-search`, `tool-browser`, e só dois agentes:
+`assistant` (porta de entrada) e `researcher` (o destino mais comum das delegações; pede
+`tool-search` e `tool-browser`). Nenhuma mudança no núcleo nem em plugin: o `team.md` já lê o time
+do catálogo e manda relatar a lacuna, nunca chamar um colega ausente. Manual em
+`recipes/kiwi-base.md`. `RecipeTests` confere a curadoria (o resto do time fica de fora), que todo
+plugin é da `kiwi` e com a mesma versão (o auxiliar `pinnedAlike`, também usado pela `family`), e o
+manual. A `t-kiwi` não muda: a `kiwi-base` é um subconjunto da `kiwi`.
+
+Aceite (`Smoke --recipe kiwi-base`: 17 plugins, 52 capacidades, 14 casos) e numa conversa real com
+uma cópia isolada: uma pesquisa vai ao researcher e volta com fontes; um objetivo de longo prazo e
+um relatório (steward e writer ausentes) recebem "não há esse especialista; posso procurar no
+catálogo", sem inventar; "instale o writer" mostra o plugin e pede confirmação, e depois do "sim"
+o writer entra no time sem reiniciar e o relatório pedido sai do researcher para o writer, salvo
+no workspace. Publicação no mk8.tools: à parte, com o ok do dono; até lá, `mk8 new kiwi-base` usa a
+cópia do repositório.
