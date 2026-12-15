@@ -870,3 +870,12 @@ DocExamples 7/7 (links e âncoras, inclusive do CONTRIBUTING).
     mantém o Kiwi.
   - Linux (Docker `eclipse-temurin:21`): Kiwi com 34 casos mais os 4 avisos do navegador; o resto
     igual ao Windows.
+
+## Modo família publicado (2026-12-15)
+MK8 1.0.3 (tag `v1.0.3`): política de acesso, recusa por tag, helpers da plataforma atualizados a
+cada início. No mk8.tools: 26 plugins (os 6 novos — `family`, `family-care`, `family-decide`,
+`tool-lists`, `tool-vision`, `google-calendar` — e 20 versões novas, incluindo `mk8-registry`
+1.5.1) e as receitas `kiwi` 1.1.0 e `family` 1.0.0. Aceite num clone limpo: `mk8 new kiwi` (37
+plugins, 46 casos) e `mk8 new family` (33 plugins, 40 casos) montam do site. `tests/Setup.java`
+monta a `t-kiwi` da união das receitas `kiwi` e `family`. Registro completo em
+[kiwi/family-publicacao-plano.md](kiwi/family-publicacao-plano.md) §9.

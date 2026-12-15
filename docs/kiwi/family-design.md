@@ -14,6 +14,10 @@
 > **Pré-requisito:** o plano de concorrência ([concorrencia.md](concorrencia.md)) concluído —
 > gravação atômica e versão otimista nos arquivos, ordem por conversa, histórico seguro. Este
 > plano só os usa; não os repete.
+>
+> **Publicado (15/12/2026):** MK8 1.0.3 (tag `v1.0.3`) e, no mk8.tools, a receita `family` 1.0.0
+> (`jbang mk8 new family <nome>`) com `family`, `family-care` e `family-decide` 1.0.0 — fases
+> F0–F7 deste plano. Registro em [family-publicacao-plano.md](family-publicacao-plano.md) §9.
 
 ---
 

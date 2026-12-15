@@ -1,8 +1,7 @@
 # Modo família — merge e publicação: plano
 
-Status: **aprovado** (15/12/2026), com as 4 recomendações. **R0 feita** (helpers sincronizados no
-início por `App.syncHelpers`, chamado pelo `Boot`; `requires.platform >=1.0.3` nos 18 plugins). Fases F0–F7 prontas na branch
-`feat/family-f1` (origin, 247f4e5). Nada foi publicado ainda.
+Status: **concluído** (15/12/2026). R0 (861baea), merge na `main`, tag `v1.0.3`, os 26 plugins e
+as receitas `kiwi` 1.1.0 e `family` 1.0.0 no mk8.tools, e o aceite R4 — ver §9.
 
 ## 1. Onde estamos
 
@@ -117,3 +116,23 @@ início por `App.syncHelpers`, chamado pelo `Boot`; `requires.platform >=1.0.3` 
    4. publicação dos plugins;
    5. publicação das receitas.
    - Faço um de cada vez e mostro o resultado antes do próximo.
+
+## 9. Registro (15/12/2026)
+- **R0:** 861baea, push e fast-forward da `main`; tag `v1.0.3` (anotada) no 861baea.
+- **Desvio na verificação dos pacotes:** o empacotador do `mk8-registry` recusava o campo
+  `account` dos segredos (F5), o que barrava `gmail-watch`, `gmail`, `email-sender-tool` e
+  `google-calendar`. Corrigido no `mk8-registry` 1.5.1 (aceita `account` com `pessoal`/`casa`,
+  recusa o resto; teste na `RegistryTests`), b93b626 na `main`. Por isso são **26** plugins, não 25.
+- **R2:** os 26 pacotes passaram nas verificações do instalador numa instalação vazia; enviados
+  pelo dono com o próprio token, cada um baixado de volta com o sha256 conferido.
+- **R3:** receitas `kiwi` 1.1.0 e `family` 1.0.0 publicadas, depois de conferido que cada
+  `plugin@versão` delas está no site.
+- **R4:**
+  - clone limpo da `main` (b93b626): `mk8 new kiwi` (37 plugins, 46 casos) e `mk8 new family`
+    (33 plugins, 40 casos) montaram do site;
+  - `tests/Setup.java` agora monta a `t-kiwi` da **união** das receitas `kiwi` e `family` (um
+    plugin nas duas tem de estar fixado igual), porque as suítes da família compilam contra os
+    plugins dela; o código remontado é idêntico ao backup (só o `app.json` muda);
+  - 34 suítes com as chaves de LLM e busca: só a falha conhecida do contrato do `mk8-registry`
+    na `ToolsTests` (card `task_50e644e9`); a `RegistryTests` ao vivo passou a passar.
+

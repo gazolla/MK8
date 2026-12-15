@@ -10,7 +10,7 @@ import java.util.List;
 /**
  * RecipeApp — which application an integration test runs on.
  *
- *   (no flag)              projects/t-kiwi (jbang tests/Setup.java builds it from the kiwi recipe)
+ *   (no flag)              projects/t-kiwi (jbang tests/Setup.java builds it from the kiwi and family recipes)
  *   --recipe <name>        an application built from recipes/<name>.json by the generator
  *   --recipe-file <file>   the same, from a recipe file
  *

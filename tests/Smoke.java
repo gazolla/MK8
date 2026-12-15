@@ -23,7 +23,7 @@ import java.util.stream.Stream;
  *   jbang tests/Smoke.java --recipe kiwi   # also: the recipe assembles, boots isolated and passes its cases
  *   jbang tests/Smoke.java --offline       # the setup (projects/t-kiwi) from the package cache only
  *
- * Stage 0 (setup): projects/t-kiwi from the kiwi recipe (tests/Setup.java) — the plugin tests and
+ * Stage 0 (setup): projects/t-kiwi from the kiwi and family recipes (tests/Setup.java) — the plugin tests and
  *                  the build stage compile the published plugins from there.
  *
  * Stage 1 (build): `jbang build` on every file carrying the JBang header — catches compile
@@ -86,7 +86,7 @@ public class Smoke {
      * kiwi recipe (jbang tests/Setup.java; kept when it already matches the recipe).
      */
     static boolean setup(Path root, boolean offline) throws Exception {
-        System.out.println("[SMOKE] Setup: projects/t-kiwi from the kiwi recipe...");
+        System.out.println("[SMOKE] Setup: projects/t-kiwi from the kiwi and family recipes...");
         var r = offline ? exec(root.toFile(), 20, Jbang.cmd("jbang", "tests/Setup.java", "--offline"))
                         : exec(root.toFile(), 20, Jbang.cmd("jbang", "tests/Setup.java"));
         System.out.println("  " + (r.ok() ? "OK  " : "FAIL") + "  " + r.output().lines().filter(l -> l.contains("t-kiwi")).reduce((a, b) -> b).orElse("").strip());

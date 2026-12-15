@@ -8,8 +8,9 @@ import java.nio.file.Path;
 import java.util.Map;
 
 /**
- * Setup — the application the plugin tests compile against: projects/t-kiwi, built from the kiwi
- * recipe (recipes/kiwi.json, the test copy) by the generator, with the published plugins.
+ * Setup — the application the plugin tests compile against: projects/t-kiwi, built by the generator,
+ * with the published plugins, from the union of the recipes the tests cover — kiwi and family
+ * (recipes/kiwi.json, recipes/family.json, the test copies): a plugin in both must be pinned alike.
  *
  *   jbang tests/Setup.java              build it, or keep it when it already matches the recipe and the template
  *   jbang tests/Setup.java --offline    from the package cache only
@@ -42,12 +43,34 @@ public class Setup {
 
     /** Builds projects/t-kiwi unless it already holds exactly the recipe's plugins. */
     static String ensure(Path root, boolean offline, boolean force) throws Exception {
-        Path recipeFile = root.resolve("recipes/kiwi.json"), app = root.resolve("projects").resolve(APP);
-        JsonNode recipe = KernelEvent.MAPPER.readTree(recipeFile.toFile());
+        Path app = root.resolve("projects").resolve(APP);
+        JsonNode recipe = union(root);
         if (!force && matches(app, recipe) && sameTemplate(root, app)) return "✓ projects/" + APP + " is up to date (" + label(recipe) + ")";
         if (Files.exists(app)) RegistryClient.deleteTree(app);
-        New.build(root, recipeFile, APP, offline, false);
-        return "✓ projects/" + APP + " built from " + label(recipe);
+        New.build(root, recipe, "the union of " + String.join(" and ", RECIPES), APP, offline, false);
+        return "✓ projects/" + APP + " built from " + label(recipe) + " (" + String.join(" + ", RECIPES) + ")";
+    }
+
+    /** The recipes whose plugins the tests compile against. */
+    static final java.util.List<String> RECIPES = java.util.List.of("kiwi", "family");
+
+    /** One recipe, "t-kiwi", with every plugin of RECIPES (the first's version, frontDoor and platform). */
+    static JsonNode union(Path root) throws Exception {
+        java.util.Map<String, String> pinned = new java.util.TreeMap<>();
+        com.fasterxml.jackson.databind.node.ObjectNode u = null;
+        for (String name : RECIPES) {
+            JsonNode r = KernelEvent.MAPPER.readTree(root.resolve("recipes/" + name + ".json").toFile());
+            if (u == null) u = ((com.fasterxml.jackson.databind.node.ObjectNode) r.deepCopy()).put("recipe", APP);
+            for (JsonNode pv : r.path("plugins")) {
+                String id = pv.asText().substring(0, pv.asText().lastIndexOf('@')), v = pv.asText().substring(pv.asText().lastIndexOf('@') + 1);
+                String before = pinned.putIfAbsent(id, v);
+                if (before != null && !before.equals(v))
+                    throw new New.Problem(id + " is " + before + " in one recipe and " + v + " in " + name + ": pin it alike");
+            }
+        }
+        var list = u.putArray("plugins");
+        pinned.forEach((id, v) -> list.add(id + "@" + v));
+        return u;
     }
 
     static String label(JsonNode recipe) {
