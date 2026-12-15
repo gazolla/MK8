@@ -45,6 +45,7 @@ public class ChannelTests {
         test("send: to one session or to every conversation",           ChannelTests::send);
         test("send: a routine's saved chat id / dead session still reaches the owner", ChannelTests::sendDurableTarget);
         test("triage: alive → raw system.error left to it (own still raw); icon on owner.notify", ChannelTests::triageAlive);
+        test("quiet hours: her messages wait (across midnight); notices still go", ChannelTests::quietHours);
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -326,6 +327,37 @@ public class ChannelTests {
 
     static void waitFor(java.util.function.BooleanSupplier cond) throws InterruptedException {
         for (int i = 0; i < 100 && !cond.getAsBoolean(); i++) Thread.sleep(20);
+    }
+
+    static void quietHours() throws Exception {
+        check("07:00".equals(Channel.quietUntil("21:00-07:00", java.time.LocalTime.of(23, 0)))
+                && "07:00".equals(Channel.quietUntil("21:00-07:00", java.time.LocalTime.of(6, 59)))
+                && Channel.quietUntil("21:00-07:00", java.time.LocalTime.of(7, 0)) == null
+                && "14:00".equals(Channel.quietUntil("13:00-14:00", java.time.LocalTime.of(13, 30)))
+                && Channel.quietUntil("13:00-14:00", java.time.LocalTime.of(20, 0)) == null
+                && Channel.quietUntil("", java.time.LocalTime.of(23, 0)) == null, "the hours");
+        var ch = channel("");
+        ch.policy(KernelEvent.MAPPER.readTree("""
+                {"principals": [
+                  {"id": "dono", "name": "Gazolla", "notices": true, "accounts": ["chatx:42"], "sessions": ["cx-42"], "areas": ["dono"]},
+                  {"id": "bia", "name": "Bia", "accounts": ["chatx:99"], "sessions": ["cx-99"], "areas": ["bia"], "quiet": "21:00-07:00"}]}"""));
+        try {
+            Channel.clock = () -> java.time.LocalTime.of(22, 0);
+            ch.inbound("99", "99", "oi Kiwi", null);
+            check(published().isEmpty() && rec.last().equals("text:99:🌙 Hora de descansar, Bia — eu volto às 07:00."), "she waits: " + rec.last());
+            ch.inbound("42", "42", "oi", null);
+            check(published().size() == 1, "the adult talks");
+            rec.shown.clear();
+            ch.handle(KernelEvent.of("owner.notify", "{\"text\":\"remédio\",\"to\":\"bia\"}", "family-care"));
+            check(rec.shown.stream().anyMatch(x -> x.startsWith("text:99:") && x.contains("remédio")), "a notice to her still goes: " + rec.shown);
+            ch.inbound("99", "99", "/visto abc", null);
+            check(published().stream().anyMatch(e -> e.path("type").asText().equals("notice.ack")), "her Visto still counts");
+            Channel.clock = () -> java.time.LocalTime.of(7, 0);
+            ch.inbound("99", "99", "bom dia", null);
+            check(published().stream().anyMatch(e -> e.path("type").asText().equals("chat.prompt")), "in the morning she talks");
+        } finally {
+            Channel.clock = java.time.LocalTime::now;
+        }
     }
 
     static void ownerNotify() throws Exception {

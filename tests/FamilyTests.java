@@ -109,6 +109,14 @@ public class FamilyTests {
         test("F6  Ana cannot remind or ask Pedro: no space in common",            FamilyTests::f6Reach);
         test("F6  a secret santa pair never reaches anyone else, nor the group",  FamilyTests::f6SantaNeverLeaks);
 
+        System.out.println("\nF7 — a child (must pass)");
+        test("V24 Bia sends no e-mail (refused by the kernel, 'peça para…'); Ana does", FamilyTests::v24NoExternal);
+        test("V25 in the family group her limits still hold",                      FamilyTests::v25GroupToo);
+        test("V26 'web' denied on request; a routine (no conversation) goes on",   FamilyTests::v26Web);
+        test("V27 quiet hours: her messages wait; notices still reach her",        FamilyTests::v27Quiet);
+        test("V28 her guidance (age, guardians) in context.status; Ana has none",   FamilyTests::v28Guidance);
+        test("V29 guardians share a space; only an admin sets limits; her recado goes", FamilyTests::v29Rules);
+
         System.out.println("\n" + passed + " passed, " + failed + " failed — leaks: " + xfail + " xfail, "
                 + xpass + " xpass, " + pending + " pending");
         if (xpass > 0) System.out.println("An XPASS means a phase closed a leak: make it a plain test.");
@@ -1078,6 +1086,97 @@ public class FamilyTests {
         catch (IllegalArgumentException e) { no = e.getMessage(); }
         check(no.contains("private"), "'quem eu tirei?' in the group: refused: " + no);
         check(decide("decide.santa.mine", "{}", "tg-77").toString().contains(name.get(pairs.path("ana").asText())), "in private: hers");
+    }
+
+    // ── F7: a child ──────────────────────────────────────────────────────────────
+
+    /** The house plus Bia (telegram:99), a child born 2017-03-10, in familia; the policy spread to ch. */
+    static Channel withChild() throws Exception {
+        house();
+        var ch = family("42");
+        check(ok(fam("person.add", "{\"name\":\"Bia\",\"channel\":\"telegram:99\",\"role\":\"crianca\"}", "tg-42")), "Bia added");
+        check(ok(fam("person.update", "{\"id\":\"bia\",\"born\":\"2017-03-10\"}", "tg-42")), "her birthday");
+        spread(ch);
+        return ch;
+    }
+
+    static String lastRefusal() { return refusals.isEmpty() ? "" : refusals.get(refusals.size() - 1); }
+
+    static void v24NoExternal() throws Exception {
+        withChild();
+        check(refused("tool.email.send", "tg-99"), "Bia: tool.email.send refused");
+        check(lastRefusal().contains("external") && lastRefusal().contains("peça para Gazolla"), "why, and whom to ask: " + lastRefusal());
+        for (String c : List.of("tool.gmail.send", "tool.gmail.reply", "tool.calendar.create"))
+            check(refused(c, "tg-99"), c + " refused too");
+        check(!refused("tool.gmail.search", "tg-99") && !refused("lists.add", "tg-99"), "what is not external goes on");
+        check(!refused("tool.email.send", "tg-77"), "Ana, an adult, sends");
+        check(refused("tool.plugin.install", "tg-99"), "and, as any member, nothing guarded");
+    }
+
+    static void v25GroupToo() throws Exception {
+        var ch = withChild();
+        inGroup(ch, "42", "/espaco familia");
+        String bia = ch.session(GROUP, "99");
+        check(stampFor(bia).path("id").asText().equals("bia"), "she is herself in the group");
+        check(refused("tool.email.send", bia), "no e-mail from the group either");
+        check(!refused("tool.email.send", ch.session(GROUP, "77")), "Ana's in the group: not limited by Bia's");
+    }
+
+    static void v26Web() throws Exception {
+        withChild();
+        check(!refused("tool.search.query", "tg-99"), "by default she searches (homework)");
+        check(ok(fam("person.update", "{\"id\":\"bia\",\"deny\":[\"external\",\"web\"]}", "tg-42")), "the admin adds web");
+        spread(null);
+        check(refused("tool.search.query", "tg-99") && refused("tool.browser.fetch", "tg-99") && refused("tool.rss.fetch", "tg-99"), "no open internet now");
+        check(!refused("tool.search.query", null), "a call with no conversation (a routine, a plugin) goes on");
+    }
+
+    static void v27Quiet() throws Exception {
+        var ch = withChild();
+        try {
+            Channel.clock = () -> java.time.LocalTime.of(21, 30);
+            bus = new ByteArrayOutputStream();
+            ch.inbound("99", "99", "me conta uma história", null);
+            check(published().stream().noneMatch(e -> e.path("type").asText().equals("chat.prompt"))
+                    && rec.last().contains("🌙") && rec.last().contains("07:00"), "she waits: " + rec.last());
+            ch.inbound("77", "77", "oi", null);
+            check(published().stream().anyMatch(e -> e.path("type").asText().equals("chat.prompt")), "Ana talks");
+            rec.shown.clear();
+            ch.handle(KernelEvent.of("owner.notify", "{\"text\":\"escovar os dentes\",\"to\":\"bia\"}", "family-care"));
+            check(rec.shown.stream().anyMatch(x -> x.startsWith("text:99:") && x.contains("escovar")), "a notice still reaches her: " + rec.shown);
+            check(ok(fam("person.update", "{\"id\":\"bia\",\"quiet\":\"-\"}", "tg-42")), "the admin lifts it");
+            spread(ch);
+            bus = new ByteArrayOutputStream();
+            ch.inbound("99", "99", "me conta uma história", null);
+            check(published().stream().anyMatch(e -> e.path("type").asText().equals("chat.prompt")), "now she talks");
+        } finally {
+            Channel.clock = java.time.LocalTime::now;
+        }
+    }
+
+    static void v28Guidance() throws Exception {
+        withChild();
+        JsonNode s = resultOf(ctx("context.status", "{}", "tg-99"));
+        String g = s.path("guidance").asText();
+        int age = java.time.Period.between(java.time.LocalDate.of(2017, 3, 10), java.time.LocalDate.now()).getYears();
+        check(g.contains("Bia") && g.contains(age + " anos") && g.contains("Gazolla"), "her guidance: " + s);
+        check(!resultOf(ctx("context.status", "{}", "tg-77")).has("guidance"), "Ana has none");
+        check(ok(fam("person.update", "{\"id\":\"bia\",\"guardians\":[\"ana\"]}", "tg-42")), "Ana becomes her guardian");
+        spread(null);
+        check(resultOf(ctx("context.status", "{}", "tg-99")).path("guidance").asText().contains("Ana"), "at once, no restart");
+        check(refused("tool.email.send", "tg-99") && lastRefusal().contains("peça para Ana"), "and the refusal names her: " + lastRefusal());
+    }
+
+    static void v29Rules() throws Exception {
+        withChild();
+        JsonNode r = fam("person.update", "{\"id\":\"bia\",\"guardians\":[\"pedro\"]}", "tg-42");
+        check(!ok(r) && r.toString().contains("shares no space"), "Pedro shares no space with her: " + r);
+        check(!ok(fam("person.update", "{\"id\":\"ana\",\"quiet\":\"22:00-06:00\"}", "tg-42")), "limits are a child's");
+        check(!ok(fam("person.update", "{\"id\":\"bia\",\"quiet\":\"tarde\"}", "tg-42")), "quiet is HH:MM-HH:MM");
+        check(refused("person.update", "tg-77") && refused("person.update", "tg-99"), "only an admin changes a person");
+        check(!stampFor("tg-99").path("guarded").asBoolean(true), "she is never guarded");
+        check(ok(fam("space.notify", "{\"to\":\"gazolla\",\"text\":\"a Bia quer mandar um e-mail para a professora\"}", "tg-99")),
+                "her recado to her guardian goes");
     }
 
     // ── Runner ──────────────────────────────────────────────────────────────────

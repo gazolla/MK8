@@ -38,6 +38,8 @@ public class AccessTests {
         test("a revoked session may call nothing",                                 AccessTests::revoked);
         test("a person's session in a group is hers, reduced to the group's area", AccessTests::groupStamp);
         test("in a group: nothing guarded, strangers nobody, revoked revoked",      AccessTests::groupLimits);
+        test("deny: a principal's denied tags are refused, with her note",         AccessTests::denyByTag);
+        test("deny: tags from the manifests; in a group too; no session goes on",  AccessTests::denyFromManifests);
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -187,6 +189,38 @@ public class AccessTests {
         check(stampOf(a, "tg--100999:77").isEmpty(), "Ana in a group of a space she is not in: nobody");
         check(stampOf(a, "tg--100123:55").isEmpty(), "a stranger in the group: nobody");
         check(refused(a, invoke("weather.now", "tg--100123:88")), "a removed person is revoked in groups too");
+    }
+
+    static String child() { return POLICY.replace("}]}", "},\n  {\"id\": \"bia\", \"guarded\": false, \"sessions\": [\"tg-99\"], \"home\": \"bia\","
+            + " \"areas\": [\"bia\", \"familia\"], \"deny\": [\"external\"], \"denyNote\": \"peça para Ana\"}]}"); }
+
+    static void denyByTag() throws Exception {
+        var a = interceptor(Set.of(), Set.of("acme"));
+        a.configureTags(Map.of("email.send", Set.of("tool", "email", "external"), "search.query", Set.of("web")));
+        a.intercept(policy("acme", child()), null);
+        check(refused(a, invoke("email.send", "tg-99")), "Bia may not send e-mail");
+        check(bus.sent.get(bus.sent.size() - 1).contains("not allowed for 'bia' (external)")
+                && bus.sent.get(bus.sent.size() - 1).contains("peça para Ana"), "with why and her note: " + bus.sent);
+        check(!refused(a, invoke("search.query", "tg-99-ab12")), "what she is not denied goes on");
+        check(!refused(a, invoke("email.send", "tg-77")), "Ana may");
+        check(!refused(a, invoke("email.send", null)), "no conversation (a routine): goes on");
+        check(stampOf(a, "tg-99").path("deny").get(0).asText().equals("external"), "her stamp carries it");
+    }
+
+    static void denyFromManifests() throws Exception {
+        Path root = Files.createTempDirectory("mk8deny");
+        Files.createDirectories(root.resolve("system/acme"));
+        Files.createDirectories(root.resolve("tools/mail"));
+        Files.writeString(root.resolve("system/acme/plugin.json"), "{\"id\": \"acme\", \"accessPolicy\": true, \"capabilities\": []}");
+        Files.writeString(root.resolve("tools/mail/plugin.json"),
+                "{\"id\": \"mail\", \"capabilities\": [{\"name\": \"mail.send\", \"tags\": [\"email\", \"external\"]}, {\"name\": \"mail.read\", \"tags\": [\"email\"]}]}");
+        bus = new Bus();
+        var a = new AccessInterceptor(bus, new KernelConfig(root, null));
+        a.onStart();
+        a.intercept(policy("acme", child().replace("}]}", "}], \"groups\": [{\"session\": \"tg--100123\", \"area\": \"familia\"}]}")), null);
+        check(refused(a, invoke("mail.send", "tg-99")), "tagged external in its manifest");
+        check(!refused(a, invoke("mail.read", "tg-99")), "reading is not");
+        check(refused(a, invoke("mail.send", "tg--100123:99")), "in the family group too");
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────

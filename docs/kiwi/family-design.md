@@ -542,7 +542,7 @@ do dono. Kernel e `agent/` intocados.
 | F4 ✅ | Onda 1: `tool-lists` (compras, despensa, "onde está?", ideias de presente, cardápio → lista); despensa pela foto (o Telegram passa a receber fotos; `tool-vision`); recados na próxima conversa, com confirmação de leitura e por voz; memória da família com resumo semanal | **family@1.0.0** |
 | F5 ✅ | Contas e onboarding (antiga Fase 3); Gmail por pessoa; agenda pessoal e da família (`google-calendar`, depois da verificação OAuth); escola e vencimentos (só lembra, nunca paga); `SecretClient.get(key, sessão)` no template; V18–V21 | MK8 (template), kiwi@1.4.0, family@1.1.0 |
 | F6 ✅ | Onda 2: `family-care` (remédios com confirmação e escalonamento, rodízio de tarefas com placar, datas importantes); `family-decide` (amigo secreto no privado, decisão em família por enquete privada com síntese, votação rápida) | family-care@1.0.0, family-decide@1.0.0 (receita `family`) |
-| F7 | Modo criança (aprofundar o desenho antes) | family@1.3.0 |
+| F7 ✅ | Modo criança: papel `crianca`; o kernel recusa por tag (`deny`: `external`, opcional `web`) com "peça para…"; horário de silêncio nos canais; orientação para falar com ela no `context.status`; V24–V29 (`family-f7-plano.md`) | MK8 1.0.3 (interceptor), family@1.0.0, rss-news-tool@1.3.0 |
 
 ## 8. Fase 0 — resultado (14/12/2026)
 
@@ -778,4 +778,31 @@ Branch `feat/family-f1`. Plano: `docs/kiwi/family-f6-plano.md`, com as 5 recomen
 **Testes.** `CareTests` 8 e `DecideTests` 7 (novos). `FamilyTests` 45, sem pendentes: os dois
 testes F6 usam o carimbo e o `person.list` reais (a Ana não alcança o Pedro; o par do amigo
 secreto chega só à conversa privada de cada um e nada vai ao grupo).
+
+## 15. Fase 7 — resultado (15/12/2026)
+
+Branch `feat/family-f1`. Plano: `docs/kiwi/family-f7-plano.md`, com as 5 recomendações aprovadas.
+`Kernel.java` e `agent/` não mudaram.
+
+| Peça | Muda |
+|---|---|
+| `AccessInterceptor` (plataforma 1.0.3, acumula) | um principal com `deny: [tag]` não chama, de uma conversa sua (grupo incluído), capacidade cujas `tags` no manifesto tenham uma delas; a recusa leva o `denyNote`; sem conversa segue |
+| `family` 1.0.0 (acumula) | papel `crianca` (nunca admin); `person.update {quiet, deny, guardians, born}`; o principal da criança leva `deny`, `quiet`, `guidance` e `denyNote`; config `childQuiet`, `childDeny`, `childGuidance` |
+| `Channel.java` (console 2.1.0, telegram 1.3.0, discord — acumulam) | no `quiet` do principal, a mensagem dela recebe "🌙 Hora de descansar… volto às 07:00" e não vai ao assistente; avisos e `/visto` seguem |
+| `context` 1.1.0 (acumula) | `context.status` devolve a `guidance` do principal |
+| Manifestos | `external` em `tool.email.send`, `tool.gmail.send/reply/forward/unsubscribe`, `tool.calendar.create/update/delete/respond` (versões não publicadas); `web` em `tool.browser.fetch` (1.4.0, não publicada) e `tool.rss.fetch` (**rss-news-tool 1.3.0**, receita `kiwi`) |
+| assistant | `mind.md` §10: seguir a orientação; uma recusa vira oferta de recado ao responsável; nunca contornar |
+| Docs | `PLUGIN_MANUAL` (en/pt): as tags `external`/`web` e os campos `deny`, `denyNote`, `quiet`, `guidance` da `access.policy` |
+
+**Desvios do plano.**
+- A orientação vai num campo próprio do `context.status` (`guidance`), e não no começo do
+  `userProfile`: o assistente reconhece o grupo pela falta do `userProfile`, e a orientação também
+  vale lá.
+- Os responsáveis, quando não são nomeados, são os admins da casa (e não "quem a adicionou"): o
+  `person.add` não sabe quem chama, e os admins já recebem as aprovações.
+- O `tool-search` já trazia a tag `web`; só o `rss-news-tool` sobe de versão.
+
+**Testes.** `FamilyTests` 51, sem pendentes (V24–V29 com o kernel, o `family`, o canal e o
+`context` reais). `AccessTests` 17 (o veto por tag, pelos manifestos e no grupo). `ChannelTests` 18
+(o silêncio, cruzando a meia-noite).
 

@@ -22,6 +22,11 @@ import java.util.*;
  *   access.policy may also carry, per principal, any other generic fields (e.g. "home", "areas"),
  *   and at the top "revokedSessions": [prefix…] — sessions that may no longer act at all.
  *
+ * Refused by tag (docs/kiwi/family-f7-plano.md §3.2): a principal may carry "deny": [tag…] — from
+ * her conversations (a group's included) she calls no capability whose manifest "tags" hold one of
+ * them; the refusal adds her "denyNote", if any. Without a conversation (a plugin, a routine) it
+ * goes on, as for "guarded".
+ *
  * Who calls — the "principal" stamp (docs/kiwi/family-f2-plano.md §2): a capability.invoke whose
  * session belongs to a principal of the believed policy reaches its provider with
  *   "principal": {id, name, guarded, primary, …the principal's other generic fields}
@@ -43,6 +48,7 @@ import java.util.*;
  *
  * Decisions, checked in memory on every capability.invoke (no call to anyone):
  *   - a revoked session (any capability)                             → refused
+ *   - the session's principal "deny"s one of the capability's tags   → refused
  *   - not guarded, or no sessionId (a plugin, a routine)            → goes on (as always)
  *   - no policy provider installed                                   → goes on (as always)
  *   - a provider installed but no policy believed yet (or two)       → refused (fail-closed)
@@ -72,6 +78,7 @@ class AccessInterceptor implements EventInterceptor, InterceptorLifecycle {
     private final Path scanRoot;
     private final Set<String> scanExclude;
     private volatile Set<String> guarded   = Set.of();
+    private volatile Map<String, Set<String>> tags = Map.of();
     private volatile Set<String> providers = Set.of();
     private volatile Policy policy = null;
 
@@ -106,6 +113,7 @@ class AccessInterceptor implements EventInterceptor, InterceptorLifecycle {
     void reloadFromDisk() {
         if (scanRoot == null || !Files.isDirectory(scanRoot)) return;
         Set<String> caps = new HashSet<>(), prov = new TreeSet<>();
+        Map<String, Set<String>> tagged = new HashMap<>();
         try {
             for (Path file : PluginScanner.findPluginFiles(scanRoot, scanExclude)) {
                 try {
@@ -113,12 +121,25 @@ class AccessInterceptor implements EventInterceptor, InterceptorLifecycle {
                     String id = m.path("id").asText("");
                     if (id.isBlank()) continue;
                     if (m.path("accessPolicy").asBoolean(false)) prov.add(id);
-                    for (JsonNode c : m.path("capabilities"))
-                        if (c.path("guarded").asBoolean(false) && !c.path("name").asText("").isBlank()) caps.add(c.path("name").asText());
+                    for (JsonNode c : m.path("capabilities")) {
+                        String name = c.path("name").asText("");
+                        if (name.isBlank()) continue;
+                        if (c.path("guarded").asBoolean(false)) caps.add(name);
+                        if (c.path("tags").isArray() && !c.path("tags").isEmpty())
+                            tagged.computeIfAbsent(name, k -> new HashSet<>()).addAll(texts(c.path("tags")));
+                    }
                 } catch (Exception ignored) {}
             }
         } catch (Exception ignored) {}
         configure(caps, prov);
+        configureTags(tagged);
+    }
+
+    /** Each capability's manifest tags (what a principal's "deny" refers to; tests call it directly). */
+    void configureTags(Map<String, Set<String>> capabilityTags) {
+        Map<String, Set<String>> copy = new HashMap<>();
+        capabilityTags.forEach((k, v) -> copy.put(k, Set.copyOf(v)));
+        tags = Map.copyOf(copy);
     }
 
     /** What is guarded and which plugins offer a policy (tests call it directly). */
@@ -211,12 +232,27 @@ class AccessInterceptor implements EventInterceptor, InterceptorLifecycle {
         if (known != null && providers.size() == 1
                 && (owns(known.revoked(), session) || owns(known.revoked(), personSession(known, session))))
             return "this conversation no longer has access";
+        if (known != null && providers.size() == 1) {
+            Principal who = principalOf(known, session);
+            String tag = who == null ? null : deniedTag(who.stamp(), tags.getOrDefault(cap, Set.of()));
+            if (tag != null) {
+                String note = who.stamp().path("denyNote").asText("");
+                return cap + " is not allowed for '" + who.id() + "' (" + tag + ")" + (note.isBlank() ? "" : " — " + note);
+            }
+        }
         if (!guarded.contains(cap)) return null;
         Policy p = policy;
         if (p == null || providers.size() > 1) return cap + " is guarded and the access policy is not loaded";
         Principal who = principalOf(p, session);
         if (who == null) return p.allowUnknown() ? null : cap + " is guarded: this conversation belongs to nobody the policy knows";
         return who.guarded() ? null : cap + " is guarded: '" + who.id() + "' may not call it";
+    }
+
+    /** The first of the principal's "deny" tags the capability carries, or null. */
+    static String deniedTag(JsonNode stamp, Set<String> capTags) {
+        if (capTags.isEmpty()) return null;
+        for (JsonNode t : stamp.path("deny")) if (capTags.contains(t.asText())) return t.asText();
+        return null;
     }
 
     static Principal principalOf(Policy p, String session) {
