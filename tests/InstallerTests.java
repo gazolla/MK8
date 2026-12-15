@@ -41,6 +41,8 @@ public class InstallerTests {
         test("diff: unified hunks with context",                         InstallerTests::unifiedDiff);
         test("cacheScope: idempotent + secrets needs session or global", InstallerTests::cacheScopeRule);
         test("cacheScope: every plugin.json in the repository obeys it",  InstallerTests::cacheScopeRepo);
+        test("account: one key is one account for every plugin (F5)",   InstallerTests::accountRule);
+        test("account: the application's plugins agree on every key",  InstallerTests::accountRepo);
         test("remove: folder gone, data kept unless purged; core refused", InstallerTests::removePlugin);
         test("requires: newer platform, missing plugin or capability refused; secrets need a vault", InstallerTests::requiresChecked);
         test("check: an installed tool's gates run again, nothing changes", InstallerTests::checkInstalled);
@@ -378,6 +380,40 @@ public class InstallerTests {
             try { PluginInstallerTool.validateCacheScope(KernelEvent.MAPPER.readTree(Files.readString(m))); }
             catch (IllegalArgumentException e) { throw new AssertionError(MK8.relativize(m) + ": " + e.getMessage()); }
         }
+    }
+
+    // ── Accounts: a key is one account (docs/kiwi/family-f5-plano.md) ───────────
+
+    static void accountRule() throws Exception {
+        Path kiwi = Files.createTempDirectory("mk8acct");
+        Files.createDirectories(kiwi.resolve("tools/mail"));
+        Files.writeString(kiwi.resolve("tools/mail/plugin.json"),
+                "{\"id\":\"mail\",\"secrets\":[{\"key\":\"MAIL_PASS\",\"account\":[\"pessoal\"]},{\"key\":\"API\"}]}");
+        String other = "{\"id\":\"%s\",\"secrets\":[{\"key\":\"%s\"%s}]}";
+        var e = expectThrows(IllegalArgumentException.class, () -> PluginInstallerTool.validateAccounts(kiwi,
+                KernelEvent.MAPPER.readTree(other.formatted("reader", "MAIL_PASS", ""))));
+        check(e.getMessage().contains("mail") && e.getMessage().contains("pessoal"), "names the plugin and its account: " + e.getMessage());
+        PluginInstallerTool.validateAccounts(kiwi, KernelEvent.MAPPER.readTree(other.formatted("reader", "MAIL_PASS", ",\"account\":[\"Pessoal\"]")));
+        PluginInstallerTool.validateAccounts(kiwi, KernelEvent.MAPPER.readTree(other.formatted("reader", "API", ",\"account\":[\"casa\"]")));
+        expectThrows(IllegalArgumentException.class, () -> PluginInstallerTool.validateAccounts(kiwi,
+                KernelEvent.MAPPER.readTree(other.formatted("reader", "API", ",\"account\":[\"pessoal\",\"casa\"]"))));
+        // Replacing the plugin itself is judged against the others only.
+        PluginInstallerTool.validateAccounts(kiwi, KernelEvent.MAPPER.readTree(other.formatted("mail", "MAIL_PASS", "")));
+    }
+
+    static void accountRepo() throws Exception {
+        Path kiwi = MK8.resolve("projects/t-kiwi");
+        int n = 0;
+        for (String dir : List.of("system", "tools")) {
+            if (!Files.isDirectory(kiwi.resolve(dir))) continue;
+            try (var s = Files.list(kiwi.resolve(dir))) {
+                for (Path m : s.map(x -> x.resolve("plugin.json")).filter(Files::isRegularFile).toList()) {
+                    try { PluginInstallerTool.validateAccounts(kiwi, KernelEvent.MAPPER.readTree(Files.readString(m))); n++; }
+                    catch (IllegalArgumentException e) { throw new AssertionError(MK8.relativize(m) + ": " + e.getMessage()); }
+                }
+            }
+        }
+        check(n > 10, "checked the application's manifests (" + n + ")");
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────

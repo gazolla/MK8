@@ -1,6 +1,6 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 21+
-//SOURCES ../projects/Kiwi/system/google-calendar/CalendarPlugin.java
+//SOURCES ../projects/t-kiwi/system/google-calendar/CalendarPlugin.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * GoogleCalendarTests — the Google Calendar plugin (projects/Kiwi/system/google-calendar) against a
+ * GoogleCalendarTests — the Google Calendar plugin (projects/t-kiwi/system/google-calendar) against a
  * fake Google: one local HTTP server plays the OAuth token endpoint (checking PKCE) and the Calendar
  * API v3 (calendars, events, quick add, patch, move, delete, freeBusy) in memory. The loopback
  * sign-in runs for real: the test "browser" follows the redirect to the plugin's listener.
@@ -46,6 +46,7 @@ public class GoogleCalendarTests {
         test("free time with a guest's calendar (freeBusy)",                  GoogleCalendarTests::freeTime);
         test("reminder and morning agenda reach the owner once",              GoogleCalendarTests::tick);
         test("a revoked authorization says how to fix it; disconnect",        GoogleCalendarTests::revoked);
+        test("per person: her own token, her own sign-in link (F5)",          GoogleCalendarTests::perPerson);
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -237,12 +238,14 @@ public class GoogleCalendarTests {
         CalendarPlugin.REVOKE = g.base() + "/revoke";
         vault = new ConcurrentHashMap<>(Map.of("GOOGLE_OAUTH_CLIENT_ID", "cid.apps.googleusercontent.com", "GOOGLE_OAUTH_CLIENT_SECRET", "csecret"));
         if (connected) vault.put("GOOGLE_CALENDAR_REFRESH_TOKEN", "RT");
-        CalendarPlugin.secretGet = vault::get;
-        CalendarPlugin.secretSet = vault::put;
+        CalendarPlugin.secretGet = (k, session) -> vault.get(k);
+        CalendarPlugin.secretSet = (k, v, session) -> vault.put(k, v);
         CalendarPlugin.statePath = Files.createTempDirectory("gcal").resolve("google-calendar.json");
         CalendarPlugin.accessToken = null;
         CalendarPlugin.calendarsAt = 0;
-        CalendarPlugin.pending = null;
+        closeSignIns();
+        CalendarPlugin.saved.clear();
+        CalendarPlugin.current = "";
         CalendarPlugin.problem = null;
         CalendarPlugin.upcomingAt = 0;
         CalendarPlugin.told.clear();
@@ -288,7 +291,7 @@ public class GoogleCalendarTests {
             CalendarPlugin.setup(json("{}"));
             check(!busText().contains("passo 3"), "the same link is not sent twice");
             expectError(() -> CalendarPlugin.agenda(json("{}")), "not connected yet");
-            CalendarPlugin.pending.close();
+            closeSignIns();
         }
     }
 
@@ -455,7 +458,7 @@ public class GoogleCalendarTests {
             expectError(() -> CalendarPlugin.agenda(json("{}")), "Testing");
             @SuppressWarnings("unchecked") var r = (Map<String, Object>) CalendarPlugin.setup(json("{}"));
             check(r.containsKey("signInUrl"), "setup offers a new sign-in");
-            CalendarPlugin.pending.close();
+            closeSignIns();
             g.revoked = false;
             CalendarPlugin.problem = null;
             @SuppressWarnings("unchecked") var d = (Map<String, Object>) CalendarPlugin.setup(json("{\"action\":\"disconnect\"}"));
@@ -463,8 +466,46 @@ public class GoogleCalendarTests {
             expectError(() -> CalendarPlugin.agenda(json("{}")), "not connected yet");
             @SuppressWarnings("unchecked") var s = (Map<String, Object>) CalendarPlugin.setup(json("{\"action\":\"settings\",\"reminderMinutes\":0,\"briefingTime\":\"off\",\"workHours\":\"8:00-17:30\"}"));
             check(s.get("reminderMinutes").equals(0) && s.get("briefingTime").equals("off") && s.get("workHours").equals("08:00-17:30"), "settings: " + s);
-            if (CalendarPlugin.pending != null) CalendarPlugin.pending.close();
+            closeSignIns();
         }
+    }
+
+    static void closeSignIns() {
+        CalendarPlugin.signIns.values().forEach(GoogleOAuth.Pending::close);
+        CalendarPlugin.signIns.clear();
+    }
+
+    // ── Per person (F5) ──────────────────────────────────────────────────────
+
+    /** Each person's own token: the vault stand-in answers by conversation, as the real one does by stamp. */
+    @SuppressWarnings("unchecked")
+    static void perPerson() throws Exception {
+        try (FakeGoogle g = setUp(true)) {
+            String rt = "GOOGLE_CALENDAR_REFRESH_TOKEN";
+            CalendarPlugin.secretGet = (k, session) -> vault.get("tg-77".equals(session) && k.equals(rt) ? rt + "@ana" : k);
+            CalendarPlugin.secretSet = (k, v, session) -> vault.put("tg-77".equals(session) && k.equals(rt) ? rt + "@ana" : k, v);
+            Object owner = CalendarPlugin.as(null, null, true, () -> CalendarPlugin.agenda(json("{}")));
+            check(owner != null && CalendarPlugin.accessToken != null, "the owner's calendar, connected");
+            var err = expect(() -> CalendarPlugin.as("tg-77", "ana", false, () -> CalendarPlugin.agenda(json("{}"))));
+            check(err.contains("not connected yet"), "Ana has no token: never the owner's — " + err);
+            String inside = CalendarPlugin.as("tg-77", "ana", false, () -> String.valueOf(CalendarPlugin.accessToken));
+            check(inside.equals("null"), "and none of his connection while she asks");
+            bus.reset();
+            var r = (Map<String, Object>) CalendarPlugin.as("tg-77", "ana", false, () -> CalendarPlugin.setup(json("{}")));
+            check(r.containsKey("signInUrl") && busText().contains("\\\"to\\\":\\\"ana\\\"") && busText().contains("passo 3 de 3"),
+                    "her sign-in link goes to her own conversations: " + busText());
+            check(CalendarPlugin.signIns.containsKey("tg-77"), "her sign-in, apart from anyone else's");
+            check(CalendarPlugin.as(null, null, true, () -> CalendarPlugin.accessToken) != null, "the owner's connection kept meanwhile");
+            vault.remove("GOOGLE_OAUTH_CLIENT_ID");
+            var house = expect(() -> CalendarPlugin.as("tg-77", "ana", false, () -> CalendarPlugin.setup(json("{}"))));
+            check(house.contains("house's Google client"), "a member never sets the house's Google client: " + house);
+            closeSignIns();
+        }
+    }
+
+    static String expect(CalendarPlugin.Work<Object> w) {
+        try { w.run(); } catch (Exception e) { return String.valueOf(e.getMessage()); }
+        throw new AssertionError("expected an error");
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────

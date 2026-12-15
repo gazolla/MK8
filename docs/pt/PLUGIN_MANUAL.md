@@ -158,6 +158,7 @@ O stdout/stderr do plugin também vão para o seu arquivo de log próprio (`logs
 |---|---|
 | `KernelClient.invoke(capability, input, timeoutMs)` | Chama outra capability e espera a `Reply(type, payload)`; `null` se der timeout |
 | `SecretClient.get("KEY")` | Lê um segredo do vault (`null` se não existir); lido a cada chamada, sem cache, então um segredo corrigido pelo dono vale na hora |
+| `SecretClient.get("KEY", event.sessionId())` | O mesmo, na conversa do pedido que está sendo atendido: para uma chave declarada `"account": ["pessoal"]` o vault entrega a da própria pessoa (o e-mail dela, a agenda dela), nunca a de outra |
 | `Net.get(uri, request, handler)` / `Net.requirePublic(uri)` | Busca uma URL escolhida por outro (uma LLM, um feed, um redirect) alcançando só a internet pública: cada salto é verificado, nunca `localhost` nem rede privada |
 | `Workspace.ROOT` / `Workspace.announce(file, origin, source, out)` | A pasta do workspace; anuncia um arquivo produzido (`workspace.file.updated`) para os canais o entregarem |
 | `Chromium.call(browser -> …)` | Usa o Edge/Chrome instalado, headless, pelo Playwright (`//DEPS com.microsoft.playwright:playwright`): o trabalho roda numa thread dedicada, porque o Playwright precisa ficar na thread que o criou e um plugin atende cada evento numa thread nova. `Chromium.Unavailable` quando não há navegador; `MK8_BROWSER` escolhe um |
@@ -344,7 +345,11 @@ if (password == null)
 ```
 
 O assistant reage a esse erro pedindo o segredo ao dono (o valor vai para o vault, nunca para a
-LLM). Para chaves *de LLM*, use uma variável de ambiente nomeada no seu `llm.apiKeyEnv`
+LLM). Declare cada chave em `secrets` no `plugin.json` (abaixo); o vault só entrega o valor de uma
+chave ao plugin que a declarou. Quando a chave é a conta de cada pessoa, declare
+`"account": ["pessoal"]` e passe a conversa do pedido — `SecretClient.get("EMAIL_SMTP_PASSWORD",
+event.sessionId())` — para o vault escolher de quem é; o nome de uma chave nunca leva a conta
+(`KEY@ana` é recusado). Para chaves *de LLM*, use uma variável de ambiente nomeada no seu `llm.apiKeyEnv`
 ([seção 17](#17-tutorial-uma-tool-que-chama-uma-llm-sentiment)).
 
 **Produzir arquivos.** Escreva só dentro de `Workspace.ROOT` e depois anuncie o arquivo; os
@@ -1181,6 +1186,7 @@ revisar e chama o installer com um smoke test.
 | `observe` | não | `true`: uma cópia de todo evento roteado não privado, exceto `log.*`, antes que um interceptor o consuma (nunca duas vezes e nunca os seus); para monitores como o dashboard |
 | `envFrom` | não | nomes de variáveis de ambiente herdadas quando o `PluginInterceptor` sobe este plugin (junto das variáveis base de SO, `MK8_*` e a chave de cada entrada de `llm` — seu `apiKeyEnv`, senão `<PROVIDER>_API_KEY` do `provider`; passe `--inherit-env` para herdar tudo) |
 | `setup` | não | o passo de primeira execução do plugin, rodado pelo `jbang mk8 onboard <app>` antes do kernel: `{"command": [...], "title": "...", "id": "...", "asks": [...]}` — veja abaixo |
+| `secrets` | não | as chaves do vault que o plugin lê: `[{key, prompt, help?, account?, optional?}]`. O vault do Kiwi só entrega o valor de uma chave ao plugin que a declarou. `help`: como conseguir a chave, somado ao pedido que a pessoa vê. `account`: de quem ela é — `["casa"]` (padrão: uma chave da casa, gravada só por quem a administra), `["pessoal"]` (a de cada pessoa, pelo principal da conversa; a do primary é o nome puro, como antes) ou `["pessoal", "casa"]` (a dela, senão a da casa). Todo plugin que declara a mesma chave dá o mesmo `account` (senão o instalador recusa) |
 | `llm`, `agent`, `thinking`, `eventTriggers` | agentes (`llm` também tools com IA) | veja a Parte III |
 | qualquer outro bloco | não | configuração sua, lida com `PluginConfig.raw()` (por exemplo `mcp`, `budget`, `workspace`) |
 

@@ -540,7 +540,7 @@ do dono. Kernel e `agent/` intocados.
 | F2 ✅ | Dados por espaço (objetivos, diário e busca, workspace, rotinas com a sessão de quem cria, scratch, orçamento por pessoa, `version` obrigatória no compartilhado, dashboard só metadados); por último `/entrar` e o convite de visita (papel convidado, um espaço, expira); V11–V17, V23 | kiwi@1.2.0 |
 | F3 ✅ | Grupo com todos e o Kiwi: uma sessão por pessoa no grupo, responde quando chamado, nada pessoal; V22 | kiwi@1.3.0 |
 | F4 ✅ | Onda 1: `tool-lists` (compras, despensa, "onde está?", ideias de presente, cardápio → lista); despensa pela foto (o Telegram passa a receber fotos; `tool-vision`); recados na próxima conversa, com confirmação de leitura e por voz; memória da família com resumo semanal | **family@1.0.0** |
-| F5 | Contas e onboarding (antiga Fase 3); Gmail por pessoa; agenda pessoal e da família (`google-calendar`, depois da verificação OAuth); escola e vencimentos (só lembra, nunca paga); `SecretClient.get(key, sessão)` no template; V18–V21 | MK8 (template), kiwi@1.4.0, family@1.1.0 |
+| F5 ✅ | Contas e onboarding (antiga Fase 3); Gmail por pessoa; agenda pessoal e da família (`google-calendar`, depois da verificação OAuth); escola e vencimentos (só lembra, nunca paga); `SecretClient.get(key, sessão)` no template; V18–V21 | MK8 (template), kiwi@1.4.0, family@1.1.0 |
 | F6 | Onda 2: `family-care` (remédios com confirmação e escalonamento, rodízio de tarefas com placar, datas importantes); `family-decide` (amigo secreto no privado, decisão em família por enquete privada com síntese, votação rápida) | family@1.2.0 |
 | F7 | Modo criança (aprofundar o desenho antes) | family@1.3.0 |
 
@@ -696,3 +696,55 @@ de recados; pendentes V16, V18–V21 da F5), `RecipeTests` 6.
 
 **Fica para depois**: o "visto" no Discord é só `/visto` (sem botão); o lembrete vem na próxima
 mensagem dela, não num horário; nada é publicado antes do merge final (receitas e plugins).
+
+## 13. Fase 5 — resultado (15/12/2026)
+
+Branch `feat/family-f1`. Plano: `docs/kiwi/family-f5-plano.md`, com as 5 recomendações aprovadas.
+`Kernel.java`, `agent/` e o `AccessInterceptor` não mudaram.
+
+O que mudou em cada peça:
+
+| Peça | Muda |
+|---|---|
+| Manifestos | `secrets[].account`, **por chave** (desvio do §2.6, que punha por plugin): `["casa"]` (padrão), `["pessoal"]`, `["pessoal", "casa"]`; `secrets[].help` |
+| `vault` 1.3.0 (`Accounts.java`) | Ver a lista abaixo. |
+| `helpers/SecretClient.java` (template) | `get(key, sessionId)`: o pedido na conversa dada (pelo `KernelClient.invoke(…, sessionId)` da F2); sem cache |
+| `email-sender-tool` 1.2.0, `gmail` 1.1.0 | chaves `["pessoal"]`; leem na conversa do pedido; o `gmail` guarda uma conexão IMAP por conta |
+| `gmail-watch` 1.1.0 | só o manifesto: roda sem conversa, então vigia a caixa do `primary` (decisão 2) |
+| `google-calendar` 1.1.0 (vem para a t-kiwi) | Ver a lista abaixo. |
+| `plugin-installer` 1.4.0 | recusa o pacote que declara uma chave com `account` diferente do de um plugin instalado (V21) |
+| assistant | `mind.md` §8: oferecer a conexão em vez de falhar, "minhas conexões", desconectar com confirmação; escola e vencimentos como lembretes, nunca pagar |
+| Receitas | `kiwi` 1.1.0 e `family` 1.0.0 (ainda não publicadas: acumulam) ganham `google-calendar@1.1.0` e `gmail-watch@1.1.0` |
+
+**`vault` (`Accounts.java`).**
+- Resolve a conta pelo carimbo `principal` e pelos manifestos.
+- A chave pessoal é `KEY@<id>`; a do `primary` é o nome puro, como antes.
+- `secret.set` e `secret.request` deixam de ser `guarded`. Uma chave da casa só é gravada por quem
+  tem `guarded` ou por um plugin sem conversa.
+- O `@` no nome é recusado.
+- Só quem declarou a chave lê o valor.
+- Uma declaração em conflito é recusada.
+- Capacidades novas: `secret.connections` e `secret.forget`.
+- O `help` vai junto do pedido.
+- Sem carimbo, tudo funciona como antes.
+
+**`google-calendar`.**
+- O cliente Google é da casa; o token é de cada pessoa.
+- Cada pedido roda com a conexão do token que o cofre dá para aquela conversa, um pedido por vez.
+- Cada conversa tem o seu login em andamento, e o link vai para as conversas dela.
+- Quem não administra a casa não configura o cliente.
+- Lembretes e agenda da manhã continuam só do `primary`.
+
+**Testes.**
+- `FamilyTests`: 43, sem pendentes. Passam V16, V18–V21 e a regra da chave da casa. Os testes F1–F3
+  que usavam `secret.set` como exemplo de capacidade `guarded` passaram a usar
+  `tool.plugin.install`, porque a recusa da chave da casa agora é do cofre.
+- `VaultTests`: 7 (novo).
+- `InstallerTests`: 24 (regra de `account` e o repositório coerente).
+- `GoogleCalendarTests`: 14. Agora aponta para a t-kiwi e ganhou o teste por pessoa.
+
+**Fica para depois.**
+- Vigiar a caixa e lembrar a agenda de cada pessoa (avisos por pessoa).
+- `onboarding.check` (`tool.email.check`).
+- `"espaco"` no `account` (conta de um time).
+- `connections` dentro do `context.status`.

@@ -11,6 +11,7 @@
 //SOURCES ../projects/t-kiwi/tools/tool-filesystem/FileSystemTool.java
 //SOURCES ../projects/t-kiwi/system/budget/BudgetPlugin.java
 //SOURCES ../projects/t-kiwi/system/dashboard/DashboardPlugin.java
+//SOURCES ../projects/t-kiwi/system/vault/VaultPlugin.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayInputStream;
@@ -95,12 +96,13 @@ public class FamilyTests {
         test("F4  'manda por voz': the recado is also spoken",                     FamilyTests::f4Voice);
         test("F4  recado.list: hers, never someone else's",                         FamilyTests::f4List);
 
-        System.out.println("\nLeaks — expected to fail until their phase closes them");
-        pending("V16 (F2) Pedro's calendar never reaches Ana's context",           "no per-person accounts");
-        pending("V18 (F5) e-mail needs her own account, never the house's",         "vault has one key per name");
-        pending("V19 (F5) \"minhas conexões\" shows only her services",             "no onboarding yet");
-        pending("V20 (F5) KEY@pedro asked in Ana's session is refused",            "vault resolves no suffix");
-        pending("V21 (F5) undeclared key / conflicting account refused",           "vault does not check declared keys");
+        System.out.println("\nF5 — accounts per person (must pass)");
+        test("V16 Pedro's calendar never reaches Ana: her own token or none",      FamilyTests::v16Calendar);
+        test("V18 e-mail needs her own account, never the house's",                 FamilyTests::v18OwnAccount);
+        test("V19 \"minhas conexões\" shows only her services; disconnect is hers", FamilyTests::v19Connections);
+        test("V20 KEY@pedro asked in Ana's session is refused",                    FamilyTests::v20NoSuffix);
+        test("V21 undeclared key / conflicting account refused",                   FamilyTests::v21Declared);
+        test("F5  a house key: only who runs the house sets it",                   FamilyTests::f5HouseKey);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed — leaks: " + xfail + " xfail, "
                 + xpass + " xpass, " + pending + " pending");
@@ -425,7 +427,7 @@ public class FamilyTests {
         ch.inbound("77", "77", "/reset", null);
         String s = ch.session("77");
         check(s.startsWith("tg-77-") && stampFor(s).path("id").asText().equals("ana"), "still Ana: " + s);
-        check(refused("secret.set", s) && !refused("secret.set", "tg-42-1a2b3c4d"), "and for the kernel");
+        check(refused("tool.plugin.install", s) && !refused("tool.plugin.install", "tg-42-1a2b3c4d"), "and for the kernel");
         check(resultOf(fam("person.list", "{}", s)).path("you").path("id").asText().equals("ana"), "and for the family");
     }
 
@@ -450,7 +452,7 @@ public class FamilyTests {
         FamilyPlugin.file = home.resolve("data/family/gone.json");
         check(stampFor("tg-88-1a2b3c4d").path("id").asText().equals("pedro") && ch.allowed("88"), "the kernel and the channel know Pedro");
         check(stampFor("tg--100123").isEmpty() && stampFor(null) == null, "groups and strangers: nobody");
-        check(refused("secret.set", "tg--100123") && refused("secret.set", "tg-999") && !refused("secret.set", null),
+        check(refused("tool.plugin.install", "tg--100123") && refused("tool.plugin.install", "tg-999") && !refused("tool.plugin.install", null),
                 "the kernel: a group or a stranger is refused, a plugin is not");
         check(resultOf(ctx("context.status", "{}", "console-local")).path("you").path("id").asText().equals("dono"), "the context knows the owner");
     }
@@ -472,13 +474,14 @@ public class FamilyTests {
     static void f1Guarded() throws Exception {
         house();
         spread(null);
-        for (String c : List.of("secret.set", "secret.request", "tool.plugin.install", "tool.plugin.apply", "tool.plugin.remove",
+        for (String c : List.of("tool.plugin.install", "tool.plugin.apply", "tool.plugin.remove",
                 "person.add", "person.update", "person.remove", "space.set", "person.invite")) {
             check(refused(c, "tg-77"), c + ": Ana is refused");
             check(!refused(c, "tg-42"), c + ": the admin goes on");
             check(!refused(c, null), c + ": a plugin or a routine (no session) goes on");
         }
-        for (String c : List.of("secret.get", "secret.has", "system.workflow.routine.list", "person.list", "space.notify", "context.save",
+        // F5: a key may be hers — the vault, not the kernel, refuses a house key to whom does not run the house (V18–V21)
+        for (String c : List.of("secret.set", "secret.request", "secret.get", "secret.has", "system.workflow.routine.list", "person.list", "space.notify", "context.save",
                 "system.workflow.routine.save", "system.workflow.routine.run", "system.workflow.routine.delete"))   // F2: a routine is hers
             check(!refused(c, "tg-77"), c + " is not guarded");
     }
@@ -823,8 +826,8 @@ public class FamilyTests {
         check(ok(fs("{\"op\":\"write\",\"path\":\"lista.txt\",\"content\":\"leite\",\"version\":\"new\"}", ana)), "'põe leite na lista'");
         check(Files.readString(home.resolve("areas/familia/lista.txt")).equals("leite"), "goes to the family's area");
         check(resultOf(fs("{\"op\":\"read\",\"path\":\"familia:lista.txt\"}", "tg-42")).asText().equals("leite"), "the admin reads it in private");
-        check(refused("secret.set", dono) && refused("person.add", dono), "nothing guarded in the group, not even for the admin");
-        check(!refused("secret.set", "tg-42"), "he does it in private");
+        check(refused("tool.plugin.install", dono) && refused("person.add", dono), "nothing guarded in the group, not even for the admin");
+        check(!refused("tool.plugin.install", "tg-42"), "he does it in private");
     }
 
     /** Ana's recado to Gazolla as his channel shows it; returns its id. */
@@ -929,7 +932,7 @@ public class FamilyTests {
         KernelEvent forged = KernelEvent.of("access.policy",
                 "{\"principals\":[{\"id\":\"x\",\"guarded\":true,\"sessions\":[\"tg-77\"]}]}", "tool-weather");
         check(guard.intercept(forged, null), "another plugin's is dropped");
-        check(refused("secret.set", "tg-77"), "and changes nothing");
+        check(refused("tool.plugin.install", "tg-77"), "and changes nothing");
     }
 
     // ── Channel driving ─────────────────────────────────────────────────────────
@@ -1013,6 +1016,136 @@ public class FamilyTests {
 
     interface Body  { void run() throws Exception; }
     interface Probe { boolean closed() throws Exception; }
+
+    // ── F5: the vault, through the kernel's stamp ────────────────────────────
+
+    /** A fresh vault store; the vault reads the real manifests (what each plugin declares). */
+    static void vaultAt() throws Exception {
+        Path v = Files.createTempDirectory("mk8vault");
+        VaultPlugin.SECRETS_FILE = v.resolve("secrets.enc");
+        VaultPlugin.KEY_FILE = v.resolve("vault.key");
+        Accounts.root = KIWI;
+    }
+
+    /** The vault's reply to {@code op} asked by {@code source} in {@code session}, as the kernel delivers it. */
+    static JsonNode vault(String op, String input, String source, String session) throws Exception {
+        String payload = kernel(op, input, source, session);
+        if (payload == null) throw new AssertionError(op + " refused by the kernel in " + session + ": " + refusals);
+        var out = new ByteArrayOutputStream();
+        VaultPlugin.handle(KernelEvent.MAPPER.writeValueAsString(
+                KernelEvent.withCorrelation("capability.system." + op, payload, source, "c1", session)), out);
+        lastVaultBus = out;
+        return reply(out);
+    }
+    static ByteArrayOutputStream lastVaultBus;
+
+    static JsonNode set(String key, String value, String session) throws Exception {
+        return vault("secret.set", "{\"key\":\"" + key + "\",\"value\":\"" + value + "\"}", "telegram", session);
+    }
+
+    static JsonNode get(String key, String source, String session) throws Exception {
+        return vault("secret.get", "{\"key\":\"" + key + "\"}", source, session);
+    }
+
+    static java.util.Map<String, String> stored() throws Exception {
+        return VaultPlugin.loadFrom(VaultPlugin.SECRETS_FILE, VaultPlugin.key(VaultPlugin.KEY_FILE));
+    }
+
+    static final String MAIL = "email-sender-tool.client-1a2b3c4d", CAL = "google-calendar.client-1a2b3c4d";
+
+    static void v16Calendar() throws Exception {
+        house();
+        vaultAt();
+        check(ok(set("GOOGLE_CALENDAR_REFRESH_TOKEN", "pedro-token", "tg-88")), "Pedro signs in");
+        check(stored().containsKey("GOOGLE_CALENDAR_REFRESH_TOKEN@pedro"), "his token is his: " + stored().keySet());
+        check(resultOf(get("GOOGLE_CALENDAR_REFRESH_TOKEN", CAL, "tg-88")).asText().equals("pedro-token"), "the calendar reads his, for him");
+        JsonNode ana = get("GOOGLE_CALENDAR_REFRESH_TOKEN", CAL, "tg-77");
+        check(!ok(ana) && !reason(ana).contains("pedro"), "Ana gets none — never Pedro's: " + ana);
+        check(!ok(get("GOOGLE_CALENDAR_REFRESH_TOKEN", CAL, "tg-42")), "nor the owner");
+        check(!ok(get("GOOGLE_CALENDAR_REFRESH_TOKEN", CAL, null)), "nor a background tick (the owner's, not set)");
+    }
+
+    static void v18OwnAccount() throws Exception {
+        house();
+        vaultAt();
+        check(ok(set("EMAIL_SMTP_PASSWORD", "dono-pass", "tg-42")), "the owner's account");
+        check(stored().containsKey("EMAIL_SMTP_PASSWORD"), "the owner keeps the bare name, as before: " + stored().keySet());
+        JsonNode ana = get("EMAIL_SMTP_PASSWORD", MAIL, "tg-77");
+        check(!ok(ana) && reason(ana).contains("not connected"), "Ana has none yet — never the owner's: " + ana);
+        JsonNode ask = vault("secret.request", "{\"key\":\"EMAIL_SMTP_PASSWORD\",\"prompt\":\"Senha de app:\"}", "assistant", "tg-77");
+        check(ok(ask), "the assistant offers to connect hers: " + ask);
+        JsonNode elicit = published(lastVaultBus, "secret.elicit");
+        check(elicit != null && payload(elicit).path("prompt").asText().contains("apppasswords")
+                && payload(elicit).path("sessionId").asText().equals("tg-77"), "with how to get it, in her conversation: " + elicit);
+        check(ok(set("EMAIL_SMTP_PASSWORD", "ana-pass", "tg-77")), "she types it");
+        check("ana-pass".equals(stored().get("EMAIL_SMTP_PASSWORD@ana")) && "dono-pass".equals(stored().get("EMAIL_SMTP_PASSWORD")), "hers apart");
+        check(resultOf(get("EMAIL_SMTP_PASSWORD", MAIL, "tg-77")).asText().equals("ana-pass"), "Ana sends with hers");
+        check(resultOf(get("EMAIL_SMTP_PASSWORD", MAIL, "tg-42")).asText().equals("dono-pass"), "the owner with his");
+        check(resultOf(get("EMAIL_SMTP_PASSWORD", MAIL, null)).asText().equals("dono-pass"), "no conversation (gmail-watch): the owner's, as before");
+        check(!ok(get("EMAIL_SMTP_PASSWORD", MAIL, "tg-88")), "Pedro has none");
+        check(!ok(get("EMAIL_SMTP_PASSWORD", MAIL, "tg-999")), "a stranger has none");
+    }
+
+    static void v19Connections() throws Exception {
+        house();
+        vaultAt();
+        set("EMAIL_SMTP_USERNAME", "ana@x.com", "tg-77");
+        set("EMAIL_SMTP_PASSWORD", "ana-pass", "tg-77");
+        set("EMAIL_SMTP_PASSWORD", "dono-pass", "tg-42");
+        String ana = resultOf(vault("secret.connections", "{}", "assistant", "tg-77")).asText();
+        check(ana.contains("✅ email-sender-tool") && ana.contains("✅ gmail") && ana.contains("⬜ google-calendar"), "hers: " + ana);
+        check(!ana.contains("ana-pass") && !ana.contains("ana@x.com"), "never values");
+        String pedro = resultOf(vault("secret.connections", "{}", "assistant", "tg-88")).asText();
+        check(!pedro.contains("✅"), "Pedro's are his (none): " + pedro);
+        String dono = resultOf(vault("secret.connections", "{}", "assistant", "tg-42")).asText();
+        check(dono.contains("⬜ email-sender-tool"), "the owner set only a password, not connected: " + dono);
+        check(ok(vault("secret.forget", "{\"plugin\":\"email-sender-tool\"}", "assistant", "tg-77")), "Ana disconnects her e-mail");
+        check(!stored().containsKey("EMAIL_SMTP_PASSWORD@ana") && !stored().containsKey("EMAIL_SMTP_USERNAME@ana"), "hers gone");
+        check("dono-pass".equals(stored().get("EMAIL_SMTP_PASSWORD")), "the owner's untouched");
+    }
+
+    static void v20NoSuffix() throws Exception {
+        house();
+        vaultAt();
+        set("EMAIL_SMTP_PASSWORD", "pedro-pass", "tg-88");
+        check(!ok(get("EMAIL_SMTP_PASSWORD@pedro", MAIL, "tg-77")), "read Pedro's by name: refused");
+        check(!ok(set("EMAIL_SMTP_PASSWORD@pedro", "x", "tg-77")), "write it: refused");
+        check(!ok(vault("secret.request", "{\"key\":\"EMAIL_SMTP_PASSWORD@pedro\",\"prompt\":\"?\"}", "assistant", "tg-77")), "ask for it: refused");
+        check(!ok(vault("secret.has", "{\"key\":\"EMAIL_SMTP_PASSWORD@pedro\"}", MAIL, "tg-77")), "even whether it exists");
+        check("pedro-pass".equals(stored().get("EMAIL_SMTP_PASSWORD@pedro")) && stored().size() == 1, "his is untouched: " + stored().keySet());
+    }
+
+    static void v21Declared() throws Exception {
+        house();
+        vaultAt();
+        set("BRAVE_API_KEY", "house-brave", "tg-42");
+        JsonNode other = get("BRAVE_API_KEY", MAIL, "tg-42");
+        check(!ok(other) && reason(other).contains("did not declare"), "the e-mail tool never reads the search key: " + other);
+        check(resultOf(get("BRAVE_API_KEY", "tool-search.client-1a2b3c4d", "tg-77")).asText().equals("house-brave"), "the search tool does, for anyone");
+        check(!ok(get("BRAVE_API_KEY", "kernel-client-1a2b3c4d", null)), "an unknown caller does not");
+        // Two plugins declaring one key with different accounts: the vault refuses it (the installer refuses to install it).
+        Path apps = Files.createTempDirectory("mk8accts");
+        Files.createDirectories(apps.resolve("tools/a"));
+        Files.createDirectories(apps.resolve("tools/b"));
+        Files.writeString(apps.resolve("tools/a/plugin.json"), "{\"id\":\"a\",\"secrets\":[{\"key\":\"K\",\"account\":[\"pessoal\"]}]}");
+        Files.writeString(apps.resolve("tools/b/plugin.json"), "{\"id\":\"b\",\"secrets\":[{\"key\":\"K\"}]}");
+        Accounts.root = apps;
+        JsonNode both = get("K", "a.client-1", "tg-77");
+        check(!ok(both) && !ok(set("K", "v", "tg-42")), "conflicting declarations: refused both ways: " + both);
+        Accounts.root = KIWI;
+    }
+
+    static void f5HouseKey() throws Exception {
+        house();
+        vaultAt();
+        JsonNode ana = set("BRAVE_API_KEY", "x", "tg-77");
+        check(!ok(ana) && reason(ana).contains("house"), "Ana cannot set the house's search key: " + ana);
+        check(!ok(vault("secret.request", "{\"key\":\"BRAVE_API_KEY\",\"prompt\":\"?\"}", "assistant", "tg-77")), "nor be asked for it");
+        check(!ok(set("BRAVE_API_KEY", "x", "tg-999")), "nor a stranger");
+        check(ok(set("BRAVE_API_KEY", "y", "tg-42")), "the admin can");
+        check(ok(set("OTHER_KEY", "z", null)), "and a plugin without a conversation, as always");
+        check(stored().keySet().equals(Set.of("BRAVE_API_KEY", "OTHER_KEY")), "only those: " + stored().keySet());
+    }
 
     static void test(String name, Body body) {
         try { body.run(); passed++; System.out.println("  PASS     " + name); }
