@@ -60,10 +60,27 @@ public class GeneratorTests {
         test("runs: every plugin of t-kiwi (the published ones) keeps to those rules", GeneratorTests::runRulesPublished);
         test("runs: a package with a remote //SOURCES is refused before anything is written", GeneratorTests::runRulesUnpack);
         test("resolve: a capability offered by two plugins is not guessed", GeneratorTests::capabilityAmbiguous);
+        test("start: an older application's platform helpers are brought up to date, nothing else", GeneratorTests::helpersSynced);
         if (!Arrays.asList(args).contains("--offline"))
             test("live: the mini recipe from mk8.tools assembles, boots isolated and passes its cases", GeneratorTests::liveMini);
         System.out.println(passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
+    }
+
+    static void helpersSynced() throws Exception {
+        Path app = Files.createTempDirectory("mk8helpers");
+        Files.createDirectories(app.resolve("helpers"));
+        Files.writeString(app.resolve("helpers/KernelClient.java"), "// an older platform's");
+        Files.writeString(app.resolve("helpers/Channel.java"), "// a plugin's own helper");
+        Path template = ROOT.resolve("launcher/template/helpers");
+        Files.copy(template.resolve("Net.java"), app.resolve("helpers/Net.java"));
+        List<String> updated = App.syncHelpers(ROOT, app);
+        check(updated.contains("KernelClient.java") && updated.contains("SecretClient.java") && updated.contains("Workspace.java")
+                && !updated.contains("Net.java"), "the outdated and missing ones, not the current: " + updated);
+        for (String h : List.of("KernelClient.java", "SecretClient.java", "Net.java", "Workspace.java"))
+            check(Files.mismatch(template.resolve(h), app.resolve("helpers/" + h)) == -1, h + " is the platform's now");
+        check(Files.readString(app.resolve("helpers/Channel.java")).equals("// a plugin's own helper"), "a plugin's helper is left alone");
+        check(App.syncHelpers(ROOT, app).isEmpty(), "a second start changes nothing");
     }
 
     static String text(Path p) throws Exception { return Files.readString(p).replace("\r\n", "\n"); }

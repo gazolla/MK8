@@ -90,4 +90,26 @@ final class App {
         }
         throw new IllegalArgumentException("name the application with --app <name> (applications: " + String.join(", ", list(root)) + ")");
     }
+
+    /**
+     * The platform's helpers (launcher/template/helpers: KernelClient, SecretClient, Net, Workspace)
+     * are the platform's, not the application's: copied by `mk8 new`, and brought up to date here at
+     * every start, so an application made by an older platform compiles the plugins made for this
+     * one. Only a file that differs is written. Returns the names updated.
+     */
+    static List<String> syncHelpers(Path root, Path app) throws java.io.IOException {
+        Path from = root.resolve("launcher/template/helpers"), to = app.resolve("helpers");
+        List<String> updated = new ArrayList<>();
+        if (!Files.isDirectory(from)) return updated;
+        Files.createDirectories(to);
+        try (Stream<Path> s = Files.list(from)) {
+            for (Path h : s.filter(f -> f.toString().endsWith(".java")).sorted().toList()) {
+                Path target = to.resolve(h.getFileName().toString());
+                if (Files.isRegularFile(target) && Files.mismatch(h, target) == -1) continue;
+                Files.copy(h, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                updated.add(h.getFileName().toString());
+            }
+        }
+        return updated;
+    }
 }

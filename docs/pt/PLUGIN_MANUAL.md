@@ -152,7 +152,7 @@ da tool de arquivos).
 
 O stdout/stderr do plugin também vão para o seu arquivo de log próprio (`logs/<launch.name>.log`).
 
-**Helpers da aplicação** (em `projects/<app>/helpers/`, incluídos com `//SOURCES ../../helpers/…`). Os quatro primeiros estão em toda aplicação gerada (`jbang mk8 new`), então um plugin publicado os usa sem levar cópia. `Chromium` e `Channel` vão dentro dos plugins que os usam (`tools/tool-browser/`, `system/console/`): copie o arquivo para o `helpers/` da sua aplicação — ao publicar, o empacotador põe qualquer outro helper ao lado do plugin:
+**Helpers da aplicação** (em `projects/<app>/helpers/`, incluídos com `//SOURCES ../../helpers/…`). Os quatro primeiros estão em toda aplicação gerada (`jbang mk8 new`), então um plugin publicado os usa sem levar cópia; são da plataforma, e cada início os atualiza com ela (um plugin que usa um mais novo diz isso em `requires.platform`). `Chromium` e `Channel` vão dentro dos plugins que os usam (`tools/tool-browser/`, `system/console/`): copie o arquivo para o `helpers/` da sua aplicação — ao publicar, o empacotador põe qualquer outro helper ao lado do plugin:
 
 | Helper | Uso |
 |---|---|

@@ -98,6 +98,10 @@ public class Boot {
         try { projectDir = App.dir(root, args); }
         catch (IllegalArgumentException e) { System.err.println("[BOOT] ERROR: " + e.getMessage()); System.exit(2); return; }
         appName         = projectDir.getFileName().toString();
+        try {
+            List<String> updated = App.syncHelpers(root, projectDir);
+            if (!updated.isEmpty()) System.out.println("[BOOT] Platform helpers brought up to date: " + String.join(", ", updated));
+        } catch (IOException e) { System.err.println("[BOOT] WARNING: could not update the platform helpers: " + e.getMessage()); }
         dotEnv          = BootHelper.loadDotEnv(root, projectDir);
 
         Map<String, String> env = new HashMap<>(System.getenv());

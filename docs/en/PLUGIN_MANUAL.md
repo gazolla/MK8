@@ -149,7 +149,7 @@ it; use it only for per-caller behavior (e.g. the filesystem tool's per-agent sc
 
 The plugin's stdout/stderr also go to its own log file (`logs/<launch.name>.log`).
 
-**Application helpers** (in `projects/<app>/helpers/`, included with `//SOURCES ../../helpers/…`). The first four are in every generated application (`jbang mk8 new`), so a published plugin uses them without packing a copy. `Chromium` and `Channel` travel inside the plugins that use them (`tools/tool-browser/`, `system/console/`): copy the file into your application's `helpers/` — when you publish, the packer puts any other helper beside the plugin:
+**Application helpers** (in `projects/<app>/helpers/`, included with `//SOURCES ../../helpers/…`). The first four are in every generated application (`jbang mk8 new`), so a published plugin uses them without packing a copy; they are the platform's, and every start brings them up to date with it (a plugin that uses a newer one says so in `requires.platform`). `Chromium` and `Channel` travel inside the plugins that use them (`tools/tool-browser/`, `system/console/`): copy the file into your application's `helpers/` — when you publish, the packer puts any other helper beside the plugin:
 
 | Helper | Use |
 |---|---|
