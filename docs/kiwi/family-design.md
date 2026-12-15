@@ -86,10 +86,15 @@ quem é cada dado.
     família (coder, creator, crypto-quote-tool, mcp, rss-news-tool, tool-compute, discord) e põe os
     plugins de família (§7). Uma receita só escolhe plugins; ela não liga modo nenhum — a decisão
     13 continua: o modo vem do registro. A `family` só é publicada quando há convites (depois da F2).
-16. **`People.java` vai copiado em cada pacote que o usa** (14/12/2026), como o `Channel.java` dos
-    canais, com um teste que confere que as cópias são iguais. A plataforma não sabe o que é pessoa.
-    `roles` e `onboarding` entram como campos **opcionais** do `plugin.json`; o mk8.tools já aceita
-    campos que não conhece. O grupo por pessoa sai da Fase 4 e vira a F3 (§7).
+16. **A família é um plugin; a política é genérica** (revista em 14/12/2026, F1 —
+    `docs/kiwi/family-f1-redesenho.md`). A primeira versão desta decisão (um `People.java` em cada
+    pacote, depois um helper da plataforma lendo `data/users.json`) espalhava a família por oito
+    plugins e caiu antes do commit. Agora: o plugin `family` é o único que sabe o que é pessoa;
+    ele publica um contrato genérico, `access.policy` (principais com sessões, contas, `guarded`,
+    `notices`). O kernel ganha um interceptor novo, `AccessInterceptor`, que barra numa conversa as
+    capacidades marcadas `"guarded": true` no `plugin.json` — sem código nos plugins. Canais e
+    `context` aplicam a política se a ouvirem; sem o `family`, tudo é como antes. O grupo por
+    pessoa sai da Fase 4 e vira a F3 (§7).
 
 ### 1.1 Família x time — o mesmo modelo
 
@@ -584,3 +589,31 @@ seus eventos um campo com `<sessão>-<workflowId>`, e o manifesto do steward pas
   que o assistant salva a pedido (texto da persona), sem mecanismo novo.
 - O pareamento do Telegram (`/pair <código>`, contas vinculadas) já é um convite de uso único: a
   base do `person.register` na F2.
+
+## 9. Fase 1 — resultado (14/12/2026)
+
+Branch `feat/family-f1`. Desenho e motivos: `docs/kiwi/family-f1-redesenho.md`. `Kernel.java` e
+`agent/` não mudaram; sem o plugin `family`, todo plugin se comporta como antes (V0a–V0e); com ele e
+o dono sozinho, também (V0f).
+
+| Peça | Sabe | Não sabe |
+|---|---|---|
+| `AccessInterceptor` (kernel, plataforma 1.0.3; entra pelo `Boot`, `jbang --sources`) | quais capacidades são `guarded` e quem é o provedor (`"accessPolicy": true`), pelos manifestos; a última `access.policy` do provedor | pessoa, família, canal |
+| `family` 1.0.0 (novo) | o registro `data/family/users.json`, `person.*`, `space.set`, `space.notify`, migração por `channel.accounts` | como cada plugin aplica a política |
+| Canais (`Channel.java` idêntico: telegram 1.3.0, discord 1.0.0-beta.3, console 2.1.0) | suas contas e seu prefixo (`channel.accounts`); aplicam a política: quem entra, avisos a quem tem `notices`, `owner.notify {to}`, `send` só nas próprias conversas | quem publica a política |
+| `context` 1.1.0 | perfil por principal (`mind/users/<id>/User.md`; o `primary` mantém `mind/User.md`), Soul só por quem tem `guarded`, `you` no status | o registro |
+| budget 1.1.0, vault 1.3.0, plugin-installer 1.4.0, workflow 1.1.0 | só o manifesto: `"guarded": true` em aprovar/revogar, gravar/pedir chave, instalar/aplicar/remover, salvar/rodar/apagar rotina | — |
+
+Regras do interceptor: chamada sem sessão (plugin, rotina) passa; sem provedor instalado, passa;
+provedor instalado e política ainda não recebida, nega (fail-closed); sessão de ninguém, nega
+(`deny-guarded`); `access.policy` de quem não é o provedor é descartada no kernel. As rotinas rodam
+sem sessão, por isso salvar/rodar/apagar rotina é `guarded`: a rotina é da casa até a F2 (V14).
+
+**Assistant 1.2.0**: `mind.md` §6.
+
+**Testes**: `AccessTests` (o interceptor sozinho, com um provedor falso) 10/10; `FamilyTests`
+V0a–V0f, V1–V10 e cinco testes F1 passam; V-bg (F2) segue XFAIL.
+
+**Para publicar** (cada passo com o "sim" do dono): plataforma 1.0.3 (o interceptor); os plugins
+nas versões acima; a receita `family` (ou o `family` na `kiwi`, decisão 2 do redesenho) só depois
+que os pacotes estiverem no mk8.tools.

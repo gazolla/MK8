@@ -53,11 +53,18 @@ public class Boot {
     static volatile Map<String, String> dotEnv = Map.of();
     static volatile String appName = "app";
 
-    /** The interceptor stack, passed to the Kernel as launch args. */
+    /**
+     * The interceptor stack, passed to the Kernel as launch args. AccessInterceptor (who may call a
+     * "guarded" capability from a conversation; inert without an "accessPolicy" plugin) comes before
+     * the idempotency cache, so a cached answer never reaches a conversation the policy refuses.
+     */
     static final String[] INTERCEPTORS = {
-        "SecurityInterceptor", "IdempotencyInterceptor", "CapabilityInterceptor",
+        "SecurityInterceptor", "AccessInterceptor", "IdempotencyInterceptor", "CapabilityInterceptor",
         "PluginInterceptor", "BlackboardInterceptor", "LogInterceptor"
     };
+
+    /** Interceptors compiled with the kernel from outside Kernel.java's own //SOURCES (jbang -s). */
+    static final String[] EXTRA_SOURCES = { "interceptors/access/AccessInterceptor.java" };
 
     /**
      * Folders that never hold installed plugins: agent drafts (workspace), runtime state.
@@ -152,7 +159,9 @@ public class Boot {
 
         // ── Kernel (hardcoded — receives the interceptor stack as args) ──────────
         List<String> kernelCmd = new ArrayList<>(List.of(
-                "jbang", "-R=-Dmk8.idempotency.inFlightSeconds=" + KERNEL_IN_FLIGHT_SECONDS, "Kernel.java",
+                "jbang", "-R=-Dmk8.idempotency.inFlightSeconds=" + KERNEL_IN_FLIGHT_SECONDS));
+        for (String src : EXTRA_SOURCES) kernelCmd.add("--sources=" + src);
+        kernelCmd.addAll(List.of("Kernel.java",
                 "--logs=" + logsDir.getAbsolutePath(),
                 "--scan=" + projectDir.toFile().getAbsolutePath(),
                 "--scan-exclude=" + String.join(",", SCAN_EXCLUDE)));

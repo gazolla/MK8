@@ -1173,6 +1173,7 @@ revisar e chama o installer com um smoke test.
 | `launch` | sim, para rodar | `name`, `command`, `order`, `delayAfterMs`, `interactive`, `prebuild` |
 | `requires` | não | o que o plugin precisa para rodar: `platform` (a versão mínima do MK8, por exemplo `">=1.0.0"`, comparada com o arquivo `VERSION` na raiz do MK8), `plugins` (ids) e `capabilities` (nomes). O instalador recusa um plugin cujas necessidades não estão atendidas; o `fetch` do mk8-registry baixa do mk8.tools os plugins de que ele precisa e diz o que não consegue fornecer (uma plataforma mais nova, um plugin que é parte da aplicação) |
 | `core` | não | `true`: parte da aplicação, nunca removido |
+| `accessPolicy` | não | `true`: este plugin publica a `access.policy` da aplicação (quem pode chamar capacidades `guarded` numa conversa). Um por aplicação: com dois, o `AccessInterceptor` não acredita em nenhum |
 | `derivedFrom` | não | um derivado nomeia a versão do plugin de onde veio: `"researcher@1.2.0"`, outro plugin, publicado no mk8.tools; mostrado com link na página do derivado |
 | `capabilities` | não | veja abaixo |
 | `subscribes` / `publishes` | sim | tipos de evento; `subscribes` decide o que você recebe |
@@ -1222,6 +1223,7 @@ subir.
 | `sensitive` | `true`: excluída do cache e single-flight do `IdempotencyInterceptor` |
 | `cacheScope` | `"session"`: isola entradas de cache idempotente por `sessionId`; `"global"` (padrão): compartilhadas por todos. O instalador do Kiwi recusa uma capacidade idempotente sem um dos dois quando o plugin declara `secrets` (a resposta pode depender da conta de uma pessoa) |
 | `allowedCallers`, `allowedCallerTypes`, `deniedCallers` | listas opcionais de ACL de chamadores aplicadas pelo `SecurityInterceptor` (aceita sufixo `*`); a conexão auxiliar de um plugin `<id>.client-<x>` (`KernelClient`/`SecretClient` do Kiwi) é julgada como o plugin `<id>` |
+| `guarded` | `true`: chamada com `sessionId` (de uma conversa), só segue se a `access.policy` deixar o principal daquela sessão chamar capacidades protegidas (aplicado pelo `AccessInterceptor`). Sem plugin `accessPolicy` instalado, é ignorado. Chamada sem sessão (um plugin, uma rotina) nunca é barrada |
 | `idempotent`, `idempotentTtlSeconds` | compartilha e guarda em cache pedidos iguais (padrão 300 s) |
 | `exclusive` | um provedor por vez |
 | `bidWeight` | pontuação no leilão quando vários plugins a oferecem (padrão 1.0) |
@@ -1264,7 +1266,9 @@ subir.
 | `chat.thinking` / `chat.typing` / `chat.response` | agente → canal | `{status}` / `{text}` / `{response}` |
 | `workspace.file.updated` | produtor → canais | `{path, name}` |
 | `secret.elicit` | vault → canais | `{sessionId, key, prompt}` |
-| `owner.notify` | qualquer um → canais | `{text}` |
+| `owner.notify` | qualquer um → canais | `{text, icon?, to?}` — `to`: o id de um principal (ou lista): só as conversas dele |
+| `access.policy` | plugin `accessPolicy` → kernel, canais, … | `{version, principals: [{id, name, guarded, notices, primary, accounts: ["<canal>:<id>"], sessions: [prefixo]}], unknownSessions: "deny-guarded" \| "allow"}`; uma sessão é do principal quando é igual a um prefixo ou começa com ele mais `-`. Vinda de qualquer outro plugin, o kernel a descarta |
+| `channel.accounts` | canal → plugin `accessPolicy` | `{channel, prefix, accounts}` — as contas que o canal permite pela própria configuração e o prefixo das suas sessões; ao subir e depois de um pareamento |
 | `system.error` | kernel → canais, heartbeat | `{source, message}`: um `Log.error`, um plugin que cai seguidamente ou nunca sobe; deduplicado por 10 min |
 | `workflow.dag.result` / `.partial` / `.error` / `.cancelled` | motor → todos | `{workflowId, originAgent, status, summary, outputs, …}` |
 | `blackboard.read` / `.write` / `.query` / `.purge`, `blackboard.updated.*` | plugin ↔ kernel | memória compartilhada |

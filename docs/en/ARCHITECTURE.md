@@ -153,7 +153,7 @@ interface InterceptorLifecycle {
 
 ## Layer 2 — The Interceptors
 
-Six interceptors are built in (each project's launcher names the ones it loads; Kiwi loads all six, with `SecurityInterceptor` first). Each has a single responsibility:
+Seven interceptors are built in (each project's launcher names the ones it loads; Kiwi loads all seven, with `SecurityInterceptor` first). `AccessInterceptor` is not among `Kernel.java`'s own sources: the launcher compiles it in (`jbang --sources`), the way any project adds an interceptor of its own. Each has a single responsibility:
 
 ```
 Incoming event
@@ -164,6 +164,15 @@ Incoming event
 │ "Is the authenticated caller allowed to invoke this capability?"     │
 │   Denied / outside ACL or internal=true → capability.error STOP      │
 │   Allowed                               → CONTINUE (false)           │
+└──────────────────────────────────────────────────────────────────────┘
+      │
+      ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│ AccessInterceptor (optional / inert without an accessPolicy plugin)  │
+│ "May this conversation call this guarded capability?"                │
+│   guarded + session + policy says no   → capability.error STOP      │
+│   access.policy not from the provider  → dropped STOP               │
+│   otherwise                            → CONTINUE (false)           │
 └──────────────────────────────────────────────────────────────────────┘
       │
       ▼
@@ -457,6 +466,7 @@ MK8/
 │       ├── blackboard/BlackboardInterceptor.java   ← shared KV store, scopes, TTL, versioning
 │       ├── log/LogInterceptor.java                 ← consolidated system.log
 │       ├── security/SecurityInterceptor.java       ← declarative capability ACL enforcement
+│       ├── access/AccessInterceptor.java           ← per-conversation policy for "guarded" capabilities
 │       └── plugin/
 │           ├── PluginBase.java          ← plugin connection framework (plugin SDK)
 │           ├── PluginConfig.java        ← plugin.json typed accessor (plugin SDK)

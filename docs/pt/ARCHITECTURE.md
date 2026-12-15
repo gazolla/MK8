@@ -177,7 +177,7 @@ interface InterceptorLifecycle {
 
 ## Camada 2 — Os interceptors
 
-Seis interceptors existem no núcleo (o launcher de cada projeto escolhe os que carrega; o Kiwi carrega os seis, com `SecurityInterceptor` primeiro). Cada um tem uma responsabilidade única:
+Sete interceptors existem no núcleo (o launcher de cada projeto escolhe os que carrega; o Kiwi carrega os sete, com `SecurityInterceptor` primeiro). O `AccessInterceptor` não está entre as fontes do próprio `Kernel.java`: o launcher o compila junto (`jbang --sources`), como qualquer projeto acrescenta um interceptor seu. Cada um tem uma responsabilidade única:
 
 ```
 Incoming event
@@ -188,6 +188,15 @@ Incoming event
 │ "O chamador autenticado pode invocar esta capability?"               │
 │   Negado / fora da ACL ou internal=true → capability.error STOP      │
 │   Permitido                             → CONTINUE (false)           │
+└──────────────────────────────────────────────────────────────────────┘
+      │
+      ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│ AccessInterceptor (opcional / inerte sem plugin accessPolicy)        │
+│ "Esta conversa pode chamar esta capability protegida?"               │
+│   guarded + sessão + política nega     → capability.error STOP      │
+│   access.policy que não é do provedor  → descartada STOP            │
+│   senão                                → CONTINUE (false)           │
 └──────────────────────────────────────────────────────────────────────┘
       │
       ▼
@@ -531,6 +540,7 @@ MK8/
 │       ├── blackboard/BlackboardInterceptor.java   ← shared KV store, scopes, TTL, versioning
 │       ├── log/LogInterceptor.java                 ← consolidated system.log
 │       ├── security/SecurityInterceptor.java       ← controle de acesso declarativo de capabilities
+│       ├── access/AccessInterceptor.java           ← política por conversa para capabilities "guarded"
 │       └── plugin/
 │           ├── PluginBase.java          ← plugin connection framework (plugin SDK)
 │           ├── PluginConfig.java        ← plugin.json typed accessor (plugin SDK)

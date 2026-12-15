@@ -1153,6 +1153,7 @@ by the coder and calls the installer with a smoke test.
 | `launch` | yes to run | `name`, `command`, `order`, `delayAfterMs`, `interactive`, `prebuild` |
 | `requires` | no | what the plugin needs to run: `platform` (the minimum MK8 version, e.g. `">=1.0.0"`, compared with the `VERSION` file at the MK8 root), `plugins` (ids) and `capabilities` (names). The installer refuses a plugin whose needs are not met; mk8-registry `fetch` downloads the plugins it needs from mk8.tools and names what it cannot provide (a newer platform, a plugin that is part of the application) |
 | `core` | no | `true`: part of the application, never removed |
+| `accessPolicy` | no | `true`: this plugin publishes the application's `access.policy` (who may call `guarded` capabilities from a conversation). One per application: with two, the `AccessInterceptor` believes neither |
 | `derivedFrom` | no | a derivative names the plugin version it was made from: `"researcher@1.2.0"` — another plugin, published on mk8.tools; shown and linked on the derivative's page |
 | `capabilities` | no | see below |
 | `subscribes` / `publishes` | yes | event types; `subscribes` decides what you receive |
@@ -1202,6 +1203,7 @@ starts.
 | `sensitive` | `true`: excluded from `IdempotencyInterceptor` single-flight and cache |
 | `cacheScope` | `"session"`: isolate idempotent cache entries per `sessionId`; `"global"` (default): shared by every caller. Kiwi's installer refuses an idempotent capability without one of them when the plugin declares `secrets` (its answer may depend on a person's account) |
 | `allowedCallers`, `allowedCallerTypes`, `deniedCallers` | optional caller ACL lists enforced by `SecurityInterceptor` (prefixes ending in `*` supported); a plugin's helper connection `<id>.client-<x>` (Kiwi's `KernelClient`/`SecretClient`) is judged as plugin `<id>` |
+| `guarded` | `true`: called with a `sessionId` (from a conversation), it goes on only if the `access.policy` lets that session's principal call guarded capabilities (enforced by `AccessInterceptor`). Without an `accessPolicy` plugin installed, ignored. A call with no session (a plugin, a routine) is never stopped |
 | `idempotent`, `idempotentTtlSeconds` | share and cache equal requests (default 300 s) |
 | `exclusive` | one provider at a time |
 | `bidWeight` | auction score when several plugins provide it (default 1.0) |
@@ -1244,7 +1246,9 @@ starts.
 | `chat.thinking` / `chat.typing` / `chat.response` | agent → channel | `{status}` / `{text}` / `{response}` |
 | `workspace.file.updated` | producer → channels | `{path, name}` |
 | `secret.elicit` | vault → channels | `{sessionId, key, prompt}` |
-| `owner.notify` | any → channels | `{text}` |
+| `owner.notify` | any → channels | `{text, icon?, to?}` — `to`: a principal's id (or a list): only her conversations |
+| `access.policy` | the `accessPolicy` plugin → kernel, channels, … | `{version, principals: [{id, name, guarded, notices, primary, accounts: ["<channel>:<id>"], sessions: [prefix]}], unknownSessions: "deny-guarded" \| "allow"}`; a session is a principal's when it equals a prefix or starts with it plus `-`. From any other plugin it is dropped by the kernel |
+| `channel.accounts` | channel → the `accessPolicy` plugin | `{channel, prefix, accounts}` — the accounts the channel allows by its own configuration, and its session prefix; on start and after a pairing |
 | `system.error` | kernel → channels, heartbeat | `{source, message}` — a `Log.error`, a plugin that keeps crashing or never starts; deduplicated for 10 min |
 | `workflow.dag.result` / `.partial` / `.error` / `.cancelled` | engine → all | `{workflowId, originAgent, status, summary, outputs, …}` |
 | `blackboard.read` / `.write` / `.query` / `.purge`, `blackboard.updated.*` | plugin ↔ kernel | shared memory |
