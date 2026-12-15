@@ -84,9 +84,13 @@ public class FamilyTests {
         test("F2  budget: each person has the agent's quota; the house adds up",   FamilyTests::f2BudgetPerPerson);
         test("V17 an invite code used twice / expired / guessed is refused",       FamilyTests::v17Invites);
 
+        System.out.println("\nF3 — a group with everybody and Kiwi (must pass)");
+        test("F3  /espaco ties a group to a space: an admin who is a member",      FamilyTests::f3LinkGroup);
+        test("F3  each person has her own session in the group",                   FamilyTests::f3SessionPerPerson);
+        test("V22 nothing personal in the family group",                           FamilyTests::v22NothingPersonalInGroup);
+
         System.out.println("\nLeaks — expected to fail until their phase closes them");
         pending("V16 (F2) Pedro's calendar never reaches Ana's context",           "no per-person accounts");
-        pending("V22 (F3) nothing personal in the family group",                   "a group is one shared session");
         pending("V18 (F5) e-mail needs her own account, never the house's",         "vault has one key per name");
         pending("V19 (F5) \"minhas conexões\" shows only her services",             "no onboarding yet");
         pending("V20 (F5) KEY@pedro asked in Ana's session is refused",            "vault resolves no suffix");
@@ -732,6 +736,89 @@ public class FamilyTests {
         } finally {
             BudgetPlugin.policies = before;
         }
+    }
+
+    static final String GROUP = "-100123";
+
+    /** What the family does with a line typed by {@code user} in the family's Telegram group. */
+    static ByteArrayOutputStream inGroup(Channel ch, String user, String text) throws Exception {
+        bus = new ByteArrayOutputStream();
+        var sink = bus;
+        ch.inbound(GROUP, user, text, null);
+        var out = new ByteArrayOutputStream();
+        for (JsonNode e : events(sink)) if (e.path("type").asText().startsWith("channel."))
+            FamilyPlugin.handle(KernelEvent.MAPPER.writeValueAsString(KernelEvent.MAPPER.readValue(e.toString(), KernelEvent.class)), out);
+        JsonNode policy = published(out, "access.policy");
+        if (policy != null) {
+            KernelEvent ev = KernelEvent.MAPPER.readValue(policy.toString(), KernelEvent.class);
+            check(!guard().intercept(ev, null), "the provider's policy goes on");
+            ch.handle(ev);
+        }
+        for (JsonNode e : events(out)) if (e.path("type").asText().equals("owner.notify"))
+            ch.handle(KernelEvent.MAPPER.readValue(e.toString(), KernelEvent.class));
+        return out;
+    }
+
+    /** A family group tied to the space familia by the admin. */
+    static Channel familyGroup() throws Exception {
+        house();
+        var ch = family("42");
+        inGroup(ch, "42", "/espaco familia");
+        return ch;
+    }
+
+    static void f3LinkGroup() throws Exception {
+        house();
+        var ch = family("42");
+        inGroup(ch, "77", "/espaco familia");
+        check(stampFor(ch.session(GROUP, "77")).isEmpty(), "a member ties no group");
+        check(rec.shown.stream().anyMatch(x -> x.startsWith("text:77:") && x.contains("admin")), "she is told why, in private: " + rec.shown);
+        inGroup(ch, "42", "/espaco obra");
+        check(rec.shown.stream().anyMatch(x -> x.startsWith("text:42:") && x.contains("obra")), "the admin ties it");
+        inGroup(ch, "42", "/espaco familia");
+        check(stampFor(ch.session(GROUP, "77")).path("home").asText().equals("familia"), "now the family's group");
+        check(rec.shown.stream().noneMatch(x -> x.startsWith("text:" + GROUP + ":") && x.contains("Pronto")),
+                "the confirmation is never shown in the group: " + rec.shown);
+        inGroup(ch, "42", "/espaco -");
+        check(stampFor(ch.session(GROUP, "77")).isEmpty(), "untied: nobody there again");
+    }
+
+    static void f3SessionPerPerson() throws Exception {
+        house();
+        var alone = channel("42");                                             // no policy heard: as before
+        check(alone.session(GROUP, "77").equals("tg-" + GROUP) && alone.session(GROUP, "42").equals("tg-" + GROUP), "no policy: one session per group");
+        var ch = familyGroup();
+        String ana = ch.session(GROUP, "77"), dono = ch.session(GROUP, "42");
+        check(ana.equals("tg-" + GROUP + ":77") && dono.equals("tg-" + GROUP + ":42"), "one each: " + ana + " " + dono);
+        check(ch.conversation(ana).equals(GROUP), "her answers go to the group");
+        bus = new ByteArrayOutputStream();
+        ch.inbound(GROUP, "77", "o que tem pro jantar?", null);
+        check(published().stream().anyMatch(e -> e.path("type").asText().equals("chat.prompt") && e.path("sessionId").asText().equals(ana)),
+                "her question goes in her session: " + published());
+        ch.inbound(GROUP, "77", "/reset", null);
+        String after = ch.session(GROUP, "77");
+        check(after.startsWith(ana + "-") && ch.session(GROUP, "42").equals(dono), "her /reset resets only hers");
+        check(stampFor(after).path("id").asText().equals("ana"), "and she is still Ana there");
+    }
+
+    static void v22NothingPersonalInGroup() throws Exception {
+        var ch = familyGroup();
+        String ana = ch.session(GROUP, "77"), pedro = ch.session(GROUP, "88"), dono = ch.session(GROUP, "42");
+        check(ok(fs("{\"op\":\"write\",\"path\":\"exames.txt\",\"content\":\"glicose alta\"}", "tg-77")), "Ana's own file, in private");
+        check(ok(ctx("context.save", "{\"scope\":\"journal\",\"content\":\"consulta com a dra. Lia\"}", "steward", "tg-77")), "her journal, in private");
+        check(!ok(fs("{\"op\":\"read\",\"path\":\"exames.txt\"}", ana)), "in the group, not even her own file");
+        check(!ok(fs("{\"op\":\"read\",\"path\":\"ana:exames.txt\"}", ana)), "not by naming her area");
+        check(!ok(fs("{\"op\":\"read\",\"path\":\"exames.txt\"}", dono)), "nor the admin");
+        check(!resultOf(ctx("context.search", "{\"query\":\"consulta\"}", ana)).toString().contains("Lia"), "her journal is not searched there");
+        JsonNode status = resultOf(ctx("context.status", "{}", ana));
+        check(!status.has("userProfile"), "no profile in the group: " + status);
+        check(!ok(ctx("context.load", "{\"scope\":\"user\"}", ana)), "nor when asked");
+        check(stampFor(pedro).isEmpty(), "Pedro is not in familia: nobody there");
+        check(ok(fs("{\"op\":\"write\",\"path\":\"lista.txt\",\"content\":\"leite\",\"version\":\"new\"}", ana)), "'põe leite na lista'");
+        check(Files.readString(home.resolve("areas/familia/lista.txt")).equals("leite"), "goes to the family's area");
+        check(resultOf(fs("{\"op\":\"read\",\"path\":\"familia:lista.txt\"}", "tg-42")).asText().equals("leite"), "the admin reads it in private");
+        check(refused("secret.set", dono) && refused("person.add", dono), "nothing guarded in the group, not even for the admin");
+        check(!refused("secret.set", "tg-42"), "he does it in private");
     }
 
     static void f1OneProvider() throws Exception {

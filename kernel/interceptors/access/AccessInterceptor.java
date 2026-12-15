@@ -32,6 +32,15 @@ import java.util.*;
  * through the interceptors (same type, source, correlation, session, trace); its second pass goes
  * straight on. No policy: nothing is stamped, nothing changes.
  *
+ * A shared conversation (docs/kiwi/family-f3-plano.md §3): access.policy may carry
+ *   "groups": [{session, area}] — a group conversation ("tg--100123") tied to one area. A person's
+ * session in it is "<group session>:<user>" ("tg--100123:77", "tg--100123:77-ab12" after a reset);
+ * it belongs to the principal whose own session is "<prefix>-<user>" ("tg-77", the prefix being
+ * the group session's up to its first "-"), and only if the group's area is one of hers. She is
+ * stamped reduced to the group: home and areas = that area alone, guarded and notices false,
+ * "shared": true. Anyone else there, or a group not tied to an area: nobody ({}). Her revoked
+ * sessions are revoked in every group too.
+ *
  * Decisions, checked in memory on every capability.invoke (no call to anyone):
  *   - a revoked session (any capability)                             → refused
  *   - not guarded, or no sessionId (a plugin, a routine)            → goes on (as always)
@@ -52,7 +61,7 @@ class AccessInterceptor implements EventInterceptor, InterceptorLifecycle {
     static final String EVT_SYSERR = "system.error";
 
     record Principal(String id, boolean guarded, List<String> sessions, JsonNode stamp) {}
-    record Policy(List<Principal> principals, boolean allowUnknown, List<String> revoked) {}
+    record Policy(List<Principal> principals, boolean allowUnknown, List<String> revoked, Map<String, String> groups) {}
 
     /** Fields of a principal that never go into a stamp. */
     static final Set<String> NOT_STAMPED = Set.of("sessions", "accounts");
@@ -140,7 +149,12 @@ class AccessInterceptor implements EventInterceptor, InterceptorLifecycle {
                 n.fields().forEachRemaining(f -> { if (!NOT_STAMPED.contains(f.getKey())) stamp.set(f.getKey(), f.getValue()); });
                 list.add(new Principal(n.path("id").asText(""), n.path("guarded").asBoolean(false), texts(n.path("sessions")), stamp));
             }
-            policy = new Policy(List.copyOf(list), "allow".equals(p.path("unknownSessions").asText("")), texts(p.path("revokedSessions")));
+            Map<String, String> groups = new HashMap<>();
+            for (JsonNode g : p.path("groups"))
+                if (!g.path("session").asText("").isBlank() && !g.path("area").asText("").isBlank())
+                    groups.put(g.path("session").asText(), g.path("area").asText());
+            policy = new Policy(List.copyOf(list), "allow".equals(p.path("unknownSessions").asText("")),
+                    texts(p.path("revokedSessions")), Map.copyOf(groups));
         } catch (Exception e) {
             System.err.println("[ACCESS] unreadable access.policy from " + from + ": " + e.getMessage());
             return false;
@@ -194,7 +208,8 @@ class AccessInterceptor implements EventInterceptor, InterceptorLifecycle {
     String denial(String cap, String session) {
         if (session == null || session.isBlank() || providers.isEmpty()) return null;
         Policy known = policy;
-        if (known != null && providers.size() == 1 && owns(known.revoked(), session))
+        if (known != null && providers.size() == 1
+                && (owns(known.revoked(), session) || owns(known.revoked(), personSession(known, session))))
             return "this conversation no longer has access";
         if (!guarded.contains(cap)) return null;
         Policy p = policy;
@@ -205,8 +220,40 @@ class AccessInterceptor implements EventInterceptor, InterceptorLifecycle {
     }
 
     static Principal principalOf(Policy p, String session) {
-        for (Principal pr : p.principals()) if (owns(pr.sessions(), session)) return pr;
+        String group = groupOf(p, session);
+        if (group == null) {
+            for (Principal pr : p.principals()) if (owns(pr.sessions(), session)) return pr;
+            return null;
+        }
+        String area = p.groups().get(group), mine = personSession(p, session);
+        for (Principal pr : p.principals()) {
+            if (!owns(pr.sessions(), mine)) continue;
+            boolean member = false;
+            for (JsonNode a : pr.stamp().path("areas")) member |= a.asText().equals(area);
+            if (!member) return null;
+            var stamp = pr.stamp().deepCopy();
+            if (stamp instanceof com.fasterxml.jackson.databind.node.ObjectNode o) {
+                o.put("home", area).put("guarded", false).put("notices", false).put("shared", true);
+                o.putArray("areas").add(area);
+            }
+            return new Principal(pr.id(), false, List.of(), stamp);              // reduced to the group
+        }
         return null;
+    }
+
+    /** The group conversation a session is a person's session in ("tg--100123" for "tg--100123:77"), or null. */
+    static String groupOf(Policy p, String session) {
+        int colon = session == null ? -1 : session.indexOf(':');
+        if (colon <= 0) return null;
+        String g = session.substring(0, colon);
+        return p.groups().containsKey(g) ? g : null;
+    }
+
+    /** "tg--100123:77-ab12" → "tg-77-ab12": the person's own session the group session stands for ("" if none). */
+    static String personSession(Policy p, String session) {
+        String g = groupOf(p, session);
+        if (g == null || g.indexOf('-') <= 0) return "";
+        return g.substring(0, g.indexOf('-')) + "-" + session.substring(g.length() + 1);
     }
 
     /** A session is covered by a prefix when it equals it or starts with it followed by "-". */

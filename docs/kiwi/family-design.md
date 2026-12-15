@@ -538,7 +538,7 @@ do dono. Kernel e `agent/` intocados.
 | F0 ✅ | Linha de base (§8) | nada |
 | F1 ✅ | Plugin `family` (registro, `person.*`, `space.set`, `space.notify`, migração pelo `channel.accounts`), `AccessInterceptor` + `"guarded"` (plataforma 1.0.3), canais e `context` aplicando a `access.policy`, avisos dirigidos, perfil por pessoa; V1–V10 (§9, `family-f1-redesenho.md`) | MK8 1.0.3, kiwi@1.1.0 (sem o `family`; ele se instala pelo installer) |
 | F2 ✅ | Dados por espaço (objetivos, diário e busca, workspace, rotinas com a sessão de quem cria, scratch, orçamento por pessoa, `version` obrigatória no compartilhado, dashboard só metadados); por último `/entrar` e o convite de visita (papel convidado, um espaço, expira); V11–V17, V23 | kiwi@1.2.0 |
-| F3 | Grupo com todos e o Kiwi: uma sessão por pessoa no grupo, responde quando chamado, nada pessoal; V22 | kiwi@1.3.0 |
+| F3 ✅ | Grupo com todos e o Kiwi: uma sessão por pessoa no grupo, responde quando chamado, nada pessoal; V22 | kiwi@1.3.0 |
 | F4 | Onda 1: `tool-lists` (compras, despensa, "onde está?", ideias de presente, cardápio → lista); despensa pela foto (o Telegram passa a receber fotos; `tool-vision`); recados na próxima conversa, com confirmação de leitura e por voz; memória da família com resumo semanal | **family@1.0.0** |
 | F5 | Contas e onboarding (antiga Fase 3); Gmail por pessoa; agenda pessoal e da família (`google-calendar`, depois da verificação OAuth); escola e vencimentos (só lembra, nunca paga); `SecretClient.get(key, sessão)` no template; V18–V21 | MK8 (template), kiwi@1.4.0, family@1.1.0 |
 | F6 | Onda 2: `family-care` (remédios com confirmação e escalonamento, rodízio de tarefas com placar, datas importantes); `family-decide` (amigo secreto no privado, decisão em família por enquete privada com síntese, votação rápida) | family@1.2.0 |
@@ -560,7 +560,7 @@ chega inteira. Ela se perde em:
 | Chave capturada pelo canal | `secret.set` sem sessão | F5 |
 | `owner.notify`, `system.error`, `send` sem destino | vão a todas as conversas permitidas | F1: avisos dirigidos |
 | `send` com sessão | aceita a sessão de qualquer pessoa | F1 |
-| Grupo do Telegram | uma sessão só, `tg-<chatId>`, para o grupo inteiro | F3 |
+| Grupo do Telegram | uma sessão só, `tg-<chatId>`, para o grupo inteiro | F3 ✅: uma sessão por pessoa, com política |
 | Allow-list | fixa ao subir o canal | F1: lida do registro, recarregada por `people.changed` |
 | Plugin → plugin (`KernelClient`, `SecretClient`) | sem sessão | código de confiança; o `SecretClient` ganha a sessão na F5 |
 
@@ -653,3 +653,24 @@ V17, V23, V-bg, F1 e o orçamento por pessoa; pendentes V16, V18–V21 (F5) e V2
 aceita `membro` ou `admin`; o V16 (agenda por pessoa) na F5. Como um Kiwi já criado recebe os
 helpers novos do template (`Workspace.java`, `KernelClient.java`) segue em aberto, o mesmo ponto da
 F1, a decidir antes de publicar.
+
+## 11. Fase 3 — resultado (15/12/2026)
+
+Branch `feat/family-f1`. Plano: `docs/kiwi/family-f3-plano.md` (as 4 recomendações aprovadas).
+`Kernel.java` e `agent/` não mudaram; sem uma política, o grupo é como antes (uma sessão).
+
+| Peça | Muda |
+|---|---|
+| `AccessInterceptor` | `groups: [{session, area}]` na política; a sessão `<grupo>:<usuário>` é da pessoa de `<prefixo>-<usuário>`, reduzida à área do grupo (`home` = `areas` = a área, `guarded`/`notices` falsos, `shared: true`) se ela for membro; senão `{}`; a revogação vale nos grupos |
+| `family` | registro `groups` (`"telegram:-100123": "familia"`); `channel.link` de `/espaco <espaço>` no grupo, só por admin membro do espaço; a resposta vai no privado de quem pediu |
+| Canais (`Channel.java`) | com política, uma sessão por pessoa no grupo (`session(conversa, usuário)`), respostas no grupo, `/reset` só da pessoa, `/espaco` → `channel.link` |
+| telegram | no grupo, só quando chamado: comando, menção ao bot (que sai do texto) ou resposta a ele; áudio só como resposta |
+| `context` | com `shared`, nenhum perfil é lido ou gravado |
+| assistant | `mind.md` §6: regras do grupo |
+
+**Testes**: `AccessTests` 15/15; `FamilyTests` 33 — V22 e três testes F3 passam; pendentes V16,
+V18–V21 (F5).
+
+**Limites**: no Telegram, a resposta cita a última mensagem do grupo que chamou o Kiwi; com duas
+pessoas chamando ao mesmo tempo, a citação pode ser a da outra (o texto vai para a sessão certa).
+O Discord já lia só menções; ganhou a sessão por pessoa pelo `Channel.java`.

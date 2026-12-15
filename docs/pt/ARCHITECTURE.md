@@ -198,6 +198,7 @@ Incoming event
 │   sessão revogada pela política        → capability.error STOP      │
 │   access.policy que não é do provedor  → descartada STOP            │
 │   invoke em sessão que a política cobre→ carimbado com "principal", │
+│     (uma pessoa num grupo: reduzida à área do grupo)                │
 │                                          reemitido uma vez  STOP    │
 │   senão                                → CONTINUE (false)           │
 └──────────────────────────────────────────────────────────────────────┘

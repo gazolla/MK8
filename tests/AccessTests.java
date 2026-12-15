@@ -36,6 +36,8 @@ public class AccessTests {
         test("a principal's call reaches its provider stamped with who calls",     AccessTests::stamped);
         test("a principal field sent by a caller is removed",                      AccessTests::forgedRemoved);
         test("a revoked session may call nothing",                                 AccessTests::revoked);
+        test("a person's session in a group is hers, reduced to the group's area", AccessTests::groupStamp);
+        test("in a group: nothing guarded, strangers nobody, revoked revoked",      AccessTests::groupLimits);
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -152,6 +154,39 @@ public class AccessTests {
         check(refused(a, invoke("weather.now", "tg-88-1a2b")), "not even an ordinary call");
         check(bus.sent.get(0).contains("no longer has access"), "told why: " + bus.sent);
         check(!refused(a, invoke("weather.now", null)), "a call with no session is not a revoked one");
+    }
+
+    static String groups() { return POLICY.replace("}]}", "}], \"groups\": [{\"session\": \"tg--100123\", \"area\": \"familia\"},"
+            + " {\"session\": \"tg--100999\", \"area\": \"obra\"}], \"revokedSessions\": [\"tg-88\"]}"); }
+
+    static JsonNode stampOf(AccessInterceptor a, String session) throws Exception {
+        int n = bus.routed.size();
+        a.intercept(invoke("weather.now", session), null);
+        if (bus.routed.size() == n) return null;
+        return KernelEvent.MAPPER.readTree(KernelEvent.MAPPER.readValue(bus.routed.get(n), KernelEvent.class).payload()).path("principal");
+    }
+
+    static void groupStamp() throws Exception {
+        var a = interceptor(Set.of("vault.set"), Set.of("acme"));
+        a.intercept(policy("acme", groups()), null);
+        JsonNode ana = stampOf(a, "tg--100123:77");
+        check(ana.path("id").asText().equals("ana") && ana.path("home").asText().equals("familia")
+                && ana.path("areas").toString().equals("[\"familia\"]") && ana.path("shared").asBoolean()
+                && !ana.path("notices").asBoolean(), "Ana in the family group, only the group's area: " + ana);
+        check(stampOf(a, "tg--100123:77-ab12").path("id").asText().equals("ana"), "after her /reset in the group");
+        check(stampOf(a, "tg-77").path("areas").toString().equals("[\"ana\",\"familia\"]"), "in private, her own areas as before");
+        check(stampOf(a, "tg--100555:77").isEmpty(), "a group tied to no area: nobody");
+        check(stampOf(a, "tg--100123").isEmpty(), "the group's own session: nobody");
+    }
+
+    static void groupLimits() throws Exception {
+        var a = interceptor(Set.of("vault.set"), Set.of("acme"));
+        a.intercept(policy("acme", groups()), null);
+        check(refused(a, invoke("vault.set", "tg--100123:42")), "not even the admin calls a guarded capability in a group");
+        check(!refused(a, invoke("vault.set", "tg-42")), "he does in private");
+        check(stampOf(a, "tg--100999:77").isEmpty(), "Ana in a group of a space she is not in: nobody");
+        check(stampOf(a, "tg--100123:55").isEmpty(), "a stranger in the group: nobody");
+        check(refused(a, invoke("weather.now", "tg--100123:88")), "a removed person is revoked in groups too");
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────

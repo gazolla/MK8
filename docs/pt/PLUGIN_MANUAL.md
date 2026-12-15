@@ -1267,9 +1267,10 @@ subir.
 | `workspace.file.updated` | produtor → canais | `{path, name}` |
 | `secret.elicit` | vault → canais | `{sessionId, key, prompt}` |
 | `owner.notify` | qualquer um → canais | `{text, icon?, to?}` — `to`: o id de um principal (ou lista): só as conversas dele |
-| `access.policy` | plugin `accessPolicy` → kernel, canais, … | `{version, principals: [{id, name, guarded, notices, primary, accounts: ["<canal>:<id>"], sessions: [prefixo], home, areas: [área]}], unknownSessions: "deny-guarded" \| "allow", revokedSessions: [prefixo]}`; uma sessão é do principal quando é igual a um prefixo ou começa com ele mais `-`; toda chamada de uma sessão revogada é recusada. Vinda de qualquer outro plugin, o kernel a descarta |
+| `access.policy` | plugin `accessPolicy` → kernel, canais, … | `{version, principals: [{id, name, guarded, notices, primary, accounts: ["<canal>:<id>"], sessions: [prefixo], home, areas: [área]}], unknownSessions: "deny-guarded" \| "allow", revokedSessions: [prefixo], groups: [{session, area}]}`; a sessão de uma pessoa num grupo é `<sessão do grupo>:<usuário>`, dela (por `<prefixo>-<usuário>`) reduzida à área do grupo (`home` = `areas` = essa área, `guarded`/`notices` falsos, `shared: true`) quando ela é membro dela, senão de ninguém; uma sessão é do principal quando é igual a um prefixo ou começa com ele mais `-`; toda chamada de uma sessão revogada é recusada. Vinda de qualquer outro plugin, o kernel a descarta |
 | `channel.accounts` | canal → plugin `accessPolicy` | `{channel, prefix, accounts}` — as contas que o canal permite pela própria configuração e o prefixo das suas sessões; ao subir e depois de um pareamento |
 | `channel.join` | canal → plugin `accessPolicy` | `{account, code}` — alguém que o canal ainda não deixa entrar mandou `/entrar <código>` na conversa privada; a conta é do canal que publica (a origem do evento) |
+| `channel.link` | canal → plugin `accessPolicy` | `{account, conversation, space}` — `/espaco <espaço>` mandado num grupo (`-`: desliga; vazio: pergunta) |
 
 **O carimbo do principal.** Com um plugin `accessPolicy` instalado, o `AccessInterceptor` do kernel
 carimba todo `capability.invoke` com uma sessão que a política cobre com `payload.principal` = os

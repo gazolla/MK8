@@ -174,6 +174,7 @@ Incoming event
 │   session revoked by the policy        → capability.error STOP      │
 │   access.policy not from the provider  → dropped STOP               │
 │   invoke in a session the policy knows → stamped with "principal",  │
+│     (a person in a group: reduced to the group's area)              │
 │                                          re-routed once  STOP       │
 │   otherwise                            → CONTINUE (false)           │
 └──────────────────────────────────────────────────────────────────────┘
