@@ -32,7 +32,7 @@ public class RegistryTests {
         test("inputs: id, version and type are checked",                 RegistryTests::inputs);
         test("versions: SemVer order; installed status against the registry", RegistryTests::versions);
         test("pack: helpers copied in (and theirs), guaranteed ones kept, same zip twice", RegistryTests::packSelfContained);
-        test("pack: registry rules — README, regression, no secrets; a system plugin may have no capabilities nor cases", RegistryTests::packRules);
+        test("pack: registry rules — README, regression, no secrets, secrets[].account; a system plugin may have no capabilities nor cases", RegistryTests::packRules);
         test("pack: an agent takes its shared team rules along (shared/team.md)", RegistryTests::packAgentTeam);
         test("requires: resolved transitively, dependencies first; what the registry lacks is named", RegistryTests::resolveDeps);
         test("authorship: app.json origin; an unchanged copy and a changed one of another author refused; own and new allowed", RegistryTests::authorship);
@@ -372,5 +372,15 @@ public class RegistryTests {
                 && !e.getMessage().contains("regression.json"), "system: only the README is asked: " + e.getMessage());
         Files.writeString(s.resolve("README.md"), "# x-observer\nWatches.\n");
         check(RegistryTool.pack(a, Plugins.find(a, "x-observer"), out).files().contains("plugin.json"), "then it packs");
+
+        // Secrets: whose key it is ("account", the vault's rule) is allowed; anything else is not.
+        String pj = Files.readString(s.resolve("plugin.json"));
+        Files.writeString(s.resolve("plugin.json"), pj.replace("\"observe\":true", "\"observe\":true,\"secrets\":["
+                + "{\"key\":\"MAIL_PASSWORD\",\"prompt\":\"p\",\"account\":[\"pessoal\"]},{\"key\":\"HOUSE_KEY\",\"prompt\":\"p\",\"account\":[\"pessoal\",\"casa\"]}]"));
+        check(RegistryTool.pack(a, Plugins.find(a, "x-observer"), out).files().contains("plugin.json"), "account [pessoal] / [pessoal, casa] packs");
+        Files.writeString(s.resolve("plugin.json"), pj.replace("\"observe\":true", "\"observe\":true,\"secrets\":["
+                + "{\"key\":\"K\",\"prompt\":\"p\",\"account\":[\"vizinho\"]},{\"key\":\"V\",\"prompt\":\"p\",\"value\":\"x\"}]"));
+        e = expectThrows(IllegalStateException.class, () -> RegistryTool.pack(a, Plugins.find(a, "x-observer"), out));
+        check(e.getMessage().contains("account is a list") && e.getMessage().contains("field 'value' is not allowed"), e.getMessage());
     }
 }
