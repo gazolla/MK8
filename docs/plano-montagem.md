@@ -879,3 +879,14 @@ cada início. No mk8.tools: 26 plugins (os 6 novos — `family`, `family-care`, 
 plugins, 46 casos) e `mk8 new family` (33 plugins, 40 casos) montam do site. `tests/Setup.java`
 monta a `t-kiwi` da união das receitas `kiwi` e `family`. Registro completo em
 [kiwi/family-publicacao-plano.md](kiwi/family-publicacao-plano.md) §9.
+
+## Manuais das receitas (2026-12-15)
+Cada receita oficial tem o seu manual de uso, em inglês, ao lado do JSON: `recipes/kiwi.md` e
+`recipes/family.md` (o que vem, instalação, chaves, uso do dia a dia, solução de problemas e os
+comandos de verificação usados no aceite). Vai **dentro do pacote da receita** no mk8.tools: o
+`POST /api/recipes` em multipart leva `recipe` e `readme`; o site o guarda com a versão e o mostra
+na página da receita (seção Manual e uma janela de leitura). O JSON que o gerador baixa não muda —
+um campo novo nele quebraria todo MK8 1.0.x, que recusa campos desconhecidos. Como uma versão
+publicada não muda, os manuais vêm nas versões `kiwi` 1.1.1 e `family` 1.0.1 (mesmos plugins).
+`RecipeTests` exige o manual de cada receita oficial, dentro dos limites do site e citando cada
+plugin.

@@ -23,6 +23,7 @@ public class RecipeTests {
     public static void main(String[] a) throws Exception {
         test("the official kiwi recipe (test copy) is valid; its plugins are the Kiwi's", RecipeTests::kiwiRecipe);
         test("the family recipe: the kiwi's curated for a household, with the family", RecipeTests::familyRecipe);
+        test("each official recipe has its manual (recipes/<name>.md): the site's limits, every plugin named", RecipeTests::manuals);
         test("required fields; versions; plugins as id@version, once each",      RecipeTests::fields);
         test("unknown fields refused: no script, URL or secret rides along",      RecipeTests::unknownRefused);
         test("frontDoor must be one of the plugins; optional",                     RecipeTests::frontDoor);
@@ -59,6 +60,22 @@ public class RecipeTests {
         check(!k.containsKey("family") && k.containsKey("tool-lists") && k.containsKey("tool-vision"), "kiwi: lists and photos, no family");
         for (var e : f.entrySet()) if (k.containsKey(e.getKey()))
             check(k.get(e.getKey()).equals(e.getValue()), "one version of " + e.getKey() + " in both: " + k.get(e.getKey()) + " " + e.getValue());
+    }
+
+    /** What mk8.tools takes with a recipe (README.md: UTF-8, not empty, at most 128 KB), and a manual that covers its plugins. */
+    static void manuals() throws Exception {
+        for (String name : List.of("kiwi", "family")) {
+            Path md = ROOT.resolve("recipes/" + name + ".md");
+            check(Files.isRegularFile(md), name + ": recipes/" + name + ".md");
+            byte[] bytes = Files.readAllBytes(md);
+            check(bytes.length > 0 && bytes.length <= 128 * 1024, name + ": size " + bytes.length);
+            String text = java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+            check(text.startsWith("# "), name + ": starts with its title");
+            JsonNode r = M.readTree(Files.readString(ROOT.resolve("recipes/" + name + ".json")));
+            for (String id : Recipe.plugins(r, new ArrayList<>()).keySet())
+                check(text.contains("`" + id + "`"), name + ": the manual names " + id);
+            check(text.contains("jbang mk8 new " + name), name + ": how to build it");
+        }
     }
 
     static void fields() throws Exception {
