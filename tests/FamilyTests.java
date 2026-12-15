@@ -12,6 +12,7 @@
 //SOURCES ../projects/t-kiwi/system/budget/BudgetPlugin.java
 //SOURCES ../projects/t-kiwi/system/dashboard/DashboardPlugin.java
 //SOURCES ../projects/t-kiwi/system/vault/VaultPlugin.java
+//SOURCES ../projects/t-kiwi/system/family-decide/DecidePlugin.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayInputStream;
@@ -103,6 +104,10 @@ public class FamilyTests {
         test("V20 KEY@pedro asked in Ana's session is refused",                    FamilyTests::v20NoSuffix);
         test("V21 undeclared key / conflicting account refused",                   FamilyTests::v21Declared);
         test("F5  a house key: only who runs the house sets it",                   FamilyTests::f5HouseKey);
+
+        System.out.println("\nF6 — care and deciding together (must pass)");
+        test("F6  Ana cannot remind or ask Pedro: no space in common",            FamilyTests::f6Reach);
+        test("F6  a secret santa pair never reaches anyone else, nor the group",  FamilyTests::f6SantaNeverLeaks);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed — leaks: " + xfail + " xfail, "
                 + xpass + " xpass, " + pending + " pending");
@@ -1011,6 +1016,69 @@ public class FamilyTests {
     }
 
     static JsonNode payload(JsonNode ev) throws Exception { return KernelEvent.MAPPER.readTree(ev.path("payload").asText()); }
+
+    // ── F6: family-care and family-decide on the real stamp and the real person.list ──
+
+    /** family-decide's answer to name(input) asked in session, as the kernel delivers it (Reach asks the real family). */
+    static Object decide(String name, String input, String session) throws Exception {
+        String payload = kernel(name, input, "assistant", session);
+        if (payload == null) throw new AssertionError(name + " refused by the kernel in " + session + ": " + refusals);
+        return DecidePlugin.run(name, KernelEvent.MAPPER.readTree(payload), session);
+    }
+
+    static void realPeople() throws Exception {
+        DecidePlugin.file = home.resolve("data/family-decide.json");
+        Reach.personList = (session, x) -> {
+            try { return resultOf(fam("person.list", "{}", session)); } catch (Exception e) { throw new RuntimeException(e); }
+        };
+    }
+
+    static void f6Reach() throws Exception {
+        house();
+        realPeople();
+        String no = "";
+        try { decide("decide.poll.create", "{\"question\":\"x\",\"mode\":\"privada\",\"people\":[\"pedro\"]}", "tg-77"); }
+        catch (IllegalArgumentException e) { no = e.getMessage(); }
+        check(no.contains("cannot reach"), "Ana → Pedro refused: " + no);
+        no = "";
+        try { decide("decide.poll.create", "{\"question\":\"x\",\"mode\":\"privada\",\"space\":\"obra\"}", "tg-77"); }
+        catch (IllegalArgumentException e) { no = e.getMessage(); }
+        check(no.contains("cannot reach"), "nor the obra, a space not hers: " + no);
+        check(decide("decide.poll.create", "{\"question\":\"x\",\"mode\":\"privada\",\"people\":[\"Gazolla\"]}", "tg-77").toString().contains("enviada a 1"),
+                "the owner, with whom she shares familia");
+        check(Files.mismatch(SYSTEM.resolve("family-care/Reach.java"), SYSTEM.resolve("family-decide/Reach.java")) == -1,
+                "family-care and family-decide reach people by the same rule (Reach.java is one file in both)");
+    }
+
+    static void f6SantaNeverLeaks() throws Exception {
+        var ch = familyGroup();
+        realPeople();
+        rec.shown.clear();
+        var out = new ByteArrayOutputStream();
+        DecidePlugin.bus = out;
+        String reply = decide("decide.santa.draw", "{\"name\":\"Natal\",\"people\":[\"dono\",\"ana\",\"pedro\"]}", "tg-42").toString();
+        for (String name : List.of("Ana", "Pedro", "Gazolla")) check(!reply.contains(name), "the organizer is told nobody's pair: " + reply);
+        int notices = 0;
+        for (JsonNode e : events(out)) if (e.path("type").asText().equals("owner.notify")) {
+            notices++;
+            ch.handle(KernelEvent.MAPPER.readValue(e.toString(), KernelEvent.class));
+        }
+        check(notices == 3, "one notice per person: " + notices);
+        check(rec.shown.stream().noneMatch(x -> x.contains(GROUP)), "nothing in the family group: " + rec.shown);
+        var pairs = DecidePlugin.load().get("draws").get(0).path("pairs");
+        java.util.Map<String, String> account = java.util.Map.of("dono", "42", "ana", "77", "pedro", "88"), name = java.util.Map.of("dono", "Gazolla", "ana", "Ana", "pedro", "Pedro");
+        for (String giver : account.keySet()) {
+            List<String> hers = rec.shown.stream().filter(x -> x.contains(":" + account.get(giver) + ":")).toList();
+            check(hers.size() == 1 && hers.get(0).contains("**" + name.get(pairs.path(giver).asText()) + "**"), giver + " sees her own pair: " + hers);
+            for (String other : account.keySet())
+                if (!other.equals(giver)) check(!hers.get(0).contains("**" + name.get(pairs.path(other).asText()) + "**"), giver + " sees no other pair");
+        }
+        String no = "";
+        try { decide("decide.santa.mine", "{}", ch.session(GROUP, "77")); }
+        catch (IllegalArgumentException e) { no = e.getMessage(); }
+        check(no.contains("private"), "'quem eu tirei?' in the group: refused: " + no);
+        check(decide("decide.santa.mine", "{}", "tg-77").toString().contains(name.get(pairs.path("ana").asText())), "in private: hers");
+    }
 
     // ── Runner ──────────────────────────────────────────────────────────────────
 

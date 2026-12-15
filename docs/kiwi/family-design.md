@@ -541,7 +541,7 @@ do dono. Kernel e `agent/` intocados.
 | F3 ✅ | Grupo com todos e o Kiwi: uma sessão por pessoa no grupo, responde quando chamado, nada pessoal; V22 | kiwi@1.3.0 |
 | F4 ✅ | Onda 1: `tool-lists` (compras, despensa, "onde está?", ideias de presente, cardápio → lista); despensa pela foto (o Telegram passa a receber fotos; `tool-vision`); recados na próxima conversa, com confirmação de leitura e por voz; memória da família com resumo semanal | **family@1.0.0** |
 | F5 ✅ | Contas e onboarding (antiga Fase 3); Gmail por pessoa; agenda pessoal e da família (`google-calendar`, depois da verificação OAuth); escola e vencimentos (só lembra, nunca paga); `SecretClient.get(key, sessão)` no template; V18–V21 | MK8 (template), kiwi@1.4.0, family@1.1.0 |
-| F6 | Onda 2: `family-care` (remédios com confirmação e escalonamento, rodízio de tarefas com placar, datas importantes); `family-decide` (amigo secreto no privado, decisão em família por enquete privada com síntese, votação rápida) | family@1.2.0 |
+| F6 ✅ | Onda 2: `family-care` (remédios com confirmação e escalonamento, rodízio de tarefas com placar, datas importantes); `family-decide` (amigo secreto no privado, decisão em família por enquete privada com síntese, votação rápida) | family-care@1.0.0, family-decide@1.0.0 (receita `family`) |
 | F7 | Modo criança (aprofundar o desenho antes) | family@1.3.0 |
 
 ## 8. Fase 0 — resultado (14/12/2026)
@@ -748,3 +748,34 @@ O que mudou em cada peça:
 - `onboarding.check` (`tool.email.check`).
 - `"espaco"` no `account` (conta de um time).
 - `connections` dentro do `context.status`.
+
+## 14. Fase 6 — resultado (15/12/2026)
+
+Branch `feat/family-f1`. Plano: `docs/kiwi/family-f6-plano.md`, com as 5 recomendações aprovadas.
+`Kernel.java`, `agent/`, o `AccessInterceptor`, os canais e o `family` não mudaram.
+
+| Peça | Muda |
+|---|---|
+| `family-care` 1.0.0 (novo, `system/`) | remédios (💊 com *Visto* = tomei; ⚠️ um aviso único a quem responde depois de `after` min), rodízio (🧹 a quem é a vez; placar e "não feitas"), datas (🎂 7, 1 e 0 dias antes, com a idade); um tique por minuto; `data/family-care.json` |
+| `family-decide` 1.0.0 (novo, `system/`) | amigo secreto (cada um recebe só o seu par, no privado; nenhuma capacidade mostra o sorteio), enquete privada e votação rápida (uma peça, dois modos; um voto por pessoa, trocável; fecha quando todos respondem ou no prazo); `data/family-decide.json` |
+| `Reach.java` (o mesmo arquivo nos dois) | quem pede (carimbo `principal`), quem ela alcança (`person.list` na conversa dela) e o alvo do aviso (`owner.notify {to}`); sem carimbo, só o dono |
+| assistant | `mind.md` §9: quando usar cada capacidade; nunca revelar um par; a síntese da enquete sem nomes |
+| Receita `family` 1.0.0 (ainda não publicada: acumula) | ganha `family-care@1.0.0` e `family-decide@1.0.0`; a `kiwi` não muda (decisão 15) |
+
+**Desvios do plano.**
+- Menos ferramentas para o modelo: `care.done`, `care.list`, `care.score`, `care.reset` e
+  `care.remove` servem aos três tipos (no lugar de `care.med.taken`, `care.chore.done`,
+  `care.med.list` etc.); `decide.list` é nova.
+- `escalate` é a pessoa ou o espaço, e `after` é um campo à parte.
+- O rodízio não anuncia o placar num espaço: o placar é pedido (`care.score`).
+- Os dois plugins guardam o nome de cada participante ao criar o sorteio ou a enquete. Assim a Ana,
+  que não alcança o Pedro, ainda lê "você tirou Pedro", e o tique fecha uma enquete sem consultar
+  o `person.list`.
+- `Reach.java` é copiado nos dois plugins, porque cada plugin se instala sozinho. Um teste exige
+  que as duas cópias sejam idênticas.
+- Uma dose de mais de 2 horas atrás (o Kiwi estava desligado) não é avisada atrasada.
+
+**Testes.** `CareTests` 8 e `DecideTests` 7 (novos). `FamilyTests` 45, sem pendentes: os dois
+testes F6 usam o carimbo e o `person.list` reais (a Ana não alcança o Pedro; o par do amigo
+secreto chega só à conversa privada de cada um e nada vai ao grupo).
+
