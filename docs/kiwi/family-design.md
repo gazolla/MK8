@@ -536,7 +536,7 @@ do dono. Kernel e `agent/` intocados.
 | Fase | O quê | Publica |
 |---|---|---|
 | F0 ✅ | Linha de base (§8) | nada |
-| F1 | Registro, papéis e recados: `users.json`, `People.java`, `person.*`, `space.set`, `space.notify`, migração do `.env`, canais com a allow-list do registro, `roles`, avisos dirigidos, perfil por pessoa; V1–V10 | kiwi@1.1.0 |
+| F1 ✅ | Plugin `family` (registro, `person.*`, `space.set`, `space.notify`, migração pelo `channel.accounts`), `AccessInterceptor` + `"guarded"` (plataforma 1.0.3), canais e `context` aplicando a `access.policy`, avisos dirigidos, perfil por pessoa; V1–V10 (§9, `family-f1-redesenho.md`) | MK8 1.0.3, kiwi@1.1.0 (sem o `family`; ele se instala pelo installer) |
 | F2 | Dados por espaço (objetivos, diário e busca, workspace, rotinas com a sessão de quem cria, scratch, orçamento por pessoa, `version` obrigatória no compartilhado, dashboard só metadados); por último `/entrar` e o convite de visita (papel convidado, um espaço, expira); V11–V17, V23 | kiwi@1.2.0 |
 | F3 | Grupo com todos e o Kiwi: uma sessão por pessoa no grupo, responde quando chamado, nada pessoal; V22 | kiwi@1.3.0 |
 | F4 | Onda 1: `tool-lists` (compras, despensa, "onde está?", ideias de presente, cardápio → lista); despensa pela foto (o Telegram passa a receber fotos; `tool-vision`); recados na próxima conversa, com confirmação de leitura e por voz; memória da família com resumo semanal | **family@1.0.0** |
