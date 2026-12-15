@@ -539,7 +539,7 @@ do dono. Kernel e `agent/` intocados.
 | F1 ✅ | Plugin `family` (registro, `person.*`, `space.set`, `space.notify`, migração pelo `channel.accounts`), `AccessInterceptor` + `"guarded"` (plataforma 1.0.3), canais e `context` aplicando a `access.policy`, avisos dirigidos, perfil por pessoa; V1–V10 (§9, `family-f1-redesenho.md`) | MK8 1.0.3, kiwi@1.1.0 (sem o `family`; ele se instala pelo installer) |
 | F2 ✅ | Dados por espaço (objetivos, diário e busca, workspace, rotinas com a sessão de quem cria, scratch, orçamento por pessoa, `version` obrigatória no compartilhado, dashboard só metadados); por último `/entrar` e o convite de visita (papel convidado, um espaço, expira); V11–V17, V23 | kiwi@1.2.0 |
 | F3 ✅ | Grupo com todos e o Kiwi: uma sessão por pessoa no grupo, responde quando chamado, nada pessoal; V22 | kiwi@1.3.0 |
-| F4 | Onda 1: `tool-lists` (compras, despensa, "onde está?", ideias de presente, cardápio → lista); despensa pela foto (o Telegram passa a receber fotos; `tool-vision`); recados na próxima conversa, com confirmação de leitura e por voz; memória da família com resumo semanal | **family@1.0.0** |
+| F4 ✅ | Onda 1: `tool-lists` (compras, despensa, "onde está?", ideias de presente, cardápio → lista); despensa pela foto (o Telegram passa a receber fotos; `tool-vision`); recados na próxima conversa, com confirmação de leitura e por voz; memória da família com resumo semanal | **family@1.0.0** |
 | F5 | Contas e onboarding (antiga Fase 3); Gmail por pessoa; agenda pessoal e da família (`google-calendar`, depois da verificação OAuth); escola e vencimentos (só lembra, nunca paga); `SecretClient.get(key, sessão)` no template; V18–V21 | MK8 (template), kiwi@1.4.0, family@1.1.0 |
 | F6 | Onda 2: `family-care` (remédios com confirmação e escalonamento, rodízio de tarefas com placar, datas importantes); `family-decide` (amigo secreto no privado, decisão em família por enquete privada com síntese, votação rápida) | family@1.2.0 |
 | F7 | Modo criança (aprofundar o desenho antes) | family@1.3.0 |
@@ -584,7 +584,7 @@ seus eventos um campo com `<sessão>-<workflowId>`, e o manifesto do steward pas
   `get(key, sessão)` é uma sobrecarga nova — release da plataforma, não do kernel (F5).
 - mk8.tools: o validador do pacote ignora campos que não conhece; `roles` e `onboarding` passam.
 - Imagens: o runtime dos agentes não recebe imagem, e o Telegram não recebe fotos (só voz e áudio,
-  embora a mensagem de boas-vindas fale em fotos). A despensa pela foto precisa das duas coisas (F4).
+  embora a mensagem de boas-vindas fale em fotos). A despensa pela foto precisa das duas coisas (F4) ✅: a foto vira texto no canal (`tool-vision`); o runtime continua sem imagem).
 - Rotinas prontas: o workflow não recebe rotinas de um plugin; "escola" e "vencimentos" são rotinas
   que o assistant salva a pedido (texto da persona), sem mecanismo novo.
 - O pareamento do Telegram (`/pair <código>`, contas vinculadas) já é um convite de uso único: a
@@ -674,3 +674,25 @@ V18–V21 (F5).
 **Limites**: no Telegram, a resposta cita a última mensagem do grupo que chamou o Kiwi; com duas
 pessoas chamando ao mesmo tempo, a citação pode ser a da outra (o texto vai para a sessão certa).
 O Discord já lia só menções; ganhou a sessão por pessoa pelo `Channel.java`.
+
+## 12. Fase 4 — resultado (15/12/2026)
+
+Branch `feat/family-f1`. Plano: `docs/kiwi/family-f4-plano.md` (as 5 recomendações aprovadas;
+modelo de visão `openai/gpt-6-luna`). `Kernel.java` e `agent/` não mudaram.
+
+| Peça | Muda |
+|---|---|
+| `tool-lists` (novo, 1.0.0) | listas em Markdown na área de quem pede (`listas/<nome>.md`; `familia:compras` no espaço); `lists.add/done/remove/show/find`; autoria e data em cada item; nome sem acento; lock por arquivo |
+| `tool-vision` (novo, 1.0.0) | `tool.vision.describe {file, question?}` pelo OpenRouter (`MK8_VISION_MODEL`); por padrão descreve e lista os itens de despensa, transcreve notas |
+| Canais (`Channel.java`) | `photo()` + `describeWith`: a foto vira "📷 (foto) <descrição>" + legenda, como a voz; `owner.notify {ack, voice}`: "Visto" (`Surface.notice`, padrão `/visto <id>`) → `notice.ack`; recado falado com o `speaker` |
+| telegram | recebe fotos (a maior, até 20 MB; no grupo só quando chamado); botão inline 👍 Visto (`callback_query`) |
+| discord | uma imagem anexada sozinha vira foto descrita |
+| `family` | `Recados.java` (`data/family/recados.json`): `space.notify` guarda o recado com id, `voice`; `notice.ack` marca visto e avisa quem mandou; `chat.prompt` numa sessão dela traz de volta, uma vez, o não visto de mais de 1 h; `recado.list`. **Corrigido**: `capability.person.invite` faltava em `subscribes` (a F2 não o recebia num Kiwi de verdade) |
+| assistant | `mind.md` §6 (recados vistos, memória da família, resumo semanal como rotina) e §7 (listas, fotos) |
+| Receitas | `recipes/family.json` 1.0.0 (curadoria da decisão 15, com `family`, `tool-lists`, `tool-vision`); `recipes/kiwi.json` 1.1.0 ganha `tool-lists` e `tool-vision`; ambas `platform >=1.0.3` e as versões atuais dos plugins |
+
+**Testes**: `ListsTests` 9, `VisionTests` 5 (sem rede), `ChannelTests` + foto, `FamilyTests` 37 (4
+de recados; pendentes V16, V18–V21 da F5), `RecipeTests` 6.
+
+**Fica para depois**: o "visto" no Discord é só `/visto` (sem botão); o lembrete vem na próxima
+mensagem dela, não num horário; nada é publicado antes do merge final (receitas e plugins).

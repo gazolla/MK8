@@ -1246,7 +1246,8 @@ starts.
 | `chat.thinking` / `chat.typing` / `chat.response` | agent → channel | `{status}` / `{text}` / `{response}` |
 | `workspace.file.updated` | producer → channels | `{path, name}` |
 | `secret.elicit` | vault → channels | `{sessionId, key, prompt}` |
-| `owner.notify` | any → channels | `{text, icon?, to?}` — `to`: a principal's id (or a list): only her conversations |
+| `owner.notify` | any → channels | `{text, icon?, to?, ack?, voice?}` — `to`: a principal's id (or a list): only her conversations; `ack`: an id she can answer "seen" (a button, or `/visto <id>`); `voice`: also spoken where the channel can speak |
+| `notice.ack` | channel → whoever sent the notice | `{id, account}` — she answered "seen" to the notice `ack` = id; the account is the publishing channel's |
 | `access.policy` | the `accessPolicy` plugin → kernel, channels, … | `{version, principals: [{id, name, guarded, notices, primary, accounts: ["<channel>:<id>"], sessions: [prefix], home, areas: [area]}], unknownSessions: "deny-guarded" \| "allow", revokedSessions: [prefix], groups: [{session, area}]}`; a person's session in a group is `<group session>:<user>`, hers (by `<prefix>-<user>`) reduced to the group's area (`home` = `areas` = that area, `guarded`/`notices` false, `shared: true`) when she is a member of it, else nobody's; a session is a principal's when it equals a prefix or starts with it plus `-`; a revoked session's every call is refused. From any other plugin it is dropped by the kernel |
 | `channel.accounts` | channel → the `accessPolicy` plugin | `{channel, prefix, accounts}` — the accounts the channel allows by its own configuration, and its session prefix; on start and after a pairing |
 | `channel.join` | channel → the `accessPolicy` plugin | `{account, code}` — someone the channel does not let in yet sent `/entrar <code>` in her private conversation; the account is the publishing channel's (its source) |

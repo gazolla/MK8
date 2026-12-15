@@ -89,6 +89,12 @@ public class FamilyTests {
         test("F3  each person has her own session in the group",                   FamilyTests::f3SessionPerPerson);
         test("V22 nothing personal in the family group",                           FamilyTests::v22NothingPersonalInGroup);
 
+        System.out.println("\nF4 — recados (must pass)");
+        test("F4  a recado is seen with /visto; the sender is told, once",         FamilyTests::f4Seen);
+        test("F4  unseen after an hour: brought up once when she talks again",     FamilyTests::f4Remind);
+        test("F4  'manda por voz': the recado is also spoken",                     FamilyTests::f4Voice);
+        test("F4  recado.list: hers, never someone else's",                         FamilyTests::f4List);
+
         System.out.println("\nLeaks — expected to fail until their phase closes them");
         pending("V16 (F2) Pedro's calendar never reaches Ana's context",           "no per-person accounts");
         pending("V18 (F5) e-mail needs her own account, never the house's",         "vault has one key per name");
@@ -381,7 +387,7 @@ public class FamilyTests {
         ch.session("77");
         ch.session("88");
         ch.handle(KernelEvent.of("owner.notify", notice.path("payload").asText(), "family"));
-        check(rec.shown.equals(List.of("text:42:💬 Recado de Ana: cheguei")), "only Gazolla sees it: " + rec.shown);
+        check(rec.shown.size() == 1 && rec.shown.get(0).startsWith("text:42:💬 Recado de Ana: cheguei\n👍 /visto "), "only Gazolla sees it: " + rec.shown);
         check(!ok(fam("space.notify", "{\"to\":\"Ninguém\",\"text\":\"x\"}", "tg-42")), "nobody by that name");
     }
 
@@ -819,6 +825,101 @@ public class FamilyTests {
         check(resultOf(fs("{\"op\":\"read\",\"path\":\"familia:lista.txt\"}", "tg-42")).asText().equals("leite"), "the admin reads it in private");
         check(refused("secret.set", dono) && refused("person.add", dono), "nothing guarded in the group, not even for the admin");
         check(!refused("secret.set", "tg-42"), "he does it in private");
+    }
+
+    /** Ana's recado to Gazolla as his channel shows it; returns its id. */
+    static String recadoToDono(Channel ch) throws Exception {
+        JsonNode r = fam("space.notify", "{\"to\":\"gazolla\",\"text\":\"o encanador vem às 14h\"}", "tg-77");
+        check(ok(r), "sent: " + r);
+        ch.handle(KernelEvent.MAPPER.readValue(published(famBus, "owner.notify").toString(), KernelEvent.class));
+        return resultOf(r).path("id").asText();
+    }
+
+    /** What the family does with the channel's events (notice.ack, channel.*) on the bus now. */
+    static ByteArrayOutputStream toFamily() throws Exception {
+        var out = new ByteArrayOutputStream();
+        for (JsonNode e : published())
+            if (e.path("type").asText().equals("notice.ack"))
+                FamilyPlugin.handle(KernelEvent.MAPPER.writeValueAsString(KernelEvent.MAPPER.readValue(e.toString(), KernelEvent.class)), out);
+        return out;
+    }
+
+    static void f4Seen() throws Exception {
+        house();
+        var ch = family("42");
+        rec.shown.clear();
+        String id = recadoToDono(ch);
+        check(id.matches("[a-z0-9]{1,6}") && rec.shown.get(0).endsWith("/visto " + id), "with its /visto: " + rec.shown);
+        bus = new ByteArrayOutputStream();
+        ch.inbound("42", "42", "/visto " + id, null);
+        var out = toFamily();
+        JsonNode told = published(out, "owner.notify");
+        check(told != null && payload(told).path("to").asText().equals("ana")
+                && payload(told).path("text").asText().equals("Gazolla viu seu recado: \"o encanador vem às 14h\""), "Ana is told: " + events(out));
+        bus = new ByteArrayOutputStream();
+        ch.inbound("42", "42", "/visto " + id, null);
+        check(published(toFamily(), "owner.notify") == null, "only the first time");
+        String other = recadoToDono(ch);
+        var ana = family("77");
+        bus = new ByteArrayOutputStream();
+        ana.inbound("77", "77", "/visto " + other, null);
+        check(published(toFamily(), "owner.notify") == null, "only she who got it marks it seen");
+    }
+
+    static void f4Remind() throws Exception {
+        house();
+        var t0 = java.time.Instant.parse("2026-12-15T10:00:00Z");
+        FamilyPlugin.clock = () -> t0;
+        try {
+            var ch = family("42");
+            String id = recadoToDono(ch);
+            var prompt = KernelEvent.withSession("chat.prompt", "{\"text\":\"oi\"}", "telegram", "tg-42");
+            var out = new ByteArrayOutputStream();
+            FamilyPlugin.handle(KernelEvent.MAPPER.writeValueAsString(prompt), out);
+            check(published(out, "owner.notify") == null, "not before an hour");
+            FamilyPlugin.clock = () -> t0.plusSeconds(3700);
+            out = new ByteArrayOutputStream();
+            FamilyPlugin.handle(KernelEvent.MAPPER.writeValueAsString(KernelEvent.withSession("chat.prompt", "{}", "telegram", "tg-42-ab12cd34")), out);
+            JsonNode again = published(out, "owner.notify");
+            check(again != null && payload(again).path("to").asText().equals("dono") && payload(again).path("ack").asText().equals(id)
+                    && payload(again).path("text").asText().contains("Ainda não visto — Recado de Ana"), "brought up, after /reset too: " + events(out));
+            out = new ByteArrayOutputStream();
+            FamilyPlugin.handle(KernelEvent.MAPPER.writeValueAsString(prompt), out);
+            check(published(out, "owner.notify") == null, "once");
+            out = new ByteArrayOutputStream();
+            FamilyPlugin.handle(KernelEvent.MAPPER.writeValueAsString(KernelEvent.withSession("chat.prompt", "{}", "telegram", "tg-77")), out);
+            check(published(out, "owner.notify") == null, "not to anybody else");
+        } finally {
+            FamilyPlugin.clock = java.time.Instant::now;
+        }
+    }
+
+    static void f4Voice() throws Exception {
+        house();
+        var ch = family("42");
+        List<String> said = java.util.Collections.synchronizedList(new ArrayList<>());
+        Path audio = Files.createTempFile("recado", ".mp3");
+        ch.speakWith((text, lang) -> { said.add(text); return audio; });
+        JsonNode r = fam("space.notify", "{\"to\":\"gazolla\",\"text\":\"traz pão\",\"voice\":true}", "tg-77");
+        JsonNode note = published(famBus, "owner.notify");
+        check(ok(r) && payload(note).path("voice").asBoolean(), "asked by voice: " + note);
+        rec.shown.clear();
+        ch.handle(KernelEvent.MAPPER.readValue(note.toString(), KernelEvent.class));
+        for (int i = 0; i < 50 && rec.shown.stream().noneMatch(x -> x.startsWith("voice:")); i++) Thread.sleep(20);
+        check(said.equals(List.of("Recado de Ana: traz pão")), "spoken: " + said);
+        check(rec.shown.stream().anyMatch(x -> x.startsWith("text:42:")) && rec.shown.stream().anyMatch(x -> x.startsWith("voice:42")),
+                "written and spoken, to him only: " + rec.shown);
+    }
+
+    static void f4List() throws Exception {
+        house();
+        var ch = family("42");
+        recadoToDono(ch);
+        JsonNode mine = resultOf(fam("recado.list", "{}", "tg-42"));
+        check(mine.path("recados").size() == 1 && mine.path("recados").get(0).path("seen").isNull(), "his: " + mine);
+        check(resultOf(fam("recado.list", "{}", "tg-77")).path("recados").size() == 1, "and the one she sent");
+        check(resultOf(fam("recado.list", "{}", "tg-88")).path("recados").isEmpty(), "never Pedro's business");
+        check(!ok(fam("recado.list", "{}", "tg-99")), "nobody: refused");
     }
 
     static void f1OneProvider() throws Exception {

@@ -1266,7 +1266,8 @@ subir.
 | `chat.thinking` / `chat.typing` / `chat.response` | agente → canal | `{status}` / `{text}` / `{response}` |
 | `workspace.file.updated` | produtor → canais | `{path, name}` |
 | `secret.elicit` | vault → canais | `{sessionId, key, prompt}` |
-| `owner.notify` | qualquer um → canais | `{text, icon?, to?}` — `to`: o id de um principal (ou lista): só as conversas dele |
+| `owner.notify` | qualquer um → canais | `{text, icon?, to?, ack?, voice?}` — `to`: o id de um principal (ou lista): só as conversas dele; `ack`: um id que ela pode responder "visto" (botão, ou `/visto <id>`); `voice`: também falado, onde o canal fala |
+| `notice.ack` | canal → quem mandou o aviso | `{id, account}` — ela respondeu "visto" ao aviso de `ack` = id; a conta é do canal que publica |
 | `access.policy` | plugin `accessPolicy` → kernel, canais, … | `{version, principals: [{id, name, guarded, notices, primary, accounts: ["<canal>:<id>"], sessions: [prefixo], home, areas: [área]}], unknownSessions: "deny-guarded" \| "allow", revokedSessions: [prefixo], groups: [{session, area}]}`; a sessão de uma pessoa num grupo é `<sessão do grupo>:<usuário>`, dela (por `<prefixo>-<usuário>`) reduzida à área do grupo (`home` = `areas` = essa área, `guarded`/`notices` falsos, `shared: true`) quando ela é membro dela, senão de ninguém; uma sessão é do principal quando é igual a um prefixo ou começa com ele mais `-`; toda chamada de uma sessão revogada é recusada. Vinda de qualquer outro plugin, o kernel a descarta |
 | `channel.accounts` | canal → plugin `accessPolicy` | `{channel, prefix, accounts}` — as contas que o canal permite pela própria configuração e o prefixo das suas sessões; ao subir e depois de um pareamento |
 | `channel.join` | canal → plugin `accessPolicy` | `{account, code}` — alguém que o canal ainda não deixa entrar mandou `/entrar <código>` na conversa privada; a conta é do canal que publica (a origem do evento) |

@@ -38,6 +38,7 @@ public class ChannelTests {
         test("secret: concurrent elicitations queue FIFO without overwriting", ChannelTests::secretQueueFifo);
         test("voice: transcribed, prompted; audio deleted; limits, deny, secret", ChannelTests::voice);
         test("voice: answers spoken while the user talks by voice; typed text stops it", ChannelTests::spokenAnswers);
+        test("photo: described, prompted with its caption; picture deleted; deny, secret", ChannelTests::photo);
         test("voice: an answer as read aloud — no Markdown, no addresses, long ones cut", ChannelTests::speakable);
         test("owner.notify: allowed users' and seen conversations",     ChannelTests::ownerNotify);
         test("system.error: shown to the owner, except its own",         ChannelTests::systemError);
@@ -253,6 +254,31 @@ public class ChannelTests {
         check(published().isEmpty() && rec.last().contains("como texto"), "no secret by voice: " + rec.last());
         ch.inbound("1", "1", "s3cr3t", null);
         check(payload(published().get(0)).path("name").asText().equals("secret.set"), "the capture still waits for the typed secret");
+    }
+
+    static void photo() throws Exception {
+        Path dir = Files.createTempDirectory("mk8foto");
+        Channel.Download got = () -> Files.writeString(dir.resolve("f.jpg"), "jpeg");
+        var ch = channel("1");
+        ch.photo("1", "1", "", got);
+        check(published().isEmpty() && rec.last().contains("tool-vision"), "no describer: told what to install: " + rec.shown);
+        List<String> seen = new ArrayList<>();
+        ch.describeWith((f, q) -> { seen.add(Files.readString(f)); return " Uma despensa.\n- arroz: 1 pacote "; });
+        ch.photo("1", "1", " /reset o que falta? ", got);
+        var ev = published().get(0);
+        check(ev.path("type").asText().equals("chat.prompt") && ev.path("sessionId").asText().equals("cx-1")
+                && payload(ev).path("text").asText().equals("📷 (foto) Uma despensa.\n- arroz: 1 pacote\n\n/reset o que falta?"),
+                "prompted as text with the caption, never a command: " + ev);
+        check(seen.equals(List.of("jpeg")) && !Files.exists(dir.resolve("f.jpg")), "described, then deleted");
+        bus.reset();
+        ch.describeWith((f, q) -> { throw new IllegalStateException("HTTP 402"); });
+        ch.photo("1", "1", "", got);
+        check(published().isEmpty() && rec.last().contains("HTTP 402") && !Files.exists(dir.resolve("f.jpg")), "failure told, deleted: " + rec.last());
+        ch.photo("1", "9", "", () -> { throw new AssertionError("must not download"); });
+        check(published().isEmpty() && rec.last().contains("CHATX_ALLOWED_USERS"), "denied before download");
+        ch.handle(KernelEvent.of("secret.elicit", "{\"sessionId\":\"cx-1\",\"key\":\"K\"}", "vault"));
+        ch.photo("1", "1", "", () -> { throw new AssertionError("must not download"); });
+        check(published().isEmpty() && rec.last().contains("como texto"), "no secret by photo: " + rec.last());
     }
 
     static void spokenAnswers() throws Exception {

@@ -22,6 +22,7 @@ public class RecipeTests {
 
     public static void main(String[] a) throws Exception {
         test("the official kiwi recipe (test copy) is valid; its plugins are the Kiwi's", RecipeTests::kiwiRecipe);
+        test("the family recipe: the kiwi's curated for a household, with the family", RecipeTests::familyRecipe);
         test("required fields; versions; plugins as id@version, once each",      RecipeTests::fields);
         test("unknown fields refused: no script, URL or secret rides along",      RecipeTests::unknownRefused);
         test("frontDoor must be one of the plugins; optional",                     RecipeTests::frontDoor);
@@ -44,6 +45,20 @@ public class RecipeTests {
         for (String core : List.of("vault", "plugin-installer", "mk8-registry", "workflow", "context", "assistant"))
             check(ids.contains(core), "kiwi has " + core);
         check(!ids.contains("conversor-km-milhas"), "a test plugin of one instance is not in the recipe");
+    }
+
+    static void familyRecipe() throws Exception {
+        JsonNode kiwi = M.readTree(Files.readString(ROOT.resolve("recipes/kiwi.json")));
+        JsonNode fam = M.readTree(Files.readString(ROOT.resolve("recipes/family.json")));
+        check(Recipe.problems(fam).isEmpty(), "problems: " + Recipe.problems(fam));
+        var k = Recipe.plugins(kiwi, new ArrayList<>()); var f = Recipe.plugins(fam, new ArrayList<>());
+        for (String id : List.of("family", "tool-lists", "tool-vision", "vault", "telegram", "assistant", "steward"))
+            check(f.containsKey(id), "family has " + id);
+        for (String id : List.of("coder", "creator", "crypto-quote-tool", "mcp", "rss-news-tool", "tool-compute", "discord"))
+            check(!f.containsKey(id), "curated out: " + id);
+        check(!k.containsKey("family") && k.containsKey("tool-lists") && k.containsKey("tool-vision"), "kiwi: lists and photos, no family");
+        for (var e : f.entrySet()) if (k.containsKey(e.getKey()))
+            check(k.get(e.getKey()).equals(e.getValue()), "one version of " + e.getKey() + " in both: " + k.get(e.getKey()) + " " + e.getValue());
     }
 
     static void fields() throws Exception {
