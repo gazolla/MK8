@@ -9,8 +9,8 @@ spending) waits for **your** approval.
 This recipe pins every plugin at a published version: `jbang mk8 new kiwi` builds exactly this
 Kiwi, checked, from [mk8.tools](https://mk8.tools).
 
-> Kiwi speaks your language. The examples below are in Portuguese, as Kiwi's own texts are, with
-> the English in brackets.
+> Talk to Kiwi in your own words, in your own language: the requests below are examples, not
+> commands to type exactly.
 
 ---
 
@@ -57,7 +57,7 @@ Kiwi on its own and runs every plugin's regression cases. If anything fails, not
 behind. The first build takes a few minutes.
 
 ```bash
-jbang mk8 new kiwi@1.1.1 my-kiwi    # this exact version of the recipe
+jbang mk8 new kiwi@1.1.2 my-kiwi    # this exact version of the recipe
 jbang mk8 apps                      # your applications and the recipe each came from
 ```
 
@@ -72,8 +72,8 @@ vault in `~/.kiwi/`):
 | `BRAVE_API_KEY` | recommended | web search |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS` | optional | talking on Telegram (a bot from @BotFather, and your user id) |
 | Gmail address + app password | optional | mail; Kiwi can also ask for it in the chat, into the vault |
-| Google Calendar | optional | "conecte minha agenda" [connect my calendar] in the chat |
-| `DISCORD_BOT_TOKEN` | optional | talking on Discord (beta): "conecte o Discord" [connect Discord] guides you |
+| Google Calendar | optional | "Connect my calendar" in the chat |
+| `DISCORD_BOT_TOKEN` | optional | talking on Discord (beta): "Connect Discord" guides you |
 
 ```bash
 jbang mk8 onboard my-kiwi           # run it again
@@ -101,26 +101,25 @@ Ask in your own words; the assistant picks who works.
 
 | You say | What happens |
 |---|---|
-| "Como está o tempo em Lisboa amanhã?" [weather in Lisbon tomorrow?] | a tool answers at once |
-| "Me lembra daqui a 20 minutos de tirar o bolo" [remind me in 20 minutes…] | a one-time ⏰ reminder |
-| "Pesquise X e me dê fontes" [research X, with sources] | the researcher searches and reads pages |
-| "Escreva um relatório sobre X" [write a report about X] | the writer saves a Markdown file in your workspace |
-| "Tenho e-mail importante?" / "Responda à Ana que…" | Gmail: read, search, reply; when you have not said the recipients and the text, it leaves a draft |
-| "O que tenho na agenda amanhã?" / "Marque dentista sexta às 10h" | Google Calendar |
-| "Põe leite e pão na lista" / "O que falta?" [add milk and bread / what's missing?] | `tool-lists` |
+| "What's the weather in Lisbon tomorrow?" | a tool answers at once |
+| "Remind me in 20 minutes to take the cake out" | a one-time ⏰ reminder |
+| "Research X and give me sources" | the researcher searches and reads pages |
+| "Write a report about X" | the writer saves a Markdown file in your workspace |
+| "Do I have important e-mail?" / "Reply to Ana that…" | Gmail: read, search, reply; when you have not said the recipients and the text, it leaves a draft |
+| "What's on my calendar tomorrow?" / "Book the dentist on Friday at 10" | Google Calendar |
+| "Add milk and bread to the list" / "What's missing?" | `tool-lists` |
 | A photo of groceries or a receipt | described by `tool-vision`; Kiwi offers to update the pantry |
-| A voice message | transcribed by `tool-audio`; "responda por voz" [answer by voice] |
-| "Acompanhe o preço de X até dezembro" [keep an eye on X until December] | a long-term goal for the steward |
-| "Crie uma tool que…" [create a tool that…] | the creator writes, reviews and tests a new plugin; installing asks you |
-| "Instale o plugin X do registry" [install plugin X] | from mk8.tools, sha256 checked and tested before it goes live |
+| A voice message | transcribed by `tool-audio`; "Answer me by voice" |
+| "Keep an eye on the price of X until December" | a long-term goal for the steward |
+| "Create a tool that…" | the creator writes, reviews and tests a new plugin; installing asks you |
+| "Install the X plugin from the registry" | from mk8.tools, sha256 checked and tested before it goes live |
 
 **Approvals.** Sending, installing, spending and creating capabilities come to you as 🔔. Answer
-"aprovo" [I approve] or "nego" [I deny] in any channel; "o que está pendente?" [what is
-pending?] lists them.
+"I approve" or "No" in any channel; "What is pending?" lists them.
 
-**Problems.** If something fails in the background you get a numbered note (`🔧 #12 …`,
-`⚠️ #12 Precisa de você: …` [needs you]). "Como está o sistema?" [how is the system?] gives a
-summary; "como está o #12?" follows one.
+**Problems.** If something fails in the background you get a numbered note: 🔧 #12 when Kiwi is
+working on it, ⚠️ #12 when it needs you, ✅ #12 when it is solved. "How is the system?" gives a
+summary; "How is #12?" follows one.
 
 **Secrets.** When a tool needs a key, Kiwi asks with 🔐: your next message goes straight into the
 encrypted vault and is never shown to the language model.
@@ -159,8 +158,8 @@ jbang tests/KernelTests.java                # one suite; each tests/*Tests.java 
 jbang tests/RoutingEval.java                # live: where the assistant sends each request (real model, several minutes; passes at 90%)
 jbang mk8 health t-check                    # environment, kernel, capabilities, workspace
 jbang mk8 dev t-check --assert-capability context.status    # a live one: tools register on first use, so assert them after an --invoke
-jbang mk8 dev t-check --invoke tool.weather.get '{"city":"Lisboa"}'
-jbang mk8 dev t-check --prompt "que horas são?"
+jbang mk8 dev t-check --invoke tool.weather.get '{"city":"Lisbon"}'
+jbang mk8 dev t-check --prompt "what time is it?"
 ```
 
 Every suite at once (bash):

@@ -1,6 +1,6 @@
 {
   "recipe": "family",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Kiwi for a household: everyone in their own conversations and a group with all, invites, shared spaces, lists and pantry (also from a photo), recados with read receipts, each person's own e-mail and calendar, reminders for school and bills, medicines with confirmation, chores in turns, important dates, secret santa and family polls, routines, and approvals by the admins.",
   "platform": ">=1.0.3",
   "plugins": [

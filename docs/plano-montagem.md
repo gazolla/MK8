@@ -887,6 +887,8 @@ comandos de verificação usados no aceite). Vai **dentro do pacote da receita**
 `POST /api/recipes` em multipart leva `recipe` e `readme`; o site o guarda com a versão e o mostra
 na página da receita (seção Manual e uma janela de leitura). O JSON que o gerador baixa não muda —
 um campo novo nele quebraria todo MK8 1.0.x, que recusa campos desconhecidos. Como uma versão
-publicada não muda, os manuais vêm nas versões `kiwi` 1.1.1 e `family` 1.0.1 (mesmos plugins).
+publicada não muda, os manuais vêm em versões só de documentação, com os mesmos plugins: `kiwi` 1.1.1 e
+`family` 1.0.1 (prompts ainda em português), depois `kiwi` 1.1.2 e `family` 1.0.2, com o documento todo em
+inglês — os pedidos de exemplo também.
 `RecipeTests` exige o manual de cada receita oficial, dentro dos limites do site e citando cada
 plugin.
