@@ -72,6 +72,7 @@ public class AgentPluginsTests {
         test("by role: no agent's prompt or descriptions name another agent",                  () -> byRole());
         test("plugin routes: a reminder and applying a proposal are in the plugins' descriptions",  () -> pluginRoutes());
         test("incidents: the front door and the troubleshooter can close one that is resolved",   () -> resolveIncident(catalog));
+        test("gaps: whoever takes a request no capability serves keeps each gap it closes",      () -> gapLessons(catalog));
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -201,6 +202,41 @@ public class AgentPluginsTests {
         }
         if (!Files.readString(AGENTS.resolve("troubleshooter/persona.md")).contains("system_triage_resolve"))
             throw new AssertionError("the troubleshooter does not close an incident it shows resolved");
+    }
+
+    /**
+     * Whoever takes a request no capability serves (an input "kind" that offers "request") keeps
+     * each gap it closes as a lesson, and every lesson comes back in a briefing: found by contract,
+     * not by name.
+     */
+    static void gapLessons(String catalog) throws Exception {
+        int found = 0;
+        for (String id : agentIds()) {
+            Path dir = AGENTS.resolve(id);
+            JsonNode pj = KernelEvent.MAPPER.readTree(Files.readString(dir.resolve("plugin.json")));
+            boolean takesRequests = false;
+            for (JsonNode c : pj.path("capabilities"))
+                for (JsonNode k : c.path("inputSchema").path("properties").path("kind").path("enum"))
+                    takesRequests |= k.asText().equals("request");
+            if (!takesRequests) continue;
+            found++;
+            AgentConfig cfg = AgentConfig.load(dir.resolve("plugin.json").toString());
+            String saver = pj.path("agent").path("briefing").path("capability").asText();
+            if (!"lessons".equals(pj.path("agent").path("briefing").path("input").path("scope").asText()))
+                throw new AssertionError(id + " takes requests but gets no lessons in its briefing");
+            String save = saver.replaceAll("\\.[^.]+$", ".save");
+            if (!SkillLoader.discoverTools(cfg, catalog).toolToCapability().containsValue(save))
+                throw new AssertionError(id + " takes requests but cannot save a lesson (" + save + ")");
+            StringBuilder prompt = new StringBuilder();
+            try (Stream<Path> s = Files.list(dir)) {
+                for (Path p : s.filter(p -> p.toString().endsWith(".md") && !p.getFileName().toString().equals("README.md")).toList())
+                    prompt.append(Files.readString(p));
+            }
+            String text = prompt.toString();
+            if (!text.contains(save.replace('.', '_') + " {scope: \"lessons\", content: \"gap "))
+                throw new AssertionError(id + " takes requests but does not keep the gaps it closes as lessons");
+        }
+        if (found == 0) throw new AssertionError("no agent takes requests no capability serves");
     }
 
     static String describe(Path pluginJson, String cap) throws Exception {

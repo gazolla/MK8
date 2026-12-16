@@ -54,6 +54,7 @@ public class ContextTests {
         test("goals: an index from before the goal column is rebuilt",       ContextTests::oldIndexRebuilt);
         test("lessons: in mind/, everyone reads, two writers, one line each", ContextTests::lessons);
         test("lessons: about a task, only the lessons that share a word",   ContextTests::lessonsAbout);
+        test("lessons: a gap comes back for a similar request, not for its marker", ContextTests::lessonsGap);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -469,6 +470,21 @@ public class ContextTests {
         check(ok(call("load", "writer", "{\"scope\":\"lessons\",\"about\":\"Escrever um artigo sobre IA\"}")).path("content").asText().isEmpty(),
                 "one shared word outside the theme is not enough");
         check(ok(call("load", "writer", "{\"scope\":\"lessons\"}")).path("content").asText().contains("rss-news-tool"), "without about: every lesson");
+    }
+
+    /** A gap lesson: its theme is the need, so a similar request finds it; the marker alone finds nothing. */
+    static void lessonsGap() throws Exception {
+        fresh();
+        String gap = "gap gráfico cotação cripto: no capability for it → agent.research (fechamentos diários, fonte) → tool.render (kind vega-lite)";
+        ok(call("save", "troubleshooter", KernelEvent.MAPPER.writeValueAsString(Map.of("scope", "lessons", "content", gap))));
+        ok(call("save", "troubleshooter", KernelEvent.MAPPER.writeValueAsString(Map.of("scope", "lessons",
+                "content", "gap frete encomenda: no capability for it → agent.research (código de rastreio)"))));
+        String similar = ok(call("load", "assistant", "{\"scope\":\"lessons\",\"about\":\"Quero os gráficos da cotação do ether\"}")).path("content").asText();
+        check(similar.equals("- " + gap), "a similar request finds the gap, and only it: " + similar);
+        check(ok(call("load", "assistant", "{\"scope\":\"lessons\",\"about\":\"mind the gap no metrô\"}")).path("content").asText().isEmpty(),
+                "the marker alone pulls nothing");
+        check(ok(call("load", "writer", "{\"scope\":\"lessons\",\"about\":\"Escreva um poema\"}")).path("content").asText().isEmpty(),
+                "an unrelated request gets nothing");
     }
 
     static void journalRef() throws Exception {
