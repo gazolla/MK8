@@ -95,7 +95,7 @@ public class ToolsTests {
             if (!pubs.contains(e)) problems.add("does not publish " + e);
         for (JsonNode cap : pj.path("capabilities")) {
             String name = cap.path("name").asText(), trigger = cap.path("triggerEvent").asText();
-            if (!src.contains("\"" + trigger + "\"")) problems.add(name + ": the code never handles " + trigger);
+            if (!names(src, trigger)) problems.add(name + ": the code never handles " + trigger);
             if (!subs.contains(trigger)) problems.add(name + ": " + trigger + " is not subscribed");
             if (cap.path("description").asText("").isBlank()) problems.add(name + ": no description");
             cap.path("inputSchema").path("properties").fieldNames().forEachRemaining(f -> {
@@ -103,6 +103,14 @@ public class ToolsTests {
             });
         }
         if (!problems.isEmpty()) throw new AssertionError(String.join("; ", problems));
+    }
+
+    /** The code names the event: whole ("capability.x.op"), or as a prefix constant plus its end (PREFIX + "op"). */
+    static boolean names(String src, String event) {
+        if (src.contains("\"" + event + "\"")) return true;
+        for (int i = 1; i < event.length(); i++)
+            if (src.contains("\"" + event.substring(0, i) + "\"") && src.contains("\"" + event.substring(i) + "\"")) return true;
+        return false;
     }
 
     static Set<String> texts(JsonNode a) { Set<String> s = new HashSet<>(); a.forEach(n -> s.add(n.asText())); return s; }
