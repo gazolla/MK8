@@ -51,6 +51,7 @@ public class ToolsTests {
 
         test("net: localhost, private, link-local and metadata addresses are refused", ToolsTests::netGuard);
         test("filesystem: runtime state is not readable, the repository is",           ToolsTests::filesystemPrivate);
+        test("no plugin reads a fixed application folder (projects/Kiwi): app/ instead", ToolsTests::noFixedAppFolder);
         test("email: attachment only from workspace/, exactly one recipient",          ToolsTests::emailGuards);
         test("gmail: ids, links, search folders, labels and input checks",                ToolsTests::gmailInputs);
         test("gmail: composed mail, reply threading and recipients, forwarded parts",       ToolsTests::gmailCompose);
@@ -137,6 +138,28 @@ public class ToolsTests {
         expect(SecurityException.class, () -> FileSystemTool.resolveReadable("mk8/../../outside.txt"), "traversal");
         expect(SecurityException.class, () -> FileSystemTool.resolveReadable("../../outside.txt"), "workspace traversal");
         check(!FileSystemTool.resolveReadable("kernel/Kernel.java").startsWith(ROOT.resolve("kernel")), "a relative path is the workspace, not the repo");
+        // app/: this application's own folder, whatever it is named — read-only, the same exclusions
+        Path app = FileSystemTool.resolveReadable("app/agents/writer/workflow.md");
+        check(app.endsWith(Path.of("agents", "writer", "workflow.md")) && app.startsWith(Workspace.PROJECT_ROOT.toRealPath()), "app/ is the project root: " + app);
+        for (String p : List.of("app/mind/User.md", "app/data/budget.json", "app/logs/system.log", "app/.env"))
+            expect(SecurityException.class, () -> FileSystemTool.resolveReadable(p), p);
+        expect(SecurityException.class, () -> FileSystemTool.resolveReadable("app/../../outside.txt"), "app traversal");
+        check(message(() -> FileSystemTool.resolve("app/x.md")).contains("read-only"), "app/ is not written");
+        check(FileSystemTool.resolveReadable("workspace/app/x.md").startsWith(FileSystemTool.resolve("x.md").getParent()), "workspace/app/ is still the workspace");
+    }
+
+    /** An application may have any name: its plugins read their own files with app/…, never mk8/projects/Kiwi/… (READMEs aside). */
+    static void noFixedAppFolder() throws Exception {
+        Path app = ROOT.resolve("projects/t-kiwi");
+        List<String> found = new ArrayList<>();
+        try (Stream<Path> s = Files.walk(app)) {
+            for (Path p : s.filter(Files::isRegularFile).toList()) {
+                String rel = app.relativize(p).toString().replace('\\', '/'), name = p.getFileName().toString();
+                if (name.equals("README.md") || rel.matches("(logs|data|workspace|mind|scratch|areas)/.*") || !name.matches(".*\\.(md|json|java)")) continue;
+                if (Files.readString(p).contains("projects/Kiwi")) found.add(rel);
+            }
+        }
+        check(found.isEmpty(), "names projects/Kiwi: " + found);
     }
 
     static void emailGuards() throws Exception {

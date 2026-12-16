@@ -45,6 +45,7 @@ public class GoogleCalendarTests {
         test("respond, delete one and the series, quick add",                 GoogleCalendarTests::respondDelete);
         test("free time with a guest's calendar (freeBusy)",                  GoogleCalendarTests::freeTime);
         test("reminder and morning agenda reach the owner once",              GoogleCalendarTests::tick);
+        test("the agenda's window: three hours from its time, up to midnight", GoogleCalendarTests::briefingWindow);
         test("a revoked authorization says how to fix it; disconnect",        GoogleCalendarTests::revoked);
         test("per person: her own token, her own sign-in link (F5)",          GoogleCalendarTests::perPerson);
         System.out.println("\n" + passed + " passed, " + failed + " failed");
@@ -440,7 +441,7 @@ public class GoogleCalendarTests {
             ZonedDateTime now = ZonedDateTime.now(SP);
             g.add("eu@x.com", "soon", "Call com cliente", now.plusMinutes(7).withNano(0).toOffsetDateTime().toString(), now.plusMinutes(37).withNano(0).toOffsetDateTime().toString())
                     .put("hangoutLink", "https://meet.google.com/cli-ent");
-            CalendarPlugin.overrides.put("briefingTime", now.minusMinutes(1).toLocalTime().withSecond(0).withNano(0).toString().substring(0, 5));
+            CalendarPlugin.overrides.put("briefingTime", now.toLocalTime().withSecond(0).withNano(0).toString().substring(0, 5));
             CalendarPlugin.tick();
             String out = busText();
             check(out.contains("Em 7 min") && out.contains("Call com cliente") && out.contains("meet.google.com/cli-ent"), "reminder: " + out);
@@ -450,6 +451,14 @@ public class GoogleCalendarTests {
             check(busText().length() == len, "each told once");
             check(Files.readString(CalendarPlugin.statePath).contains("soon@"), "remembered across restarts");
         }
+    }
+
+    static void briefingWindow() {
+        java.util.function.BiPredicate<String, String> due = (now, at) -> CalendarPlugin.briefingDue(java.time.LocalTime.parse(now), java.time.LocalTime.parse(at));
+        check(due.test("07:30", "07:30") && due.test("10:29", "07:30"), "morning: from its time for three hours");
+        check(!due.test("07:29", "07:30") && !due.test("10:30", "07:30"), "morning: not before, not after three hours");
+        check(due.test("21:00", "21:00") && due.test("23:59", "21:00") && due.test("23:59", "23:30"), "evening: up to midnight");
+        check(!due.test("20:59", "21:00") && !due.test("00:10", "23:30") && !due.test("00:00", "22:00"), "evening: not before, not past midnight");
     }
 
     static void revoked() throws Exception {

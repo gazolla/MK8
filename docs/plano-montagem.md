@@ -918,3 +918,35 @@ no workspace.
 mostra o manual. Aceite num clone limpo da `main` (fc9deff), sem a cópia do repositório:
 `mk8 new kiwi-base` montou do site (`recipeFrom: https://mk8.tools`, 17 plugins, 52 capacidades,
 14 casos).
+
+## Caminhos da aplicação (`app/`) e a agenda da noite (2026-12-15)
+**O defeito.** O prefixo `mk8/` do `tool-filesystem` é a raiz do MK8, e quatro agentes liam os seus
+arquivos por `mk8/projects/Kiwi/…`: os modelos do `writer`, os padrões de DAG do `planner`, o plugin
+instalado no `modify` do `creator` e a busca de plugins do `troubleshooter` (a convenção do `coder`
+também citava a pasta). Só funcionava numa aplicação chamada exatamente `Kiwi` — não em
+`mk8 new kiwi meu-kiwi`, nem na `family`, nem no instalador em Linux (`projects/kiwi`). Nesta
+máquina ficava escondido: a pasta antiga `projects/Kiwi` existe, e os agentes liam os modelos dela.
+
+**A correção, sem tocar no núcleo nem em `agent/`.** `tool-filesystem` 1.4.0: o prefixo `app/` é a
+pasta da própria aplicação, qualquer que seja o nome, somente leitura e com as mesmas exclusões do
+`mk8/` (`mind/`, `data/`, `logs/`…; `workspace/app/…` continua sendo o workspace). `writer`,
+`planner`, `creator`, `coder` 1.2.2 e `troubleshooter` 1.1.2 usam `app/`. Como `requires.plugins`
+não tem versão, um desses agentes numa aplicação com o `tool-filesystem` antigo só não acha o
+arquivo e segue sem ele; nas receitas os dois sobem juntos. Testes: `ToolsTests` (resolução de
+`app/`, exclusões, somente leitura, e nenhum plugin da `t-kiwi` cita `projects/Kiwi` fora dos
+READMEs) e um caso novo no `regression.json` (`app/Start.java`). Aceite ao vivo numa cópia sem a
+família chamada `t-accept`: o writer leu `app/agents/writer/templates/tmpl-howto.md` e salvou o guia
+no formato do modelo.
+
+**A agenda.** `google-calendar` 1.1.1: a janela de envio (do horário até três horas depois) passava
+da meia-noite para horários a partir das 21:00 e nunca valia; agora vai até a meia-noite
+(`briefingDue`). `GoogleCalendarTests` ganhou o caso com horários fixos, e o teste do `tick` não
+depende mais da hora em que roda.
+
+**Publicação.** Os 7 plugins, empacotados da `t-kiwi` pelo empacotador do `mk8-registry` (cada
+pacote difere do publicado só nos arquivos alterados e no `plugin.json`), enviados pelo dono com o
+próprio token, cada SHA-256 igual ao do pacote; depois as receitas `kiwi` 1.1.3, `family` 1.0.3 e
+`kiwi-base` 1.0.1. A `t-kiwi` remontada do site é idêntica, arquivo por arquivo, à editada. Aceite
+num clone limpo da `main`, sem as cópias das receitas: `mk8 new kiwi` (37 plugins, 99 capacidades,
+47 casos), `mk8 new family` (33 plugins, 113 capacidades, 41 casos) e `mk8 new kiwi-base` (17
+plugins, 52 capacidades, 15 casos), todos de `https://mk8.tools` e com o `tool-filesystem` 1.4.0.
