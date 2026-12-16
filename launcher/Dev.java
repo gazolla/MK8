@@ -25,7 +25,7 @@ import java.util.*;
  *     jbang Dev.java
  *     jbang Dev.java --clean              clear logs first
  *
- *   Wait until the kernel socket is up:
+ *   Wait until the kernel socket is up (a system starting elsewhere; this never boots one):
  *     jbang Dev.java --wait-ready [--timeout 30]
  *
  *   Chat (full assistant flow) — boots if needed, runs, tears down:
@@ -70,7 +70,9 @@ public class Dev {
         // background and then drive it as a client; without actions, just boot headless and block.
         // (When Dev boots the system, its JVM exit triggers Boot's shutdown hook → the system is
         //  torn down after the test. When the system is already up, Dev only connects to it.)
-        if (!KernelSocket.isAlive(SOCKET)) {
+        // --wait-ready alone only waits: it never boots a system of its own (which would race one
+        // starting elsewhere on the same socket, and be torn down when Dev exits).
+        if (!KernelSocket.isAlive(SOCKET) && !a.onlyWaits()) {
             if (a.hasAction()) {
                 startBackground(a.clean);
                 waitReady(a.timeout(DEFAULT_TIMEOUT_WAIT));
@@ -222,6 +224,7 @@ public class Dev {
         Integer timeoutOverride = null;
 
         boolean hasAction() { return waitReady || prompt != null || invokeCap != null || assertCap != null; }
+        boolean onlyWaits() { return waitReady && prompt == null && invokeCap == null && assertCap == null; }
         int timeout(int defaultVal) { return timeoutOverride != null ? timeoutOverride : defaultVal; }
 
         static Args parse(String[] args) {

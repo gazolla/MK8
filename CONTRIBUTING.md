@@ -379,6 +379,7 @@ MK8/
 │   ├── RoutingEval.java                 # LIVE: the assistant's routes (fixtures/routing-cases.json) on an isolated Kiwi
 │   ├── LoadEval.java                    # LIVE: memory, prompt order and parallel load on an isolated Kiwi (concorrencia.md)
 │   ├── GeneratorTests.java              # jbang mk8 new: template, package cache, all-or-nothing assembly
+│   ├── DevTests.java                    # jbang mk8 dev: which flags boot a system, --wait-ready only waits
 │   ├── Setup.java                       # Builds projects/t-kiwi from the kiwi recipe: what the plugin tests compile against
 │   ├── RecipeApp.java                   # --recipe <name>: the integration tests on an app built from a recipe
 │   ├── recipes/mini.json                # The generator's small test recipe

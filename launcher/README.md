@@ -44,7 +44,7 @@ current `MK8_SOCKET` (default `/tmp/mk8/kernel.sock`). Day-to-day use is in the 
 ```bash
 jbang mk8 dev kiwi                                   # start headless and stay up
 jbang mk8 dev kiwi --clean                           # … clearing the logs first
-jbang mk8 dev kiwi --wait-ready [--timeout 30]       # wait until the kernel accepts connections
+jbang mk8 dev kiwi --wait-ready [--timeout 30]       # wait until a system started elsewhere accepts connections (never boots one)
 jbang mk8 dev kiwi --prompt "qual a capital do Peru?"                  # full assistant flow
 jbang mk8 dev kiwi --invoke tool.weather.get '{"city":"São Paulo"}'    # one capability, no agent
 jbang mk8 dev kiwi --assert-capability tool.weather.get                # is it registered?
