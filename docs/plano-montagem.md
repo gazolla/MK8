@@ -910,5 +910,11 @@ uma cópia isolada: uma pesquisa vai ao researcher e volta com fontes; um objeti
 um relatório (steward e writer ausentes) recebem "não há esse especialista; posso procurar no
 catálogo", sem inventar; "instale o writer" mostra o plugin e pede confirmação, e depois do "sim"
 o writer entra no time sem reiniciar e o relatório pedido sai do researcher para o writer, salvo
-no workspace. Publicação no mk8.tools: à parte, com o ok do dono; até lá, `mk8 new kiwi-base` usa a
-cópia do repositório.
+no workspace.
+
+**Publicada (15/12/2026):** `kiwi-base` 1.0.0 no mk8.tools, enviada pelo dono com o próprio token
+(`POST /api/recipes` em multipart, `recipe` e `readme`), depois de conferido que cada
+`plugin@versão` dela está no site. O publicado é idêntico ao `recipes/kiwi-base.json` e a página
+mostra o manual. Aceite num clone limpo da `main` (fc9deff), sem a cópia do repositório:
+`mk8 new kiwi-base` montou do site (`recipeFrom: https://mk8.tools`, 17 plugins, 52 capacidades,
+14 casos).
