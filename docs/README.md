@@ -24,5 +24,6 @@ Manual de Plugins constrói, prontos para copiar no seu Kiwi (`projects/kiwi/`),
 **Elsewhere · Em outros lugares** — [README](../README.md) (overview, quick start, guarantees,
 tests · visão geral, início rápido, garantias, testes), [Kiwi README](kiwi/README.md)
 (every Kiwi component in detail · cada componente do Kiwi em detalhe),
+[Native tools on mk8.tools](kiwi/native-tools.md) (GitHub, Firecrawl, PostgreSQL, Obsidian, Cloudflare, Railway),
 [Steward design](kiwi/steward-design.md) (autonomy roadmap, in Portuguese ·
 roadmap de autonomia, em português), [Contributing](../CONTRIBUTING.md).

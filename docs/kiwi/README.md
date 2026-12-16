@@ -106,6 +106,8 @@ Tools are plugins that run on-demand to provide specific capabilities. They comp
 * **Search (`tools/search`)**: Queries search engines via API to find web pages.
 * **Weather (`tools/weather-tool`)**: Retrieves forecasts from the Open-Meteo API.
 
+Additional optional native tools published on [mk8.tools](https://mk8.tools) (`tool-github`, `tool-firecrawl`, `tool-postgres`, `tool-obsidian`, `tool-cloudflare`, `tool-railway`) are documented in [native-tools.md](native-tools.md).
+
 ## Operational Guide
 
 ### Requirements
