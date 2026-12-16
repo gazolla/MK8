@@ -55,6 +55,7 @@ public class ContextTests {
         test("lessons: in mind/, everyone reads, two writers, one line each", ContextTests::lessons);
         test("lessons: about a task, only the lessons that share a word",   ContextTests::lessonsAbout);
         test("lessons: a gap comes back for a similar request, not for its marker", ContextTests::lessonsGap);
+        test("lessons: counted per theme, replaced, recurring once at the configured number", ContextTests::lessonsCounted);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -470,6 +471,38 @@ public class ContextTests {
         check(ok(call("load", "writer", "{\"scope\":\"lessons\",\"about\":\"Escrever um artigo sobre IA\"}")).path("content").asText().isEmpty(),
                 "one shared word outside the theme is not enough");
         check(ok(call("load", "writer", "{\"scope\":\"lessons\"}")).path("content").asText().contains("rss-news-tool"), "without about: every lesson");
+    }
+
+    /**
+     * Counted lessons: one line per theme, replaced and counted on each save; recurring once, at the
+     * number the plugin.json configures (read from it, never written here).
+     */
+    static void lessonsCounted() throws Exception {
+        fresh();
+        JsonNode cfg = KernelEvent.MAPPER.readTree(PLUGIN_DIR.resolve("plugin.json").toFile()).path("context");
+        check(cfg.has("lessonsRecurringAfter"), "the threshold is configured in plugin.json, not only a default in code");
+        int after = ContextPlugin.lessonsRecurringAfter;
+        check(after == cfg.path("lessonsRecurringAfter").asInt(), "the plugin uses the configured threshold: " + after);
+        String[] themes = {"gap converter moedas", "Gap  Converter Moédas", "GAP converter moedas"};   // accents, case, spacing aside
+        int recurred = 0;
+        for (int i = 1; i <= after + 1; i++) {
+            String content = themes[i % themes.length] + ": no capability for it → way " + i + (i > 1 ? " (×" + (i - 1) + ")" : "");
+            JsonNode r = ok(call("save", "troubleshooter", KernelEvent.MAPPER.writeValueAsString(
+                    Map.of("scope", "lessons", "counted", true, "content", content))));
+            check(r.path("seen").asInt() == i, "save " + i + " is seen " + i + ": " + r);
+            if (r.path("recurring").asBoolean()) { recurred++; check(i == after, "recurring only at " + after + ", not " + i); }
+        }
+        check(recurred == 1, "recurring is said exactly once: " + recurred);
+        String all = ok(call("load", "writer", "{\"scope\":\"lessons\"}")).path("content").asText();
+        List<String> lines = all.lines().filter(l -> l.toLowerCase(java.util.Locale.ROOT).contains("converter")).toList();
+        check(lines.size() == 1, "one line for the theme: " + lines);
+        check(lines.get(0).endsWith("way " + (after + 1) + " (×" + (after + 1) + ")"), "the newest way, its count once: " + lines.get(0));
+        check(!ok(call("load", "assistant", "{\"scope\":\"lessons\",\"about\":\"converter moedas hoje\"}")).path("content").asText().isEmpty(),
+                "a counted lesson still comes back in a briefing");
+        String plain = ok(call("save", "troubleshooter", "{\"scope\":\"lessons\",\"content\":\"svg: no PNG → SVG\"}")).asText();
+        check(plain.equals("lessons saved"), "without counted, as before: " + plain);
+        check(error(call("save", "troubleshooter", "{\"scope\":\"lessons\",\"counted\":true,\"content\":\"no theme here\"}")) != null,
+                "a counted lesson needs a theme");
     }
 
     /** A gap lesson: its theme is the need, so a similar request finds it; the marker alone finds nothing. */

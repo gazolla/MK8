@@ -233,10 +233,31 @@ public class AgentPluginsTests {
                     prompt.append(Files.readString(p));
             }
             String text = prompt.toString();
-            if (!text.contains(save.replace('.', '_') + " {scope: \"lessons\", content: \"gap "))
-                throw new AssertionError(id + " takes requests but does not keep the gaps it closes as lessons");
+            if (!text.contains(save.replace('.', '_') + " {scope: \"lessons\", counted: true, content: \"gap "))
+                throw new AssertionError(id + " takes requests but does not keep (counted) the gaps it closes as lessons");
+            // What the prompt relies on is the saver's contract, read from whoever provides it.
+            JsonNode schema = capability(save);
+            if (!schema.path("inputSchema").path("properties").has("counted"))
+                throw new AssertionError(save + " has no 'counted' input, which " + id + " uses");
+            for (String answer : List.of("seen", "recurring"))
+                if (!schema.path("description").asText().contains(answer))
+                    throw new AssertionError(save + " does not describe '" + answer + "' in its answer");
+            if (!text.contains("`recurring: true`"))
+                throw new AssertionError(id + " does not act on a gap that recurs");
+            if (text.matches("(?s).*\\b(after|reaches?|times?)\\s+\\d+.*recurr.*"))
+                throw new AssertionError(id + " writes the number of repetitions in its prompt: it belongs to the saver's config");
         }
         if (found == 0) throw new AssertionError("no agent takes requests no capability serves");
+    }
+
+    /** A capability's declaration, from whichever plugin of the application provides it. */
+    static JsonNode capability(String name) throws Exception {
+        try (Stream<Path> s = Files.walk(KIWI, 3)) {
+            for (Path pj : s.filter(p -> p.getFileName().toString().equals("plugin.json")).toList())
+                for (JsonNode c : KernelEvent.MAPPER.readTree(Files.readString(pj)).path("capabilities"))
+                    if (name.equals(c.path("name").asText())) return c;
+        }
+        throw new AssertionError("no plugin provides " + name);
     }
 
     static String describe(Path pluginJson, String cap) throws Exception {

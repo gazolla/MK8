@@ -1,12 +1,12 @@
 {
   "recipe": "kiwi-base",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "A clean Kiwi to grow from: the assistant and the researcher, web search and browsing, Telegram, the vault, owner approvals and the plugin installer, so everything else is added when it is needed.",
   "platform": ">=1.0.3",
   "plugins": [
     "budget@1.1.0",
     "console@2.1.0",
-    "context@1.1.0",
+    "context@1.2.0",
     "heartbeat@1.1.0",
     "plugin-installer@1.4.0",
     "triage@1.0.0",
