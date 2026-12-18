@@ -59,7 +59,9 @@ public class VisionTests {
         check(r.equals("Uma geladeira.\n- leite: 1 caixa"), "the text, stripped: " + r);
         JsonNode content = sent.get(0).path("messages").get(0).path("content");
         check(sent.get(0).path("model").asText().equals(VisionTool.MODEL), "the configured model");
-        check(content.get(0).path("text").asText().contains("- leite: 2 caixas"), "the pantry question: " + content.get(0));
+        String configured = KernelEvent.MAPPER.readTree(Path.of("projects/t-kiwi/tools/tool-vision/plugin.json").toFile())
+                .findValue("defaultPrompt").asText();       // the question lives in the plugin's config, not in its code
+        check(!configured.isBlank() && content.get(0).path("text").asText().equals(configured), "the configured default question: " + content.get(0));
         check(content.get(1).path("image_url").path("url").asText().equals("data:image/jpeg;base64,anBlZ2J5dGVz"), "the picture: " + content.get(1));
     }
 
