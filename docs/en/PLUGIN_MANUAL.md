@@ -1135,7 +1135,9 @@ by the coder and calls the installer with a smoke test.
   proposal installed — and `tool.plugin.proposals {status?}` lists the proposals. A change to an
   installed plugin keeps the files the new version does not write (`README.md`, an agent's
   `mind.md`), and a change to an agent may not drop a capability nor widen what it sees
-  (`seeInternalTools`, `toolTags`).
+  (`seeInternalTools`, `toolTags`). In the `kiwi` and `kiwi-dev` recipes the `evolver` system
+  plugin follows each applied proposal: a new incident of that plugin rolls it back on its own
+  (`tool.plugin.rollback`) and tells the owner; with no problem while it is watched, it is verified.
 - **Publishing a change** — a plugin of your own goes back to mk8.tools as a new version of its id
   (`tool.registry.publish`). A plugin **another author** published stays theirs: mk8.tools refuses
   their id to anyone else, and an application built by `jbang mk8 new` knows (in `app.json`) who

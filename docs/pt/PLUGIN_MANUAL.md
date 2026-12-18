@@ -1155,7 +1155,9 @@ revisar e chama o installer com um smoke test.
   a proposta instalou, e `tool.plugin.proposals {status?}` lista as propostas. Uma mudança num
   plugin instalado mantém os arquivos que a versão nova não escreve (`README.md`, o `mind.md` de
   um agente), e a mudança num agente não pode tirar uma capability nem ampliar o que ele enxerga
-  (`seeInternalTools`, `toolTags`).
+  (`seeInternalTools`, `toolTags`). Nas receitas `kiwi` e `kiwi-dev`, o plugin de sistema
+  `evolver` acompanha cada proposta aplicada: um incidente novo daquele plugin a reverte sozinho
+  (`tool.plugin.rollback`) e avisa o dono; sem problema durante a observação, ela é verificada.
 - **Publicar uma alteração**: um plugin seu volta ao mk8.tools como versão nova do mesmo id
   (`tool.registry.publish`). Um plugin que **outro autor** publicou continua dele: o mk8.tools
   recusa o id dele a qualquer outro, e uma aplicação montada pelo `jbang mk8 new` sabe (no

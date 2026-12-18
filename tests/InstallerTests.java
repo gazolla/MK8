@@ -233,6 +233,9 @@ public class InstallerTests {
         var listed = PluginInstallerTool.proposals(kiwi, "proposed");
         check(listed.size() == 1 && id.equals(listed.get(0).get("id")) && String.valueOf(listed.get(0).get("change")).startsWith("diff: "),
                 "a proposed one is listed with its change: " + listed);
+        check("echo-tool".equals(listed.get(0).get("plugin")) && !listed.get(0).containsKey("logName")
+                && List.of("tool.echo").equals(listed.get(0).get("capabilities")),
+                "its id; no launch name, no logName: " + listed);
         String applied = PluginInstallerTool.apply(kiwi, MK8, id, null);
         check(applied.contains("reverta a proposta " + id), "apply says how to go back: " + applied);
         check(Files.readString(code).contains("// v2"), "v2 installed");

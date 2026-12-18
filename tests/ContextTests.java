@@ -496,7 +496,18 @@ public class ContextTests {
         String all = ok(call("load", "writer", "{\"scope\":\"lessons\"}")).path("content").asText();
         List<String> lines = all.lines().filter(l -> l.toLowerCase(java.util.Locale.ROOT).contains("converter")).toList();
         check(lines.size() == 1, "one line for the theme: " + lines);
-        check(lines.get(0).endsWith("way " + (after + 1) + " (×" + (after + 1) + ")"), "the newest way, its count once: " + lines.get(0));
+        check(lines.get(0).endsWith("way " + (after + 1) + " (×" + (after + 1) + ", " + java.time.LocalDate.now() + ")"),
+                "the newest way, its count and the day once: " + lines.get(0));
+        ContextPlugin.today = () -> java.time.LocalDate.now().plusDays(3);
+        JsonNode later = ok(call("save", "troubleshooter", KernelEvent.MAPPER.writeValueAsString(
+                Map.of("scope", "lessons", "counted", true, "content", "gap converter moedas: still none"))));
+        ContextPlugin.today = java.time.LocalDate::now;
+        check(later.path("lastSeen").asText().equals(java.time.LocalDate.now().toString()) && later.path("seen").asInt() == after + 2,
+                "the previous time is told: " + later);
+        Path lessonsFile = ContextPlugin.file("lessons");                                       // a line from before the date was kept
+        Files.writeString(lessonsFile, Files.readString(lessonsFile) + "- route velha: an old way (×2)\n");
+        JsonNode old = ok(call("save", "troubleshooter", "{\"scope\":\"lessons\",\"counted\":true,\"content\":\"route velha: newer way\"}"));
+        check(old.path("seen").asInt() == 3 && !old.has("lastSeen"), "an old (×N) line is counted on, no date to tell: " + old);
         check(!ok(call("load", "assistant", "{\"scope\":\"lessons\",\"about\":\"converter moedas hoje\"}")).path("content").asText().isEmpty(),
                 "a counted lesson still comes back in a briefing");
         String plain = ok(call("save", "troubleshooter", "{\"scope\":\"lessons\",\"content\":\"svg: no PNG → SVG\"}")).asText();

@@ -200,6 +200,10 @@ public class AgentPluginsTests {
         String solver = Files.readString(AGENTS.resolve("troubleshooter/persona.md"));
         if (solver.contains("previous/") || !solver.contains("reverta a proposta"))
             throw new AssertionError("the troubleshooter must offer the rollback by its words, not a folder no capability restores");
+        for (String kind : List.of("`tool <plugin id>`", "`agent <agent id>`", "`route <where it went>`"))
+            if (!solver.contains(kind)) throw new AssertionError("the troubleshooter's counted lessons do not name the kind " + kind);
+        if (!solver.contains("counted: true, content: \"<kind> <name>:"))
+            throw new AssertionError("the troubleshooter's other lessons must be counted, their theme starting with the kind");
     }
 
     static void resolveIncident(String catalog) throws Exception {

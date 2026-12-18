@@ -80,21 +80,39 @@ estático, do `verify` e do rollback.
 - Testes: `InstallerTests` (rollback, recusas, arquivos mantidos, acesso de agente),
   `BudgetTests`, `AgentPluginsTests`, `FamilyTests`.
 
-### E1 — Verificação automática (sem LLM)
+### E1 — Verificação automática (sem LLM) ✅ (dez/2026)
 
-- **heartbeat:** vigias genéricos ao lado do gate do steward — `{everySeconds, gate: {capability,
-  input, nonEmpty}, target: {capability, input, subject}}`; `$lastRun` no input do gate;
-  `budget.authorize` antes de acionar.
-- **plugin-installer:** `proposals {due: true}` (aplicadas, observadas por `observeHours`, sem
-  veredito) e `tool.plugin.verdict`.
-- **evolver (plugin de sistema, Java):** veredito por regra — incidente ou lição do mesmo alvo
-  depois do `appliedAt` → regressão → rollback; nada e já observado → verificado; lembra e expira
-  propostas pendentes.
-- **context:** data da última ocorrência na lição contada.
-- **troubleshooter:** classifica as lições (`gap`, `route`, `agent`, `tool`) — só texto; começa a
-  coletar os dados que decidem o E2.
-- Números (`observeHours`, intervalos, expiração) no `plugin.json` do plugin dono do dado; o
-  intervalo de revisão menor que a janela de 7 dias do triage.
+Simplificado na implementação: o evolver é Java puro, então roda o próprio relógio (como a varredura
+do triage) — o heartbeat não muda; o veredito é do evolver (`data/evolver.json`), não do installer;
+e os avisos vão como `owner.notify`, como os do triage — o budget não muda.
+
+- **evolver 1.0.0 (plugin de sistema, persistente):** a cada `checkEverySeconds` lê
+  `tool.plugin.proposals`. Proposta aplicada: um incidente do mesmo plugin que **aconteceu** depois
+  de `appliedAt + graceMinutes` — novo, ou um antigo de novo (a mudança não o resolveu) — e que
+  nenhuma regra de `ignoreRules` respondeu (rede, limite, chave, arquivo em uso: o ambiente, não a
+  versão nova; uma queda conta) → regressão → `tool.plugin.rollback` (com `autoRollback`) e aviso;
+  nada por `observeHours` e a regressão do plugin passando (`tool.plugin.check`, com `recheck`) →
+  `verified`. Proposta pendente: lembrete a cada `remindAfterHours` (até `maxReminders`) e, depois
+  de `expireAfterDays`, um último aviso. Aplicadas antes do evolver existir: `before`, sem aviso. No
+  máximo `maxNotesPerRound` avisos por rodada. Prazos e textos no `plugin.json`;
+  `system.evolver.status`. "Verificada" = nenhum problema novo e regressão passando — nada liga a
+  proposta ao problema que a motivou, então o evolver nunca diz que o resolveu.
+- **triage 1.1.0:** `system.triage.incidents {source, since}`; cada item traz `source`, `opened`,
+  `seen` (quando aconteceu pela última vez) e `rule` (a regra do runbook que o respondeu). A bancada
+  mostrou os dois porquês: uma queda e uma falha de rede viram ambas "informado" (o status não separa
+  ambiente de regressão; a regra separa), e uma queda repetida no mesmo dia volta no mesmo incidente,
+  aberto antes da mudança — `updated` muda a cada passo, então só `seen` diz que aconteceu de novo.
+- **plugin-installer 1.5.1:** a lista de propostas traz `plugin`, `logName` e `capabilities` — os
+  nomes com que os incidentes daquele plugin aparecem (o kernel nomeia um on-demand que não subiu
+  pela capability).
+- **context 1.3.0:** a lição contada guarda a data da última ocorrência (`(×N, AAAA-MM-DD)`, linhas
+  antigas lidas) e a resposta traz `lastSeen`.
+- **troubleshooter 1.1.6:** toda lição que precisou de mais de um caminho é contada, com o tema
+  começando pelo tipo — `tool <plugin>`, `agent <agente>`, `route <por onde foi>` (o `gap` já era) —
+  os dados que decidem o E2.
+- Receitas: `kiwi` 1.1.8 e `kiwi-dev` 1.0.2 com o evolver; `family` 1.0.8 e `kiwi-base` 1.0.4 só
+  acompanham as versões compartilhadas.
+- Testes: `EvolverTests` (novo), `TriageTests`, `InstallerTests`, `ContextTests`, `AgentPluginsTests`.
 
 ### E2 — Revisão automática (decidida pelos dados do E1)
 

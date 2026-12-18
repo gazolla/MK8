@@ -437,6 +437,27 @@ public class TriageTests {
         check(open.path("incidents").size() == 2 && open.path("incidents").get(0).path("status").asText().equals("na fila"), "open: " + open);
         JsonNode one = KernelEventJson(TriagePlugin.incidents(json("{\"id\":\"#2\"}")));
         check(one.path("title").asText().equals("A rotina r falhou") && one.path("steps").size() == 1, "#2: " + one);
+        JsonNode mcp = KernelEventJson(TriagePlugin.incidents(json("{\"source\":\"mcp\"}")));
+        check(mcp.path("incidents").size() == 1 && mcp.path("incidents").get(0).path("source").asText().equals("MCP")
+                && mcp.path("incidents").get(0).path("opened").asText().equals(T0.toString()), "one plugin's, by its id: " + mcp);
+        TriagePlugin.clock = () -> T0.plusMinutes(30);
+        sysError("tool-datetime", "down");
+        TriagePlugin.clock = () -> T0;
+        JsonNode after = KernelEventJson(TriagePlugin.incidents(json("{\"since\":\"" + T0.plusMinutes(10) + "\"}")));
+        check(after.path("incidents").size() == 1 && after.path("incidents").get(0).path("source").asText().equals("tool-datetime"), "after a time: " + after);
+        check(KernelEventJson(TriagePlugin.incidents(json("{\"source\":\"TOOL_DATETIME\",\"since\":\"" + T0.plusMinutes(10) + "\"}")))
+                .path("incidents").size() == 1, "any spelling of the name");
+        check(KernelEventJson(TriagePlugin.incidents(json("{\"source\":\"tool-rss\"}"))).path("incidents").isEmpty(), "another plugin's: none");
+        check(mcp.path("incidents").get(0).path("rule").asText().isEmpty(), "no rule answered it: " + mcp);
+        sysError("tool-z", "stopped unexpectedly (exit code 1) — see logs/tool-z.log");
+        JsonNode z = KernelEventJson(TriagePlugin.incidents(json("{\"source\":\"tool-z\"}"))).path("incidents").get(0);
+        check(z.path("rule").asText().equals("plugin-crashed") && z.path("status").asText().equals("informado"), "the rule that answered it: " + z);
+        TriagePlugin.clock = () -> T0.plusMinutes(40);
+        sysError("tool-z", "stopped unexpectedly (exit code 1) — see logs/tool-z.log");
+        TriagePlugin.clock = () -> T0;
+        JsonNode again = KernelEventJson(TriagePlugin.incidents(json("{\"source\":\"tool-z\"}"))).path("incidents").get(0);
+        check(again.path("count").asInt() == 2 && again.path("seen").asText().equals(T0.plusMinutes(40).toString())
+                && again.path("opened").asText().equals(T0.toString()), "seen: when it last happened: " + again);
         try { TriagePlugin.incidents(json("{\"id\":\"#99\"}")); check(false, "unknown id must fail"); }
         catch (IllegalArgumentException e) { check(e.getMessage().contains("#99"), e.getMessage()); }
         try { TriagePlugin.level(json("{\"level\":\"tudo\"}")); check(false, "bad level must fail"); }
