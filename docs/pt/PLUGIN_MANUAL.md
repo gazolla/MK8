@@ -1150,7 +1150,12 @@ revisar e chama o installer com um smoke test.
   guarda como `data/proposals/<id>/` (`diff.txt`, `request.json`, `meta.json`) sem instalar.
   `tool.plugin.apply {proposalId}` a instala só sobre a versão exata contra a qual ela foi feita,
   roda os testes de novo e guarda a versão substituída em `previous/`. É assim que o steward
-  melhora uma capability, com a aprovação do dono em cada passo.
+  melhora uma capability, com a aprovação do dono em cada passo. `tool.plugin.rollback
+  {proposalId}` devolve essa versão substituída, só enquanto o plugin ainda for exatamente o que
+  a proposta instalou, e `tool.plugin.proposals {status?}` lista as propostas. Uma mudança num
+  plugin instalado mantém os arquivos que a versão nova não escreve (`README.md`, o `mind.md` de
+  um agente), e a mudança num agente não pode tirar uma capability nem ampliar o que ele enxerga
+  (`seeInternalTools`, `toolTags`).
 - **Publicar uma alteração**: um plugin seu volta ao mk8.tools como versão nova do mesmo id
   (`tool.registry.publish`). Um plugin que **outro autor** publicou continua dele: o mk8.tools
   recusa o id dele a qualquer outro, e uma aplicação montada pelo `jbang mk8 new` sabe (no

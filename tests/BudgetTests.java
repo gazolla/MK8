@@ -438,6 +438,7 @@ public class BudgetTests {
         check(err.apply(AGREEMENT.replace(",\"pins\":{\"agent\":\"steward\",\"target\":\"dolar-natal/*\"}", "")) != null, "pins required");
         check(err.apply(AGREEMENT.replace("tool.workspace.promote", "agent.create")) != null, "creation never by agreement");
         check(err.apply(AGREEMENT.replace("tool.workspace.promote", "tool.plugin.apply")) != null, "applying a change never by agreement");
+        check(err.apply(AGREEMENT.replace("tool.workspace.promote", "tool.plugin.rollback")) != null, "rolling a change back never by agreement");
         String id1 = ok(callAs("approval.request", "steward", AGREEMENT, null)).path("approvalId").asText();
         String id2 = ok(callAs("approval.request", "steward", AGREEMENT, null)).path("approvalId").asText();
         check(id1.equals(id2), "the same agreement asked twice is one request");

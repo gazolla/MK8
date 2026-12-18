@@ -192,6 +192,14 @@ public class AgentPluginsTests {
             if (!routine.contains(k)) throw new AssertionError("routine.save does not say how to set a reminder: " + k);
         for (String k : List.of("aplique", "system.workflow.submit", "proposalId"))
             if (!apply.contains(k)) throw new AssertionError("tool.plugin.apply does not say how the owner applies a proposal: " + k);
+        String rollback = describe(sys.resolve("plugin-installer/plugin.json"), "tool.plugin.rollback");
+        for (String k : List.of("reverta", "system.workflow.submit", "proposalId"))
+            if (!rollback.contains(k)) throw new AssertionError("tool.plugin.rollback does not say how the owner rolls a proposal back: " + k);
+        if (!Files.readString(AGENTS.resolve("assistant/persona.md")).contains("tool.plugin.rollback"))
+            throw new AssertionError("the front door has no route for \"reverta a proposta\"");
+        String solver = Files.readString(AGENTS.resolve("troubleshooter/persona.md"));
+        if (solver.contains("previous/") || !solver.contains("reverta a proposta"))
+            throw new AssertionError("the troubleshooter must offer the rollback by its words, not a folder no capability restores");
     }
 
     static void resolveIncident(String catalog) throws Exception {

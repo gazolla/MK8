@@ -487,7 +487,7 @@ public class FamilyTests {
     static void f1Guarded() throws Exception {
         house();
         spread(null);
-        for (String c : List.of("tool.plugin.install", "tool.plugin.apply", "tool.plugin.remove",
+        for (String c : List.of("tool.plugin.install", "tool.plugin.apply", "tool.plugin.rollback", "tool.plugin.remove",
                 "person.add", "person.update", "person.remove", "space.set", "person.invite")) {
             check(refused(c, "tg-77"), c + ": Ana is refused");
             check(!refused(c, "tg-42"), c + ": the admin goes on");

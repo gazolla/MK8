@@ -35,6 +35,10 @@ public class InstallerTests {
         test("regression: old cases must pass, the new case joins the suite", InstallerTests::regressionGate);
         test("proposal: gated, diff kept, nothing installed; apply installs once", InstallerTests::proposeAndApply);
         test("proposal: refused if the installed version changed",       InstallerTests::applyRefusesStale);
+        test("rollback: the replaced version comes back once; listed as rolled back", InstallerTests::rollbackRestores);
+        test("rollback: refused unless applied, unchanged since and previous intact", InstallerTests::rollbackRefusals);
+        test("agent change: its other files (mind.md…) are kept",       InstallerTests::agentChangeKeepsFiles);
+        test("agent change: no capability dropped, no wider access",     InstallerTests::agentChangeAccess);
         test("bundle: a whole plugin folder installs, its cases gate it", InstallerTests::bundleInstalls);
         test("bundle: hidden, binary, escaping or mixed input refused",  InstallerTests::bundleRefusals);
         test("bundle: propose keeps the files, apply installs them",     InstallerTests::bundleProposeApply);
@@ -213,6 +217,103 @@ public class InstallerTests {
         check(Files.readString(kiwi.resolve("agents/helper/persona.md")).equals("v1-edited"), "untouched");
         var same = expectThrows(IllegalArgumentException.class, () -> PluginInstallerTool.propose(kiwi, MK8, reqPersona("helper", "v1-edited", false), null));
         check(same.getMessage().contains("changes nothing"), "empty proposal refused: " + same.getMessage());
+    }
+
+    static String proposeEchoV2(Path kiwi) throws Exception {
+        install(kiwi, req("tool", "echo-tool", toolJson("echo-tool", "EchoTool"), echoTool(false), "", false, smoke("hi", "echo:hi")));
+        var change = req("tool", "echo-tool", toolJson("echo-tool", "EchoTool"), echoTool(false).replace("// v1", "// v2"), "", false, smoke("x", "echo:x"));
+        return PluginInstallerTool.propose(kiwi, MK8, change, null).replaceAll("^proposal (\\S+) .*$", "$1");
+    }
+
+    static void rollbackRestores() throws Exception {
+        Path kiwi = kiwiTree();
+        Path code = kiwi.resolve("tools/echo-tool/EchoTool.java");
+        String id = proposeEchoV2(kiwi);
+        String before = Files.readString(code);
+        var listed = PluginInstallerTool.proposals(kiwi, "proposed");
+        check(listed.size() == 1 && id.equals(listed.get(0).get("id")) && String.valueOf(listed.get(0).get("change")).startsWith("diff: "),
+                "a proposed one is listed with its change: " + listed);
+        String applied = PluginInstallerTool.apply(kiwi, MK8, id, null);
+        check(applied.contains("reverta a proposta " + id), "apply says how to go back: " + applied);
+        check(Files.readString(code).contains("// v2"), "v2 installed");
+        String r = PluginInstallerTool.rollback(kiwi, id, null);
+        check(r.startsWith("rolled back " + id) && Files.readString(code).equals(before), "v1 back: " + r);
+        check(onlyChild(kiwi.resolve("tools"), "echo-tool"), "no staging or backup left");
+        var again = expectThrows(IllegalStateException.class, () -> PluginInstallerTool.rollback(kiwi, id, null));
+        check(again.getMessage().contains("is rolled_back"), "rolled back once: " + again.getMessage());
+        var after = PluginInstallerTool.proposals(kiwi, "");
+        check(after.size() == 1 && "rolled_back".equals(after.get(0).get("status")) && after.get(0).containsKey("rolledBackAt"), "listed as rolled back: " + after);
+        check(PluginInstallerTool.proposals(kiwi, "applied").isEmpty(), "the status filters");
+        expectThrows(IllegalArgumentException.class, () -> PluginInstallerTool.rollback(kiwi, "../../etc", null));
+    }
+
+    static void rollbackRefusals() throws Exception {
+        Path kiwi = kiwiTree();
+        Path code = kiwi.resolve("tools/echo-tool/EchoTool.java");
+        String id = proposeEchoV2(kiwi);
+        var proposed = expectThrows(IllegalStateException.class, () -> PluginInstallerTool.rollback(kiwi, id, null));
+        check(proposed.getMessage().contains("only an applied proposal"), "not applied: " + proposed.getMessage());
+        PluginInstallerTool.apply(kiwi, MK8, id, null);
+        Path dir = kiwi.resolve("data/proposals/" + id);
+        String v2 = Files.readString(code);
+        Files.writeString(code, v2 + "\n// edited later");
+        var changed = expectThrows(IllegalStateException.class, () -> PluginInstallerTool.rollback(kiwi, id, null));
+        check(changed.getMessage().contains("changed since") && Files.readString(code).endsWith("// edited later"), "a later change is kept: " + changed.getMessage());
+        Files.writeString(code, v2);
+        Path prev = dir.resolve("previous/EchoTool.java");
+        String old = Files.readString(prev);
+        Files.writeString(prev, old + "\n// tampered");
+        var tampered = expectThrows(IllegalStateException.class, () -> PluginInstallerTool.rollback(kiwi, id, null));
+        check(tampered.getMessage().contains("not the version it was copied from"), "previous checked: " + tampered.getMessage());
+        Files.writeString(prev, old);
+        Path meta = dir.resolve("meta.json");
+        String m = Files.readString(meta);
+        Files.writeString(meta, m.replaceAll(",\\s*\"appliedHash\"\\s*:\\s*\"[0-9a-f]+\"", ""));
+        var legacy = expectThrows(IllegalStateException.class, () -> PluginInstallerTool.rollback(kiwi, id, null));
+        check(legacy.getMessage().contains("before rollback existed"), "applied by an older installer: " + legacy.getMessage());
+        Files.writeString(meta, m);
+        PluginInstallerTool.rollback(kiwi, id, null);
+        check(Files.readString(code).equals(old), "with everything in order it rolls back");
+    }
+
+    static void agentChangeKeepsFiles() throws Exception {
+        Path kiwi = kiwiTree();
+        install(kiwi, reqPersona("helper", "v1", false));
+        Path agent = kiwi.resolve("agents/helper");
+        Files.writeString(agent.resolve("mind.md"), "what I know");
+        Files.writeString(agent.resolve("README.md"), "about me");
+        String id = PluginInstallerTool.propose(kiwi, MK8, reqPersona("helper", "v2", false), null).replaceAll("^proposal (\\S+) .*$", "$1");
+        String diff = Files.readString(kiwi.resolve("data/proposals/" + id + "/diff.txt"));
+        check(diff.contains("persona.md") && !diff.contains("mind.md") && !diff.contains("README.md"), "only the persona changes: " + diff);
+        PluginInstallerTool.apply(kiwi, MK8, id, null);
+        check(Files.readString(agent.resolve("persona.md")).equals("v2"), "persona changed");
+        check(Files.readString(agent.resolve("mind.md")).equals("what I know") && Files.readString(agent.resolve("README.md")).equals("about me"),
+                "the agent's other files are kept");
+        install(kiwi, reqPersona("helper", "v3", true));
+        check(Files.isRegularFile(agent.resolve("mind.md")), "an overwrite keeps them too");
+    }
+
+    static String agentWith(String id, String agentBlock, String caps) {
+        return "{\"id\":\"" + id + "\",\"type\":\"agent\",\"version\":\"1.0.0\",\"agent\":" + agentBlock
+             + ",\"capabilities\":[" + caps + "],\"launch\":{\"command\":[\"jbang\",\"../../../../agent/Agent.java\",\".\"]}}";
+    }
+
+    static void agentChangeAccess() throws Exception {
+        Path kiwi = kiwiTree();
+        String cap = "{\"name\":\"agent.helper\",\"description\":\"helps\"}";
+        install(kiwi, new PluginInstallerTool.Request("agent", "helper", agentWith("helper", "{\"toolTags\":[\"a\"]}", cap), "", "", "v1", false, null, false, ""));
+        for (String wider : List.of("{\"toolTags\":[\"a\"],\"seeInternalTools\":true}", "{\"toolTags\":[\"a\",\"b\"]}", "{}", "{\"toolTags\":[\"*\"]}")) {
+            var e = expectThrows(IllegalArgumentException.class, () -> PluginInstallerTool.propose(kiwi, MK8,
+                    new PluginInstallerTool.Request("agent", "helper", agentWith("helper", wider, cap), "", "", "v2", false, null, false, ""), null));
+            check(e.getMessage().contains("not allowed in a change"), wider + " refused: " + e.getMessage());
+        }
+        var dropped = expectThrows(IllegalArgumentException.class, () -> PluginInstallerTool.propose(kiwi, MK8,
+                new PluginInstallerTool.Request("agent", "helper", agentWith("helper", "{\"toolTags\":[\"a\"]}", ""), "", "", "v2", false, null, false, ""), null));
+        check(dropped.getMessage().contains("drops capabilities"), "a capability kept: " + dropped.getMessage());
+        String ok = PluginInstallerTool.propose(kiwi, MK8,
+                new PluginInstallerTool.Request("agent", "helper", agentWith("helper", "{\"toolTags\":[\"a\"],\"maxRounds\":4}", cap), "", "", "v2", false, null, false, ""), null);
+        check(ok.startsWith("proposal p-helper-"), "the same access is fine: " + ok);
+        check(kiwi.resolve("data/proposals").toFile().list().length == 1, "only the allowed change became a proposal");
     }
 
     // ── Bundles (a published plugin folder, e.g. from mk8.tools) ──────────────
