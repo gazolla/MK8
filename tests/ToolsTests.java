@@ -85,10 +85,16 @@ public class ToolsTests {
         String java = null;
         for (JsonNode c : pj.path("launch").path("command")) if (c.asText().endsWith(".java")) java = c.asText();
         if (java == null || !Files.isRegularFile(dir.resolve(java))) throw new AssertionError("launch.command names no .java file of the folder: " + java);
-        String src = Files.readString(dir.resolve(java));
-        if (!src.startsWith("///usr/bin/env jbang")) problems.add(java + " lacks the JBang header");
-        var m = SOURCES.matcher(src);
-        while (m.find()) if (!Files.isRegularFile(dir.resolve(m.group(1)).normalize())) problems.add("//SOURCES not found: " + m.group(1));
+        String main = Files.readString(dir.resolve(java));
+        if (!main.startsWith("///usr/bin/env jbang")) problems.add(java + " lacks the JBang header");
+        var m = SOURCES.matcher(main);
+        StringBuilder own = new StringBuilder(main);                  // the plugin's own parts (//SOURCES of its folder) read fields too
+        while (m.find()) {
+            Path part = dir.resolve(m.group(1)).normalize();
+            if (!Files.isRegularFile(part)) problems.add("//SOURCES not found: " + m.group(1));
+            else if (part.getParent().equals(dir.normalize())) own.append(Files.readString(part));
+        }
+        String src = own.toString();
         if (pj.path("description").asText("").isBlank()) problems.add("no description");
         Set<String> subs = texts(pj.path("subscribes")), pubs = texts(pj.path("publishes"));
         if (!subs.contains("capability.bid.request")) problems.add("does not subscribe capability.bid.request");

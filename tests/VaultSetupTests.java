@@ -46,7 +46,7 @@ public class VaultSetupTests {
         plugin(app, "tools/watch", """
             {"id":"watch","type":"tool","secrets":[{"key":"SMTP_USER"},{"key":"SMTP_PASS"}]}""");
         plugin(app, "tools/search", """
-            {"id":"search","type":"tool","secrets":[{"key":"SEARCH_KEY","prompt":"api key"}]}""");
+            {"id":"search","type":"tool","secrets":[{"key":"SEARCH_KEY","prompt":"api key"},{"key":"WEB_LOGIN_*","prompt":"per site"}]}""");
         plugin(app, "workspace/draft", """
             {"id":"draft","type":"tool","secrets":[{"key":"DRAFT_KEY"}]}""");
         plugin(app, "tools/_staging-x", """
@@ -59,6 +59,7 @@ public class VaultSetupTests {
         check(needs.stream().map(VaultSetup.Need::pluginId).toList().equals(List.of("mail", "search", "watch")), "installed only: " + needs);
         check(needs.get(0).fields().get(1).prompt().equals("password"), "prompt read: " + needs.get(0));
         check(needs.get(2).fields().get(0).prompt().equals("value for SMTP_USER"), "default prompt: " + needs.get(2));
+        check(needs.get(1).fields().size() == 1, "a family of keys (WEB_LOGIN_*) is not asked: " + needs.get(1));
     }
 
     static void stores() throws Exception {

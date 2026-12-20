@@ -360,7 +360,7 @@ public class AgentCore {
         String corrId  = event.correlationId();
         String sessionId = event.sessionId();
 
-        if (sessionId != null) {
+        if (sessionId != null && reuseAnswers()) {
             String cached = blackboard.read(capabilityCacheKey(userMsg), BlackboardClient.SCOPE_SESSION, sessionId, out);
             if (cached != null) {
                 log("← blackboard cache hit for: " + truncate(userMsg, 60));
@@ -482,6 +482,9 @@ public class AgentCore {
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
+
+    /** agent.reuseAnswers (default true): a request answered before in this conversation is answered from the blackboard. */
+    boolean reuseAnswers() { return config.agent() == null || config.agent().reuseAnswersOrDefault(); }
 
     /** Blackboard key for a cached capability result of the given query (shared by chat + capability paths). */
     String capabilityCacheKey(String query) {

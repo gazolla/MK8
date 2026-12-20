@@ -48,7 +48,7 @@ public class AgentTests {
         test("query: fields beside 'query' reach the model",              AgentTests::queryKeepsOtherFields);
         test("cache: long requests sharing a prefix get different keys",   AgentTests::cacheKeyWholeQuery);
         test("rounds: the last round asks for the final answer",           AgentTests::finalRound);
-        test("limits: toolResultMax and delegationTimeoutSeconds per agent",AgentTests::toolResultMaxConfig);
+        test("limits: toolResultMax, delegationTimeoutSeconds and reuseAnswers per agent",AgentTests::toolResultMaxConfig);
         test("prompt: agent.include files shared by agents are appended", AgentTests::promptInclude);
         test("briefing: asked about the task, its content joins the prompt", AgentTests::briefing);
         test("background: a delegation becomes a one-task workflow",      AgentTests::backgroundDag);
@@ -421,6 +421,9 @@ public class AgentTests {
         check(config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{\"toolResultMax\":80000}}").agent().toolResultMaxOrDefault() == 80_000,
                 "a creator must see a whole plugin source");
         check(config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{}}").agent().delegationTimeoutSecondsOrDefault() == 600, "delegation timeout default");
+        check(config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{}}").agent().reuseAnswersOrDefault(), "answers reused by default, as before");
+        check(!config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{\"reuseAnswers\":false}}").agent().reuseAnswersOrDefault(),
+                "an agent that acts on the world does each request again");
         check(AgentCore.llmTimeoutSeconds(KernelEvent.MAPPER.readTree("{}")) == 120
                 && AgentCore.llmTimeoutSeconds(KernelEvent.MAPPER.readTree("{\"timeoutSeconds\":360}")) == 360, "a coder writing a whole file needs a longer LLM call");
         check(config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{\"delegationTimeoutSeconds\":1800}}").agent().delegationTimeoutSecondsOrDefault() == 1800,

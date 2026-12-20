@@ -72,6 +72,7 @@ este runtime.
 |---|---|---|
 | `assistant` | persistente | a **porta de entrada**: conversa com o dono e delega aos especialistas |
 | `planner` | sob demanda | transforma uma tarefa de vários passos num plano (DAG) para o workflow |
+| `operator` | sob demanda | usa sites num navegador de verdade (preenche, escolhe, envia arquivo, entra na conta) e para antes de qualquer passo que não se desfaz até o dono dizer sim |
 | `researcher` | sob demanda | pesquisa um assunto e devolve achados estruturados |
 | `writer` | sob demanda | escreve artigos e relatórios em Markdown a partir da pesquisa |
 | `coder` | sob demanda | gera e revisa código Java de plugins |
@@ -109,7 +110,7 @@ agente, o time muda na hora.
 | Tool | Capability | O que faz |
 |---|---|---|
 | `tool-filesystem` | `tool.filesystem.op`, `tool.workspace.promote` | arquivos: escreve só no workspace (`op:ls` com `details: true` lista arquivos recentes com data e tamanho); agentes escrevem no seu scratch até o dono aprovar |
-| `tool-browser` | `tool.browser.fetch` | busca páginas e arquivos públicos da internet; `op:read` abre a página num navegador de verdade (Edge/Chrome) e devolve Markdown; `op:download` aceita `preview: true` para dados intermediários |
+| `tool-browser` | `tool.browser.fetch`, `tool.browser.session`, `tool.browser.commit`, `tool.browser.sites`, `tool.browser.login` | busca páginas e arquivos públicos da internet; `op:read` abre a página num navegador de verdade (Edge/Chrome) e devolve Markdown; `op:download` aceita `preview: true` para dados intermediários ; desde a 2.0 também age: uma sessão por página com os elementos numerados, só nos sites que o dono permitiu; o passo que não se desfaz é preparado (resumo + captura) e só um workflow o executa (`tool.browser.commit`), depois do sim do dono; login por janela visível ou pela senha do cofre (`WEB_LOGIN_*`), nunca vista pelo modelo |
 | `tool-search` | `tool.search.query` | busca na web, imagens e notícias (Brave) |
 | `rss-news-tool` | `tool.rss.fetch` | notícias via RSS/Atom |
 | `tool-weather` | `tool.weather.get` | previsão do tempo (Open-Meteo) |

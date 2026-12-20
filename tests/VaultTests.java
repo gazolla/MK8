@@ -33,6 +33,7 @@ public class VaultTests {
         test("only a plugin that declared the key reads it",                   VaultTests::declared);
         test("a request carries the manifest's help",                          VaultTests::help);
         test("['pessoal','casa']: hers, else the house's",                     VaultTests::fallback);
+        test("a family of keys by prefix: never another's key, never every key", VaultTests::prefix);
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -139,6 +140,28 @@ public class VaultTests {
         for (JsonNode e : events(bus)) if (e.path("type").asText().equals("secret.elicit")) elicit = e;
         String prompt = payload(elicit).path("prompt").asText();
         check(prompt.startsWith("Senha de app:") && prompt.contains("apppasswords"), "prompt + help: " + prompt);
+    }
+
+    static void prefix() throws Exception {
+        fresh();
+        Path apps = Files.createTempDirectory("mk8prefix");
+        for (String[] m : new String[][]{
+                {"web",    "{\"id\":\"web\",\"secrets\":[{\"key\":\"WEB_LOGIN_*\"}]}"},
+                {"bank",   "{\"id\":\"bank\",\"secrets\":[{\"key\":\"WEB_LOGIN_BANK_PASS\"}]}"},
+                {"greedy", "{\"id\":\"greedy\",\"secrets\":[{\"key\":\"*\"},{\"key\":\"A_*\"},{\"key\":\"web_login_*\"}]}"}}) {
+            Files.createDirectories(apps.resolve("tools/" + m[0]));
+            Files.writeString(apps.resolve("tools/" + m[0] + "/plugin.json"), m[1]);
+        }
+        Accounts.root = apps;
+        set("WEB_LOGIN_EXAMPLE_COM_PASS", "p1", null);
+        set("WEB_LOGIN_BANK_PASS", "p2", null);
+        set("A_KEY", "a", null);
+        check(result(get("WEB_LOGIN_EXAMPLE_COM_PASS", "web.client-1", null)).equals("p1"), "its family");
+        check(reason(get("WEB_LOGIN_BANK_PASS", "web.client-1", null)).contains("did not declare"), "never a key another plugin declared");
+        check(ok(get("WEB_LOGIN_BANK_PASS", "bank.client-1", null)), "the one that declared it reads it");
+        check(!ok(get("A_KEY", "greedy.client-1", null)) && !ok(get("WEB_LOGIN_EXAMPLE_COM_PASS", "greedy.client-1", null)),
+                "\"*\", a short prefix and lower case claim nothing");
+        check(!ok(get("WEB_LOGIN_", "web.client-1", null)), "the prefix alone is not a key of the family");
     }
 
     static void fallback() throws Exception {
