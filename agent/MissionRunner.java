@@ -184,7 +184,7 @@ public class MissionRunner {
                         "Please write a plain text answer synthesizing everything you have found so far."));
                     continue;
                 }
-                if (originalSession != null && originalQuery != null && hadSuccessfulTool
+                if (originalSession != null && originalQuery != null && hadSuccessfulTool && core.reuseAnswers()
                         && !looksLikeHallucinatedToolCall(text)) {
                     blackboard.write(core.capabilityCacheKey(originalQuery), BlackboardClient.SCOPE_SESSION,
                             originalSession, text, CAPABILITY_CACHE_TTL_SECONDS, out);

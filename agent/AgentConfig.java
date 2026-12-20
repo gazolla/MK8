@@ -128,6 +128,12 @@ public final class AgentConfig {
             return "full".equals(n.asText("")) ? "full" : "off".equals(n.asText("")) ? "off" : "summary";
         }
         public List<String> toolTagsOrDefault()        { return pc.agentToolTags(); }
+        /**
+         * agent.reuseAnswers — true (default): the same request in the same conversation is answered
+         * from the blackboard for a while. false: always done again — an agent that acts on the world
+         * (a page, a form) where the same words may now have another outcome.
+         */
+        public boolean reuseAnswersOrDefault() { return pc.raw().path("agent").path("reuseAnswers").asBoolean(true); }
         /** How long a delegation to another agent may take (agent.delegationTimeoutSeconds): raise it for one that waits on long work. */
         public static final int DEFAULT_DELEGATION_TIMEOUT_SECONDS = 600;
         public int delegationTimeoutSecondsOrDefault() { return pc.raw().path("agent").path("delegationTimeoutSeconds").asInt(DEFAULT_DELEGATION_TIMEOUT_SECONDS); }
