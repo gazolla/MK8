@@ -673,6 +673,7 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
                         String ek = v.asText("");
                         if (!ek.isBlank()) allowed.add(ek);
                     });
+                    j.path("secrets").forEach(sec -> { if (PluginConfig.houseSecret(sec)) allowed.add(sec.path("key").asText()); });
                 } catch (Exception ignored) {}
             }
         }

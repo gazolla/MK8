@@ -3,7 +3,7 @@
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
 //DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
 //SOURCES ../kernel/KernelEvent.java
-//SOURCES App.java
+//SOURCES Onboard.java
 //SOURCES DevClient.java
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -15,7 +15,7 @@ import java.util.*;
  * Health — shows the status of a running MK8 application.
  *
  * Checks:
- *   1. Environment variables (API keys)
+ *   1. The keys its plugins need (from their manifests): where each is — OS env, .env, or the vault
  *   2. Kernel socket (alive / not found, via a transient DevClient connection)
  *   3. Registered capabilities — queried LIVE from the kernel via the built-in
  *      `system.capability.list` capability (MK8), instead of MK7's CapReg.log
@@ -37,7 +37,7 @@ public class Health {
         Path root = projectRoot(args);
         System.out.println(B + "── " + root.getFileName() + " Health ────────────────────────────────" + X);
 
-        showEnv();
+        showKeys(root);
         System.out.println();
 
         boolean kernelUp = checkKernel();
@@ -54,27 +54,21 @@ public class Health {
 
     // ── Environment ───────────────────────────────────────────────────────────
 
-    static void showEnv() {
-        System.out.println(B + "Environment" + X);
-        checkEnvVar("OPENROUTER_API_KEY", "LLM agents");
-        checkEnvVar("BRAVE_API_KEY",      "search tool");
-        checkEnvVarOptional("TELEGRAM_BOT_TOKEN", "telegram plugin");
-    }
-
-    static void checkEnvVar(String name, String purpose) {
-        String val = System.getenv(name);
-        if (val != null && !val.isBlank())
-            System.out.printf("  " + G + "✓" + X + "  %-24s set%n", name);
-        else
-            System.out.printf("  " + Y + "✗" + X + "  %-24s NOT SET — needed by %s%n", name, purpose);
-    }
-
-    static void checkEnvVarOptional(String name, String purpose) {
-        String val = System.getenv(name);
-        if (val != null && !val.isBlank())
-            System.out.printf("  " + G + "✓" + X + "  %-24s set%n", name);
-        else
-            System.out.printf("  " + X + "-" + X + "  %-24s not set  (optional — needed by %s)%n", name, purpose);
+    /** The keys the application's plugins need (Onboard.keys): where each is, never its value. */
+    static void showKeys(Path app) throws Exception {
+        System.out.println(B + "Keys" + X);
+        Map<String, String> dotEnv = BootHelper.loadDotEnv(App.mk8Root(app), app);
+        for (var k : Onboard.keys(app, dotEnv)) {
+            String who = String.join(", ", k.plugins());
+            if (k.source() != null)
+                System.out.printf("  " + G + "✓" + X + "  %-28s %s  (%s)%n", k.key(), k.source(), who);
+            else if (k.llm())
+                System.out.printf("  " + R + "✗" + X + "  %-28s NOT SET — the LLM of %s; set it in .env%n", k.key(), who);
+            else if (k.personal())
+                System.out.printf("  " + X + "-" + X + "  %-28s each person's own, in the vault (asked in the chat)  (%s)%n", k.key(), who);
+            else
+                System.out.printf("  " + X + "-" + X + "  %-28s not in the environment: the vault's (asked in the chat when first needed)  (%s)%n", k.key(), who);
+        }
     }
 
     // ── Kernel ────────────────────────────────────────────────────────────────

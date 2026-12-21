@@ -661,6 +661,33 @@ public class SecurityTests {
             check(!strict.containsKey("TELEGRAM_BOT_TOKEN") && !strict.containsKey("AWS_SECRET_ACCESS_KEY"),
                     "undeclared sensitive env vars leaked into child env: " + strict.keySet());
 
+            // A key declared in "secrets" reaches the plugin from .env too — the setup counts it there;
+            // a prefix family never does.
+            Files.writeString(tmp.resolve("plugin.json"), """
+                    { "id": "demo-secrets", "type": "tool",
+                      "secrets": [ {"key": "MY_API_KEY"}, {"key": "WEB_LOGIN_*"}, {"key": "SMTP_PASS", "account": ["pessoal"]},
+                                   {"key": "SHARED_KEY", "account": ["pessoal", "casa"]} ] }
+                    """);
+            Map<String, String> withKey = new HashMap<>(parent);
+            withKey.put("MY_API_KEY", "k1");
+            withKey.put("WEB_LOGIN_SHOP_PASS", "never");
+            withKey.put("SMTP_PASS", "the-owners");
+            withKey.put("SHARED_KEY", "k2");
+            Map<String, String> declared = PluginInterceptor.buildPluginEnv(tmp, withKey, false, null);
+            check("k1".equals(declared.get("MY_API_KEY")) && "k2".equals(declared.get("SHARED_KEY")),
+                    "a declared house secret did not reach the plugin from .env");
+            check(!declared.containsKey("WEB_LOGIN_SHOP_PASS") && !declared.containsKey("TELEGRAM_BOT_TOKEN")
+                    && !declared.containsKey("SMTP_PASS"),
+                    "a prefix family, a person's own key or an undeclared key leaked: " + declared.keySet());
+            Files.writeString(tmp.resolve("plugin.json"), """
+                    {
+                      "id": "demo-tool",
+                      "type": "tool",
+                      "envFrom": ["MY_ALLOWED_SECRET"],
+                      "llm": { "apiKeyEnv": "OPENAI_API_KEY", "fallbacks": [{"apiKeyEnv": "GROQ_API_KEY"}] }
+                    }
+                    """);
+
             Map<String, String> legacy = PluginInterceptor.buildPluginEnv(tmp, parent, true, "/tmp/logs");
             check("leaked-bot-token".equals(legacy.get("TELEGRAM_BOT_TOKEN")), "--inherit-env fallback broken");
 
