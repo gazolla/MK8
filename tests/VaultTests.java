@@ -34,6 +34,7 @@ public class VaultTests {
         test("a request carries the manifest's help",                          VaultTests::help);
         test("['pessoal','casa']: hers, else the house's",                     VaultTests::fallback);
         test("a family of keys by prefix: never another's key, never every key", VaultTests::prefix);
+        test("take: read once, then gone; only a declared key", VaultTests::take);
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -162,6 +163,24 @@ public class VaultTests {
         check(!ok(get("A_KEY", "greedy.client-1", null)) && !ok(get("WEB_LOGIN_EXAMPLE_COM_PASS", "greedy.client-1", null)),
                 "\"*\", a short prefix and lower case claim nothing");
         check(!ok(get("WEB_LOGIN_", "web.client-1", null)), "the prefix alone is not a key of the family");
+    }
+
+    static void take() throws Exception {
+        fresh();
+        Path apps = Files.createTempDirectory("mk8take");
+        Files.createDirectories(apps.resolve("tools/web"));
+        Files.writeString(apps.resolve("tools/web/plugin.json"), "{\"id\":\"web\",\"secrets\":[{\"key\":\"WEB_LOGIN_*\"}]}");
+        Accounts.root = apps;
+        set("WEB_LOGIN_EXAMPLE_COM_CODE", "123456", null);
+        set("WEB_LOGIN_EXAMPLE_COM_PASS", "p", null);
+        check(result(call("secret.take", "{\"key\":\"WEB_LOGIN_EXAMPLE_COM_CODE\"}", "web.client-1", null)).equals("123456"), "taken");
+        check(!stored().containsKey("WEB_LOGIN_EXAMPLE_COM_CODE") && stored().containsKey("WEB_LOGIN_EXAMPLE_COM_PASS"), "gone; the rest stays: " + stored().keySet());
+        check(reason(call("secret.take", "{\"key\":\"WEB_LOGIN_EXAMPLE_COM_CODE\"}", "web.client-1", null)).startsWith("no secret"), "used once");
+        set("WEB_LOGIN_EXAMPLE_COM_CODE", "999", null);
+        check(reason(call("secret.take", "{\"key\":\"WEB_LOGIN_EXAMPLE_COM_CODE\"}", MAIL, null)).contains("did not declare"), "another plugin cannot");
+        check(stored().containsKey("WEB_LOGIN_EXAMPLE_COM_CODE"), "and nothing was deleted");
+        check(result(call("secret.take", "{\"key\":\"WEB_LOGIN_EXAMPLE_COM_CODE\"}", "web.client-1", null)).equals("999")
+                && !stored().containsKey("WEB_LOGIN_EXAMPLE_COM_CODE"), "the declaring plugin still takes it");
     }
 
     static void fallback() throws Exception {

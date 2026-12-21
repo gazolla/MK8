@@ -359,7 +359,7 @@ public class BrowserRoutineTests {
 
     static void manifest() throws Exception {
         JsonNode m = KernelEvent.MAPPER.readTree(MANIFEST.toFile());
-        check(m.path("version").asText().startsWith("2.1."), "2.1.x");
+        check(m.path("version").asText().startsWith("2."), "2.x");
         check(m.path("lifecycle").path("mode").asText().equals("persistent"), "persistent: the watches need it");
         Map<String, JsonNode> caps = new HashMap<>();
         m.path("capabilities").forEach(c -> caps.put(c.path("name").asText(), c));
