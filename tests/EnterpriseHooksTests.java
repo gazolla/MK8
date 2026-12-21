@@ -33,6 +33,7 @@ public class EnterpriseHooksTests {
         test("Boot: declarative app.json + kernel.json + env before/after", EnterpriseHooksTests::bootDeclarativeAndEnv);
         test("RegistryClient: dynamic URL and Bearer token header",       EnterpriseHooksTests::registryUrlAndToken);
         test("AuditInterceptor: lossless JSONL and secret redaction",     EnterpriseHooksTests::auditInterceptorLossless);
+        test("Kernel: --strict-interceptors aborts fail-closed without opening socket", EnterpriseHooksTests::strictInterceptorsFailClosed);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -147,6 +148,20 @@ public class EnterpriseHooksTests {
 
         JsonNode l2 = KernelEvent.MAPPER.readTree(lines.get(1));
         check(l2.path("payload").path("redacted").asBoolean(false), "secret.* payload redacted: " + l2);
+    }
+
+    static void strictInterceptorsFailClosed() throws Exception {
+        Path tmp = Files.createTempDirectory("mk8-strict-test");
+        Path sock = tmp.resolve("strict.sock");
+        ProcessBuilder pb = new ProcessBuilder(Jbang.cmd(
+                "jbang", "Kernel.java", "--socket=" + sock, "--strict-interceptors", "NonExistentInterceptor"))
+                .directory(Path.of("kernel").toAbsolutePath().toFile())
+                .redirectErrorStream(true);
+        Process p = pb.start();
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        boolean exited = p.waitFor(45, java.util.concurrent.TimeUnit.SECONDS);
+        check(exited && p.exitValue() == 1, "expected exit 1 on strict failure, got exited=" + exited + " code=" + (exited ? p.exitValue() : -1) + "\n" + out);
+        check(!Files.exists(sock), "socket must NOT be created on strict fail-closed abort");
     }
 
     static void test(String name, ThrowingRunnable fn) {

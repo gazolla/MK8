@@ -225,6 +225,8 @@ public class Kernel {
         Path scanOverride = null;
         Set<String> scanExclude = new HashSet<>();
         var  names        = new ArrayList<String>();
+        boolean strictInterceptors = Boolean.getBoolean("mk8.strictInterceptors")
+                || "true".equalsIgnoreCase(System.getenv("MK8_STRICT_INTERCEPTORS"));
 
         for (String arg : args) {
             if      (arg.startsWith("--socket="))    kernel.socketPath = Path.of(arg.substring(9));
@@ -240,6 +242,7 @@ public class Kernel {
             }
             else if (arg.equals("--inherit-env"))        System.setProperty("mk8.inheritEnv", "true");
             else if (arg.equals("--strict-ids"))         kernel.strictIds = true;
+            else if (arg.equals("--strict-interceptors")) strictInterceptors = true;
             else if (arg.startsWith("--log-level="))     LOG_LEVEL = LogLevel.of(arg.substring(12));
             else                                         names.add(arg);
         }
@@ -259,6 +262,10 @@ public class Kernel {
                 var iface  = EventInterceptor.class;
                 if (!iface.isAssignableFrom(cls)) {
                     System.err.println("[KERNEL] " + name + " does not implement EventInterceptor — skipped.");
+                    if (strictInterceptors) {
+                        System.err.println("[KERNEL] Aborting boot (--strict-interceptors enabled).");
+                        System.exit(1);
+                    }
                     continue;
                 }
                 var interceptor = instantiate(cls.asSubclass(iface), bus, config);
@@ -267,8 +274,16 @@ public class Kernel {
                 log(LogLevel.DEBUG, "[KERNEL] Loaded interceptor: " + name);
             } catch (ClassNotFoundException e) {
                 System.err.println("[KERNEL] Interceptor class not found: '" + name + "'");
+                if (strictInterceptors) {
+                    System.err.println("[KERNEL] Aborting boot (--strict-interceptors enabled).");
+                    System.exit(1);
+                }
             } catch (Exception e) {
                 System.err.println("[KERNEL] Failed to instantiate '" + name + "': " + e.getMessage());
+                if (strictInterceptors) {
+                    System.err.println("[KERNEL] Aborting boot (--strict-interceptors enabled).");
+                    System.exit(1);
+                }
             }
         }
         try {

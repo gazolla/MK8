@@ -186,9 +186,10 @@ public class Boot {
 
     public static void main(String[] args) throws Exception {
         var argList     = Arrays.asList(args);
-        boolean dev         = argList.contains("--dev");
+        boolean dev         = argList.contains("--dev") || argList.contains("--headless");
         boolean clean       = argList.contains("--clean");
         boolean resetMemory = argList.contains("--reset-memory");
+        boolean strictInterceptors = argList.contains("--strict-interceptors");
 
         Path root;
         try { root = BootHelper.findOrDownloadRoot(args); }
@@ -269,6 +270,9 @@ public class Boot {
                 "--logs=" + logsDir.getAbsolutePath(),
                 "--scan=" + projectDir.toFile().getAbsolutePath(),
                 "--scan-exclude=" + String.join(",", SCAN_EXCLUDE)));
+        if (strictInterceptors || "true".equalsIgnoreCase(env.get("MK8_STRICT_INTERCEPTORS"))) {
+            kernelCmd.add("--strict-interceptors");
+        }
         kernelCmd.addAll(ext.interceptors());
         kernelProcess = spawn("Kernel", kernelDir, logsDir, false, kernelCmd.toArray(new String[0]));
         if (!KernelSocket.awaitAlive(SOCKET, KERNEL_READY_MS)) {
