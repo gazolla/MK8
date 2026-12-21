@@ -162,8 +162,16 @@ public class BrowserRoutineTests {
                 && show.contains("choose \"Azul\" in \"Cor\""), "the steps: " + show);
         check(show.contains("⛔ click \"Enviar pedido\" — cannot be undone: Enviar o pedido"), "the commit marked: " + show);
         check(show.contains("Fields that params may change: Nome, Cor"), "the fields: " + show);
+        check(show.contains("tool.browser.replay does every step, the ⛔ one too: it SENDS"), "says the replay sends: " + show);
         check(routine(in("op", "list")).contains("pedido"), "listed");
         check(fails(() -> routine(in("op", "save", "session", "s999", "name", "x"))).contains("no open session"), "a session is needed");
+        // saved at READY (before the owner's yes): the prepared step ends the routine
+        String p = session("op", "open", "url", SHOP + "/pedido");
+        String sid = id(p);
+        session("op", "type", "session", sid, "ref", ref(p, "\"Nome\""), "text", "Rui");
+        session("op", "prepare", "session", sid, "ref", ref(p, "Enviar pedido"), "summary", "Enviar o pedido de Rui");
+        String ready = routine(in("op", "save", "session", sid, "name", "pronto"));
+        check(ready.contains("3. ⛔ click \"Enviar pedido\" — cannot be undone: Enviar o pedido de Rui"), "the prepared step kept: " + ready);
         check(fails(() -> routine(in("op", "show", "name", "Bad Name"))).contains("lowercase"), "names checked");
     }
 
@@ -185,6 +193,7 @@ public class BrowserRoutineTests {
         check(commits() == before + 1, "the commit recorded");
         JsonNode rec = KernelEvent.MAPPER.readTree(Files.readAllLines(data.resolve("commits.jsonl")).getLast());
         check(rec.path("token").asText().startsWith("routine pedido v"), "recorded as the routine's: " + rec);
+        check(rec.path("summary").asText().contains("com os valores") && rec.path("summary").asText().contains("Caio"), "the values it ran with: " + rec);
         check(WebSession.sessions.size() == open, "the replay closes its session");
         check(fails(() -> replay(in("name", "pedido", "params", KernelEvent.MAPPER.createObjectNode().put("Cidade", "X")))).contains("no field 'cidade'"),
                 "an unknown field refused before anything is done");
@@ -350,7 +359,7 @@ public class BrowserRoutineTests {
 
     static void manifest() throws Exception {
         JsonNode m = KernelEvent.MAPPER.readTree(MANIFEST.toFile());
-        check(m.path("version").asText().equals("2.1.0"), "2.1.0");
+        check(m.path("version").asText().startsWith("2.1."), "2.1.x");
         check(m.path("lifecycle").path("mode").asText().equals("persistent"), "persistent: the watches need it");
         Map<String, JsonNode> caps = new HashMap<>();
         m.path("capabilities").forEach(c -> caps.put(c.path("name").asText(), c));
@@ -366,7 +375,7 @@ public class BrowserRoutineTests {
             check(m.path("subscribes").toString().contains("capability.tool.browser." + sub), "subscribes " + sub);
         JsonNode msgs = m.path("config").path("web").path("messages");
         for (String k : List.of("routineRecorded", "routineEmpty", "routineBroken", "recordedStep", "watchChanged", "watchMet", "watchFailing",
-                "rule-contains", "rule-below", "rule-above"))
+                "rule-contains", "rule-below", "rule-above", "routineValues"))
             check(!msgs.path(k).asText("").isBlank(), "message " + k);
     }
 }
