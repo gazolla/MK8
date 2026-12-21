@@ -66,6 +66,105 @@ public class Boot {
     /** Interceptors compiled with the kernel from outside Kernel.java's own //SOURCES (jbang -s). */
     static final String[] EXTRA_SOURCES = { "interceptors/access/AccessInterceptor.java" };
 
+    /** Resolved kernel extension sources and ordered interceptor stack (defaults + declarative + env). */
+    record KernelExtensions(List<String> extraSources, List<String> interceptors) {}
+
+    /**
+     * Resolves kernel extensions from safe defaults, optional declarative config
+     * ({@code app.json -> "kernel"} and/or {@code kernel.json}), and env overrides
+     * ({@code MK8_EXTRA_SOURCES}, {@code MK8_EXTRA_INTERCEPTORS}).
+     *
+     * Interceptor directives support:
+     *   - {@code before:<Target>:<Name>} — inserts Name immediately before Target
+     *   - {@code after:<Target>:<Name>}  — inserts Name immediately after Target
+     *   - {@code <Name>}                 — appends Name if not already present
+     */
+    static KernelExtensions resolveKernelExtensions(Path kernelDir, Path projectDir, Map<String, String> env) {
+        LinkedHashSet<String> sources = new LinkedHashSet<>(Arrays.asList(EXTRA_SOURCES));
+        List<String> interceptors = new ArrayList<>(Arrays.asList(INTERCEPTORS));
+
+        if (projectDir != null) {
+            applyDeclarativeExtensions(projectDir.resolve("app.json"), true, kernelDir, projectDir, sources, interceptors);
+            applyDeclarativeExtensions(projectDir.resolve("kernel.json"), false, kernelDir, projectDir, sources, interceptors);
+        }
+        if (env != null) {
+            for (String src : splitExtensionList(env.get("MK8_EXTRA_SOURCES"))) {
+                sources.add(resolveExtensionSource(src, kernelDir, projectDir));
+            }
+            for (String spec : splitExtensionList(env.get("MK8_EXTRA_INTERCEPTORS"))) {
+                applyInterceptorSpec(interceptors, spec);
+            }
+        }
+        return new KernelExtensions(List.copyOf(sources), List.copyOf(interceptors));
+    }
+
+    private static void applyDeclarativeExtensions(
+            Path file, boolean nestedUnderKernel, Path kernelDir, Path projectDir,
+            LinkedHashSet<String> sources, List<String> interceptors) {
+        if (!Files.isRegularFile(file)) return;
+        try {
+            JsonNode root = MAPPER.readTree(file.toFile());
+            JsonNode cfg = nestedUnderKernel ? root.path("kernel") : root;
+            if (!cfg.isObject()) return;
+            for (JsonNode n : cfg.path("extraSources")) {
+                String src = n.asText("").strip();
+                if (!src.isEmpty()) sources.add(resolveExtensionSource(src, kernelDir, projectDir));
+            }
+            for (JsonNode n : cfg.path("interceptors")) {
+                String spec = n.asText("").strip();
+                if (!spec.isEmpty()) applyInterceptorSpec(interceptors, spec);
+            }
+        } catch (Exception e) {
+            System.err.println("[BOOT] WARNING: ignoring unreadable kernel extensions in " + file + ": " + e.getMessage());
+        }
+    }
+
+    static List<String> splitExtensionList(String raw) {
+        if (raw == null || raw.isBlank()) return List.of();
+        List<String> out = new ArrayList<>();
+        for (String part : raw.split("[,;]")) {
+            String s = part.strip();
+            if (!s.isEmpty()) out.add(s);
+        }
+        return out;
+    }
+
+    static String resolveExtensionSource(String raw, Path kernelDir, Path projectDir) {
+        Path p = Path.of(raw);
+        if (p.isAbsolute()) return p.normalize().toString();
+        if (kernelDir != null && Files.exists(kernelDir.resolve(p))) return raw;
+        if (projectDir != null && Files.exists(projectDir.resolve(p))) {
+            return projectDir.resolve(p).toAbsolutePath().normalize().toString();
+        }
+        return raw;
+    }
+
+    static void applyInterceptorSpec(List<String> interceptors, String spec) {
+        if (spec == null || spec.isBlank()) return;
+        String s = spec.strip();
+        if (s.startsWith("before:")) {
+            String[] parts = s.split(":", 3);
+            if (parts.length == 3 && !parts[1].isBlank() && !parts[2].isBlank()) {
+                String target = parts[1].strip(), name = parts[2].strip();
+                interceptors.remove(name);
+                int idx = interceptors.indexOf(target);
+                interceptors.add(idx >= 0 ? idx : 0, name);
+                return;
+            }
+        } else if (s.startsWith("after:")) {
+            String[] parts = s.split(":", 3);
+            if (parts.length == 3 && !parts[1].isBlank() && !parts[2].isBlank()) {
+                String target = parts[1].strip(), name = parts[2].strip();
+                interceptors.remove(name);
+                int idx = interceptors.indexOf(target);
+                if (idx >= 0) interceptors.add(idx + 1, name);
+                else interceptors.add(name);
+                return;
+            }
+        }
+        if (!interceptors.contains(s)) interceptors.add(s);
+    }
+
     /**
      * Folders that never hold installed plugins: agent drafts (workspace), runtime state.
      * One list for both scans — the kernel's catalog (--scan-exclude) and Boot's launch list —
@@ -161,15 +260,16 @@ public class Boot {
         Map<String, List<String>> missingKeys = missingLlmKeys(projectDir, dotEnv);
         logMissingLlmKeys(logsDir.toPath(), missingKeys);       // before the kernel writes there: the triage reads it back
 
-        // ── Kernel (hardcoded — receives the interceptor stack as args) ──────────
+        // ── Kernel (receives default + declarative/env interceptor stack as args) ─
+        KernelExtensions ext = resolveKernelExtensions(kernelDir.toPath(), projectDir, env);
         List<String> kernelCmd = new ArrayList<>(List.of(
                 "jbang", "-R=-Dmk8.idempotency.inFlightSeconds=" + KERNEL_IN_FLIGHT_SECONDS));
-        for (String src : EXTRA_SOURCES) kernelCmd.add("--sources=" + src);
+        for (String src : ext.extraSources()) kernelCmd.add("--sources=" + src);
         kernelCmd.addAll(List.of("Kernel.java",
                 "--logs=" + logsDir.getAbsolutePath(),
                 "--scan=" + projectDir.toFile().getAbsolutePath(),
                 "--scan-exclude=" + String.join(",", SCAN_EXCLUDE)));
-        kernelCmd.addAll(Arrays.asList(INTERCEPTORS));
+        kernelCmd.addAll(ext.interceptors());
         kernelProcess = spawn("Kernel", kernelDir, logsDir, false, kernelCmd.toArray(new String[0]));
         if (!KernelSocket.awaitAlive(SOCKET, KERNEL_READY_MS)) {
             System.err.println("[BOOT] ERROR: kernel did not open " + SOCKET + " — see logs/Kernel.log");

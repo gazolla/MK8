@@ -50,7 +50,26 @@ final class RegistryClient {
 
     private RegistryClient() {}
 
-    static String base = "https://mk8.tools";
+    static final String DEFAULT_BASE = "https://mk8.tools";
+    static String base = defaultBase();
+    /** Optional Bearer token override (tests); when null, reads -Dmk8.registry.token or env MK8_REGISTRY_TOKEN. */
+    static String tokenOverride = null;
+
+    static String defaultBase() {
+        String raw = System.getProperty("mk8.registry.url");
+        if (raw == null || raw.isBlank()) raw = System.getenv("MK8_REGISTRY_URL");
+        if (raw == null || raw.isBlank()) return DEFAULT_BASE;
+        String s = raw.strip();
+        while (s.endsWith("/")) s = s.substring(0, s.length() - 1);
+        return s.isEmpty() ? DEFAULT_BASE : s;
+    }
+
+    static String defaultToken() {
+        if (tokenOverride != null) return tokenOverride.isBlank() ? null : tokenOverride.strip();
+        String raw = System.getProperty("mk8.registry.token");
+        if (raw == null || raw.isBlank()) raw = System.getenv("MK8_REGISTRY_TOKEN");
+        return (raw == null || raw.isBlank()) ? null : raw.strip();
+    }
     static long maxBundleBytes = 5L * 1024 * 1024;
     static final int MAX_FILES = 200;
     static final long MAX_UNPACKED = 20L * 1024 * 1024;
@@ -253,7 +272,7 @@ final class RegistryClient {
     record Answer(int status, java.net.http.HttpHeaders headers, byte[] body) {}
 
     private static Answer get(String path, String accept, Duration timeout, long maxBytes) throws Exception {
-        return get(path, accept, timeout, maxBytes, null);
+        return get(path, accept, timeout, maxBytes, defaultToken());
     }
 
     /** Tries of one GET: a gateway error (502, 503, 504) or a failed connection is tried again. */

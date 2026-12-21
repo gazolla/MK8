@@ -140,9 +140,11 @@ public class MissionRunner {
             AiMessage ai;
             try {
                 core.log("round=" + round + " calling LLM session=" + internalSession);
+                long llmStartMs = System.currentTimeMillis();
                 Response<AiMessage> resp = (tools != null && !tools.isEmpty())
                         ? core.llm.generate(msgs, tools)
                         : core.llm.generate(msgs);
+                publishLlmUsage(resp, correlationId, originalSession, System.currentTimeMillis() - llmStartMs, out);
                 ai = resp.content();
                 if (ai.hasToolExecutionRequests()) {
                     List<ToolExecutionRequest> sanitizedRequests = new ArrayList<>();
@@ -350,5 +352,42 @@ public class MissionRunner {
         if (result.contains("SITUATION:") || result.contains("failed at step") || result.startsWith("OUTCOME: needs_owner")) return "sbar";
         if (result.contains("approved: no")) return "rejected";
         return "ok";
+    }
+
+    /** Publishes a lightweight {@code llm.usage} event on the bus when the provider reports tokenUsage. */
+    void publishLlmUsage(Response<AiMessage> resp, String correlationId, String sessionId, long latencyMs, OutputStream out) {
+        if (resp == null || resp.tokenUsage() == null || out == null) return;
+        try {
+            var tu = resp.tokenUsage();
+            String label = (core.llm instanceof LlmProviders.Failover f && f.lastUsed != null)
+                    ? f.lastUsed
+                    : (!core.llmChain.isEmpty() ? core.llmChain.get(0).label() : "");
+            String provider = "", model = label;
+            int slash = label.indexOf('/');
+            if (slash > 0 && !label.startsWith("http")) {
+                provider = label.substring(0, slash);
+                model = label.substring(slash + 1);
+            }
+            String payload = buildLlmUsagePayload(core.config.id(), provider, model,
+                    tu.inputTokenCount(), tu.outputTokenCount(), tu.totalTokenCount(), latencyMs);
+            KernelEvent evt = KernelEvent.withCorrelation("llm.usage", payload, core.config.id(), correlationId, sessionId);
+            PluginBase.publishSafe(evt, out);
+        } catch (Exception e) {
+            core.logDebug("llm.usage publish skipped: " + e.getMessage());
+        }
+    }
+
+    static String buildLlmUsagePayload(
+            String agent, String provider, String model,
+            Integer inputTokens, Integer outputTokens, Integer totalTokens, long latencyMs) {
+        ObjectNode n = KernelEvent.MAPPER.createObjectNode();
+        n.put("agent", agent != null ? agent : "");
+        if (provider != null && !provider.isBlank()) n.put("provider", provider);
+        if (model != null && !model.isBlank()) n.put("model", model);
+        if (inputTokens != null)  n.put("inputTokens", inputTokens);
+        if (outputTokens != null) n.put("outputTokens", outputTokens);
+        if (totalTokens != null)  n.put("totalTokens", totalTokens);
+        n.put("latencyMs", Math.max(0L, latencyMs));
+        return n.toString();
     }
 }
