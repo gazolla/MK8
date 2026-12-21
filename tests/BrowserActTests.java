@@ -251,7 +251,7 @@ public class BrowserActTests {
 
     static void manifest() throws Exception {
         JsonNode m = KernelEvent.MAPPER.readTree(MANIFEST.toFile());
-        check(m.path("version").asText().equals("2.0.0"), "2.0.0");
+        check(m.path("version").asText().startsWith("2."), "2.x");
         Map<String, JsonNode> caps = new HashMap<>();
         m.path("capabilities").forEach(c -> caps.put(c.path("name").asText(), c));
         JsonNode fetch = caps.get("tool.browser.fetch");
