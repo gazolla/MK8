@@ -28,6 +28,7 @@ public class OnboardTests {
     public static void main(String[] args) throws Exception {
         test("discover (real Kiwi): one LLM key for every agent, envMeta, auto-generated; vault, browser and Telegram steps", OnboardTests::realKiwi);
         test("discover: envFrom merged across plugins; workspace/data/_staging skipped", OnboardTests::discoverVariables);
+        test("keys: LLM keys and declared secrets, where each is; a tool sharing an LLM key shares its row; no prefix family", OnboardTests::keyStatus);
         test("setup: one script or one id make one step; bad blocks (and ids) are reported, not run", OnboardTests::setupSteps);
         test("setup --check: exit 0 ready / 1 missing, last line as reason, MK8_APP_DIR and .env given", OnboardTests::stepCheck);
         test(".env: example order, commented keys filled, quoting, the rest after", OnboardTests::dotEnv);
@@ -72,6 +73,27 @@ public class OnboardTests {
         var x = vars.get(0);
         check(x.secret() && !x.optional() && x.prompt().equals("the token"), "meta: " + x);
         check(vars.get(1).plugins().equals(List.of("a", "b")) && vars.get(1).optional(), "merged: " + vars.get(1));
+    }
+
+    static void keyStatus() throws Exception {
+        Path app = Files.createTempDirectory("onb-keys");
+        plugin(app, "agents/helper", """
+            {"id":"helper","type":"agent","llm":{"provider":"openrouter","model":"m"}}""");
+        plugin(app, "tools/vision", """
+            {"id":"vision","type":"tool","secrets":[{"key":"OPENROUTER_API_KEY"}]}""");
+        plugin(app, "tools/search", """
+            {"id":"search","type":"tool","secrets":[{"key":"SEARCH_KEY"},{"key":"WEB_LOGIN_*"}]}""");
+        plugin(app, "tools/mail", """
+            {"id":"mail","type":"tool","secrets":[{"key":"MAIL_PASS"},{"key":"MAIL_OWN","account":["pessoal"]}]}""");
+        var ks = Onboard.keys(app, Map.of("OPENROUTER_API_KEY", "x", "SEARCH_KEY", "y", "MAIL_OWN", "owners"));
+        var names = ks.stream().map(Onboard.KeyStatus::key).toList();
+        check(names.equals(List.of("OPENROUTER_API_KEY", "MAIL_OWN", "MAIL_PASS", "SEARCH_KEY")), "one row each, no family: " + names);
+        check(ks.get(1).personal() && ks.get(1).source() == null, "a person's own key is never taken from .env: " + ks.get(1));
+        ks = new ArrayList<>(ks); ks.remove(1);
+        var or = ks.get(0);
+        check(or.llm() && or.plugins().equals(List.of("helper", "vision")) && ".env".equals(or.source()), "LLM row shared: " + or);
+        check(ks.get(1).source() == null && !ks.get(1).llm(), "a secret nowhere in the environment: the vault's: " + ks.get(1));
+        check(".env".equals(ks.get(2).source()), "a secret in .env: " + ks.get(2));
     }
 
     static void setupSteps() throws Exception {

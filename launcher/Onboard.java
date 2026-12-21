@@ -75,6 +75,47 @@ public class Onboard {
 
     // ── Discovery (pure, testable) ───────────────────────────────────────────
 
+    /** A key the application needs: who needs it, and where it is now (null: nowhere it can be seen). */
+    record KeyStatus(String key, boolean llm, List<String> plugins, String source, boolean personal) {}
+
+    /**
+     * Every key the application's plugins need, from their manifests — the agents' LLM keys (only
+     * the environment can give them) and the "secrets" they declare (the vault, or the environment:
+     * the kernel passes a house key on, PluginConfig.houseSecret) — with where each is: "OS env",
+     * ".env" or null. A person's own key ("pessoal" only) is the vault's: never looked for in the
+     * environment. A family by prefix (WEB_LOGIN_*) is asked in the chat: not listed. No value is
+     * read beyond "is it set".
+     */
+    static List<KeyStatus> keys(Path appDir, Map<String, String> dotEnv) throws Exception {
+        Map<String, List<String>> secrets = new TreeMap<>();
+        Set<String> personal = new HashSet<>();
+        try (var walk = Files.walk(appDir)) {
+            for (Path pf : walk.filter(p -> p.getFileName().toString().equals("plugin.json"))
+                    .filter(p -> !excluded(appDir.relativize(p.getParent()))).sorted().toList()) {
+                JsonNode json;
+                try { json = MAPPER.readTree(pf.toFile()); } catch (Exception e) { continue; }
+                String id = json.path("id").asText(pf.getParent().getFileName().toString());
+                for (JsonNode s : json.path("secrets")) {
+                    String k = s.path("key").asText("").trim();
+                    if (k.isEmpty() || k.contains("*")) continue;
+                    secrets.computeIfAbsent(k, x -> new ArrayList<>()).add(id);
+                    if (!PluginConfig.houseSecret(s)) personal.add(k);
+                }
+            }
+        }
+        List<KeyStatus> out = new ArrayList<>();
+        for (LlmRequirement r : discover(appDir).llmKeys()) {        // a tool declaring an LLM key shares its row
+            List<String> users = new ArrayList<>(r.plugins());
+            for (String id : secrets.getOrDefault(r.envVar(), List.of())) if (!users.contains(id)) users.add(id);
+            secrets.remove(r.envVar());
+            out.add(new KeyStatus(r.envVar(), true, users, valueSource(r.envVar(), dotEnv), false));
+        }
+        secrets.forEach((k, ids) -> out.add(personal.contains(k)
+                ? new KeyStatus(k, false, ids, null, true)
+                : new KeyStatus(k, false, ids, valueSource(k, dotEnv), false)));
+        return out;
+    }
+
     static Plan discover(Path appDir) throws Exception {
         Map<String, String[]> llm = new LinkedHashMap<>();             // env var → provider, baseUrl
         Map<String, List<String>> llmUsers = new LinkedHashMap<>();

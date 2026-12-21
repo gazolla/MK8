@@ -339,7 +339,7 @@ toda entrada que vira parte de uma URL (um código de idioma, um símbolo, uma d
 
 ```java
 //SOURCES ../../helpers/SecretClient.java
-String password = SecretClient.get("EMAIL_SMTP_PASSWORD");
+String password = SecretClient.resolve("EMAIL_SMTP_PASSWORD");
 if (password == null)
     throw new IllegalStateException("EMAIL_SMTP_PASSWORD is not configured: ask the owner to provide it");
 ```
@@ -351,6 +351,13 @@ chave ao plugin que a declarou. Quando a chave é a conta de cada pessoa, declar
 event.sessionId())` — para o vault escolher de quem é; o nome de uma chave nunca leva a conta
 (`KEY@ana` é recusado). Para chaves *de LLM*, use uma variável de ambiente nomeada no seu `llm.apiKeyEnv`
 ([seção 17](#17-tutorial-uma-tool-que-chama-uma-llm-sentiment)).
+
+**Onde uma chave pode morar.** Uma chave que o dono compartilha com a casa toda (sem `account`, ou
+com `"casa"`) pode ficar no vault ou no `.env` da aplicação: o kernel repassa ao plugin, a partir do
+ambiente, a chave que o manifesto declara em `secrets` — então leia primeiro o vault e depois o
+ambiente (o `SecretClient.resolve` faz exatamente isso, desde a plataforma 1.0.4). Uma chave de cada pessoa (só
+`["pessoal"]`) nunca é repassada do `.env` — seria a do dono, usada na conversa dela — e vem só do
+vault. `jbang mk8 health <app>` mostra onde está cada chave.
 
 **Produzir arquivos.** Escreva só dentro de `Workspace.ROOT` e depois anuncie o arquivo; os
 canais o entregam ao dono junto com a resposta:
@@ -1191,7 +1198,7 @@ revisar e chama o installer com um smoke test.
 | `subscribes` / `publishes` | sim | tipos de evento; `subscribes` decide o que você recebe |
 | `wildcardSubscribes` | não | prefixos terminados em `*`, por exemplo `blackboard.updated.session.*` |
 | `observe` | não | `true`: uma cópia de todo evento roteado não privado, exceto `log.*`, antes que um interceptor o consuma (nunca duas vezes e nunca os seus); para monitores como o dashboard |
-| `envFrom` | não | nomes de variáveis de ambiente herdadas quando o `PluginInterceptor` sobe este plugin (junto das variáveis base de SO, `MK8_*` e a chave de cada entrada de `llm` — seu `apiKeyEnv`, senão `<PROVIDER>_API_KEY` do `provider`; passe `--inherit-env` para herdar tudo) |
+| `envFrom` | não | nomes de variáveis de ambiente herdadas quando o `PluginInterceptor` sobe este plugin (junto das variáveis base de SO, `MK8_*`, cada chave da casa declarada em `secrets` e a chave de cada entrada de `llm` — seu `apiKeyEnv`, senão `<PROVIDER>_API_KEY` do `provider`; passe `--inherit-env` para herdar tudo) |
 | `setup` | não | o passo de primeira execução do plugin, rodado pelo `jbang mk8 onboard <app>` antes do kernel: `{"command": [...], "title": "...", "id": "...", "asks": [...]}` — veja abaixo |
 | `secrets` | não | as chaves do vault que o plugin lê: `[{key, prompt, help?, account?, optional?}]`. O vault do Kiwi só entrega o valor de uma chave ao plugin que a declarou. `help`: como conseguir a chave, somado ao pedido que a pessoa vê. `account`: de quem ela é — `["casa"]` (padrão: uma chave da casa, gravada só por quem a administra), `["pessoal"]` (a de cada pessoa, pelo principal da conversa; a do primary é o nome puro, como antes) ou `["pessoal", "casa"]` (a dela, senão a da casa). Todo plugin que declara a mesma chave dá o mesmo `account` (senão o instalador recusa). Uma família de chaves: `"WEB_LOGIN_*"` (maiúsculas, ao menos 6 caracteres antes do `*`, terminando em `_*`) cobre toda chave com esse prefixo que nenhum manifesto declara pelo nome exato — vault 1.4; o onboarding não a pede, a conversa pede (`secret.request`) |
 | `llm`, `agent`, `thinking`, `eventTriggers` | agentes (`llm` também tools com IA) | veja a Parte III |

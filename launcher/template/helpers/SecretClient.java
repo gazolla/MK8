@@ -6,6 +6,7 @@
 //     //SOURCES ../SecretClient.java
 //     String password = SecretClient.get("EMAIL_SMTP_PASSWORD");
 //     String mine     = SecretClient.get("EMAIL_SMTP_PASSWORD", event.sessionId());  // whose conversation
+//     String key      = SecretClient.resolve("BRAVE_API_KEY", event.sessionId());    // the vault, then .env
 //
 // It opens a short-lived UDS connection to the kernel, invokes the vault's secret.get
 // capability and returns the value, read again on every call (a secret the owner corrects takes
@@ -47,6 +48,25 @@ public final class SecretClient {
             System.err.println("[SECRET-CLIENT] fetch failed for " + key + ": " + e.getMessage());
             return null;
         }
+    }
+
+    /**
+     * The one way a plugin reads a key it declares in "secrets" (platform 1.0.4): the vault first
+     * (asked in the conversation {@code sessionId}: a person's own key there, or the house's), then
+     * the environment — the kernel passes a declared house key on from .env, never a person's own.
+     * "-" means none (the owner skipped it). Null when neither has it.
+     */
+    public static String resolve(String key, String sessionId) {
+        return pick(get(key, sessionId), key);
+    }
+
+    public static String resolve(String key) { return resolve(key, null); }
+
+    /** What the vault gave (null, blank or "-": none), else the environment's; null when neither. */
+    public static String pick(String fromVault, String key) {
+        if (fromVault != null && !fromVault.isBlank() && !"-".equals(fromVault.strip())) return fromVault.strip();
+        String env = System.getenv(key);
+        return env != null && !env.isBlank() && !"-".equals(env.strip()) ? env.strip() : null;
     }
 
     private static String fetch(String key, String sessionId) throws Exception {

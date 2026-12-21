@@ -22,6 +22,22 @@ import java.util.List;
  */
 record PluginConfig(JsonNode raw) {
 
+    /**
+     * A key a plugin declares in "secrets" that may live in .env instead of the vault (the setup
+     * counts it there), so it reaches the plugin by that exact name: the house's one — no
+     * "account", or one that includes "casa". A person's own ("pessoal" only) is the vault's, never
+     * the environment's (that would be the owner's, used in her conversation); nor is a family by
+     * prefix (WEB_LOGIN_*).
+     */
+    static boolean houseSecret(JsonNode sec) {
+        String k = sec.path("key").asText("");
+        if (k.isBlank() || k.contains("*")) return false;
+        JsonNode acc = sec.path("account");
+        if (!acc.isArray() || acc.isEmpty()) return true;
+        for (JsonNode a : acc) if ("casa".equals(a.asText())) return true;
+        return false;
+    }
+
     // root
     public String id()          { return raw.path("id").asText(""); }
     public String type()        { return raw.path("type").asText(""); }

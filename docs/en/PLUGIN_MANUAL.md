@@ -331,7 +331,7 @@ becomes part of a URL (a language code, a symbol, a date) with a pattern before 
 
 ```java
 //SOURCES ../../helpers/SecretClient.java
-String password = SecretClient.get("EMAIL_SMTP_PASSWORD");
+String password = SecretClient.resolve("EMAIL_SMTP_PASSWORD");
 if (password == null)
     throw new IllegalStateException("EMAIL_SMTP_PASSWORD is not configured: ask the owner to provide it");
 ```
@@ -342,6 +342,13 @@ a plugin that declared it. When a key is each person's own account, declare `"ac
 and pass the request's conversation — `SecretClient.get("EMAIL_SMTP_PASSWORD", event.sessionId())` —
 so the vault picks whose it is; a key name never carries an account (`KEY@ana` is refused). For *LLM* keys, use an environment variable named in your `llm.apiKeyEnv`
 ([section 17](#17-tutorial-a-tool-that-calls-an-llm-sentiment)).
+
+**Where a key may live.** A key the owner shares with the whole house (no `account`, or one with
+`"casa"`) may sit in the vault or in the application's `.env`: the kernel passes a key the manifest
+declares in `secrets` on to the plugin from the environment, so read the vault first and the
+environment after it (`SecretClient.resolve` does exactly that, from platform 1.0.4). A person's own key
+(`["pessoal"]` only) is never passed on from `.env` — it would be the owner's, used in her
+conversation — and comes from the vault alone. `jbang mk8 health <app>` shows where each key is.
 
 **Producing files.** Write under `Workspace.ROOT` only, then announce the file — channels
 deliver it to the owner with the answer:
@@ -1170,7 +1177,7 @@ by the coder and calls the installer with a smoke test.
 | `subscribes` / `publishes` | yes | event types; `subscribes` decides what you receive |
 | `wildcardSubscribes` | no | prefixes ending in `*`, e.g. `blackboard.updated.session.*` |
 | `observe` | no | `true`: a copy of every routed non-private event except `log.*`, before any interceptor consumes it (never twice and never its own); for monitors such as the dashboard |
-| `envFrom` | no | env var names to inherit when `PluginInterceptor` spawns this plugin (alongside OS base vars, `MK8_*` and the key of each `llm` entry — its `apiKeyEnv`, else `<PROVIDER>_API_KEY` from `provider`; pass `--inherit-env` to inherit all) |
+| `envFrom` | no | env var names to inherit when `PluginInterceptor` spawns this plugin (alongside OS base vars, `MK8_*`, each house key declared in `secrets` and the key of each `llm` entry — its `apiKeyEnv`, else `<PROVIDER>_API_KEY` from `provider`; pass `--inherit-env` to inherit all) |
 | `setup` | no | the plugin's first-run step, run by `jbang mk8 onboard <app>` before the kernel: `{"command": [...], "title": "...", "id": "...", "asks": [...]}` — see below |
 | `secrets` | no | the vault keys the plugin reads: `[{key, prompt, help?, account?, optional?}]`. Kiwi's vault gives a key's value only to a plugin that declared it. `help`: how to get the key, added to the request the user sees. `account`: whose it is — `["casa"]` (default: one key for the house, set only by who runs it), `["pessoal"]` (each person's own, from the conversation's principal; the primary's is the bare name, as before) or `["pessoal", "casa"]` (hers, else the house's). Every plugin declaring one key must give it the same `account` (the installer refuses otherwise). A family of keys: `"WEB_LOGIN_*"` (upper case, at least 6 characters before `*`, ending in `_*`) covers every key with that prefix that no manifest declares by its exact name — vault 1.4; the onboarding does not ask for it, the conversation does (`secret.request`) |
 | `llm`, `agent`, `thinking`, `eventTriggers` | agents (`llm` also AI tools) | see Part III |
