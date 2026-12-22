@@ -419,6 +419,40 @@ class MyInterceptor implements EventInterceptor, InterceptorLifecycle {
 
 ---
 
+## Carregar sem editar a plataforma
+
+A partir do MK8 1.0.5, o `launcher/Boot.java` acrescenta interceptors à pilha padrão a partir de fora
+do código da plataforma. A aplicação os declara no seu `app.json`, em `"kernel"`, ou num `kernel.json`
+ao lado dele (o mesmo objeto, sem o nível `"kernel"`):
+
+```json
+{
+  "kernel": {
+    "extraSources": ["interceptors/audit/AuditInterceptor.java"],
+    "interceptors": ["before:SecurityInterceptor:AuditInterceptor"]
+  }
+}
+```
+
+O ambiente faz o mesmo para uma execução, com os itens separados por `,` ou `;`:
+`MK8_EXTRA_SOURCES` e `MK8_EXTRA_INTERCEPTORS`. A ordem é `app.json`, `kernel.json` e depois o
+ambiente, cada um aplicado sobre o resultado do anterior.
+
+| Item em `interceptors` | Onde entra |
+|---|---|
+| `before:<Alvo>:<Nome>` | Logo antes de `<Alvo>`; o primeiro da pilha, se o alvo não estiver carregado |
+| `after:<Alvo>:<Nome>` | Logo depois de `<Alvo>`; o último, se o alvo não estiver carregado |
+| `<Nome>` | O último, a menos que já esteja na pilha |
+
+Um caminho relativo é procurado em `kernel/` e depois na pasta da aplicação; um caminho absoluto é
+usado como está.
+
+Por padrão, o kernel avisa que não conseguiu carregar um interceptor e sobe sem ele. Quando o
+interceptor impõe algo (segurança, auditoria), inicie com `--strict-interceptors` ou
+`MK8_STRICT_INTERCEPTORS=true`: aí o kernel se recusa a subir.
+
+---
+
 ## Checklist
 
 Antes de entregar o seu interceptor, confira:
@@ -431,8 +465,7 @@ Antes de entregar o seu interceptor, confira:
 - [ ] Nenhuma referência direta a outra classe de interceptor: só eventos.
 - [ ] Threads em segundo plano (se houver) iniciam em `onStart()`, não no construtor.
 - [ ] `bus.removePendingRoute()` é chamado sempre que um resultado é entregue.
-- [ ] A classe está nos `//SOURCES` de `Kernel.java`, se ficar num arquivo separado.
-- [ ] O nome da classe está na linha de comando do kernel montada pelo launcher do projeto (`launcher/Boot.java` para as aplicações, `Start.java` nas demos).
+- [ ] O arquivo-fonte e o nome da classe estão declarados no `app.json` ou no `kernel.json` da aplicação ([acima](#carregar-sem-editar-a-plataforma)); nas demos, na linha de comando do kernel montada pelo `Start.java`.
 - [ ] O kernel continua genérico: nenhum id de plugin, nome de projeto ou evento definido por plugin no interceptor.
 - [ ] `jbang tests/KernelTests.java` passa, com um teste para o comportamento novo.
 

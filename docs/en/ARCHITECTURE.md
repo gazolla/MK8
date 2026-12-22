@@ -318,6 +318,15 @@ on a bounded queue (8,192 lines) and a daemon thread writes the file; under a lo
 lines are dropped and counted. Log events are consumed, never broadcast. Opt-in: active only
 when named on the kernel command line.
 
+### `AuditInterceptor` (optional)
+
+A local audit trail that no default stack loads: an application adds it through its `app.json` or the
+environment ([how](CREATE_INTERCEPTOR.md#loading-it-without-editing-the-platform)). It observes every
+event that reaches it, consumes none, and writes one JSON object per line to `<logs>/audit.jsonl`
+(`MK8_AUDIT_FILE` moves it). Payloads of `secret.*` events are left out, and fields whose names look like
+a password, token or key are masked. Its queue (16,384 records) is never dropped: when the disk cannot
+keep up, routing waits. Put it before `SecurityInterceptor` to record denied calls too.
+
 ---
 
 ## Layer 3 — The Plugins

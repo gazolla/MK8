@@ -566,6 +566,10 @@ Back up `mind/`, `data/` and `~/.kiwi/` to keep Kiwi's memory.
 | `MK8_DASHBOARD_HOST` / `MK8_DASHBOARD_PORT` | Dashboard address (default `127.0.0.1:8080`) |
 | `MK8_DASHBOARD_AUTH` / `MK8_DASHBOARD_CORS` | Dashboard auth mode (`required`\|`none`, auto-required when exposed beyond loopback) and explicit allowed CORS origin |
 | `MK8_KERNEL_TOKEN` / `MK8_BOOTSTRAP_SHA256` | Optional shared UDS registration token; optional SHA-256 checksum for remote repo bootstrap zip |
+| `MK8_EXTRA_SOURCES` / `MK8_EXTRA_INTERCEPTORS` / `MK8_STRICT_INTERCEPTORS` | Extra kernel interceptors, and `true` to refuse to boot when one does not load ([how](CREATE_INTERCEPTOR.md#loading-it-without-editing-the-platform)) |
+| `MK8_AUDIT_FILE` | Where the optional `AuditInterceptor` writes (default `<logs>/audit.jsonl`) |
+| `MK8_REGISTRY_URL` / `MK8_REGISTRY_TOKEN` | Another registry instead of `https://mk8.tools`, and the token that a private one asks for |
+| `MK8_MAX_MEMORY_SESSIONS` / `MK8_SESSION_PRUNE_INTERVAL` | Conversations each agent keeps in memory (default 1000, minimum 16; the others stay on disk) and after how many saves it prunes the old ones on disk (default 250; 0 turns it off) |
 | `MK8_HEARTBEAT_SECONDS` | How often the heartbeat checks whether a steward cycle is due (default 900, minimum 10) |
 | `MK8_BROWSER` | The browser that `tool.render` draws with and `tool.browser.fetch` (op:read) reads pages in and `tool.browser.session` acts: a channel (`msedge`, `chrome`) or a Chromium executable path (default: Edge, then Chrome) |
 | `MK8_NET_ALLOW_PRIVATE` | `true` lets the browser and RSS tools reach `localhost` and private networks (testing against a local server only) |
