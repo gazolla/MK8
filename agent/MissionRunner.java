@@ -69,8 +69,13 @@ public class MissionRunner {
     String run(ChatMemory memory, String internalSession,
              String correlationId, String originalSession,
              String originalQuery, OutputStream out) throws Exception {
+        return run(memory, internalSession, correlationId, originalSession, originalQuery, correlationId == null, out);
+    }
 
-        boolean chatMode   = correlationId == null;
+    String run(ChatMemory memory, String internalSession,
+             String correlationId, String originalSession,
+             String originalQuery, boolean chatMode, OutputStream out) throws Exception {
+
         int maxRounds      = core.config.agent() != null ? core.config.agent().maxRoundsOrDefault()      : DEFAULT_MAX_ROUNDS;
         int maxToolCalls   = core.config.agent() != null ? core.config.agent().maxToolCallsOrDefault()   : DEFAULT_MAX_TOOL_CALLS;
         int maxDelegations = core.config.agent() != null ? core.config.agent().maxDelegationsOrDefault() : DEFAULT_MAX_DELEGATIONS;

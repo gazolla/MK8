@@ -78,11 +78,24 @@ public class AgentCore {
     final List<LlmEndpoints.Endpoint> llmChain;
     /** The primary LLM key variable when it is not set (calls fail until it is); null otherwise. */
     volatile String missingKeyEnv;
+    static final int DEFAULT_MAX_MEMORY_SESSIONS = 1_000;
+    static final int DEFAULT_SESSION_PRUNE_INTERVAL = 250;
+
+    static final class SessionEntry {
+        final java.util.concurrent.locks.ReentrantLock lock = new java.util.concurrent.locks.ReentrantLock();
+        final AtomicInteger activeRefs = new AtomicInteger(0);
+        volatile long lastAccessMs = System.currentTimeMillis();
+        ChatMemory memory; // initialized under lock
+    }
+
     final AtomicInteger activeMissions = new AtomicInteger(0);
-    final Map<String, ChatMemory> sessionMemories = new ConcurrentHashMap<>();
-    // One lock object per sessionId — serializes concurrent chat.prompt events on the same session.
-    // MessageWindowChatMemory is backed by a non-thread-safe LinkedList.
-    private final Map<String, Object> sessionLocks = new ConcurrentHashMap<>();
+    // Single race-free map per sessionId: ReentrantLock avoids Java 21 Virtual Thread pinning
+    // during slow LLM I/O, while activeRefs + LRU eviction cap RAM under 24/7 ephemeral HTTP sessions.
+    final ConcurrentHashMap<String, SessionEntry> sessions = new ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicBoolean evicting = new java.util.concurrent.atomic.AtomicBoolean(false);
+    private final java.util.concurrent.atomic.AtomicLong saveCounter = new java.util.concurrent.atomic.AtomicLong(0);
+    final int maxMemorySessions = Math.max(16, intPropOrEnv("mk8.agent.maxMemorySessions", "MK8_MAX_MEMORY_SESSIONS", DEFAULT_MAX_MEMORY_SESSIONS));
+    final int sessionPruneInterval = Math.max(0, intPropOrEnv("mk8.agent.sessionPruneInterval", "MK8_SESSION_PRUNE_INTERVAL", DEFAULT_SESSION_PRUNE_INTERVAL));
 
     final CapabilityRouter router;
     final BlackboardClient blackboard;
@@ -259,7 +272,7 @@ public class AgentCore {
         String status = config.thinkingStatus();
         if (status != null) publishStatus(sessionId, status, out);
 
-        conversationTurn(sessionId, userText, true, out);
+        conversationTurn(sessionId, userText, true, event.correlationId(), out);
     }
 
     /** The status line of the owner's conversation (the channel edits it in place). */
@@ -279,17 +292,83 @@ public class AgentCore {
      * the answer is published as chat.response.
      */
     String conversationTurn(String sessionId, String text, boolean respond, OutputStream out) throws Exception {
-        synchronized (sessionLocks.computeIfAbsent(sessionId, k -> new Object())) {
-            boolean isNew = !sessionMemories.containsKey(sessionId);
-            ChatMemory memory = sessionMemories.computeIfAbsent(sessionId,
-                    k -> MessageWindowChatMemory.withMaxMessages(MAX_HISTORY));
-            if (isNew && store != null) store.loadInto(sessionId, memory);
-            memory.add(UserMessage.from(text));
+        return conversationTurn(sessionId, text, respond, null, out);
+    }
+
+    String conversationTurn(String sessionId, String text, boolean respond, String correlationId, OutputStream out) throws Exception {
+        SessionEntry entry = acquireSession(sessionId);
+        entry.lock.lock();
+        try {
+            if (entry.memory == null) {
+                ChatMemory mem = MessageWindowChatMemory.withMaxMessages(MAX_HISTORY);
+                if (store != null) store.loadInto(sessionId, mem);
+                entry.memory = mem;
+            }
+            entry.memory.add(UserMessage.from(text));
             var runner = new MissionRunner(this, router, blackboard);
-            String answer = (respond ? runner : runner.silent()).run(memory, sessionId, null, sessionId, null, out);
-            if (store != null) store.save(sessionId, memory.messages());
+            String answer = (respond ? runner : runner.silent())
+                    .run(entry.memory, sessionId, correlationId, sessionId, null, true, out);
+            if (store != null) {
+                store.save(sessionId, entry.memory.messages());
+                maybePruneStore();
+            }
             return answer;
+        } finally {
+            entry.lastAccessMs = System.currentTimeMillis();
+            entry.lock.unlock();
+            releaseSession(sessionId, entry);
         }
+    }
+
+    SessionEntry acquireSession(String sessionId) {
+        return sessions.compute(sessionId, (k, existing) -> {
+            SessionEntry e = existing != null ? existing : new SessionEntry();
+            e.activeRefs.incrementAndGet();
+            e.lastAccessMs = System.currentTimeMillis();
+            return e;
+        });
+    }
+
+    void releaseSession(String sessionId, SessionEntry entry) {
+        entry.activeRefs.decrementAndGet();
+        if (sessions.size() > maxMemorySessions) {
+            evictIdleSessions();
+        }
+    }
+
+    void evictIdleSessions() {
+        if (!evicting.compareAndSet(false, true)) return;
+        try {
+            int excess = sessions.size() - maxMemorySessions;
+            if (excess <= 0) return;
+            List<Map.Entry<String, SessionEntry>> idle = new ArrayList<>();
+            for (var e : sessions.entrySet()) {
+                if (e.getValue().activeRefs.get() == 0) idle.add(e);
+            }
+            idle.sort(Comparator.comparingLong(e -> e.getValue().lastAccessMs));
+            int removed = 0;
+            for (var cand : idle) {
+                if (removed >= excess) break;
+                var prev = sessions.computeIfPresent(cand.getKey(),
+                        (k, cur) -> cur.activeRefs.get() == 0 ? null : cur);
+                if (prev == null) removed++;
+            }
+        } finally {
+            evicting.set(false);
+        }
+    }
+
+    private void maybePruneStore() {
+        if (store != null && sessionPruneInterval > 0 && saveCounter.incrementAndGet() % sessionPruneInterval == 0) {
+            Thread.ofVirtual().start(() -> store.prune(SESSION_TTL_DAYS, MAX_SESSIONS));
+        }
+    }
+
+    private static int intPropOrEnv(String prop, String env, int def) {
+        String v = System.getProperty(prop);
+        if (v == null || v.isBlank()) v = System.getenv(env);
+        if (v == null || v.isBlank()) return def;
+        try { return Integer.parseInt(v.strip()); } catch (Exception e) { return def; }
     }
 
     // ── eventTriggers: bus event → conversation turn ──────────────────────────
@@ -438,8 +517,10 @@ public class AgentCore {
                        String originalSession, OutputStream out) throws Exception {
         if (chatMode) {
             String payload = KernelEvent.MAPPER.writeValueAsString(Map.of("response", text));
-            PluginBase.publish(
-                    KernelEvent.withSession(EVT_CHAT_RESPONSE, payload, config.id(), originalSession), out);
+            KernelEvent evt = (correlationId != null && !correlationId.isBlank())
+                    ? KernelEvent.withCorrelation(EVT_CHAT_RESPONSE, payload, config.id(), correlationId, originalSession)
+                    : KernelEvent.withSession(EVT_CHAT_RESPONSE, payload, config.id(), originalSession);
+            PluginBase.publish(evt, out);
         } else {
             String resultPayload = KernelEvent.MAPPER.writeValueAsString(Map.of("result", text));
             PluginBase.publish(
@@ -472,8 +553,10 @@ public class AgentCore {
             // A provider's raw error stays in the log; a key problem is the owner's to fix, so it is said.
             String payload = KernelEvent.MAPPER.writeValueAsString(Map.of("response", ownerFacing
                     ? "⚠️ " + msg : "The AI service is temporarily unavailable. Please try again."));
-            PluginBase.publish(KernelEvent.withSession(EVT_CHAT_RESPONSE, payload,
-                    config.id(), originalSession), out);
+            KernelEvent evt = (correlationId != null && !correlationId.isBlank())
+                    ? KernelEvent.withCorrelation(EVT_CHAT_RESPONSE, payload, config.id(), correlationId, originalSession)
+                    : KernelEvent.withSession(EVT_CHAT_RESPONSE, payload, config.id(), originalSession);
+            PluginBase.publish(evt, out);
         } else {
             String ep = KernelEvent.MAPPER.writeValueAsString(Map.of("reason", msg));
             PluginBase.publish(KernelEvent.withCorrelation(EVT_CAPABILITY_ERROR, ep,

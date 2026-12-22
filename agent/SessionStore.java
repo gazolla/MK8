@@ -58,57 +58,79 @@ public class SessionStore {
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
 
-    synchronized void open() throws Exception {
-        Files.createDirectories(dbPath.getParent());
-        conn = DriverManager.getConnection("jdbc:sqlite:" + dbPath);
-        try (Statement st = conn.createStatement()) {
-            st.execute("""
-                CREATE TABLE IF NOT EXISTS sessions (
-                    session_id  TEXT    PRIMARY KEY,
-                    agent_id    TEXT    NOT NULL,
-                    messages    TEXT    NOT NULL,
-                    last_active INTEGER NOT NULL
-                )
-                """);
-            st.execute("CREATE INDEX IF NOT EXISTS idx_last_active ON sessions(last_active)");
+    private final java.util.concurrent.locks.ReentrantLock dbLock = new java.util.concurrent.locks.ReentrantLock();
+
+    void open() throws Exception {
+        dbLock.lock();
+        try {
+            Files.createDirectories(dbPath.getParent());
+            conn = DriverManager.getConnection("jdbc:sqlite:" + dbPath);
+            try (Statement st = conn.createStatement()) {
+                st.execute("PRAGMA journal_mode=WAL");
+                st.execute("PRAGMA synchronous=NORMAL");
+                st.execute("PRAGMA busy_timeout=5000");
+                st.execute("""
+                    CREATE TABLE IF NOT EXISTS sessions (
+                        session_id  TEXT    PRIMARY KEY,
+                        agent_id    TEXT    NOT NULL,
+                        messages    TEXT    NOT NULL,
+                        last_active INTEGER NOT NULL
+                    )
+                    """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_last_active ON sessions(last_active)");
+            }
+            System.out.println("[SESSION-STORE] opened " + dbPath.getFileName() + " for agent=" + agentId);
+        } finally {
+            dbLock.unlock();
         }
-        System.out.println("[SESSION-STORE] opened " + dbPath.getFileName() + " for agent=" + agentId);
     }
 
-    synchronized void close() {
-        try { if (conn != null && !conn.isClosed()) conn.close(); }
-        catch (Exception ignored) {}
+    void close() {
+        dbLock.lock();
+        try {
+            if (conn != null && !conn.isClosed()) conn.close();
+        } catch (Exception ignored) {
+        } finally {
+            conn = null;
+            dbLock.unlock();
+        }
     }
 
     // ── Load ──────────────────────────────────────────────────────────────────
 
-    synchronized void loadInto(String sessionId, ChatMemory memory) {
-        if (conn == null) return;
-        try (PreparedStatement ps = conn.prepareStatement(
-                "SELECT messages FROM sessions WHERE session_id = ?")) {
-            ps.setString(1, sessionId);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) return;
-                List<ChatMessage> loaded = new ArrayList<>();
-                for (JsonNode node : KernelEvent.MAPPER.readTree(rs.getString(1))) {
-                    ChatMessage m = deserialize(node);
-                    if (m != null) loaded.add(m);
+    void loadInto(String sessionId, ChatMemory memory) {
+        dbLock.lock();
+        try {
+            if (conn == null || conn.isClosed()) return;
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT messages FROM sessions WHERE session_id = ?")) {
+                ps.setString(1, sessionId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) return;
+                    List<ChatMessage> loaded = new ArrayList<>();
+                    for (JsonNode node : KernelEvent.MAPPER.readTree(rs.getString(1))) {
+                        ChatMessage m = deserialize(node);
+                        if (m != null) loaded.add(m);
+                    }
+                    sanitize(loaded);
+                    for (ChatMessage m : loaded) memory.add(m);
+                    System.out.println("[SESSION-STORE] loaded " + loaded.size()
+                            + " messages for session=" + sessionId);
                 }
-                sanitize(loaded);
-                for (ChatMessage m : loaded) memory.add(m);
-                System.out.println("[SESSION-STORE] loaded " + loaded.size()
-                        + " messages for session=" + sessionId);
             }
         } catch (Exception e) {
             System.err.println("[SESSION-STORE] load error session=" + sessionId + ": " + e.getMessage());
+        } finally {
+            dbLock.unlock();
         }
     }
 
     // ── Save ──────────────────────────────────────────────────────────────────
 
-    synchronized void save(String sessionId, List<ChatMessage> messages) {
-        if (conn == null) return;
+    void save(String sessionId, List<ChatMessage> messages) {
+        dbLock.lock();
         try {
+            if (conn == null || conn.isClosed()) return;
             ArrayNode arr = KernelEvent.MAPPER.createArrayNode();
             for (ChatMessage m : messages) {
                 ObjectNode node = serialize(m);
@@ -130,14 +152,17 @@ public class SessionStore {
             }
         } catch (Exception e) {
             System.err.println("[SESSION-STORE] save error session=" + sessionId + ": " + e.getMessage());
+        } finally {
+            dbLock.unlock();
         }
     }
 
     // ── Prune ─────────────────────────────────────────────────────────────────
 
-    synchronized void prune(int ttlDays, int maxSessions) {
-        if (conn == null) return;
+    void prune(int ttlDays, int maxSessions) {
+        dbLock.lock();
         try {
+            if (conn == null || conn.isClosed()) return;
             long cutoff = System.currentTimeMillis() / 1000 - (long) ttlDays * 86_400;
 
             int deleted;
@@ -168,19 +193,26 @@ public class SessionStore {
                         + " session(s) for agent=" + agentId);
         } catch (Exception e) {
             System.err.println("[SESSION-STORE] prune error: " + e.getMessage());
+        } finally {
+            dbLock.unlock();
         }
     }
 
     // ── Clear (--reset-memory) ────────────────────────────────────────────────
 
-    synchronized void clear() {
-        if (conn == null) return;
-        try (PreparedStatement ps = conn.prepareStatement("DELETE FROM sessions WHERE agent_id = ?")) {
-            ps.setString(1, agentId);
-            int n = ps.executeUpdate();
-            System.out.println("[SESSION-STORE] cleared " + n + " session(s) for agent=" + agentId);
+    void clear() {
+        dbLock.lock();
+        try {
+            if (conn == null || conn.isClosed()) return;
+            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM sessions WHERE agent_id = ?")) {
+                ps.setString(1, agentId);
+                int n = ps.executeUpdate();
+                System.out.println("[SESSION-STORE] cleared " + n + " session(s) for agent=" + agentId);
+            }
         } catch (Exception e) {
             System.err.println("[SESSION-STORE] clear error: " + e.getMessage());
+        } finally {
+            dbLock.unlock();
         }
     }
 
