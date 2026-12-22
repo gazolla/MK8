@@ -470,7 +470,7 @@ Kiwi can use tools from any [MCP](https://modelcontextprotocol.io) server. Creat
 |---|---|
 | `command`, `args`, `cwd` | How to start the server (stdio) |
 | `env` | Variables given to the server |
-| `envFrom` | Names of Kiwi's variables copied to the server (e.g. an API key) |
+| `envFrom` | Names of Kiwi's variables copied to the server (e.g. an API key). From MK8 1.0.6 on, also give each one to the `mcp` plugin: `MK8_ENV_GRANT=mcp:NAME` in `.env` |
 | `tools` | Only these tools are bridged (recommended: read-only ones) |
 | `tags` | Extra tags for the tools |
 | `disabled` | `true` to keep the entry without starting it |
@@ -565,6 +565,7 @@ Back up `mind/`, `data/` and `~/.kiwi/` to keep Kiwi's memory.
 | `MK8_SOCKET` | Kernel socket (default `/tmp/mk8/kernel.sock`; `C:\tmp\mk8\kernel.sock` on Windows) |
 | `MK8_DASHBOARD_HOST` / `MK8_DASHBOARD_PORT` | Dashboard address (default `127.0.0.1:8080`) |
 | `MK8_DASHBOARD_AUTH` / `MK8_DASHBOARD_CORS` | Dashboard auth mode (`required`\|`none`, auto-required when exposed beyond loopback) and explicit allowed CORS origin |
+| `MK8_ENV_GRANT` | Gives a plugin a variable its `plugin.json` does not declare: `plugin:NAME`, separated by commas; `*:NAME` for every plugin. Without it a plugin gets only what it declares (`--inherit-env` at start turns that off) |
 | `MK8_KERNEL_TOKEN` / `MK8_BOOTSTRAP_SHA256` | Optional shared UDS registration token; optional SHA-256 checksum for remote repo bootstrap zip |
 | `MK8_EXTRA_SOURCES` / `MK8_EXTRA_INTERCEPTORS` / `MK8_STRICT_INTERCEPTORS` | Extra kernel interceptors, and `true` to refuse to boot when one does not load ([how](CREATE_INTERCEPTOR.md#loading-it-without-editing-the-platform)) |
 | `MK8_AUDIT_FILE` | Where the optional `AuditInterceptor` writes (default `<logs>/audit.jsonl`) |

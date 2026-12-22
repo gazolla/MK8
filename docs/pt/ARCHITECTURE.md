@@ -558,6 +558,7 @@ MK8/
 │       └── plugin/
 │           ├── PluginBase.java          ← plugin connection framework (plugin SDK)
 │           ├── PluginConfig.java        ← plugin.json typed accessor (plugin SDK)
+│           ├── PluginEnv.java           ← as variáveis que um plugin recebe, para o boot e o kernel
 │           └── PluginInterceptor.java   ← discovery, catalog, process lifecycle, supervision
 │
 ├── agent/                           ← shared agent runtime (Layer 3 library): Agent, AgentCore,

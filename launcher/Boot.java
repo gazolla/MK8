@@ -5,6 +5,7 @@
 //SOURCES ../helpers/BootHelper.java
 //SOURCES ../kernel/KernelEvent.java
 //SOURCES ../kernel/interceptors/plugin/PluginConfig.java
+//SOURCES ../kernel/interceptors/plugin/PluginEnv.java
 //SOURCES ../agent/LlmEndpoints.java
 //SOURCES App.java
 
@@ -190,6 +191,7 @@ public class Boot {
         boolean clean       = argList.contains("--clean");
         boolean resetMemory = argList.contains("--reset-memory");
         boolean strictInterceptors = argList.contains("--strict-interceptors");
+        inheritEnv = argList.contains("--inherit-env");
 
         Path root;
         try { root = BootHelper.findOrDownloadRoot(args); }
@@ -273,8 +275,9 @@ public class Boot {
         if (strictInterceptors || "true".equalsIgnoreCase(env.get("MK8_STRICT_INTERCEPTORS"))) {
             kernelCmd.add("--strict-interceptors");
         }
+        if (inheritEnv) kernelCmd.add("--inherit-env");
         kernelCmd.addAll(ext.interceptors());
-        kernelProcess = spawn("Kernel", kernelDir, logsDir, false, kernelCmd.toArray(new String[0]));
+        kernelProcess = spawn("Kernel", null, kernelDir, logsDir, false, kernelCmd.toArray(new String[0]));
         if (!KernelSocket.awaitAlive(SOCKET, KERNEL_READY_MS)) {
             System.err.println("[BOOT] ERROR: kernel did not open " + SOCKET + " — see logs/Kernel.log");
             System.exit(1);
@@ -298,7 +301,7 @@ public class Boot {
             Map<Plugin, Process> started = new LinkedHashMap<>();
             for (Plugin p : group) {
                 if (p.interactive) continue;
-                started.put(p, spawn(p.name, p.dir.toFile(), logsDir, false, p.command));
+                started.put(p, spawn(p.name, p.dir, p.dir.toFile(), logsDir, false, p.command));
                 sleep(p.delayAfterMs);                            // spacing between jbang runs: Jbang.cmd() paces
             }
             relaunchEarlyFailures(started, logsDir);
@@ -312,7 +315,7 @@ public class Boot {
             plugins.stream().filter(Plugin::interactive)
                     .sorted(Comparator.comparingInt(Plugin::order))
                     .forEach(p -> {
-                        try { interactiveProcess = spawn(p.name, p.dir.toFile(), logsDir, true, p.command); }
+                        try { interactiveProcess = spawn(p.name, p.dir, p.dir.toFile(), logsDir, true, p.command); }
                         catch (Exception e) { System.err.println("[BOOT] ERROR spawning " + p.name + ": " + e); }
                     });
         }
@@ -353,7 +356,7 @@ public class Boot {
                 Plugin pl = e.getKey();
                 System.out.println("[BOOT] " + pl.name + " exited early (code " + p.exitValue()
                         + ") — relaunching, attempt " + attempt + "/" + LAUNCH_ATTEMPTS);
-                e.setValue(spawn(pl.name, pl.dir.toFile(), logsDir, false, pl.command));
+                e.setValue(spawn(pl.name, pl.dir, pl.dir.toFile(), logsDir, false, pl.command));
                 sleep(Jbang.LAUNCH_GAP_MS * 2);   // one at a time — relaunching together would collide again
                 any = true;
             }
@@ -536,10 +539,20 @@ public class Boot {
 
     // ── Process management ───────────────────────────────────────────────────
 
-    static Process spawn(String name, File workDir, File logsDir, boolean interactive, String... cmd) throws Exception {
+    static boolean inheritEnv;   // --inherit-env: every plugin gets every variable, as before 1.0.6
+
+    /** Starts one process; {@code pluginDir} is null for the kernel, the only one that gets every variable. */
+    static Process spawn(String name, Path pluginDir, File workDir, File logsDir, boolean interactive, String... cmd) throws Exception {
         ProcessBuilder pb = new ProcessBuilder(Jbang.cmd(cmd)).directory(workDir);
         if (!dotEnv.isEmpty()) pb.environment().putAll(dotEnv);
         pb.environment().put("MK8_LOGS_DIR", logsDir.getAbsolutePath());   // where logs/system.log is (dashboard)
+        if (pluginDir != null) {
+            Map<String, String> all = new HashMap<>(pb.environment());
+            Map<String, String> own = PluginEnv.of(pluginDir, all, inheritEnv, logsDir.getAbsolutePath());
+            String warning = PluginEnv.warning(pluginDir, all, own);
+            if (warning != null) System.out.println(warning);
+            pb.environment().keySet().retainAll(own.keySet());
+        }
         if (interactive) {
             pb.inheritIO();
         } else {

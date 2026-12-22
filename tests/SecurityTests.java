@@ -713,7 +713,7 @@ public class SecurityTests {
             try (var dirs = Files.list(Path.of("projects/t-kiwi/agents"))) {
                 for (Path d : dirs.filter(p -> Files.isRegularFile(p.resolve("plugin.json"))).toList()) {
                     var llm = KernelEvent.MAPPER.readTree(d.resolve("plugin.json").toFile()).path("llm");
-                    String env = PluginInterceptor.llmKeyEnv(llm);
+                    String env = PluginEnv.llmKeyEnv(llm);
                     Map<String, String> all = new HashMap<>(Map.of("PATH", "/usr/bin", env, "k"));
                     check("k".equals(PluginInterceptor.buildPluginEnv(d, all, false, null).get(env)),
                             d.getFileName() + " would start without " + env);
