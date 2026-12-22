@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A suite is tests/*Tests.java. The ones that name projects/t-kiwi need the published plugins (tests/Setup.java
+# downloads them from mk8.tools) and run in the groups; the others are the core. A new suite falls into place by itself.
+jobs:
+  core:
+    name: Core (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: jbangdev/setup-jbang@v0.1.1
+      - name: Run the core suites
+        run: |
+          failed=""
+          for t in $(grep -L t-kiwi tests/*Tests.java); do
+            echo "::group::$t"; jbang "$t" || failed="$failed $t"; echo "::endgroup::"
+          done
+          [ -z "$failed" ] || { echo "::error::failed:$failed"; exit 1; }
+
+  plugins:
+    name: Plugins (${{ matrix.group }}/4)
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: jbangdev/setup-jbang@v0.1.1
+      - name: Build projects/t-kiwi from the published plugins
+        run: jbang tests/Setup.java
+      - name: Run this group's suites
+        run: |
+          failed=""
+          for t in $(grep -l t-kiwi tests/*Tests.java | awk "NR % 4 == ${{ matrix.group }} - 1"); do
+            echo "::group::$t"; jbang "$t" || failed="$failed $t"; echo "::endgroup::"
+          done
+          [ -z "$failed" ] || { echo "::error::failed:$failed"; exit 1; }
+
+  smoke:
+    name: Smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: jbangdev/setup-jbang@v0.1.1
+      - name: Build everything and run the demos
+        run: jbang tests/Smoke.java
