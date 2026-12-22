@@ -10,6 +10,9 @@ permissions:
 
 # A suite is tests/*Tests.java. The ones that name projects/t-kiwi need the published plugins (tests/Setup.java
 # downloads them from mk8.tools) and run in the groups; the others are the core. A new suite falls into place by itself.
+# Left out: KiwiToolsTests, written for projects/kiwi-tools, a folder that is not versioned. Those tools moved to
+# mk8-plugins, whose CI tests them (tests/NativeToolsTests.java).
+# Each suite is built before it runs, up to three times: Maven Central sometimes refuses a download (HTTP 429).
 jobs:
   core:
     name: Core (${{ matrix.os }})
@@ -28,12 +31,17 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-core-${{ matrix.os }}-${{ hashFiles('**/*.java', 'recipes/*.json') }}
+          restore-keys: maven-core-${{ matrix.os }}-
       - uses: jbangdev/setup-jbang@v0.1.1
       - name: Run the core suites
         run: |
           failed=""
-          for t in $(grep -L t-kiwi tests/*Tests.java); do
-            echo "::group::$t"; jbang "$t" || failed="$failed $t"; echo "::endgroup::"
+          for t in $(grep -L t-kiwi tests/*Tests.java | grep -v KiwiToolsTests); do
+            echo "::group::$t"; for i in 1 2 3; do jbang build "$t" && break; sleep 20; done; jbang "$t" || failed="$failed $t"; echo "::endgroup::"
           done
           [ -z "$failed" ] || { echo "::error::failed:$failed"; exit 1; }
 
@@ -51,14 +59,19 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-plugins-${{ matrix.group }}-${{ hashFiles('**/*.java', 'recipes/*.json') }}
+          restore-keys: maven-plugins-${{ matrix.group }}-
       - uses: jbangdev/setup-jbang@v0.1.1
       - name: Build projects/t-kiwi from the published plugins
-        run: jbang tests/Setup.java
+        run: for i in 1 2 3; do jbang tests/Setup.java && exit 0; sleep 20; done; exit 1
       - name: Run this group's suites
         run: |
           failed=""
           for t in $(grep -l t-kiwi tests/*Tests.java | awk "NR % 4 == ${{ matrix.group }} - 1"); do
-            echo "::group::$t"; jbang "$t" || failed="$failed $t"; echo "::endgroup::"
+            echo "::group::$t"; for i in 1 2 3; do jbang build "$t" && break; sleep 20; done; jbang "$t" || failed="$failed $t"; echo "::endgroup::"
           done
           [ -z "$failed" ] || { echo "::error::failed:$failed"; exit 1; }
 
@@ -72,6 +85,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-smoke-${{ hashFiles('**/*.java', 'recipes/*.json') }}
+          restore-keys: maven-smoke-
       - uses: jbangdev/setup-jbang@v0.1.1
       - name: Build everything and run the demos
         run: jbang tests/Smoke.java
