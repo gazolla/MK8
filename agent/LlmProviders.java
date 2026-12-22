@@ -72,7 +72,7 @@ final class LlmProviders {
     static final class Failover implements ChatLanguageModel {
         final List<LlmEndpoints.Endpoint> endpoints;
         final List<ChatLanguageModel> models;
-        final long[] coolUntil;
+        final java.util.concurrent.atomic.AtomicLongArray coolUntil;
         final LongSupplier clock;
         final java.util.function.Consumer<String> log;
         volatile String lastUsed;
@@ -81,7 +81,7 @@ final class LlmProviders {
                  java.util.function.Consumer<String> log) {
             this.endpoints = endpoints;
             this.models = models;
-            this.coolUntil = new long[models.size()];
+            this.coolUntil = new java.util.concurrent.atomic.AtomicLongArray(models.size());
             this.clock = clock;
             this.log = log;
         }
@@ -101,18 +101,18 @@ final class LlmProviders {
         private Response<AiMessage> call(Function<ChatLanguageModel, Response<AiMessage>> request) {
             long now = clock.getAsLong();
             List<Integer> order = new ArrayList<>();
-            for (int i = 0; i < models.size(); i++) if (coolUntil[i] <= now) order.add(i);
-            for (int i = 0; i < models.size(); i++) if (coolUntil[i] > now) order.add(i);   // all cooling: still try
+            for (int i = 0; i < models.size(); i++) if (coolUntil.get(i) <= now) order.add(i);
+            for (int i = 0; i < models.size(); i++) if (coolUntil.get(i) > now) order.add(i);   // all cooling: still try
             RuntimeException last = null;
             for (int i : order) {
                 try {
                     Response<AiMessage> r = request.apply(models.get(i));
-                    coolUntil[i] = 0;
+                    coolUntil.set(i, 0L);
                     lastUsed = endpoints.get(i).label();
                     return r;
                 } catch (RuntimeException e) {
                     last = e;
-                    coolUntil[i] = clock.getAsLong() + COOLDOWN_MS;
+                    coolUntil.set(i, clock.getAsLong() + COOLDOWN_MS);
                     String err = e.getMessage() == null ? "?" : AgentCore.truncate(e.getMessage(), 200);
                     log.accept("llm " + endpoints.get(i).label() + " failed (" + err + ")"
                             + (i == order.get(order.size() - 1) ? "" : " — trying the next provider"));
