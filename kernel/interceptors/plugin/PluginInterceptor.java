@@ -1,4 +1,5 @@
 // Shared file — included via //SOURCES in Kernel.java. No JBang header.
+//SOURCES PluginEnv.java
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.File;
@@ -44,14 +45,6 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
     private static final long   RESTART_WINDOW_MS   = 60_000L;
     private static final int    RESTART_MAX         = 3;
     private static final int    DEFAULT_IDEMPOTENT_TTL_S = 300;
-    private static final Set<String> BASE_ENV = Set.of(
-            "PATH", "Path", "HOME", "USERPROFILE", "HOMEPATH", "HOMEDRIVE", "TEMP", "TMP",
-            "SystemRoot", "ComSpec", "WINDIR", "OS", "PATHEXT", "SYSTEMDRIVE",
-            "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
-            "LANG", "LC_ALL", "LC_CTYPE", "TERM", "COLORTERM", "NO_COLOR", "WT_SESSION",
-            "JAVA_HOME", "JBANG_HOME", "JBANG_DIR", "APPDATA", "LOCALAPPDATA",
-            "XDG_RUNTIME_DIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "USER", "USERNAME", "SHELL"
-    );
     // JSON field keys — payload de catalog.entry
     private static final String F_PLUGIN_ID         = "pluginId";
     private static final String F_PLUGIN_DIR        = "pluginDir";
@@ -647,54 +640,10 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
         } catch (Exception ignored) {}
     }
 
+    /** What a plugin's process gets (see PluginEnv): the same for the boot and for this class. */
     static Map<String, String> buildPluginEnv(Path pluginDir, Map<String, String> inheritedEnv,
                                               boolean inheritAll, String logsDirPath) {
-        if (inheritAll) {
-            Map<String, String> full = new LinkedHashMap<>(inheritedEnv);
-            if (logsDirPath != null) full.put("MK8_LOGS_DIR", logsDirPath);
-            return full;
-        }
-        Set<String> allowed = new LinkedHashSet<>(BASE_ENV);
-        if (pluginDir != null) {
-            Path manifest = pluginDir.resolve("plugin.json");
-            if (Files.isRegularFile(manifest)) {
-                try {
-                    JsonNode j = KernelEvent.MAPPER.readTree(manifest.toFile());
-                    JsonNode llm = j.path("llm");
-                    String k = llmKeyEnv(llm);
-                    if (!k.isBlank()) allowed.add(k);
-                    else if ("agent".equals(j.path("type").asText()))
-                        allowed.add("NVIDIA_API_KEY");             // PluginConfig.llmApiKeyEnv() default
-                    llm.path("fallbacks").forEach(fb -> {
-                        String fk = llmKeyEnv(fb);
-                        if (!fk.isBlank()) allowed.add(fk);
-                    });
-                    j.path("envFrom").forEach(v -> {
-                        String ek = v.asText("");
-                        if (!ek.isBlank()) allowed.add(ek);
-                    });
-                    j.path("secrets").forEach(sec -> { if (PluginConfig.houseSecret(sec)) allowed.add(sec.path("key").asText()); });
-                } catch (Exception ignored) {}
-            }
-        }
-        Map<String, String> clean = new LinkedHashMap<>();
-        for (var e : inheritedEnv.entrySet()) {
-            String key = e.getKey();
-            if (key.startsWith("MK8_") || allowed.contains(key)) clean.put(key, e.getValue());
-        }
-        if (logsDirPath != null) clean.put("MK8_LOGS_DIR", logsDirPath);
-        return clean;
-    }
-
-    /**
-     * The key variable an llm entry reads: its explicit {@code apiKeyEnv}, else its {@code provider}'s
-     * ({@code <PROVIDER>_API_KEY}, the convention of every provider agent/LlmEndpoints knows); "" if neither.
-     */
-    static String llmKeyEnv(JsonNode entry) {
-        String k = entry.path("apiKeyEnv").asText("");
-        if (!k.isBlank()) return k;
-        String p = entry.path("provider").asText("");
-        return p.isBlank() ? "" : p.toUpperCase(Locale.ROOT) + "_API_KEY";
+        return PluginEnv.of(pluginDir, inheritedEnv, inheritAll, logsDirPath);
     }
 
     /** Shared process launcher (DRY) — used by on-demand spawn and supervision restart. */
@@ -707,6 +656,8 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
                 .redirectErrorStream(true);
         boolean inheritAll = Boolean.getBoolean("mk8.inheritEnv");
         Map<String, String> filtered = buildPluginEnv(dir, pb.environment(), inheritAll, logsDir.getAbsolutePath());
+        String warning = PluginEnv.warning(dir, pb.environment(), filtered);
+        if (warning != null) System.out.println(warning);
         pb.environment().clear();
         pb.environment().putAll(filtered);
         return pb.start();
