@@ -372,6 +372,16 @@ uma linha formatada numa fila limitada (8.192 linhas) e uma thread daemon grava 
 tempestade de logs, as linhas novas são descartadas e contadas. Eventos de log são consumidos,
 nunca vão para broadcast. Opcional: só fica ativo quando nomeado na linha de comando do kernel.
 
+### `AuditInterceptor` (opcional)
+
+Uma trilha de auditoria local que nenhuma pilha padrão carrega: a aplicação a acrescenta pelo seu
+`app.json` ou pelo ambiente ([como](CREATE_INTERCEPTOR.md#carregar-sem-editar-a-plataforma)). Ela
+observa todo evento que chega até ela, não consome nenhum e grava um objeto JSON por linha em
+`<logs>/audit.jsonl` (`MK8_AUDIT_FILE` muda o lugar). O conteúdo dos eventos `secret.*` fica de fora, e
+os campos com nome de senha, token ou chave são mascarados. A fila (16.384 registros) nunca é
+descartada: se o disco não acompanha, o roteamento espera. Coloque-a antes do `SecurityInterceptor`
+para registrar também as chamadas negadas.
+
 ---
 
 ## Camada 3 — Os plugins

@@ -62,6 +62,8 @@ public class AgentTests {
         test("triggers: absent block yields no triggers",                 AgentTests::noTriggers);
         test("sessions: <project>/data unless MK8_SESSIONS_DIR is set",   AgentTests::sessionsDir);
         test("sessions: parallel saves keep each history intact",       AgentTests::sessionsParallelSaves);
+        test("sessions: idle ones leave memory, one in use stays, history returns from disk", AgentTests::sessionsEviction);
+        test("chat: the answer and llm.usage carry the prompt's correlationId", AgentTests::chatCorrelation);
         test("prompts: one session in arrival order, sessions in parallel", AgentTests::promptsInOrder);
         test("llm: provider fills endpoint, fallbacks inherit",          AgentTests::llmChainResolution);
         test("llm: fallbacks without a key are left out",                AgentTests::llmBuildSkipsKeyless);
@@ -213,6 +215,83 @@ public class AgentTests {
         } finally {
             store.close();
         }
+    }
+
+    static final String CHAT_OK = "{\"id\":\"1\",\"object\":\"chat.completion\",\"created\":1,\"model\":\"m\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"pong\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2,\"total_tokens\":5}}";
+
+    interface CoreBody { void run(AgentCore core) throws Exception; }
+
+    /** A real AgentCore in an empty project, its LLM a local HTTP server that always answers "pong". */
+    static void withChatAgent(CoreBody body) throws Exception {
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", ex -> {
+            ex.getRequestBody().readAllBytes();
+            byte[] answer = CHAT_OK.getBytes();
+            ex.getResponseHeaders().add("Content-Type", "application/json");
+            ex.sendResponseHeaders(200, answer.length);
+            ex.getResponseBody().write(answer);
+            ex.close();
+        });
+        server.start();
+        AgentCore core = null;
+        try {
+            Path project = Files.createTempDirectory("mk8-agent");
+            Files.writeString(project.resolve("Start.java"), "");              // what marks a project root
+            Path dir = Files.createDirectories(project.resolve("agents/chat"));
+            Files.writeString(dir.resolve("plugin.json"), "{\"id\":\"chat\",\"type\":\"agent\",\"agent\":{},"
+                    + "\"llm\":{\"baseUrl\":\"http://127.0.0.1:" + server.getAddress().getPort() + "/v1\",\"apiKeyEnv\":\"\",\"model\":\"m\"}}");
+            core = new AgentCore(new String[]{ dir.toString() });
+            check(core.store != null, "the project was not found from " + dir);
+            core.skillLoader.refresh(CATALOG);                                   // as the kernel would: a turn waits for it
+            core.store.open();
+            body.run(core);
+        } finally {
+            if (core != null && core.store != null) core.store.close();
+            server.stop(0);
+        }
+    }
+
+    static void sessionsEviction() throws Exception {
+        String old = System.getProperty("mk8.agent.maxMemorySessions");
+        System.setProperty("mk8.agent.maxMemorySessions", "16");
+        try {
+            withChatAgent(core -> {
+                var out = new java.io.ByteArrayOutputStream();
+                core.conversationTurn("first", "hello", true, out);
+                var busy = core.acquireSession("busy");
+                for (int i = 0; i < 20; i++) core.conversationTurn("s" + i, "hello", true, out);
+                check(core.sessions.size() == 16, "sessions in memory: " + core.sessions.size());
+                check(!core.sessions.containsKey("first"), "the oldest idle session is still in memory");
+                check(core.sessions.get("busy") == busy, "a session in use was dropped");
+                core.releaseSession("busy", busy);
+                core.conversationTurn("first", "again", true, out);
+                var history = core.sessions.get("first").memory.messages().toString();
+                check(history.contains("hello") && history.contains("again"), "history did not come back: " + history);
+            });
+        } finally {
+            if (old == null) System.clearProperty("mk8.agent.maxMemorySessions");
+            else System.setProperty("mk8.agent.maxMemorySessions", old);
+        }
+    }
+
+    static void chatCorrelation() throws Exception {
+        withChatAgent(core -> {
+            for (String corr : java.util.Arrays.asList("corr-1", null)) {
+                var out = new java.io.ByteArrayOutputStream();
+                core.handleChatPrompt(KernelEvent.withCorrelation("chat.prompt", "{\"text\":\"ping\"}", "gateway", corr, "s1"), out);
+                var in = new java.io.ByteArrayInputStream(out.toByteArray());
+                var seen = new java.util.HashMap<String, KernelEvent>();
+                for (String f; in.available() > 0 && (f = KernelEvent.readFrame(in)) != null; ) {
+                    var ev = KernelEvent.MAPPER.readValue(f, KernelEvent.class);
+                    seen.put(ev.type(), ev);
+                }
+                KernelEvent answer = seen.get("chat.response"), usage = seen.get("llm.usage");
+                check(answer != null && answer.payload().contains("pong"), "no answer among " + seen.keySet());
+                check(java.util.Objects.equals(corr, answer.correlationId()) && "s1".equals(answer.sessionId()), "answer of " + corr + ": " + answer);
+                check(usage != null && java.util.Objects.equals(corr, usage.correlationId()), "llm.usage of " + corr + ": " + usage);
+                check(KernelEvent.MAPPER.readTree(usage.payload()).path("totalTokens").asInt() == 5, "tokens: " + usage.payload());
+            }
+        });
     }
 
     static void sessionsDir() {

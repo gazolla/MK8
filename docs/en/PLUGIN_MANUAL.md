@@ -1264,6 +1264,7 @@ starts.
 | `system.plugin.stop` / `system.plugin.restart` | any → kernel | process control (never touch processes yourself) |
 | `chat.prompt` | channel → assistant | `{text}`, with the conversation's `sessionId` |
 | `chat.thinking` / `chat.typing` / `chat.response` | agent → channel | `{status}` / `{text}` / `{response}` |
+| `llm.usage` | agent → anyone | after each LLM call that reports usage: `{agent, provider?, model?, inputTokens?, outputTokens?, totalTokens?, latencyMs}`, with the prompt's `correlationId` and session |
 | `workspace.file.updated` | producer → channels | `{path, name}` |
 | `secret.elicit` | vault → channels | `{sessionId, key, prompt}` |
 | `owner.notify` | any → channels | `{text, icon?, to?, ack?, voice?}` — `to`: a principal's id (or a list): only her conversations; `ack`: an id she can answer "seen" (a button, or `/visto <id>`); `voice`: also spoken where the channel can speak |

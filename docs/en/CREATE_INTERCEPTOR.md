@@ -393,6 +393,40 @@ class MyInterceptor implements EventInterceptor, InterceptorLifecycle {
 
 ---
 
+## Loading It Without Editing the Platform
+
+From MK8 1.0.5 on, `launcher/Boot.java` adds interceptors to the default stack from outside the
+platform's code. An application declares them in its `app.json` under `"kernel"`, or in a
+`kernel.json` beside it (the same object, without the `"kernel"` level):
+
+```json
+{
+  "kernel": {
+    "extraSources": ["interceptors/audit/AuditInterceptor.java"],
+    "interceptors": ["before:SecurityInterceptor:AuditInterceptor"]
+  }
+}
+```
+
+The environment does the same for one run, with items separated by `,` or `;`:
+`MK8_EXTRA_SOURCES` and `MK8_EXTRA_INTERCEPTORS`. The order is `app.json`, `kernel.json`, then the
+environment, each applied over the result of the one before.
+
+| Entry in `interceptors` | Where it goes |
+|---|---|
+| `before:<Target>:<Name>` | Right before `<Target>`; first in the stack if the target is not loaded |
+| `after:<Target>:<Name>` | Right after `<Target>`; last if the target is not loaded |
+| `<Name>` | Last, unless it is already in the stack |
+
+A relative source path is looked up in `kernel/`, then in the application's folder; an absolute path
+is used as it is.
+
+By default the kernel reports an interceptor it cannot load and boots without it. When the
+interceptor enforces something (security, auditing), start with `--strict-interceptors` or
+`MK8_STRICT_INTERCEPTORS=true`: the kernel then refuses to boot.
+
+---
+
 ## Checklist
 
 Before shipping your interceptor, verify:
@@ -405,8 +439,7 @@ Before shipping your interceptor, verify:
 - [ ] No direct reference to another interceptor class — events only.
 - [ ] Background threads (if any) are started in `onStart()`, not the constructor.
 - [ ] `bus.removePendingRoute()` is called whenever a result is delivered.
-- [ ] The class is added to `//SOURCES` in `Kernel.java` if it lives in a separate file.
-- [ ] The class name is added to the kernel command line built by the project's launcher (`launcher/Boot.java` for applications, `Start.java` in the demos).
+- [ ] The source and the class name are declared in the application's `app.json` or `kernel.json` ([above](#loading-it-without-editing-the-platform)); in the demos, on the kernel command line built by `Start.java`.
 - [ ] The kernel stays generic: no plugin id, project name or plugin-defined event in the interceptor.
 - [ ] `jbang tests/KernelTests.java` passes, with a test for the new behavior.
 

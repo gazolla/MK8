@@ -1285,6 +1285,7 @@ subir.
 | `system.plugin.stop` / `system.plugin.restart` | qualquer um → kernel | controle de processos (nunca mexa em processos você mesmo) |
 | `chat.prompt` | canal → assistant | `{text}`, com o `sessionId` da conversa |
 | `chat.thinking` / `chat.typing` / `chat.response` | agente → canal | `{status}` / `{text}` / `{response}` |
+| `llm.usage` | agente → qualquer um | depois de cada chamada à LLM que informa o consumo: `{agent, provider?, model?, inputTokens?, outputTokens?, totalTokens?, latencyMs}`, com o `correlationId` e a sessão do prompt |
 | `workspace.file.updated` | produtor → canais | `{path, name}` |
 | `secret.elicit` | vault → canais | `{sessionId, key, prompt}` |
 | `owner.notify` | qualquer um → canais | `{text, icon?, to?, ack?, voice?}` — `to`: o id de um principal (ou lista): só as conversas dele; `ack`: um id que ela pode responder "visto" (botão, ou `/visto <id>`); `voice`: também falado, onde o canal fala |
