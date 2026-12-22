@@ -441,6 +441,7 @@ public class GoogleCalendarTests {
             ZonedDateTime now = ZonedDateTime.now(SP);
             g.add("eu@x.com", "soon", "Call com cliente", now.plusMinutes(7).withNano(0).toOffsetDateTime().toString(), now.plusMinutes(37).withNano(0).toOffsetDateTime().toString())
                     .put("hangoutLink", "https://meet.google.com/cli-ent");
+            CalendarPlugin.as(null, null, true, () -> CalendarPlugin.agenda(json("{}")));   // reads the calendar's zone: until then the plugin uses the machine's (UTC in the CI)
             CalendarPlugin.overrides.put("briefingTime", now.toLocalTime().withSecond(0).withNano(0).toString().substring(0, 5));
             CalendarPlugin.tick();
             String out = busText();

@@ -265,7 +265,7 @@ public class ToolsTests {
         check(AudioTool.format(Path.of("v.oga")).equals("ogg") && AudioTool.format(Path.of("a.MP3")).equals("mp3")
                 && AudioTool.format(Path.of("r.m4a")).equals("m4a"), "formats");
         for (Runnable bad : List.<Runnable>of(() -> AudioTool.format(Path.of("x.txt")), () -> AudioTool.within("../x.mp3", "output"),
-                () -> AudioTool.within("C:/x.mp3", "output"), () -> AudioTool.target("fala.wav"), () -> AudioTool.within(" ", "file")))
+                () -> AudioTool.within(Path.of("x.mp3").toAbsolutePath().toString(), "output"), () -> AudioTool.target("fala.wav"), () -> AudioTool.within(" ", "file")))
             try { bad.run(); check(false, "should refuse"); } catch (IllegalArgumentException | SecurityException expected) {}
         check(AudioTool.target("workspace/resumo.mp3").endsWith("resumo.mp3"), "workspace/ prefix accepted");
     }

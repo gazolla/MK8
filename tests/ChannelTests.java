@@ -52,7 +52,7 @@ public class ChannelTests {
 
     /** Records what the channel showed: "<kind>:<conversation>:<text>". */
     static final class Rec implements Channel.Surface {
-        final List<String> shown = java.util.Collections.synchronizedList(new ArrayList<>());   // a spoken answer arrives from another thread
+        final List<String> shown = new java.util.concurrent.CopyOnWriteArrayList<>();   // a spoken answer arrives from another thread
         @Override public void text(String c, String t)     { shown.add("text:" + c + ":" + t); }
         @Override public void thinking(String c, String s) { shown.add("thinking:" + c + ":" + s); }
         @Override public void response(String c, String t) { shown.add("response:" + c + ":" + t); }
