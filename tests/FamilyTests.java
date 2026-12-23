@@ -1106,7 +1106,7 @@ public class FamilyTests {
         withChild();
         check(refused("tool.email.send", "tg-99"), "Bia: tool.email.send refused");
         check(lastRefusal().contains("external") && lastRefusal().contains("peça para Gazolla"), "why, and whom to ask: " + lastRefusal());
-        for (String c : List.of("tool.gmail.send", "tool.gmail.reply", "tool.calendar.create"))
+        for (String c : List.of("tool.gmail.send", "tool.gmail.reply"))
             check(refused(c, "tg-99"), c + " refused too");
         check(!refused("tool.gmail.search", "tg-99") && !refused("lists.add", "tg-99"), "what is not external goes on");
         check(!refused("tool.email.send", "tg-77"), "Ana, an adult, sends");
@@ -1218,18 +1218,36 @@ public class FamilyTests {
         return VaultPlugin.loadFrom(VaultPlugin.SECRETS_FILE, VaultPlugin.key(VaultPlugin.KEY_FILE));
     }
 
-    static final String MAIL = "email-sender-tool.client-1a2b3c4d", CAL = "google-calendar.client-1a2b3c4d";
+    static final String MAIL = "email-sender-tool.client-1a2b3c4d", CAL = "my-calendar.client-1a2b3c4d";
+
+    /** The installed manifests plus an optional plugin with an account of each person's own: the rule is any plugin's, not one's. */
+    static void withOptionalPlugin() throws Exception {
+        Path app = Files.createTempDirectory("mk8app");
+        for (String dir : List.of("system", "tools"))
+            try (var plugins = Files.list(KIWI.resolve(dir))) {
+                for (Path manifest : plugins.map(p -> p.resolve("plugin.json")).filter(Files::isRegularFile).toList()) {
+                    Path copy = app.resolve(dir).resolve(manifest.getParent().getFileName().toString());
+                    Files.createDirectories(copy);
+                    Files.copy(manifest, copy.resolve("plugin.json"));
+                }
+            }
+        Files.createDirectories(app.resolve("system/my-calendar"));
+        Files.writeString(app.resolve("system/my-calendar/plugin.json"),
+                "{\"id\":\"my-calendar\",\"secrets\":[{\"key\":\"MY_CALENDAR_TOKEN\",\"account\":[\"pessoal\"]}]}");
+        Accounts.root = app;
+    }
 
     static void v16Calendar() throws Exception {
         house();
         vaultAt();
-        check(ok(set("GOOGLE_CALENDAR_REFRESH_TOKEN", "pedro-token", "tg-88")), "Pedro signs in");
-        check(stored().containsKey("GOOGLE_CALENDAR_REFRESH_TOKEN@pedro"), "his token is his: " + stored().keySet());
-        check(resultOf(get("GOOGLE_CALENDAR_REFRESH_TOKEN", CAL, "tg-88")).asText().equals("pedro-token"), "the calendar reads his, for him");
-        JsonNode ana = get("GOOGLE_CALENDAR_REFRESH_TOKEN", CAL, "tg-77");
+        withOptionalPlugin();
+        check(ok(set("MY_CALENDAR_TOKEN", "pedro-token", "tg-88")), "Pedro signs in");
+        check(stored().containsKey("MY_CALENDAR_TOKEN@pedro"), "his token is his: " + stored().keySet());
+        check(resultOf(get("MY_CALENDAR_TOKEN", CAL, "tg-88")).asText().equals("pedro-token"), "the calendar reads his, for him");
+        JsonNode ana = get("MY_CALENDAR_TOKEN", CAL, "tg-77");
         check(!ok(ana) && !reason(ana).contains("pedro"), "Ana gets none — never Pedro's: " + ana);
-        check(!ok(get("GOOGLE_CALENDAR_REFRESH_TOKEN", CAL, "tg-42")), "nor the owner");
-        check(!ok(get("GOOGLE_CALENDAR_REFRESH_TOKEN", CAL, null)), "nor a background tick (the owner's, not set)");
+        check(!ok(get("MY_CALENDAR_TOKEN", CAL, "tg-42")), "nor the owner");
+        check(!ok(get("MY_CALENDAR_TOKEN", CAL, null)), "nor a background tick (the owner's, not set)");
     }
 
     static void v18OwnAccount() throws Exception {
@@ -1256,11 +1274,12 @@ public class FamilyTests {
     static void v19Connections() throws Exception {
         house();
         vaultAt();
+        withOptionalPlugin();
         set("EMAIL_SMTP_USERNAME", "ana@x.com", "tg-77");
         set("EMAIL_SMTP_PASSWORD", "ana-pass", "tg-77");
         set("EMAIL_SMTP_PASSWORD", "dono-pass", "tg-42");
         String ana = resultOf(vault("secret.connections", "{}", "assistant", "tg-77")).asText();
-        check(ana.contains("✅ email-sender-tool") && ana.contains("✅ gmail") && ana.contains("⬜ google-calendar"), "hers: " + ana);
+        check(ana.contains("✅ email-sender-tool") && ana.contains("✅ gmail") && ana.contains("⬜ my-calendar"), "hers: " + ana);
         check(!ana.contains("ana-pass") && !ana.contains("ana@x.com"), "never values");
         String pedro = resultOf(vault("secret.connections", "{}", "assistant", "tg-88")).asText();
         check(!pedro.contains("✅"), "Pedro's are his (none): " + pedro);
