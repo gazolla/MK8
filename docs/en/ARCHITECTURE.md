@@ -149,6 +149,8 @@ interface InterceptorLifecycle {
 }
 ```
 
+Events an interceptor publishes on the bus from `onStart()` are kept and delivered, in order, once every interceptor has started.
+
 ---
 
 ## Layer 2 — The Interceptors

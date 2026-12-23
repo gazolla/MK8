@@ -173,6 +173,9 @@ interface InterceptorLifecycle {
 }
 ```
 
+Os eventos que um interceptor publica no barramento a partir do `onStart()` ficam guardados e são
+entregues, em ordem, quando todos os interceptors já iniciaram.
+
 ---
 
 ## Camada 2 — Os interceptors
