@@ -123,7 +123,7 @@ MyInterceptor() { }
 
 ## Step 3 — Add Background Work with `InterceptorLifecycle` (Optional)
 
-If your interceptor needs to start background threads, schedulers, or scans, implement `InterceptorLifecycle` alongside `EventInterceptor`. The Kernel calls `onStart()` immediately after construction, before the accept loop begins.
+If your interceptor needs to start background threads, schedulers, or scans, implement `InterceptorLifecycle` alongside `EventInterceptor`. The Kernel calls `onStart()` immediately after construction, before the accept loop begins. What you publish on the bus from there is kept and delivered, in order, once every interceptor has started.
 
 ```java
 class MyInterceptor implements EventInterceptor, InterceptorLifecycle {

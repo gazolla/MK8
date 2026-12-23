@@ -164,6 +164,10 @@ public class Kernel {
     // threads see a fully-initialized list. volatile ensures visibility across threads.
     volatile List<EventInterceptor> interceptors;
 
+    // What interceptors publish from onStart(), before the chain exists (the catalog scan): kept here and
+    // delivered in order by start(), or a slow machine would lose it. Null once the kernel has started.
+    private volatile Queue<KernelEvent> early = new ArrayDeque<>();
+
     // Synthetic source Connection used when bus.route() re-enters the kernel pipeline.
     // channel=null — writer thread is NOT started (guarded in Connection constructor).
     final Connection KERNEL_SOURCE = new Connection("kernel", null);
@@ -296,6 +300,7 @@ public class Kernel {
 
     void start(List<EventInterceptor> interceptorList) throws Exception {
         this.interceptors = List.copyOf(interceptorList);
+        deliverEarly();
         log(LogLevel.INFO, "[KERNEL] Starting MK8...");
 
         Files.createDirectories(socketPath.getParent());
@@ -324,6 +329,22 @@ public class Kernel {
                 readers.submit(() -> handleClient(client));
             }
         }
+    }
+
+    /** Keeps an event published before start(); false once the kernel has started. */
+    boolean keepEarly(KernelEvent event) {
+        if (early == null) return false;
+        synchronized (this) { return early != null && early.add(event); }
+    }
+
+    /** Under the lock: an event published meanwhile waits its turn, after the ones already kept. */
+    private synchronized void deliverEarly() {
+        if (early == null) return;
+        for (KernelEvent e; (e = early.poll()) != null; ) {
+            try { route(e, KernelEvent.MAPPER.writeValueAsString(e), KERNEL_SOURCE); }
+            catch (Exception x) { System.err.println("[KERNEL] Event published before the start was not delivered: " + e.type() + ": " + x.getMessage()); }
+        }
+        early = null;
     }
 
     // ── Client handler (one virtual thread per plugin) ────────────────────────
@@ -660,6 +681,7 @@ class KernelBusImpl implements KernelBus {
 
     @Override
     public void route(KernelEvent event) throws Exception {
+        if (kernel.keepEarly(event)) return;
         String json = KernelEvent.MAPPER.writeValueAsString(event);
         kernel.route(event, json, kernel.KERNEL_SOURCE);
     }

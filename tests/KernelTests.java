@@ -59,6 +59,7 @@ public class KernelTests {
         test("kernel: concurrent invokes start one on-demand process", KernelTests::concurrentInvokesSpawnOnce);
         test("catalog: capability.list carries the public contract", KernelTests::capabilityListCarriesContract);
         test("catalog: a runtime registration describes itself",    KernelTests::runtimeRegistrationContract);
+        test("kernel: a scan that ends before the kernel starts is not lost", KernelTests::earlyScan);
         test("kernel: scanned plugin.json contract reaches callers", KernelTests::scannedContractReachesCallers);
         test("kernel: idempotent capability runs once for two callers", KernelTests::idempotentRunsOnceOverKernel);
         test("kernel: system.plugin.stop stops a boot-launched plugin", KernelTests::stopRequestStopsPlugin);
@@ -499,6 +500,23 @@ public class KernelTests {
      * a stopped on-demand plugin gets ONE process — so a lock inside that process is enough.
      * The fixture plugin never registers: it records its pid in a marker file and sleeps.
      */
+    /** PluginInterceptor scans in the background from onStart(): on a slow machine it ended before anyone was listening. */
+    static void earlyScan() throws Exception {
+        Path scan = Files.createTempDirectory("mk8scan");
+        for (String id : List.of("early-a", "early-b"))
+            Files.writeString(Files.createDirectories(scan.resolve(id)).resolve("plugin.json"),
+                    "{\"id\":\"" + id + "\",\"type\":\"tool\",\"lifecycle\":{\"mode\":\"on-demand\"},\"launch\":{\"command\":[\"java\"]},"
+                            + "\"capabilities\":[{\"name\":\"tool." + id + "\",\"triggerEvent\":\"capability.tool." + id + "\"}]}");
+        Path socket = Files.createTempDirectory("mk8t").resolve("k.sock");
+        try (var k = TestKernel.startAt(List.of("CapabilityInterceptor", "PluginInterceptor"), scan, socket, 700)) {
+            var c = k.connect("asker");
+            c.send(KernelEvent.withCorrelation("capability.invoke", "{\"name\":\"system.capability.list\",\"input\":{}}", "asker", "early-1", null));
+            KernelEvent answer = c.await("capability.result", 5_000);
+            check(answer != null && answer.payload().contains("tool.early-a") && answer.payload().contains("tool.early-b"),
+                    "the catalog scanned before the start is known: " + (answer == null ? "no answer" : answer.payload()));
+        }
+    }
+
     static void concurrentInvokesSpawnOnce() throws Exception {
         Path scan   = Files.createTempDirectory("mk8scan");
         Path dir    = Files.createDirectories(scan.resolve("slow-tool"));
@@ -792,6 +810,11 @@ public class KernelTests {
         }
 
         static TestKernel startAt(List<String> interceptors, Path scanRoot, Path socket) throws Exception {
+            return startAt(interceptors, scanRoot, socket, 0);
+        }
+
+        /** {@code delayMs}: a slow machine between the interceptors' onStart() and the kernel's start. */
+        static TestKernel startAt(List<String> interceptors, Path scanRoot, Path socket, long delayMs) throws Exception {
             var tk = new TestKernel(socket.getParent());
             tk.kernel.socketPath = socket;
             var bus    = new KernelBusImpl(tk.kernel);
@@ -803,7 +826,7 @@ public class KernelTests {
                 list.add(ix);
             }
             tk.thread = Thread.ofVirtual().start(() -> {
-                try { tk.kernel.start(list); } catch (Exception ignored) {}
+                try { Thread.sleep(delayMs); tk.kernel.start(list); } catch (Exception ignored) {}
             });
             if (!KernelSocket.awaitAlive(socket, 5_000)) throw new IllegalStateException("kernel did not start");
             return tk;

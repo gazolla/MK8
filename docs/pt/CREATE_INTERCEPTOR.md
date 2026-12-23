@@ -142,7 +142,8 @@ O `KernelConfig` fornece:
 
 Se o seu interceptor precisa iniciar threads, agendadores ou varreduras em segundo plano,
 implemente `InterceptorLifecycle` junto com `EventInterceptor`. O Kernel chama `onStart()` logo
-depois da construção, antes de começar o laço de accept.
+depois da construção, antes de começar o laço de accept. O que você publicar no barramento a partir
+dali fica guardado e é entregue, em ordem, quando todos os interceptors já iniciaram.
 
 ```java
 class MyInterceptor implements EventInterceptor, InterceptorLifecycle {
