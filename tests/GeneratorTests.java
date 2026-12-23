@@ -1,5 +1,5 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
-//JAVA 21+
+//JAVA 26+
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
 //DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
 //SOURCES ../kernel/KernelEvent.java
@@ -148,7 +148,7 @@ public class GeneratorTests {
 "[\"jbang\",\"X.java\",\"https://evil.example\"]", "[\"jbang\"]"))
             check(Plugins.commandProblem(M.readTree(bad)) != null, "refused: " + bad);
         String good = "//DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2\n//DEPS org.springframework:spring-core:5.3.0.RELEASE\n"
-                + "//DEPS com.example:bom:1.0.0@pom\n//SOURCES ../../../../kernel/KernelEvent.java\n//SOURCES Chromium.java\n//JAVA 21+\n"
+                + "//DEPS com.example:bom:1.0.0@pom\n//SOURCES ../../../../kernel/KernelEvent.java\n//SOURCES Chromium.java\n//JAVA 26+\n"
                 + "//JAVA_OPTIONS -Xmx512m\n//FILES templates/a.txt=a.txt\nclass X {}\n";
         check(Plugins.directiveProblem(good) == null, "allowed: " + Plugins.directiveProblem(good));
         for (String bad : List.of("//SOURCES https://evil.example/x.java", "//FILES http://evil.example/a", "//REPOS jitpack",

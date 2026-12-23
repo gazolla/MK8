@@ -1,5 +1,5 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
-//JAVA 21+
+//JAVA 26+
 //SOURCES ../projects/t-kiwi/system/workflow/WorkflowEngine.java
 
 import com.fasterxml.jackson.databind.JsonNode;

@@ -49,7 +49,7 @@ aprovação.
 
 ### Em um comando
 
-O instalador do [mk8.tools](https://mk8.tools/install) faz tudo o que vem abaixo: JDK 21+, git e
+O instalador do [mk8.tools](https://mk8.tools/install) faz tudo o que vem abaixo: JDK 26+, git e
 JBang quando faltam, a plataforma MK8 na última versão em `~/.mk8/platform`, o Kiwi montado a
 partir da receita (`~/.mk8/platform/projects/kiwi`) e o onboarding, e dois comandos:
 
@@ -73,7 +73,7 @@ comandos deste manual são `kiwi` e `mk8 …` no lugar de `jbang mk8 …`. Uma i
 
 Você precisa de:
 
-- **JDK 21 ou mais novo** (`java -version`).
+- **JDK 26 ou mais novo** (`java -version`).
 - **[JBang](https://www.jbang.dev/download/)** no `PATH` (`jbang version`).
 - Para respostas reais do Kiwi: uma **chave de API de LLM**. Os agentes do Kiwi usam a
   OpenRouter por padrão (`OPENROUTER_API_KEY`); qualquer provedor compatível com OpenAI

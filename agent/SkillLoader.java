@@ -103,7 +103,7 @@ public class SkillLoader {
         s.append("- **Type**: ").append(config.type() != null ? config.type() : "agent").append("\n");
         if (config.description() != null)
             s.append("- **Description**: ").append(config.description()).append("\n");
-        s.append("- **Runtime**: Java 21 + JBang, MK8 microkernel (LangChain4j low-level function calling)\n");
+        s.append("- **Runtime**: Java " + Runtime.version().feature() + " + JBang, MK8 microkernel (LangChain4j low-level function calling)\n");
         s.append("- **Communication**: Unix Domain Socket `").append(KernelEvent.DEFAULT_SOCKET)
          .append("`, length-prefixed JSON frames\n");
 

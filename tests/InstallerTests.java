@@ -1,5 +1,5 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
-//JAVA 21+
+//JAVA 26+
 //SOURCES ../projects/t-kiwi/system/plugin-installer/PluginInstallerTool.java
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -435,7 +435,7 @@ public class InstallerTests {
         String k = MK8.resolve("kernel").toString().replace('\\', '/');
         return """
             ///usr/bin/env jbang "$0" "$@" ; exit $?
-            //JAVA 21+
+            //JAVA 26+
             //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
             //DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
             //SOURCES %1$s/KernelEvent.java

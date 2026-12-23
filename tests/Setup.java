@@ -1,5 +1,5 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
-//JAVA 21+
+//JAVA 26+
 //SOURCES ../launcher/New.java
 
 import com.fasterxml.jackson.databind.JsonNode;

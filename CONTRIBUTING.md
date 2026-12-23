@@ -2,7 +2,7 @@
 
 First off, thank you for considering contributing to MK8 MicroKernel! Your contributions help push the boundaries of modular, asynchronous, and event-driven Java microkernel architectures.
 
-As an experimental project utilizing **Java 21+ Virtual Threads**, **Unix Domain Sockets (UDS)**, and **JBang**, we welcome all kinds of contributions—from architectural enhancements and logging interceptors to custom plugin tools and agents.
+As an experimental project utilizing **Java 26+ Virtual Threads**, **Unix Domain Sockets (UDS)**, and **JBang**, we welcome all kinds of contributions—from architectural enhancements and logging interceptors to custom plugin tools and agents.
 
 ---
 
@@ -95,7 +95,7 @@ A lower layer never names anything above it: the kernel holds no plugin or proje
 
 #### Prerequisites
 
-- **JDK 21+**
+- **JDK 26+**
 - **[JBang](https://www.jbang.dev/download/)** on your PATH
 
 **Kernel socket.** All components meet on one Unix Domain Socket: `-Dmk8.socket`, else the environment variable `MK8_SOCKET`, else `/tmp/mk8/kernel.sock` (`C:\tmp\mk8\kernel.sock` on Windows). Set `MK8_SOCKET` to run several systems side by side — launchers pass it on to every process they start. A launcher refuses to start when a live kernel already listens on the socket, and silently replaces a stale socket file left by a crash.
@@ -258,7 +258,7 @@ LogStorm opens a live dashboard window with an animated event bus. It exercises 
   [10 ────────────────●──────────── 300]   142  logs/sec
 ```
 
-**Requires a JDK with JavaFX** (Liberica, Zulu with FX, GraalVM, or any JDK 21+ with JavaFX modules on the module path).
+**Requires a JDK with JavaFX** (Liberica, Zulu with FX, GraalVM, or any JDK 26+ with JavaFX modules on the module path).
 
 ---
 
@@ -440,7 +440,7 @@ All exit with code `0` on success, on Linux, macOS and Windows. The [decoupling 
 ## 🛠 Technical Stack & Requirements
 
 To contribute code, ensure your environment has:
-- **JDK 21** or higher (leveraging Virtual Threads and Unix Domain Sockets support).
+- **JDK 26** or higher (leveraging Virtual Threads and Unix Domain Sockets support).
 - **JBang** installed and configured in your terminal PATH.
 - **Git** configured locally.
 
