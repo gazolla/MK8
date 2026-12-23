@@ -59,6 +59,7 @@ public class RecipeTests {
         for (String id : List.of("coder", "creator", "crypto-quote-tool", "mcp", "rss-news-tool", "tool-compute", "discord"))
             check(!f.containsKey(id), "curated out: " + id);
         check(!k.containsKey("family") && k.containsKey("tool-lists") && k.containsKey("tool-vision"), "kiwi: lists and photos, no family");
+        for (String id : List.of("discord", "google-calendar")) check(!k.containsKey(id), "optional, installed on request: " + id);
         pinnedAlike(k, f);
     }
 
