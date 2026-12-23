@@ -47,7 +47,7 @@ jbang mk8 dev kiwi --clean                           # … clearing the logs fir
 jbang mk8 dev kiwi --wait-ready [--timeout 30]       # wait until a system started elsewhere accepts connections (never boots one)
 jbang mk8 dev kiwi --prompt "qual a capital do Peru?"                  # full assistant flow
 jbang mk8 dev kiwi --invoke tool.weather.get '{"city":"São Paulo"}'    # one capability, no agent
-jbang mk8 dev kiwi --assert-capability tool.weather.get                # is it registered?
+jbang mk8 dev kiwi --assert-capability chat.respond                    # is it registered? (a tool: only after its first use)
 ```
 
 `--timeout <s>` overrides the wait of `--prompt` / `--invoke`. `--prompt` first waits (up to 60 s)

@@ -1113,7 +1113,7 @@ lugar dele, chame `PluginInstallerTool.prebuild(dir, javaFile, null)` e depois
 `PluginInstallerTool.smokeGate(mk8Root, dir, pluginJson, null, loadSuite(dir), n, null)`.
 
 **Contra um sistema no ar**: `jbang mk8 dev kiwi --invoke <capability> '<json>'`, e
-`--assert-capability <nome>` para conferir se ela foi registrada.
+`--assert-capability <nome>` para conferir se ela foi registrada (um plugin sob demanda se registra no primeiro uso: faça o `--invoke` antes).
 
 **Testes unitários**: chame o seu `handle(json, out)` direto com um `ByteArrayOutputStream` e leia
 os frames de volta com `KernelEvent.readFrame` (veja `tests/WorkspaceTests.java`).

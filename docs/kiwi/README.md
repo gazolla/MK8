@@ -195,7 +195,7 @@ jbang mk8 stop
   jbang mk8 dev kiwi --invoke tool.weather.get '{"city":"London"}'
   ```
 
-* **Capability Verification**: To test if a capability is registered:
+* **Capability Verification**: To test if a capability is registered (a tool registers on its first use, so `--invoke` it before):
   ```bash
   jbang mk8 dev kiwi --assert-capability <capability_name>
   ```

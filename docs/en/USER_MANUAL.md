@@ -522,7 +522,7 @@ ignored.
   ```bash
   jbang mk8 dev kiwi --prompt "qual a capital do Peru?"     # ask the assistant
   jbang mk8 dev kiwi --invoke tool.weather.get '{"city":"Lisboa"}'
-  jbang mk8 dev kiwi --assert-capability tool.weather.get
+  jbang mk8 dev kiwi --assert-capability chat.respond   # is it registered? A tool registers on its first use
   ```
 - **Logs** — `projects/kiwi/logs/`: one file per component (`Assistant.log`, `Kernel.log`, …)
   holds everything it printed, errors and stack traces included; `system.log` puts the components
