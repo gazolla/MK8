@@ -1,0 +1,138 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A suite is tests/*Tests.java. The ones that name projects/t-kiwi need the published plugins (tests/Setup.java
+# downloads them from mk8.tools) and run in the groups; the others are the core. A new suite falls into place by itself.
+# Left out: KiwiToolsTests, written for projects/kiwi-tools, a folder that is not versioned. Those tools moved to
+# mk8-plugins, whose CI tests them (tests/NativeToolsTests.java).
+# The packages are downloaded once and shared through the cache: mk8.tools accepts 60 downloads a minute.
+# Each suite is built before it runs, up to three times: Maven Central sometimes refuses a download (HTTP 429).
+jobs:
+  core:
+    name: Core (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-core-${{ matrix.os }}-${{ hashFiles('**/*.java', 'recipes/*.json') }}
+          restore-keys: |
+            maven-core-${{ matrix.os }}-
+            maven-
+      - uses: jbangdev/setup-jbang@v0.1.1
+      - name: Run the core suites
+        run: |
+          failed=""
+          for t in $(grep -L t-kiwi tests/*Tests.java | grep -v KiwiToolsTests); do
+            echo "::group::$t"; for i in 1 2 3; do jbang build "$t" && break; sleep 45; done; jbang "$t" || failed="$failed $t"; echo "::endgroup::"
+          done
+          [ -z "$failed" ] || { echo "::error::failed:$failed"; exit 1; }
+
+  packages:
+    name: Download the plugins
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - id: packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.mk8/cache
+          key: packages-${{ hashFiles('recipes/*.json') }}
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-
+      - uses: actions/setup-java@v4
+        if: steps.packages.outputs.cache-hit != 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: jbangdev/setup-jbang@v0.1.1
+        if: steps.packages.outputs.cache-hit != 'true'
+      - name: Download them
+        if: steps.packages.outputs.cache-hit != 'true'
+        run: for i in 1 2 3; do jbang tests/Setup.java && exit 0; sleep 61; done; exit 1
+
+  plugins:
+    needs: packages
+    name: Plugins (${{ matrix.group }}/4)
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-plugins-${{ matrix.group }}-${{ hashFiles('**/*.java', 'recipes/*.json') }}
+          restore-keys: |
+            maven-plugins-${{ matrix.group }}-
+            maven-
+      - uses: actions/cache@v4
+        with:
+          path: ~/.mk8/cache
+          key: packages-${{ hashFiles('recipes/*.json') }}
+      - uses: jbangdev/setup-jbang@v0.1.1
+      - name: Build projects/t-kiwi from the published plugins
+        run: for i in 1 2 3; do jbang tests/Setup.java && exit 0; sleep 61; done; exit 1
+      - name: Run this group's suites
+        run: |
+          failed=""
+          for t in $(grep -l t-kiwi tests/*Tests.java | awk "NR % 4 == ${{ matrix.group }} - 1"); do
+            echo "::group::$t"; for i in 1 2 3; do jbang build "$t" && break; sleep 45; done; jbang "$t" || failed="$failed $t"; echo "::endgroup::"
+          done
+          [ -z "$failed" ] || { echo "::error::failed:$failed"; exit 1; }
+
+  smoke:
+    needs: packages
+    name: Smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-smoke-${{ hashFiles('**/*.java', 'recipes/*.json') }}
+          restore-keys: |
+            maven-smoke-
+            maven-
+      - uses: actions/cache@v4
+        with:
+          path: ~/.mk8/cache
+          key: packages-${{ hashFiles('recipes/*.json') }}
+      - uses: jbangdev/setup-jbang@v0.1.1
+      - name: Build everything and run the demos
+        run: jbang tests/Smoke.java

@@ -397,6 +397,10 @@ MK8/
 
 ### Testing
 
+Every push to `main` and every pull request runs these suites in the CI (`.github/workflows/ci.yml`): the core on Linux and
+Windows, the plugin suites and Smoke on Linux. A new `tests/*Tests.java` is picked up by itself; `KiwiToolsTests` is left
+out, because it needs `projects/kiwi-tools`, a folder that is not versioned.
+
 ```bash
 jbang tests/Setup.java         # first: projects/t-kiwi from the kiwi recipe — the plugin tests compile the published plugins there
 jbang tests/KernelTests.java   # fast regression tests: interceptors (fake bus) + a real Kernel over UDS
