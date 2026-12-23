@@ -48,7 +48,25 @@ public class Setup {
         if (!force && matches(app, recipe) && sameTemplate(root, app)) return "✓ projects/" + APP + " is up to date (" + label(recipe) + ")";
         if (Files.exists(app)) RegistryClient.deleteTree(app);
         New.build(root, recipe, "the union of " + String.join(" and ", RECIPES), APP, offline, false);
+        shareHelper(app, "PqTls.java");
         return "✓ projects/" + APP + " built from " + label(recipe) + " (" + String.join(" + ", RECIPES) + ")";
+    }
+
+    /**
+     * A helper that several packages carry becomes one, in helpers/: a test compiles plugins together
+     * (ToolsTests), and the same class twice does not compile. Copies that differ are left alone.
+     */
+    static void shareHelper(Path app, String name) throws Exception {
+        java.util.List<Path> copies;
+        try (var w = Files.walk(app)) { copies = w.filter(p -> p.endsWith(name)).toList(); }
+        for (Path c : copies) if (Files.mismatch(copies.getFirst(), c) >= 0) return;
+        for (Path c : copies) {
+            try (var s = Files.list(c.getParent())) {
+                for (Path j : s.filter(p -> p.toString().endsWith(".java")).toList())
+                    Files.writeString(j, Files.readString(j).replace("//SOURCES " + name, "//SOURCES ../../helpers/" + name));
+            }
+            Files.move(c, app.resolve("helpers").resolve(name), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 
     /** The recipes whose plugins the tests compile against. */

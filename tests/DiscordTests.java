@@ -313,7 +313,7 @@ public class DiscordTests {
             awaitTrue(() -> DiscordPlugin.st.paired.contains("7") && DiscordPlugin.channel.allowed("7"), "paired with the code");
             awaitTrue(() -> fake.named("PATCH", "/channels/DM7/messages/").size() >= 2, "the welcome card animates");
             check(Files.readString(DiscordPlugin.statePath).contains("\"7\""), "linked account saved");
-            check(busEvents().stream().anyMatch(e -> e.path("type").asText().equals("owner.notify") && e.path("payload").asText().contains("estranho")), "the owner is told");
+            awaitTrue(() -> busEvents().stream().anyMatch(e -> e.path("type").asText().equals("owner.notify") && e.path("payload").asText().contains("estranho")), "the owner is told");
             check(!DiscordPlugin.addressedToBot(json("{\"guild_id\":\"G\",\"content\":\"oi\",\"mentions\":[]}"), "BOT"), "a server message not for the bot is ignored");
             check(DiscordPlugin.addressedToBot(json("{\"guild_id\":\"G\",\"mentions\":[{\"id\":\"BOT\"}]}"), "BOT")
                     && DiscordPlugin.addressedToBot(json("{\"guild_id\":\"G\",\"mentions\":[],\"referenced_message\":{\"author\":{\"id\":\"BOT\"}}}"), "BOT"), "mention or reply");

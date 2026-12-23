@@ -10,6 +10,7 @@
 //SOURCES ../kernel/Log.java
 //SOURCES ../kernel/interceptors/plugin/PluginConfig.java
 //SOURCES ../kernel/interceptors/plugin/PluginBase.java
+//SOURCES ../helpers/PqTls.java
 //SOURCES AgentConfig.java
 //SOURCES SkillLoader.java
 //SOURCES SessionStore.java
@@ -46,6 +47,7 @@ public class Agent {
     public static void main(String[] args) throws Exception {
         KernelEvent.initLogging();
         System.setProperty("org.slf4j.simpleLogger.defaultLogLevel", "debug");
+        PqTls.enable();                                            // before the first call to a model
         core = new AgentCore(args);
         PluginBoot.connectAndRun(KernelEvent.DEFAULT_SOCKET, core.config.plugin(), (in, out) -> {
             core.start(out);

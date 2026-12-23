@@ -4,6 +4,7 @@
 //DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
 //SOURCES ../helpers/BootHelper.java
 //SOURCES ../helpers/Plugins.java
+//SOURCES ../helpers/PqTls.java
 //SOURCES ../kernel/KernelEvent.java
 //SOURCES ../kernel/interceptors/plugin/PluginConfig.java
 //SOURCES ../agent/LlmEndpoints.java
@@ -44,7 +45,7 @@ import java.util.*;
 public class Onboard {
 
     static final ObjectMapper MAPPER = new ObjectMapper();
-    static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
+    static final HttpClient HTTP = PqTls.http().connectTimeout(Duration.ofSeconds(8)).build();
     static final List<String> SCAN_EXCLUDE = List.of("workspace", "data", "logs");
     static final Set<String> OWN_FLAGS = Set.of("--check", "--from-boot");
 

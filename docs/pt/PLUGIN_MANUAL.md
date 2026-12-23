@@ -162,6 +162,7 @@ O stdout/stderr do plugin também vão para o seu arquivo de log próprio (`logs
 | `Net.get(uri, request, handler)` / `Net.requirePublic(uri)` | Busca uma URL escolhida por outro (uma LLM, um feed, um redirect) alcançando só a internet pública: cada salto é verificado, nunca `localhost` nem rede privada |
 | `Workspace.ROOT` / `Workspace.announce(file, origin, source, out)` | A pasta do workspace; anuncia um arquivo produzido (`workspace.file.updated`) para os canais o entregarem |
 | `Chromium.call(browser -> …)` | Usa o Edge/Chrome instalado, headless, pelo Playwright (`//DEPS com.microsoft.playwright:playwright`): o trabalho roda numa thread dedicada, porque o Playwright precisa ficar na thread que o criou e um plugin atende cada evento numa thread nova. `Chromium.Unavailable` quando não há navegador; `MK8_BROWSER` escolhe um |
+| `PqTls.http()` / `PqTls.enable()` | HTTPS pós-quântico, com o HTTPS comum de reserva: `http()` no lugar de `HttpClient.newBuilder()`; `enable()` no início do `main` quando é uma biblioteca que abre a conexão (e-mail, JDBC, OkHttp) ou o plugin usa `Net`. Copie o arquivo `helpers/PqTls.java` da plataforma para o `helpers/` da sua aplicação; `MK8_PQ_TLS=off` desliga |
 | `Channel` | O contrato de canal ([seção 11](#11-plugins-de-canal)) |
 
 ## 6. Ciclo de vida e inicialização
