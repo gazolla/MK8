@@ -8,6 +8,7 @@
 //SOURCES ../kernel/ProcessTree.java
 //SOURCES ../helpers/Recipe.java
 //SOURCES ../helpers/Plugins.java
+//SOURCES ../helpers/PqTls.java
 //SOURCES ../helpers/RegistryClient.java
 //SOURCES template/helpers/KernelClient.java
 //SOURCES App.java
@@ -51,6 +52,7 @@ public class New {
         "MK8_BUDGET_FILE", "MK8_WORKFLOW_DB", "MK8_TRIAGE_FILE", "MK8_SESSIONS_DIR", "MK8_MCP_CONFIG");
     static final List<String> GUARANTEED = List.of("KernelClient", "SecretClient", "Net", "Workspace");
     static final int BOOT_TIMEOUT_SEC = 240;
+    static final boolean PQ_TLS = PqTls.enable();              // before RegistryClient makes its HttpClient
 
     /** One plugin of the application: where it comes from and what it declares. */
     record Part(String id, String version, String type, String sha256, String author, JsonNode manifest, byte[] zip, boolean dependency) {}
