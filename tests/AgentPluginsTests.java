@@ -1,5 +1,5 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
-//JAVA 21+
+//JAVA 26+
 //SOURCES ../agent/Agent.java
 //SOURCES ../projects/t-kiwi/system/plugin-installer/PluginInstallerTool.java
 //SOURCES ../kernel/Jbang.java

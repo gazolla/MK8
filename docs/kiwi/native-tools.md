@@ -1,6 +1,6 @@
 # Native Tools Published on mk8.tools
 
-Set of native Java 21+ (JBang) tools — zero external CLI dependencies — built and verified on a `kiwi-base` instance and published on [mk8.tools](https://mk8.tools).
+Set of native Java 26+ (JBang) tools — zero external CLI dependencies — built and verified on a `kiwi-base` instance and published on [mk8.tools](https://mk8.tools).
 
 All tools follow MK8's architectural rules: `kernel/` and `agent/` remain untouched, `on-demand` lifecycle, all operational parameters configurable via `plugin.json -> config` and `envFrom`, secrets stored in the Vault (`secret.get` / `secret.elicit`), clear split between read (`idempotent: true`) and write (`guarded: true`, `sensitive: true`) capabilities, and external payloads tagged as untrusted data.
 

@@ -2,7 +2,7 @@
 
 # MK8 MicroKernel & Kiwi
 
-**Structural Java 21+ microkernel & application ecosystem** · [mk8.tools](https://mk8.tools)
+**Structural Java 26+ microkernel & application ecosystem** · [mk8.tools](https://mk8.tools)
 
 **MK8** is a structural, event-driven Java microkernel over Unix Domain Sockets. **Kiwi** is a
 multi-agent application built on top of MK8, connecting OS-level tools and system services to
@@ -11,11 +11,11 @@ remote LLM providers.
 [Install Kiwi](https://mk8.tools/install) · [Explore plugins →](https://mk8.tools/plugins) ·
 [Recipes](https://mk8.tools/recipes) · [Architecture](https://mk8.tools/docs)
 
-Windows, macOS & Linux (JDK 21+ & JBang) · [Install guide](https://mk8.tools/install)
+Windows, macOS & Linux (JDK 26+ & JBang) · [Install guide](https://mk8.tools/install)
 
 ## Install Kiwi
 
-One command installs JDK 21+, git and JBang when missing, the MK8 platform at its latest release
+One command installs JDK 26+, git and JBang when missing, the MK8 platform at its latest release
 (`~/.mk8/platform`), Kiwi built from its recipe, and the `kiwi` and `mk8` commands:
 
 ```powershell
@@ -30,11 +30,11 @@ Then `kiwi` starts it; running the installer again updates MK8. Details:
 
 ## Step-by-Step Installation
 
-Requires JDK 21+ and JBang. Clone MK8, assemble Kiwi from its recipe, and configure dependencies
+Requires JDK 26+ and JBang. Clone MK8, assemble Kiwi from its recipe, and configure dependencies
 via onboarding.
 
 **1. Install MK8** — clone the MK8 microkernel repository (or use the
-[one-line installer](https://mk8.tools/install), which installs JDK 21+, JBang, MK8, and the
+[one-line installer](https://mk8.tools/install), which installs JDK 26+, JBang, MK8, and the
 `kiwi` launcher).
 
 ```bash

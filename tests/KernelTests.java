@@ -1,5 +1,5 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
-//JAVA 21+
+//JAVA 26+
 //SOURCES ../kernel/Kernel.java
 //SOURCES ../kernel/interceptors/access/AccessInterceptor.java
 

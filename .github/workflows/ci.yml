@@ -31,7 +31,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 26
       - uses: actions/cache@v4
         with:
           path: ~/.m2/repository
@@ -67,7 +67,7 @@ jobs:
         if: steps.packages.outputs.cache-hit != 'true'
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 26
       - uses: jbangdev/setup-jbang@v0.1.1
         if: steps.packages.outputs.cache-hit != 'true'
       - name: Download them
@@ -88,7 +88,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 26
       - uses: actions/cache@v4
         with:
           path: ~/.m2/repository
@@ -121,7 +121,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 26
       - uses: actions/cache@v4
         with:
           path: ~/.m2/repository

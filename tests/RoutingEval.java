@@ -1,5 +1,5 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
-//JAVA 21+
+//JAVA 26+
 //SOURCES ../launcher/Dev.java
 //SOURCES ../launcher/TeamReport.java
 //SOURCES ../kernel/Jbang.java
