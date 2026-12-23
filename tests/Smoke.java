@@ -153,7 +153,8 @@ public class Smoke {
                 InputStream  in  = Channels.newInputStream(conn);
                 writeFrame(out, frame("plugin.register", "{\\\"id\\\":\\\"smoke-client\\\",\\\"subscribes\\\":[]}", "smoke-client", null));
                 String r1 = invokeRaw(out, in, "smoke-client", "log.process", "{\\\"service\\\":\\\"svc-api\\\",\\\"level\\\":\\\"INFO\\\",\\\"message\\\":\\\"warmup\\\"}");
-                Thread.sleep(1500);
+                // The auction needs both: the second processor starts right after the first answer.
+                for (int i = 0; i < 300 && !Files.readString(logs.resolve("kernel.log")).matches("(?s).*Registered: log\\.process \\S+ processor-thorough.*"); i++) Thread.sleep(100);
                 String r2 = invokeRaw(out, in, "smoke-client", "log.process", "{\\\"service\\\":\\\"svc-api\\\",\\\"level\\\":\\\"WARN\\\",\\\"message\\\":\\\"auction\\\"}");
                 String klog = Files.readString(logs.resolve("kernel.log"));
                 boolean ok = r1 != null && r1.contains("capability.result") && r2 != null && r2.contains("capability.result")

@@ -531,7 +531,7 @@ está definida é ignorado.
   ```bash
   jbang mk8 dev kiwi --prompt "qual a capital do Peru?"     # pergunta ao assistant
   jbang mk8 dev kiwi --invoke tool.weather.get '{"city":"Lisboa"}'
-  jbang mk8 dev kiwi --assert-capability tool.weather.get
+  jbang mk8 dev kiwi --assert-capability chat.respond   # está registrada? Uma ferramenta se registra no primeiro uso
   ```
 - **Logs**: `projects/kiwi/logs/` tem um arquivo por componente (`Assistant.log`,
   `Kernel.log`, …) com tudo o que ele imprimiu, inclusive erros e stack traces; o `system.log` põe
