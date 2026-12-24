@@ -569,6 +569,7 @@ Back up `mind/`, `data/` and `~/.kiwi/` to keep Kiwi's memory.
 | `MK8_KERNEL_TOKEN` / `MK8_BOOTSTRAP_SHA256` | Optional shared UDS registration token; optional SHA-256 checksum for remote repo bootstrap zip |
 | `MK8_EXTRA_SOURCES` / `MK8_EXTRA_INTERCEPTORS` / `MK8_STRICT_INTERCEPTORS` | Extra kernel interceptors, and `true` to refuse to boot when one does not load ([how](CREATE_INTERCEPTOR.md#loading-it-without-editing-the-platform)) |
 | `MK8_AUDIT_FILE` | Where the optional `AuditInterceptor` writes (default `<logs>/audit.jsonl`) |
+| `MK8_SKILL_SCOPE_TTL_SECONDS` | How long the optional `SkillScopeInterceptor` remembers a mission nobody answered (default 3600; [what it is](ARCHITECTURE.md#skillscopeinterceptor-optional)). A value that is not a positive whole number stops it from loading |
 | `MK8_REGISTRY_URL` / `MK8_REGISTRY_TOKEN` | Another registry instead of `https://mk8.tools`, and the token that a private one asks for |
 | `MK8_PQ_TLS` | Post-quantum HTTPS (hybrid key exchange X25519MLKEM768) on the connections agents and plugins open to the internet: on by default. A server that does not know it gets ordinary HTTPS, and certificates are checked the same way. `off` goes back to Java's own HTTPS. Pages opened in the browser use the browser's HTTPS |
 | `MK8_MAX_MEMORY_SESSIONS` / `MK8_SESSION_PRUNE_INTERVAL` | Conversations each agent keeps in memory (default 1000, minimum 16; the others stay on disk) and after how many saves it prunes the old ones on disk (default 250; 0 turns it off) |
