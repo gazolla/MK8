@@ -251,8 +251,8 @@ public class SkillScopeTests {
         } finally {
             if (boot != null) ProcessTree.stop(boot, 10_000);
             llm.stop(0);
-            if (ok) delete(tmp); else System.out.println("        logs kept in " + tmp);
             delete(dir);
+            if (ok) delete(tmp); else System.out.println("        logs kept in " + tmp);
         }
     }
 
@@ -551,9 +551,12 @@ public class SkillScopeTests {
 
     static void write(Path f, String text) throws IOException { Files.createDirectories(f.getParent()); Files.writeString(f, text); }
 
-    static void delete(Path dir) throws IOException {
-        if (!Files.exists(dir)) return;
-        try (var s = Files.walk(dir)) { for (Path p : s.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(p); }
+    /** Windows lets go of a stopped process's files a moment later: insists for 10 s, then fails (someone still holds them). */
+    static void delete(Path dir) throws Exception {
+        for (long until = System.currentTimeMillis() + 10_000; Files.exists(dir); Thread.sleep(200)) {
+            try (var s = Files.walk(dir)) { for (Path p : s.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(p); return; }
+            catch (IOException | UncheckedIOException e) { if (System.currentTimeMillis() > until) throw e; }
+        }
     }
 
     interface Body { void run() throws Exception; }
