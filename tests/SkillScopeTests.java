@@ -2,6 +2,7 @@
 //JAVA 26+
 //SOURCES ../kernel/Kernel.java
 //SOURCES ../kernel/interceptors/skill/SkillScopeInterceptor.java
+//SOURCES ../kernel/interceptors/access/AccessInterceptor.java
 //SOURCES ../launcher/Boot.java
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -16,7 +17,8 @@ import java.util.concurrent.*;
 import java.util.regex.*;
 
 /**
- * SkillScopeTests — the kernel's SkillScopeInterceptor: every call an agent makes is told apart by mission.
+ * SkillScopeTests — the kernel's SkillScopeInterceptor: every call an agent makes is told apart by
+ * mission, and a mission that received a skill makes only the calls that skill allows.
  *
  *   jbang tests/SkillScopeTests.java            # the rules, then the real system
  *   jbang tests/SkillScopeTests.java --unit     # the rules only
@@ -42,10 +44,20 @@ public class SkillScopeTests {
         test("no traceId: not attributed, nothing remembered",              SkillScopeTests::untraced);
         test("what is not an agent's is not followed",                      SkillScopeTests::notAnAgent);
         test("an unanswered mission is forgotten and reported",             SkillScopeTests::expires);
-        test("never consumes and never throws, whatever arrives",           SkillScopeTests::neverBreaks);
+        test("with no skill, consumes nothing; never throws",                 SkillScopeTests::neverBreaks);
         test("reports names and ids only, never what was said",             SkillScopeTests::noContent);
         test("agents come from the manifests; a broken one costs only itself", SkillScopeTests::fromManifests);
         test("an invalid limit is refused and says which value to fix",     SkillScopeTests::badLimit);
+        test("a skill limits its mission, and only that one",               SkillScopeTests::limits);
+        test("pins: the value, or what it starts with; never ..",           SkillScopeTests::pins);
+        test("the mark is the kernel's: one sent by a caller is removed",   SkillScopeTests::markIsTheKernels);
+        test("with the AccessInterceptor, one marked request and no loop",  SkillScopeTests::withAccess);
+        test("no skill without the mark, late, unreadable or a second one", SkillScopeTests::notDelivered);
+        test("only the provider delivers and suspends; two: neither",       SkillScopeTests::onlyTheProvider);
+        test("suspended in the middle: the next call is refused",           SkillScopeTests::suspended);
+        test("two missions in one trace share the limit",                   SkillScopeTests::sharedLimit);
+        test("no way out: no traceId, no correlationId, delegating, no manifest", SkillScopeTests::noWayOut);
+        test("a limited mission stays limited when its time is up",         SkillScopeTests::limitedForGood);
         if (!List.of(args).contains("--unit"))
             test("the real system: 50 missions, conversations at once",     SkillScopeTests::realSystem);
         System.out.println("\n" + passed + " passed, " + failed + " failed");
@@ -155,7 +167,7 @@ public class SkillScopeTests {
 
     static void expires() throws Exception {
         bus = new Bus();
-        var ix = new SkillScopeInterceptor(bus, null, 60);
+        var ix = new SkillScopeInterceptor(bus, null, 60, 9_000);
         ix.configure(AGENTS);
         ix.intercept(invoke("assistant", "agent.research", "r1", "t1"), null);
         Thread.sleep(120);
@@ -166,7 +178,7 @@ public class SkillScopeTests {
 
     static void neverBreaks() throws Exception {
         var ix = interceptor();
-        for (String type : ix.subscribes())
+        for (String type : ix.subscribes()) if (!type.equals("skill.changed"))              // only a provider's goes on
             for (String payload : Arrays.asList(null, "", "not json", "[]", "{}", "{\"name\":7}", "{\"name\":\"agent.research\"}")) {
                 check(!ix.intercept(new KernelEvent("i", type, payload, null, "assistant", "c", null, null, null, "t", null), null), "consumed " + type);
                 check(!ix.intercept(new KernelEvent("i", type, payload, null, null, null, null, null, null, null, null), null), "consumed " + type);
@@ -193,7 +205,7 @@ public class SkillScopeTests {
             write(root.resolve("tools/search/plugin.json"), "{\"id\":\"search\",\"type\":\"tool\",\"capabilities\":[{\"name\":\"tool.search\"}]}");
             write(root.resolve("agents/broken/plugin.json"), "{\"id\":");
             bus = new Bus();
-            var ix = new SkillScopeInterceptor(bus, new KernelConfig(root, null), 60_000);
+            var ix = new SkillScopeInterceptor(bus, new KernelConfig(root, null), 60_000, 9_000);
             ix.onStart();
             ix.intercept(invoke("search", "tool.other", "c0", "t1"), null);
             ix.intercept(invoke("console", "agent.research", "r1", "t1"), null);
@@ -202,14 +214,210 @@ public class SkillScopeTests {
             ix.intercept(KernelEvent.of("system.catalog.ready", "{}", "kernel"), null);
             ix.intercept(invoke("console", "agent.write", "r2", "t2"), null);
             check(ix.following() == 2, "an agent installed later is known: " + ix.following());
+            write(root.resolve("system/lib/plugin.json"), "{\"id\":\"lib\",\"type\":\"system\",\"skillProvider\":true,\"capabilities\":[{\"name\":\"skill.load\",\"deliversSkill\":true},{\"name\":\"skill.list\"}]}");
+            ix.intercept(KernelEvent.of("system.catalog.ready", "{}", "kernel"), null);
+            check(ix.intercept(invoke("writer", "skill.load", "l1", "t2"), null) && !ix.intercept(invoke("writer", "skill.list", "l2", "t2"), null),
+                    "the provider and what delivers come from its manifest");
         } finally { delete(root); }
     }
 
     static void badLimit() {
-        check(SkillScopeInterceptor.ttlSeconds(null) == 3600 && SkillScopeInterceptor.ttlSeconds(" 90 ") == 90, "default and set");
+        String var = SkillScopeInterceptor.TTL_VAR;
+        check(SkillScopeInterceptor.seconds(var, null, 3600) == 3600 && SkillScopeInterceptor.seconds(var, " 90 ", 3600) == 90, "default and set");
         for (String bad : List.of("0", "-5", "1h", "1.5", "99999999999999999999", "" + Long.MAX_VALUE))
-            try { SkillScopeInterceptor.ttlSeconds(bad); check(false, "accepted " + bad); }
+            try { SkillScopeInterceptor.seconds(var, bad, 3600); check(false, "accepted " + bad); }
             catch (IllegalArgumentException e) { check(e.getMessage().contains("MK8_SKILL_SCOPE_TTL_SECONDS") && e.getMessage().contains(bad), e.getMessage()); }
+    }
+
+    // ── the limit ─────────────────────────────────────────────────────────────
+
+    static final String SKILL = "{\"id\":\"price\",\"version\":1,\"sha256\":\"ab\",\"allow\":[{\"capability\":\"tool.search\"},"
+            + "{\"capability\":\"tool.fetch\",\"pins\":{\"url\":\"https://shop.test/*\"}}]}";
+
+    /** An interceptor with a skill provider, and mission r1 of the researcher open in trace t1. */
+    static SkillScopeInterceptor withLibrary() {
+        var ix = interceptor();
+        ix.configureSkills(Set.of("library"), Set.of("skill.load"));
+        ix.intercept(invoke("assistant", "agent.research", "r1", "t1"), null);
+        return ix;
+    }
+
+    /** The researcher asks for a skill in the trace and gets it; true when the answer went on to it. */
+    static boolean deliver(SkillScopeInterceptor ix, String corr, String trace) {
+        ix.intercept(invoke("researcher", "skill.load", corr, trace), null);
+        return !ix.intercept(skillAnswer("library", corr, trace, SKILL), null);
+    }
+
+    static KernelEvent skillAnswer(String from, String corr, String trace, String skill) {
+        return new KernelEvent(id(), "capability.result", "{\"result\":{\"content\":\"steps\",\"skill\":" + skill + "}}", null, from, corr, null, null, null, trace, null);
+    }
+
+    static KernelEvent call(String cap, String input, String corr, String trace) {
+        return new KernelEvent(id(), "capability.invoke", "{\"name\":\"" + cap + "\",\"input\":" + input + "}", null, "researcher", corr, null, null, null, trace, null);
+    }
+
+    static void limits() throws Exception {
+        var ix = withLibrary();
+        ix.intercept(invoke("assistant", "agent.research", "r2", "t2"), null);
+        check(!ix.intercept(call("tool.send", "{}", "c0", "t1"), null), "before the skill, as always");
+        check(deliver(ix, "l1", "t1"), "delivered");
+        check(!ix.intercept(call("tool.search", "{}", "c1", "t1"), null), "an allowed call goes on");
+        check(ix.intercept(call("tool.send", "{}", "c2", "t1"), null), "one outside the list stops here");
+        check(!ix.intercept(call("tool.send", "{}", "c3", "t2"), null), "another mission is not limited");
+        JsonNode told = KernelEvent.MAPPER.readTree(bus.sent.get("researcher"));
+        check(told.path("type").asText().equals("capability.error") && told.path("correlationId").asText().equals("c2")
+                && told.path("payload").asText().contains("tool.send"), "the agent is told why: " + told);
+        ix.intercept(answer("capability.result", "researcher", "r1", "t1"), null);
+        JsonNode m = finished("researcher");
+        check(m.path("skill").path("id").asText().equals("price") && m.path("refused").toString().equals("[\"tool.send\"]")
+                && !calls(m).containsKey("c2"), "" + m);
+        ix.intercept(answer("capability.result", "researcher", "r2", "t2"), null);
+        check(missions().stream().filter(x -> x.has("skill")).count() == 1, "only one used it");
+        check(!ix.intercept(call("tool.send", "{}", "c4", "t1"), null), "over: the limit went with the mission");
+    }
+
+    static void pins() throws Exception {
+        var ix = withLibrary();
+        deliver(ix, "l1", "t1");
+        int n = 0;
+        for (String ok : List.of("https://shop.test/a", "https://shop.test/"))
+            check(!ix.intercept(call("tool.fetch", "{\"url\":\"" + ok + "\"}", "ok" + n++, "t1"), null), ok);
+        for (String no : List.of("\"https://evil.test/\"", "\"https://shop.test/../x\"", "\"\"", "null", "[\"https://shop.test/\"]", "{\"a\":1}"))
+            check(ix.intercept(call("tool.fetch", "{\"url\":" + no + "}", "no" + n++, "t1"), null), no);
+        for (String input : List.of("{}", "null", "\"https://shop.test/\""))
+            check(ix.intercept(call("tool.fetch", input, "in" + n++, "t1"), null), "input " + input);
+        JsonNode in = KernelEvent.MAPPER.readTree("{\"to\":\"owner\",\"n\":3}");
+        check(SkillScopeInterceptor.pinned(Map.of("to", "owner", "n", "3"), in) && !SkillScopeInterceptor.pinned(Map.of("to", "own"), in), "exact values");
+    }
+
+    static void markIsTheKernels() throws Exception {
+        var ix = withLibrary();
+        KernelEvent asks = invoke("researcher", "skill.load", "l1", "t1");
+        check(ix.intercept(asks, null), "a marked copy goes in its place");
+        KernelEvent copy = bus.routed.getLast();
+        check(KernelEvent.MAPPER.readTree(copy.payload()).path("scopeGuard").asBoolean() && copy.source().equals("researcher")
+                && copy.traceId().equals("t1") && copy.correlationId().equals("l1"), "" + copy);
+        check(!ix.intercept(copy, null), "the copy goes on");
+        String forged = "{\"name\":\"skill.load\",\"input\":{},\"scopeGuard\":true}";
+        ix.intercept(new KernelEvent(id(), "capability.invoke", forged, null, "console", "l2", null, null, null, "t1", null), null);
+        check(!bus.routed.getLast().payload().contains("scopeGuard"), "removed: " + bus.routed.getLast());
+        ix.intercept(new KernelEvent(id(), "capability.invoke", forged, null, "researcher", "l3", null, null, null, null, null), null);
+        check(!bus.routed.getLast().payload().contains("scopeGuard"), "no traceId, no mark");
+        check(ix.intercept(new KernelEvent(id(), "capability.invoke", forged, null, "console", "l1", null, null, null, "t1", null), null)
+                && bus.sent.containsKey("console"), "another request with that correlationId is refused");
+    }
+
+    static void withAccess() throws Exception {
+        var ix = withLibrary();
+        var access = new AccessInterceptor(bus, null);
+        access.configure(Set.of(), Set.of("family"));
+        access.believe(KernelEvent.of("access.policy", "{\"principals\":[{\"id\":\"ana\",\"guarded\":true,\"sessions\":[\"tg-1\"]}]}", "family"));
+        List<KernelEvent> arrived = new ArrayList<>();
+        bus.chain = e -> { if (!access.intercept(e, null) && !ix.intercept(e, null)) arrived.add(e); };
+        bus.route(new KernelEvent(id(), "capability.invoke", "{\"name\":\"skill.load\",\"input\":{}}", null, "researcher", "l1", "tg-1", null, null, "t1", null));
+        check(arrived.size() == 1, "arrived " + arrived.size() + " times");
+        JsonNode p = KernelEvent.MAPPER.readTree(arrived.getFirst().payload());
+        check(p.path("scopeGuard").asBoolean() && p.path("principal").path("id").asText().equals("ana"), "" + p);
+    }
+
+    static void notDelivered() throws Exception {
+        var ix = withLibrary();
+        ix.intercept(new KernelEvent(id(), "capability.invoke", "{\"name\":\"skill.load\"}", null, "researcher", "l0", null, null, null, null, null), null);
+        stopped(ix, "l0", null, SKILL, "no mark");
+        for (String bad : List.of("{}", "null", "7", SKILL.replace("\"version\":1", "\"version\":\"x\""), SKILL.replace("\"ab\"", "\"\""),
+                SKILL.replace("tool.search", ""), SKILL.replace("{\"url\":\"https://shop.test/*\"}", "[]"),
+                SKILL.replace("\"https://shop.test/*\"", "null"), "{\"id\":\"a\",\"version\":1,\"sha256\":\"b\",\"allow\":[]}")) {
+            String corr = id();
+            ix.intercept(invoke("researcher", "skill.load", corr, "t1"), null);
+            stopped(ix, corr, "t1", bad, bad);
+        }
+        ix.intercept(invoke("researcher", "skill.load", "a", "t1"), null);
+        ix.intercept(invoke("researcher", "skill.load", "b", "t1"), null);
+        check(!ix.intercept(skillAnswer("library", "a", "t1", SKILL), null), "the first is delivered");
+        stopped(ix, "b", "t1", SKILL, "a second one");
+        bus = new Bus();
+        var slow = new SkillScopeInterceptor(bus, null, 60_000, 30);
+        slow.configure(AGENTS);
+        slow.configureSkills(Set.of("library"), Set.of("skill.load"));
+        slow.intercept(invoke("researcher", "skill.load", "l1", "t1"), null);
+        Thread.sleep(80);
+        stopped(slow, "l1", "t1", SKILL, "late");
+        check(!slow.intercept(call("tool.send", "{}", "c1", "t1"), null), "what was not delivered does not limit");
+        slow.intercept(invoke("researcher", "skill.load", "l2", "t1"), null);
+        check(!slow.intercept(answer("capability.result", "library", "l2", "t1"), null), "an answer with no skill goes on");
+    }
+
+    static void stopped(SkillScopeInterceptor ix, String corr, String trace, String skill, String what) {
+        check(ix.intercept(skillAnswer("library", corr, trace, skill), null), "delivered: " + what);
+        KernelEvent told = bus.routed.getLast();
+        check(told.type().equals("capability.error") && corr.equals(told.correlationId()), "whoever waits is told: " + told);
+    }
+
+    static void onlyTheProvider() throws Exception {
+        var ix = withLibrary();
+        ix.intercept(invoke("researcher", "skill.load", "l1", "t1"), null);
+        check(ix.intercept(skillAnswer("impostor", "l1", "t1", SKILL), null), "dropped");
+        check(!ix.intercept(skillAnswer("library", "l1", "t1", SKILL), null), "the real answer still arrives");
+        KernelEvent stop = KernelEvent.of("skill.changed", "{\"id\":\"price\",\"version\":1,\"status\":\"suspended\"}", "impostor");
+        check(ix.intercept(stop, null) && !ix.intercept(call("tool.search", "{}", "c1", "t1"), null), "a false suspension is dropped");
+        ix = withLibrary();
+        ix.configureSkills(Set.of("library", "other"), Set.of("skill.load"));
+        check(!ix.intercept(invoke("researcher", "skill.load", "l2", "t1"), null) && bus.routed.isEmpty(), "two providers: no mark");
+        stopped(ix, "l2", "t1", SKILL, "two providers");
+    }
+
+    static void suspended() throws Exception {
+        var ix = withLibrary();
+        deliver(ix, "l1", "t1");
+        ix.intercept(KernelEvent.of("skill.changed", "{\"id\":\"other\",\"version\":1,\"status\":\"suspended\"}", "library"), null);
+        ix.intercept(KernelEvent.of("skill.changed", "{\"id\":\"price\",\"version\":2,\"status\":\"active\"}", "library"), null);
+        check(!ix.intercept(call("tool.search", "{}", "c1", "t1"), null), "neither concerns it");
+        check(!ix.intercept(KernelEvent.of("skill.changed", "{\"id\":\"price\",\"version\":1,\"status\":\"suspended\"}", "library"), null), "others hear it too");
+        check(ix.intercept(call("tool.search", "{}", "c2", "t1"), null) && bus.sent.get("researcher").contains("suspended"), "refused from now on");
+        ix.intercept(invoke("assistant", "agent.research", "r2", "t2"), null);
+        ix.intercept(invoke("researcher", "skill.load", "l2", "t2"), null);
+        stopped(ix, "l2", "t2", SKILL, "an answer that was on its way");
+        ix.intercept(KernelEvent.of("skill.changed", "{\"id\":\"price\",\"version\":1,\"status\":\"active\"}", "library"), null);
+        check(deliver(ix, "l3", "t2"), "active again");
+    }
+
+    static void sharedLimit() throws Exception {
+        var ix = withLibrary();
+        deliver(ix, "l1", "t1");
+        ix.intercept(invoke("assistant", "agent.research", "r2", "t1"), null);
+        check(ix.intercept(call("tool.send", "{}", "c1", "t1"), null), "whichever of the two asks, refused");
+        ix.intercept(invoke("researcher", "skill.load", "l2", "t1"), null);
+        stopped(ix, "l2", "t1", SKILL, "the second gets none");
+        ix.intercept(answer("capability.result", "researcher", "r1", "t1"), null);
+        check(!ix.intercept(call("tool.send", "{}", "c2", "t1"), null), "the limited one is over");
+    }
+
+    static void noWayOut() throws Exception {
+        var ix = withLibrary();
+        check(!ix.intercept(call("tool.send", "{}", "c0", null), null), "with no skill in use, as always");
+        deliver(ix, "l1", "t1");
+        check(ix.intercept(call("tool.search", "{}", "c1", null), null), "no traceId");
+        check(!ix.intercept(call("system.capability.list", "{}", "c2", null), null), "but the runtime still learns its tools");
+        check(ix.intercept(call("tool.send", "{}", null, "t1"), null), "no correlationId");
+        check(ix.intercept(call("agent.write", "{}", "c3", "t1"), null), "asking a colleague");
+        check(ix.intercept(new KernelEvent(id(), "capability.invoke", "not json", null, "researcher", "c4", null, null, null, "t1", null), null), "unreadable");
+        check(!ix.intercept(invoke("assistant", "tool.send", "c5", "t1"), null), "another agent is not limited");
+        ix.configure(Map.of("assistant", Set.of("chat.respond")));                          // its plugin.json is gone, or unreadable
+        check(ix.intercept(call("tool.send", "{}", "c6", "t1"), null), "its manifest gone in the middle");
+    }
+
+    static void limitedForGood() throws Exception {
+        bus = new Bus();
+        var ix = new SkillScopeInterceptor(bus, null, 60, 9_000);
+        ix.configure(AGENTS);
+        ix.configureSkills(Set.of("library"), Set.of("skill.load"));
+        ix.intercept(invoke("console", "agent.research", "r1", "t1"), null);
+        check(deliver(ix, "l1", "t1"), "delivered");
+        Thread.sleep(120);
+        check(ix.intercept(call("tool.send", "{}", "c1", "t1"), null), "still refused");
+        check(finished("researcher").path("outcome").asText().equals("expired") && ix.following() == 1, "reported, and still followed");
+        ix.intercept(answer("capability.result", "researcher", "r1", "t1"), null);
+        check(ix.following() == 0 && missions().size() == 1, "reported once, and gone with the answer");
     }
 
     // ── the real system ───────────────────────────────────────────────────────
@@ -497,18 +705,24 @@ public class SkillScopeTests {
 
     static final class Bus implements KernelBus {
         final List<KernelEvent> routed = new ArrayList<>();
+        final Map<String, String> sent = new HashMap<>();                 // plugin → the last thing told to it alone
         boolean broken;
-        @Override public void sendTo(String pluginId, String json) { throw new AssertionError("it only observes"); }
-        @Override public void route(KernelEvent event) { if (broken) throw new IllegalStateException("bus down"); routed.add(event); }
-        @Override public void addPendingRoute(String corrId, String sourcePluginId) { throw new AssertionError("it only observes"); }
-        @Override public String removePendingRoute(String corrId) { throw new AssertionError("it only observes"); }
+        java.util.function.Consumer<KernelEvent> chain;
+        @Override public void sendTo(String pluginId, String json) { sent.put(pluginId, json); }
+        @Override public void route(KernelEvent event) {
+            if (broken) throw new IllegalStateException("bus down");
+            routed.add(event);
+            if (chain != null) chain.accept(event);
+        }
+        @Override public void addPendingRoute(String corrId, String sourcePluginId) { throw new AssertionError("not its job"); }
+        @Override public String removePendingRoute(String corrId) { throw new AssertionError("not its job"); }
     }
 
     static Bus bus;
 
     static SkillScopeInterceptor interceptor() {
         bus = new Bus();
-        var ix = new SkillScopeInterceptor(bus, null, 60_000);
+        var ix = new SkillScopeInterceptor(bus, null, 60_000, 9_000);
         ix.configure(AGENTS);
         return ix;
     }
@@ -524,6 +738,7 @@ public class SkillScopeTests {
     static List<JsonNode> missions() throws Exception {
         List<JsonNode> l = new ArrayList<>();
         for (KernelEvent e : bus.routed) {
+            if (e.type().startsWith("capability.")) continue;
             check(e.type().equals("skill.mission.finished") && e.source().equals("kernel"), "" + e);
             l.add(KernelEvent.MAPPER.readTree(e.payload()));
         }
