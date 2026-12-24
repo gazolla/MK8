@@ -331,7 +331,8 @@ keep up, routing waits. Put it before `SecurityInterceptor` to record denied cal
 
 ### `SkillScopeInterceptor` (optional)
 
-Tells which mission of which agent each capability call belongs to, asking nothing of the agent. No
+Tells which mission of which agent each capability call belongs to, asking nothing of the agent, and holds
+a mission that received a **skill** (a procedure with the only tools it may use) to those tools. No
 default stack loads it: an application declares it in its `app.json`, right after `AccessInterceptor`:
 
 ```json
@@ -343,8 +344,19 @@ default stack loads it: an application declares it in its `app.json`, right afte
 }
 ```
 
-**It only observes**: it never refuses, changes or delays an event. It is the base for limiting an agent
-to what a learned skill allows, which is **not implemented** yet.
+**With no skill provider installed it only observes.** It knows no plugin by name; a provider (the
+`skill-library` of mk8-plugins) follows this contract:
+
+| Where | What |
+|---|---|
+| `plugin.json` | `"skillProvider": true`, and `"deliversSkill": true` on the capability agents ask. Two providers: neither is believed |
+| Request | The kernel adds `"scopeGuard": true` to its payload when it knows the mission, and removes one sent by a caller. No mark, no skill |
+| Answer | `result.skill: {id, version, sha256, allow: [{capability, pins?}]}`: from then on the mission calls only what `allow` lists. `pins` ties an input field to a value, or to what it starts with when it ends in `*` |
+| Event `skill.changed` | `{id, version, status}`: with `suspended`, the missions using it call nothing more |
+
+A refused call gets `capability.error` and never reaches the tool. A skill that arrives late (more than
+`MK8_SKILL_SCOPE_DELIVERY_SECONDS`, default 9), unreadable or from another plugin is not delivered, and does
+not limit. Skills written or approved by the system itself are **not implemented**.
 
 An agent repeats the `traceId` it received in every call it makes, so its name and that `traceId` point
 to the request it is working on (or, for a `chat.prompt`, to the conversation turn). When the agent
@@ -357,11 +369,13 @@ answer or a session:
 | `mission` | The request's `correlationId`, or `turn:<traceId>` for a conversation turn (`turn` is then `true`) |
 | `outcome` | `ok`, `error`, or `expired` when no answer was seen within `MK8_SKILL_SCOPE_TTL_SECONDS` (default 3600) |
 | `calls` | The calls made: `[{capability, correlationId}]` |
+| `skill`, `refused` | Only when a skill was delivered: which one (`id`, `version`, `sha256`), and the capabilities refused |
 | `ambiguous` | Calls that could not be told apart, attributed to no mission |
 
 **Limits.** Two missions of the same agent at once in the same trace cannot be told apart: their calls are
-counted as `ambiguous`. A call with no `traceId` cannot be attributed, and is reported once per agent in the
-kernel's log. `jbang tests/SkillScopeTests.java` checks all this against a real system.
+counted as `ambiguous`, and both are held to the skill of whichever has one. A call with no `traceId` cannot
+be attributed, and is reported once per agent in the kernel's log; it is refused while a skill limits that
+agent. The limit is on the tool and its pinned fields, not on whether the request makes sense. `jbang tests/SkillScopeTests.java` checks all this against a real system.
 
 ---
 
@@ -516,7 +530,7 @@ MK8/
 │       ├── log/LogInterceptor.java                 ← consolidated system.log
 │       ├── security/SecurityInterceptor.java       ← declarative capability ACL enforcement
 │       ├── access/AccessInterceptor.java           ← per-conversation policy for "guarded" capabilities
-│       ├── skill/SkillScopeInterceptor.java        ← optional: which mission each agent call belongs to
+│       ├── skill/SkillScopeInterceptor.java        ← optional: each agent call's mission, and the limit of its skill
 │       └── plugin/
 │           ├── PluginBase.java          ← plugin connection framework (plugin SDK)
 │           ├── PluginConfig.java        ← plugin.json typed accessor (plugin SDK)
