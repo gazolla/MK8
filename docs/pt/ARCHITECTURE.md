@@ -385,6 +385,39 @@ os campos com nome de senha, token ou chave são mascarados. A fila (16.384 regi
 descartada: se o disco não acompanha, o roteamento espera. Coloque-a antes do `SecurityInterceptor`
 para registrar também as chamadas negadas.
 
+### `SkillScopeInterceptor` (opcional)
+
+Diz a qual missão de qual agente pertence cada chamada de capability, sem pedir nada ao agente. Nenhuma
+pilha padrão o carrega: a aplicação o declara no seu `app.json`, logo depois do `AccessInterceptor`:
+
+```json
+{
+  "kernel": {
+    "extraSources": ["interceptors/skill/SkillScopeInterceptor.java"],
+    "interceptors": ["after:AccessInterceptor:SkillScopeInterceptor"]
+  }
+}
+```
+
+**Ele só observa**: nunca recusa, altera ou atrasa um evento. É a base para limitar um agente ao que uma
+habilidade aprendida permite, o que ainda **não está implementado**.
+
+O agente repete o `traceId` que recebeu em toda chamada que faz. O nome dele e esse `traceId` apontam o
+pedido em que ele trabalha (ou, num `chat.prompt`, o turno da conversa). Quando o agente responde, o kernel
+publica `skill.mission.finished`, só com nomes e ids, nunca uma entrada, uma resposta ou uma sessão:
+
+| Campo | Significado |
+|---|---|
+| `agent`, `traceId` | Quem trabalhou, e o trace que levava |
+| `mission` | O `correlationId` do pedido, ou `turn:<traceId>` num turno de conversa (aí `turn` é `true`) |
+| `outcome` | `ok`, `error`, ou `expired` quando nenhuma resposta foi vista em `MK8_SKILL_SCOPE_TTL_SECONDS` (padrão 3600) |
+| `calls` | As chamadas feitas: `[{capability, correlationId}]` |
+| `ambiguous` | Chamadas que não deu para distinguir, atribuídas a nenhuma missão |
+
+**Limites.** Duas missões do mesmo agente ao mesmo tempo no mesmo trace não se distinguem: as chamadas delas
+contam como `ambiguous`. Uma chamada sem `traceId` não pode ser atribuída, e é avisada uma vez por agente no
+log do kernel. `jbang tests/SkillScopeTests.java` confere tudo isso num sistema real.
+
 ---
 
 ## Camada 3 — Os plugins
@@ -558,6 +591,7 @@ MK8/
 │       ├── log/LogInterceptor.java                 ← consolidated system.log
 │       ├── security/SecurityInterceptor.java       ← controle de acesso declarativo de capabilities
 │       ├── access/AccessInterceptor.java           ← política por conversa para capabilities "guarded"
+│       ├── skill/SkillScopeInterceptor.java        ← opcional: a missão de cada chamada de um agente
 │       └── plugin/
 │           ├── PluginBase.java          ← plugin connection framework (plugin SDK)
 │           ├── PluginConfig.java        ← plugin.json typed accessor (plugin SDK)

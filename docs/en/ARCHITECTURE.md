@@ -329,6 +329,40 @@ event that reaches it, consumes none, and writes one JSON object per line to `<l
 a password, token or key are masked. Its queue (16,384 records) is never dropped: when the disk cannot
 keep up, routing waits. Put it before `SecurityInterceptor` to record denied calls too.
 
+### `SkillScopeInterceptor` (optional)
+
+Tells which mission of which agent each capability call belongs to, asking nothing of the agent. No
+default stack loads it: an application declares it in its `app.json`, right after `AccessInterceptor`:
+
+```json
+{
+  "kernel": {
+    "extraSources": ["interceptors/skill/SkillScopeInterceptor.java"],
+    "interceptors": ["after:AccessInterceptor:SkillScopeInterceptor"]
+  }
+}
+```
+
+**It only observes**: it never refuses, changes or delays an event. It is the base for limiting an agent
+to what a learned skill allows, which is **not implemented** yet.
+
+An agent repeats the `traceId` it received in every call it makes, so its name and that `traceId` point
+to the request it is working on (or, for a `chat.prompt`, to the conversation turn). When the agent
+answers, the kernel publishes `skill.mission.finished`, with names and ids only, never an input, an
+answer or a session:
+
+| Field | Meaning |
+|---|---|
+| `agent`, `traceId` | Who worked, and the trace it carried |
+| `mission` | The request's `correlationId`, or `turn:<traceId>` for a conversation turn (`turn` is then `true`) |
+| `outcome` | `ok`, `error`, or `expired` when no answer was seen within `MK8_SKILL_SCOPE_TTL_SECONDS` (default 3600) |
+| `calls` | The calls made: `[{capability, correlationId}]` |
+| `ambiguous` | Calls that could not be told apart, attributed to no mission |
+
+**Limits.** Two missions of the same agent at once in the same trace cannot be told apart: their calls are
+counted as `ambiguous`. A call with no `traceId` cannot be attributed, and is reported once per agent in the
+kernel's log. `jbang tests/SkillScopeTests.java` checks all this against a real system.
+
 ---
 
 ## Layer 3 — The Plugins
@@ -482,6 +516,7 @@ MK8/
 │       ├── log/LogInterceptor.java                 ← consolidated system.log
 │       ├── security/SecurityInterceptor.java       ← declarative capability ACL enforcement
 │       ├── access/AccessInterceptor.java           ← per-conversation policy for "guarded" capabilities
+│       ├── skill/SkillScopeInterceptor.java        ← optional: which mission each agent call belongs to
 │       └── plugin/
 │           ├── PluginBase.java          ← plugin connection framework (plugin SDK)
 │           ├── PluginConfig.java        ← plugin.json typed accessor (plugin SDK)
