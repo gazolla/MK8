@@ -385,56 +385,6 @@ os campos com nome de senha, token ou chave são mascarados. A fila (16.384 regi
 descartada: se o disco não acompanha, o roteamento espera. Coloque-a antes do `SecurityInterceptor`
 para registrar também as chamadas negadas.
 
-### `SkillScopeInterceptor` (opcional)
-
-Diz a qual missão de qual agente pertence cada chamada de capability, sem pedir nada ao agente, e limita a
-missão que recebeu uma **habilidade** (um procedimento com as únicas ferramentas que pode usar) a essas
-ferramentas. Nenhuma pilha padrão o carrega: a aplicação o declara no seu `app.json`, logo depois do `AccessInterceptor`:
-
-```json
-{
-  "kernel": {
-    "extraSources": ["interceptors/skill/SkillScopeInterceptor.java"],
-    "interceptors": ["after:AccessInterceptor:SkillScopeInterceptor"]
-  }
-}
-```
-
-**Sem um provedor de habilidades instalado, ele só observa.** Ele não conhece nenhum plugin pelo nome; o
-provedor (a `skill-library` do mk8-plugins) segue este contrato:
-
-| Onde | O quê |
-|---|---|
-| `plugin.json` | `"skillProvider": true`, e `"deliversSkill": true` na capability que os agentes pedem. Com dois provedores, nenhum vale |
-| Pedido | O kernel acrescenta `"scopeGuard": true` ao payload quando conhece a missão, e retira a marca enviada por quem chamou. Sem marca, não há habilidade |
-| Resposta | `result.skill: {id, version, sha256, allow: [{capability, pins?}]}`: dali em diante a missão só chama o que `allow` lista. `pins` prende um campo da entrada a um valor, ou ao seu começo quando termina em `*` |
-| Evento `skill.changed` | `{id, version, status}`: com `suspended`, as missões que a usam não chamam mais nada |
-
-Uma chamada recusada recebe `capability.error` e não chega à ferramenta. Uma habilidade que chega tarde (mais
-de `MK8_SKILL_SCOPE_DELIVERY_SECONDS`, padrão 9), ilegível ou de outro plugin não é entregue, e não limita.
-Um agente pode escrever uma habilidade (o
-`skill-writer` do mk8-plugins), mas ela espera como candidata, que ninguém recebe. O `skill-guard` do mk8-plugins pede o
-ensaio à `tool-skill-trial`, num kernel isolado e com a regra deste próprio interceptor, e consulta o dono antes do uso.
-Ele também lê `skill.mission.finished`: a habilidade que dá errado no uso é suspensa.
-
-O agente repete o `traceId` que recebeu em toda chamada que faz. O nome dele e esse `traceId` apontam o
-pedido em que ele trabalha (ou, num `chat.prompt`, o turno da conversa). Quando o agente responde, o kernel
-publica `skill.mission.finished`, só com nomes e ids, nunca uma entrada, uma resposta ou uma sessão:
-
-| Campo | Significado |
-|---|---|
-| `agent`, `traceId` | Quem trabalhou, e o trace que levava |
-| `mission` | O `correlationId` do pedido, ou `turn:<traceId>` num turno de conversa (aí `turn` é `true`) |
-| `outcome` | `ok`, `error`, ou `expired` quando nenhuma resposta foi vista em `MK8_SKILL_SCOPE_TTL_SECONDS` (padrão 3600) |
-| `calls` | As chamadas feitas: `[{capability, correlationId}]` |
-| `skill`, `refused` | Só quando uma habilidade foi entregue: qual (`id`, `version`, `sha256`), e as capabilities recusadas |
-| `ambiguous` | Chamadas que não deu para distinguir, atribuídas a nenhuma missão |
-
-**Limites.** Duas missões do mesmo agente ao mesmo tempo no mesmo trace não se distinguem: as chamadas delas
-contam como `ambiguous`, e as duas ficam sob a habilidade da que tiver uma. Uma chamada sem `traceId` não
-pode ser atribuída, e é avisada uma vez por agente no log do kernel; ela é recusada enquanto uma habilidade
-limita aquele agente. O limite vale para a ferramenta e os campos presos, não para o sentido do pedido. `jbang tests/SkillScopeTests.java` confere tudo isso num sistema real.
-
 ---
 
 ## Camada 3 — Os plugins
@@ -608,7 +558,6 @@ MK8/
 │       ├── log/LogInterceptor.java                 ← consolidated system.log
 │       ├── security/SecurityInterceptor.java       ← controle de acesso declarativo de capabilities
 │       ├── access/AccessInterceptor.java           ← política por conversa para capabilities "guarded"
-│       ├── skill/SkillScopeInterceptor.java        ← opcional: a missão de cada chamada, e o limite da habilidade
 │       └── plugin/
 │           ├── PluginBase.java          ← plugin connection framework (plugin SDK)
 │           ├── PluginConfig.java        ← plugin.json typed accessor (plugin SDK)
