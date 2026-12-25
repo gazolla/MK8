@@ -402,6 +402,7 @@ public class BudgetTests {
 
     static void standingPins() throws Exception {
         fresh();
+        BudgetPlugin.now = () -> java.time.Instant.parse("2026-12-03T10:00:00Z");      // the agreement ends on a fixed day
         grantAgreement(AGREEMENT);
         check(authorizeDag("steward", promoteDag("dolar-natal/entregavel-2026-12-03.md"), null).path("allowed").asBoolean(), "pinned prefix passes");
         check(authorizeDag("steward", promoteDag("dolar-natal/sub/x.md"), null).path("allowed").asBoolean(), "deeper under the prefix passes");
@@ -422,6 +423,7 @@ public class BudgetTests {
         grantAgreement(AGREEMENT.replace("\"standing\":[{\"capability\":\"tool.workspace.promote\",\"pins\":{\"agent\":\"steward\",\"target\":\"dolar-natal/*\"}}]",
                 "\"standing\":\"[{\\\"capability\\\":\\\"tool.workspace.promote\\\",\\\"pins\\\":{\\\"agent\\\":\\\"steward\\\",\\\"target\\\":\\\"dolar-natal/*\\\"}}]\""));
         check(authorizeDag("steward", promoteDag("dolar-natal/x.md"), null).path("allowed").asBoolean(), "text form works");
+        BudgetPlugin.now = java.time.Instant::now;
     }
 
     static void standingRules() throws Exception {
