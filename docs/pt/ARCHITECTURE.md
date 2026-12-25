@@ -413,8 +413,9 @@ provedor (a `skill-library` do mk8-plugins) segue este contrato:
 Uma chamada recusada recebe `capability.error` e não chega à ferramenta. Uma habilidade que chega tarde (mais
 de `MK8_SKILL_SCOPE_DELIVERY_SECONDS`, padrão 9), ilegível ou de outro plugin não é entregue, e não limita.
 Um agente pode escrever uma habilidade (o
-`skill-writer` do mk8-plugins), mas ela espera como candidata, que ninguém recebe: o ensaio e a aprovação
-**não estão implementados**.
+`skill-writer` do mk8-plugins), mas ela espera como candidata, que ninguém recebe. A `tool-skill-trial` do mk8-plugins
+ensaia uma habilidade num kernel isolado, com a regra deste próprio interceptor; pedir o ensaio de cada candidata e
+aprová-la **não estão implementados**.
 
 O agente repete o `traceId` que recebeu em toda chamada que faz. O nome dele e esse `traceId` apontam o
 pedido em que ele trabalha (ou, num `chat.prompt`, o turno da conversa). Quando o agente responde, o kernel
