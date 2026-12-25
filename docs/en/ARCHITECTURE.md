@@ -357,9 +357,9 @@ default stack loads it: an application declares it in its `app.json`, right afte
 A refused call gets `capability.error` and never reaches the tool. A skill that arrives late (more than
 `MK8_SKILL_SCOPE_DELIVERY_SECONDS`, default 9), unreadable or from another plugin is not delivered, and does
 not limit. An agent may write a skill (the `skill-writer` of
-mk8-plugins), but it waits as a candidate that nobody receives. The `tool-skill-trial` of mk8-plugins tries one on an
-isolated kernel, by this interceptor's own rule; asking for the trial of each candidate and approving it are **not
-implemented**.
+mk8-plugins), but it waits as a candidate that nobody receives. The `skill-guard` of mk8-plugins has it tried by the
+`tool-skill-trial`, on an isolated kernel and by this interceptor's own rule, and asks the owner before it is used. It also
+reads `skill.mission.finished`: a skill that goes wrong in use is suspended.
 
 An agent repeats the `traceId` it received in every call it makes, so its name and that `traceId` point
 to the request it is working on (or, for a `chat.prompt`, to the conversation turn). When the agent
