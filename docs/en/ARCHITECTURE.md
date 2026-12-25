@@ -356,7 +356,8 @@ default stack loads it: an application declares it in its `app.json`, right afte
 
 A refused call gets `capability.error` and never reaches the tool. A skill that arrives late (more than
 `MK8_SKILL_SCOPE_DELIVERY_SECONDS`, default 9), unreadable or from another plugin is not delivered, and does
-not limit. Skills written or approved by the system itself are **not implemented**.
+not limit. An agent may write a skill (the `skill-writer` of
+mk8-plugins), but it waits as a candidate that nobody receives: trying and approving it are **not implemented**.
 
 An agent repeats the `traceId` it received in every call it makes, so its name and that `traceId` point
 to the request it is working on (or, for a `chat.prompt`, to the conversation turn). When the agent
