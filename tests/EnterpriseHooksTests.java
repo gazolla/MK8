@@ -44,8 +44,6 @@ public class EnterpriseHooksTests {
         check(ext.extraSources().contains("interceptors/access/AccessInterceptor.java"), "default extra source");
         check(ext.interceptors().get(0).equals("SecurityInterceptor"), "default first interceptor");
         check(ext.interceptors().contains("LogInterceptor"), "default log interceptor");
-        check(!ext.interceptors().contains("SkillScopeInterceptor") && ext.extraSources().stream().noneMatch(x -> x.contains("SkillScope")),
-                "the skill scope is loaded only by an application that asks for it");
     }
 
     static void bootDeclarativeAndEnv() throws Exception {

@@ -329,57 +329,6 @@ event that reaches it, consumes none, and writes one JSON object per line to `<l
 a password, token or key are masked. Its queue (16,384 records) is never dropped: when the disk cannot
 keep up, routing waits. Put it before `SecurityInterceptor` to record denied calls too.
 
-### `SkillScopeInterceptor` (optional)
-
-Tells which mission of which agent each capability call belongs to, asking nothing of the agent, and holds
-a mission that received a **skill** (a procedure with the only tools it may use) to those tools. No
-default stack loads it: an application declares it in its `app.json`, right after `AccessInterceptor`:
-
-```json
-{
-  "kernel": {
-    "extraSources": ["interceptors/skill/SkillScopeInterceptor.java"],
-    "interceptors": ["after:AccessInterceptor:SkillScopeInterceptor"]
-  }
-}
-```
-
-**With no skill provider installed it only observes.** It knows no plugin by name; a provider (the
-`skill-library` of mk8-plugins) follows this contract:
-
-| Where | What |
-|---|---|
-| `plugin.json` | `"skillProvider": true`, and `"deliversSkill": true` on the capability agents ask. Two providers: neither is believed |
-| Request | The kernel adds `"scopeGuard": true` to its payload when it knows the mission, and removes one sent by a caller. No mark, no skill |
-| Answer | `result.skill: {id, version, sha256, allow: [{capability, pins?}]}`: from then on the mission calls only what `allow` lists. `pins` ties an input field to a value, or to what it starts with when it ends in `*` |
-| Event `skill.changed` | `{id, version, status}`: with `suspended`, the missions using it call nothing more |
-
-A refused call gets `capability.error` and never reaches the tool. A skill that arrives late (more than
-`MK8_SKILL_SCOPE_DELIVERY_SECONDS`, default 9), unreadable or from another plugin is not delivered, and does
-not limit. An agent may write a skill (the `skill-writer` of
-mk8-plugins), but it waits as a candidate that nobody receives. The `skill-guard` of mk8-plugins has it tried by the
-`tool-skill-trial`, on an isolated kernel and by this interceptor's own rule, and asks the owner before it is used. It also
-reads `skill.mission.finished`: a skill that goes wrong in use is suspended.
-
-An agent repeats the `traceId` it received in every call it makes, so its name and that `traceId` point
-to the request it is working on (or, for a `chat.prompt`, to the conversation turn). When the agent
-answers, the kernel publishes `skill.mission.finished`, with names and ids only, never an input, an
-answer or a session:
-
-| Field | Meaning |
-|---|---|
-| `agent`, `traceId` | Who worked, and the trace it carried |
-| `mission` | The request's `correlationId`, or `turn:<traceId>` for a conversation turn (`turn` is then `true`) |
-| `outcome` | `ok`, `error`, or `expired` when no answer was seen within `MK8_SKILL_SCOPE_TTL_SECONDS` (default 3600) |
-| `calls` | The calls made: `[{capability, correlationId}]` |
-| `skill`, `refused` | Only when a skill was delivered: which one (`id`, `version`, `sha256`), and the capabilities refused |
-| `ambiguous` | Calls that could not be told apart, attributed to no mission |
-
-**Limits.** Two missions of the same agent at once in the same trace cannot be told apart: their calls are
-counted as `ambiguous`, and both are held to the skill of whichever has one. A call with no `traceId` cannot
-be attributed, and is reported once per agent in the kernel's log; it is refused while a skill limits that
-agent. The limit is on the tool and its pinned fields, not on whether the request makes sense. `jbang tests/SkillScopeTests.java` checks all this against a real system.
-
 ---
 
 ## Layer 3 — The Plugins
@@ -533,7 +482,6 @@ MK8/
 │       ├── log/LogInterceptor.java                 ← consolidated system.log
 │       ├── security/SecurityInterceptor.java       ← declarative capability ACL enforcement
 │       ├── access/AccessInterceptor.java           ← per-conversation policy for "guarded" capabilities
-│       ├── skill/SkillScopeInterceptor.java        ← optional: each agent call's mission, and the limit of its skill
 │       └── plugin/
 │           ├── PluginBase.java          ← plugin connection framework (plugin SDK)
 │           ├── PluginConfig.java        ← plugin.json typed accessor (plugin SDK)
