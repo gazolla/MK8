@@ -339,6 +339,21 @@ The e-mail tool asks for two secrets the first time: `EMAIL_SMTP_USERNAME` (the 
 and `EMAIL_SMTP_PASSWORD` (its app password). Web search takes `BRAVE_API_KEY` from the
 environment or, if it is not set there, from the vault.
 
+**The vault's key** is in `~/.kiwi/vault.key`. In plain text, whoever copies the folder opens the vault.
+From `vault` 1.6.0 the system can keep that key for your account: DPAPI on Windows, the Keychain on
+macOS, the Secret Service on a Linux desktop (it needs the `secret-tool` command). On Windows a new
+key is born protected. To protect an existing one, run `jbang mk8 onboard <app>` and answer `y` to
+"Protect it now?" (Enter = no). Before that, know that:
+
+- every project that uses the folder needs `vault` 1.6.0 or newer: an older one stops opening the vault;
+- the key opens only in that computer account: on another one, or after reinstalling the system, enter the secrets again;
+- it does not protect against a program running in your own account, nor older copies of the folder.
+
+**On a server or in Docker**, keep the key out of the folder, in the `KIWI_VAULT_KEY` variable (32
+bytes in base64, for example from `openssl rand -base64 32`). Set it before the first secret is
+stored: an existing vault does not open with another key. For an existing one, use the content of
+the plain-text `vault.key`, then take the file out of the folder.
+
 ## 10. Long-term goals and the steward
 
 The **steward** keeps your long-term goals and a journal of what was tried, decided and

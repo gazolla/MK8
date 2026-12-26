@@ -111,6 +111,29 @@ jobs:
           done
           [ -z "$failed" ] || { echo "::error::failed:$failed"; exit 1; }
 
+  vault:
+    needs: packages
+    name: Vault on macOS
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      MK8_TEST_KEYSTORE: "1"                               # a disposable machine: the tests write to its Keychain
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: 26
+      - uses: actions/cache@v4
+        with:
+          path: ~/.mk8/cache
+          key: packages-${{ hashFiles('recipes/*.json') }}
+      - uses: jbangdev/setup-jbang@v0.1.1
+      - name: Build projects/t-kiwi from the published plugins
+        run: for i in 1 2 3; do jbang tests/Setup.java && exit 0; sleep 61; done; exit 1
+      - run: jbang tests/VaultTests.java
+      - run: jbang tests/VaultSetupTests.java
+
   smoke:
     needs: packages
     name: Smoke
