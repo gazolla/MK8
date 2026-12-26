@@ -34,6 +34,7 @@ public class VaultSetupTests {
         test("--check: exit 1 naming who misses secrets, 0 when all are there", VaultSetupTests::checks);
         test("asking: a key shared by plugins is asked once; 'n' skips a plugin; nothing printed back", VaultSetupTests::asks);
         test("a secret already in the environment (the .env the Onboard passes on) is not asked again", VaultSetupTests::fromEnvironment);
+        test("a plain key: --check does not ask, Enter keeps it, 'y' protects it and the secrets stay", VaultSetupTests::protects);
         test("the vault's plugin.json declares the step", VaultSetupTests::declaredInPluginJson);
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -98,6 +99,27 @@ public class VaultSetupTests {
         r = run(app, vault, env, "n\n");                               // mail: no — search is never offered
         check(r.code == 0 && !r.out.contains("search uses") && r.out.contains("search: secrets already set"), "not asked again: " + r.out);
         check(!Files.isRegularFile(vault.resolve("secrets.enc")), "nothing copied into the vault");
+    }
+
+    static void protects() throws Exception {
+        Path app = Files.createTempDirectory("vault-setup-none"), vault = Files.createTempDirectory("vault-setup-key"), key = vault.resolve("vault.key");
+        byte[] k = new byte[32];
+        VaultPlugin.RNG.nextBytes(k);
+        String text = Base64.getEncoder().encodeToString(k);
+        Files.writeString(key, text);
+        VaultSetup.store(vault, Map.of("K", "v"));
+        var r = run(app, vault, "", "--check");
+        check(r.code == 0 && !r.out.contains("Protect it now?"), "--check only reads: " + r);
+        r = run(app, vault, "\n");
+        check(r.code == 0 && r.out.contains("Kept as it is") && Files.readString(key).equals(text), "Enter: no: " + r);
+        r = run(app, vault, Map.of("KIWI_VAULT_KEY", text), "y\n");
+        check(!r.out.contains("Protect it now?") && Files.readString(key).equals(text), "KIWI_VAULT_KEY in use: not asked: " + r);
+        r = run(app, vault, "y\n");
+        boolean store = VaultPlugin.WINDOWS || "1".equals(System.getenv("MK8_TEST_KEYSTORE"));
+        if (!store && VaultPlugin.MAC) return;
+        check(r.code == 0 && r.out.contains(store ? "vault.key is protected" : "kept as it is") && !r.out.contains(text), "answered y: " + r);
+        check(Files.readString(key).startsWith(VaultPlugin.SCHEME + ":") == store, "the file says so");
+        check(VaultPlugin.loadFrom(vault.resolve("secrets.enc"), VaultPlugin.key(key)).equals(Map.of("K", "v")), "the secrets stay");
     }
 
     static void declaredInPluginJson() throws Exception {

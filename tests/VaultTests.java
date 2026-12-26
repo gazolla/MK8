@@ -17,6 +17,8 @@ import java.util.Map;
  * VaultTests — whose key a request means (docs/kiwi/family-f5-plano.md), without the family: the
  * vault alone, called as the kernel delivers it, with or without a "principal" stamp. The family's
  * own cases (V16, V18–V21, through the real AccessInterceptor) are in FamilyTests.
+ * The key's own cases use the system's store: always on Windows; on macOS and Linux only with
+ * MK8_TEST_KEYSTORE=1 (a disposable machine: it writes to the Keychain or the Secret Service).
  * Run from the repository root: jbang tests/VaultTests.java
  */
 public class VaultTests {
@@ -35,6 +37,11 @@ public class VaultTests {
         test("['pessoal','casa']: hers, else the house's",                     VaultTests::fallback);
         test("a family of keys by prefix: never another's key, never every key", VaultTests::prefix);
         test("take: read once, then gone; only a declared key", VaultTests::take);
+        test("a plain key keeps opening, and its file is not touched",         VaultTests::plainKept);
+        test("a new key: protected on Windows, plain elsewhere; reopened",     VaultTests::newKey);
+        test("a protected key opens the same secrets",                         VaultTests::protectedKey);
+        test("a key the system refuses: a clear error, never a new key",       VaultTests::refusedKey);
+        test("a failed protection leaves the key file as it was",              VaultTests::failedProtection);
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -195,6 +202,67 @@ public class VaultTests {
         set("K", "ana", ANA);
         check(result(get("K", "t.client-1", ANA)).equals("ana"), "with hers: hers");
         check(stored().keySet().equals(java.util.Set.of("K", "K@ana")), "both kept: " + stored().keySet());
+    }
+
+    static final boolean KEYSTORE = VaultPlugin.WINDOWS || "1".equals(System.getenv("MK8_TEST_KEYSTORE"));
+
+    static String keyText() throws Exception { return Files.readString(VaultPlugin.KEY_FILE); }
+
+    /** A vault as the versions before 1.6.0 left it: the key in plain text, one secret. */
+    static String plainVault() throws Exception {
+        fresh();
+        byte[] k = new byte[32];
+        VaultPlugin.RNG.nextBytes(k);
+        String text = java.util.Base64.getEncoder().encodeToString(k);
+        Files.writeString(VaultPlugin.KEY_FILE, text);
+        check(ok(set("BRAVE_API_KEY", "b", null)), "stored");
+        return text;
+    }
+
+    static void plainKept() throws Exception {
+        String text = plainVault();
+        check(VaultPlugin.plainKey(VaultPlugin.KEY_FILE), "seen as plain");
+        check(result(get("BRAVE_API_KEY", "tool-search", null)).equals("b") && keyText().equals(text), "opens, untouched");
+    }
+
+    static void newKey() throws Exception {
+        fresh();
+        set("BRAVE_API_KEY", "b", null);
+        check(keyText().startsWith("dpapi:") == VaultPlugin.WINDOWS && VaultPlugin.plainKey(VaultPlugin.KEY_FILE) != VaultPlugin.WINDOWS, "as the system allows");
+        check(stored().equals(Map.of("BRAVE_API_KEY", "b")), "reopened from the file");
+    }
+
+    static void protectedKey() throws Exception {
+        if (!KEYSTORE) { System.out.println("  SKIP  no key store here (MK8_TEST_KEYSTORE)"); return; }
+        String text = plainVault();
+        VaultPlugin.protectKey(VaultPlugin.KEY_FILE);
+        check(keyText().startsWith(VaultPlugin.SCHEME + ":") && !keyText().contains(text), "the key left the file");
+        check(result(get("BRAVE_API_KEY", "tool-search", null)).equals("b"), "same secrets");
+        check(ok(set("BRAVE_API_KEY", "b2", null)) && result(get("BRAVE_API_KEY", "tool-search", null)).equals("b2"), "still writes");
+    }
+
+    static void refusedKey() throws Exception {
+        plainVault();
+        byte[] before = Files.readAllBytes(VaultPlugin.SECRETS_FILE);
+        for (String bad : List.of(VaultPlugin.SCHEME + ":" + java.util.UUID.randomUUID(), VaultPlugin.SCHEME + ":AAAA", "other:AAAA")) {
+            Files.writeString(VaultPlugin.KEY_FILE, bad);
+            for (JsonNode r : List.of(get("BRAVE_API_KEY", "tool-search", null), set("BRAVE_API_KEY", "x", null)))
+                check(!ok(r) && reason(r).contains("computer account that protected it"), bad + ": " + reason(r));
+            check(keyText().equals(bad) && java.util.Arrays.equals(before, Files.readAllBytes(VaultPlugin.SECRETS_FILE)), "nothing replaced");
+        }
+    }
+
+    static void failedProtection() throws Exception {
+        plainVault();
+        Files.writeString(VaultPlugin.KEY_FILE, "not a key");
+        boolean refused = false;
+        try { VaultPlugin.protectKey(VaultPlugin.KEY_FILE); } catch (Exception e) { refused = true; }
+        check(refused && keyText().equals("not a key"), "unreadable key left alone");
+        if (KEYSTORE || VaultPlugin.MAC) return;
+        String text = plainVault();                                 // Linux with no Secret Service
+        refused = false;
+        try { VaultPlugin.protectKey(VaultPlugin.KEY_FILE); } catch (Exception e) { refused = true; }
+        check(refused && keyText().equals(text) && stored().containsKey("BRAVE_API_KEY"), "no store: still plain, still opens");
     }
 
     // ── Plumbing ─────────────────────────────────────────────────────────────
