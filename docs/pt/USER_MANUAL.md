@@ -347,6 +347,21 @@ A tool de e-mail pede dois segredos na primeira vez: `EMAIL_SMTP_USERNAME` (o en
 e `EMAIL_SMTP_PASSWORD` (a senha de app dele). A busca na web lê `BRAVE_API_KEY` do ambiente ou,
 se não estiver lá, do vault.
 
+**A chave do cofre** fica em `~/.kiwi/vault.key`. Em texto simples, quem copiar a pasta abre o cofre.
+A partir do `vault` 1.6.0, o sistema pode guardar essa chave para a sua conta: DPAPI no Windows,
+Keychain no macOS, Secret Service no Linux com área de trabalho (precisa do comando `secret-tool`).
+No Windows, uma chave nova já nasce protegida. Para proteger uma que já existe, rode
+`jbang mk8 onboard <app>` e responda `y` à pergunta "Protect it now?" (Enter = não). Antes, saiba que:
+
+- todo projeto que usa essa pasta precisa do `vault` 1.6.0 ou mais novo: um antigo deixa de abrir o cofre;
+- a chave só abre nessa conta do computador: em outro, ou ao reinstalar o sistema, cadastre os segredos de novo;
+- ela não protege contra um programa rodando na sua própria conta, nem as cópias antigas da pasta.
+
+**Em servidor ou Docker**, guarde a chave fora da pasta, na variável `KIWI_VAULT_KEY` (32 bytes em
+base64, por exemplo de `openssl rand -base64 32`). Defina-a antes de guardar o primeiro segredo: com
+outra chave, um cofre que já existe não abre. Para um que já existe, use o conteúdo da `vault.key`
+em texto simples e depois tire o arquivo da pasta.
+
 ## 10. Objetivos de longo prazo e o steward
 
 O **steward** guarda seus objetivos de longo prazo e um diário do que foi tentado, decidido e
