@@ -1,0 +1,38 @@
+name: Vault key probe
+on:
+  push:
+    branches: [feat/vault-dpapi]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: 26
+      - name: macOS
+        if: runner.os == 'macOS'
+        run: |
+          java .github/probe/KeyProbe.java
+          java .github/probe/KeyProbe.java $(cat probe.args)
+      - name: Linux, with a Secret Service
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq gnome-keyring libsecret-tools dbus-x11 >/dev/null
+          dbus-run-session -- bash -c '
+            echo -n probe | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+            java .github/probe/KeyProbe.java && java .github/probe/KeyProbe.java $(cat probe.args)'
+      - name: Linux, without one (must fail quickly, not hang)
+        if: runner.os == 'Linux'
+        run: |
+          start=$SECONDS
+          if env -u DBUS_SESSION_BUS_ADDRESS -u XDG_RUNTIME_DIR timeout 60 java .github/probe/KeyProbe.java; then echo "::error::accepted without a store"; exit 1; fi
+          echo "refused after $((SECONDS-start)) s"
