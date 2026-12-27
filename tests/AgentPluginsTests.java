@@ -319,7 +319,7 @@ public class AgentPluginsTests {
         for (JsonNode c : cat) if (c.path("capability").asText().equals("agent.write")) ((ObjectNode) c).putArray("tags").add("writing").add("background");
         AgentConfig cfg = AgentConfig.load(AGENTS.resolve("assistant/plugin.json").toString());
         var dt = SkillLoader.discoverTools(cfg, cat.toString());
-        if (!dt.background().contains("agent.write") || dt.background().contains("agent.research"))
+        if (!dt.background().contains("agent.write") || dt.background().contains("agent.plan"))
             throw new AssertionError("background from tags: " + dt.background());
     }
 
