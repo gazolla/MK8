@@ -417,9 +417,8 @@ public class Builder extends Application {
         lists.get(b.type()).getSelectionModel().select(model.box(b.id()));
         lists.get(b.type()).scrollTo(model.box(b.id()));
         say(ofFile ? fileChanged : changed, true, done);
-        tabs.applyCss();
-        tabs.layout();
-        scrolls.get(b.type()).setVvalue(at);                             // where the button was
+        lists.get(b.type()).requestFocus();                              // else the first field takes it, and the page goes to the top
+        Platform.runLater(() -> scrolls.get(b.type()).setVvalue(at));    // where the button was
     }
 
     private List<Node> options(BuilderModel.Box b) {
