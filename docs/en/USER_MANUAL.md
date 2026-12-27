@@ -536,7 +536,8 @@ ignored.
 - **MK8Builder** — `jbang mk8 builder kiwi` opens the application in a window, whether Kiwi is running
   or not. The **Map** shows the plugins as boxes; click one to see the ones it uses. The other tabs have
   the agents (model and prompt), the system plugins (options), the tools and the keys (where each is,
-  never its value). It only shows, it changes nothing. It opens in English or Portuguese, as the
+  never its value). In **Keys** you test the LLM key, and save or remove a key or variable of `.env`;
+  it counts when Kiwi starts again. The rest is only shown. It opens in English or Portuguese, as the
   system; change it in **About**. It needs a screen: on a server, use `onboard` and `health`.
 - **Command line** (with Kiwi running):
   ```bash

@@ -33,6 +33,9 @@ public class BuilderTests {
         test("plugins: every one with its type; staging ignored; a broken plugin.json is reported", BuilderTests::plugins);
         test("connections: an agent's tools by its tags, internal ones left out, and what a plugin requires", BuilderTests::connections);
         test("keys: what is missing, on the plugin that needs it; no value is kept", BuilderTests::keys);
+        test("save: only that line changes, a new one is added, taking it out keeps the rest; the key is no longer missing", BuilderTests::save);
+        test("save: refused — empty, a line break, what the .env would change, a personal key, one set in the system", BuilderTests::saveRefused);
+        test("an LLM key against a provider: accepted, refused, unreachable", BuilderTests::llmKey);
         test("prompt: persona first, the other files, the shared ones; an agent without files", BuilderTests::prompt);
         test("options: the plugin's own, flattened; the common fields left out", BuilderTests::options);
         test("an empty application has no plugins and no problems", BuilderTests::empty);
@@ -109,6 +112,70 @@ public class BuilderTests {
         same(".env", m.variables.stream().filter(v -> v.key().equals("T_BUILDER_LLM")).findFirst().orElseThrow().source());
         check(!m.variables.toString().contains("never-shown") && !m.boxes.toString().contains("never-shown"), "a value was kept");
         delete(app);
+    }
+
+    static BuilderModel.Variable variable(BuilderModel m, String key) {
+        return m.variables.stream().filter(v -> v.key().equals(key)).findFirst().orElseThrow();
+    }
+
+    static void save() throws Exception {
+        Path app = app(), env = app.resolve(".env");
+        Files.writeString(env, "# mine\nOTHER=\"a b\"\nT_BUILDER_LLM=old\nLAST=1\n");
+        BuilderModel m = BuilderModel.load(app);
+        same("http://localhost", variable(m, "T_BUILDER_LLM").llmUrl());
+        check(variable(m, "T_BUILDER_SECRET").secret() && !variable(m, "T_BUILDER_ZONE").secret(), "which are secrets");
+        m.save(variable(m, "T_BUILDER_LLM"), " new-key ");
+        m.save(variable(m, "T_BUILDER_ZONE"), "C:\\data #1".replace("\\", "/"));
+        same(List.of("# mine", "OTHER=\"a b\"", "T_BUILDER_LLM=new-key", "LAST=1", "T_BUILDER_ZONE=\"C:/data #1\""), Files.readAllLines(env));
+        m = BuilderModel.load(app);
+        same("C:/data #1", m.value(variable(m, "T_BUILDER_ZONE")));
+        same(List.of(), m.box("clock").missing());
+        m.save(variable(m, "T_BUILDER_ZONE"), null);
+        same(List.of("# mine", "OTHER=\"a b\"", "T_BUILDER_LLM=new-key", "LAST=1"), Files.readAllLines(env));
+        same(List.of("T_BUILDER_ZONE"), BuilderModel.load(app).box("clock").missing());
+        Files.delete(env);
+        m.save(variable(m, "T_BUILDER_PORT"), "C:\\data");                          // no .env yet; a backslash alone is fine
+        same("C:\\data", m.value(variable(m, "T_BUILDER_PORT")));
+        delete(app);
+    }
+
+    static void saveRefused() throws Exception {
+        Path app = app(), env = app.resolve(".env");
+        plugin(app, "tools", "mail", "tool", ",\"secrets\":[{\"key\":\"T_BUILDER_MAIL\",\"account\":[\"pessoal\"]}],\"envFrom\":[\"PATH\"]");
+        Files.writeString(env, "KEEP=1\n");
+        BuilderModel m = BuilderModel.load(app);
+        Map<String, String> bad = new LinkedHashMap<>();
+        bad.put(" ", "empty");
+        bad.put("a\nKEEP=2", "characters");
+        bad.put("C:\\my data", "characters");
+        bad.put("say \"hi\"", "characters");
+        for (var e : bad.entrySet()) refused(e.getValue(), m, "T_BUILDER_ZONE", e.getKey());
+        refused("fixed", m, "T_BUILDER_MAIL", "x");
+        refused("fixed", m, "PATH", "x");
+        refused("fixed", m, "PATH", null);
+        same("KEEP=1\n", Files.readString(env));
+        delete(app);
+    }
+
+    static void refused(String code, BuilderModel m, String key, String value) throws Exception {
+        try { m.save(variable(m, key), value); }
+        catch (BuilderModel.Refused e) { same(code, e.code); return; }
+        throw new AssertionError(key + " = " + value + " was saved");
+    }
+
+    static void llmKey() throws Exception {
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/models", x -> {
+            x.sendResponseHeaders("Bearer good".equals(x.getRequestHeaders().getFirst("Authorization")) ? 200 : 401, -1);
+            x.close();
+        });
+        server.start();
+        String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+        same(200, Onboard.probeLlmKey(url, "good"));
+        same(401, Onboard.probeLlmKey(url, "bad"));
+        server.stop(0);
+        try { Onboard.probeLlmKey(url, "good"); } catch (Exception expected) { return; }
+        throw new AssertionError("a provider that is down answered");
     }
 
     static void prompt() throws Exception {

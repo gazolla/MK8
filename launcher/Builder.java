@@ -30,8 +30,9 @@ import javafx.stage.Stage;
  *
  *   jbang mk8 builder <app>
  *
- * It reads the application's files (BuilderModel), running or not, and changes nothing in it. The
- * texts are in i18n/ (en-US and pt-BR); what a plugin says of itself is shown as its author wrote it.
+ * It reads the application's files (BuilderModel), running or not. What it changes: the keys and
+ * variables of the application's .env, which count when the application starts again. The texts
+ * are in i18n/ (en-US and pt-BR); what a plugin says of itself is shown as its author wrote it.
  * A process of its own: the other mk8 commands do not load JavaFX.
  */
 public class Builder extends Application {
@@ -40,6 +41,8 @@ public class Builder extends Application {
 
     private final TabPane tabs = new TabPane();
     private final Map<String, ListView<BuilderModel.Box>> lists = new HashMap<>();   // by plugin type
+    private TableView<BuilderModel.Variable> variables;                              // the table of the Keys tab
+    private Label outcome;                                                          // what the last save or test there said
     private BuilderModel model;
     private ResourceBundle texts;
     private String language;
@@ -167,8 +170,7 @@ public class Builder extends Application {
     private List<Node> summary(BuilderModel.Box b) {
         List<Node> out = new ArrayList<>(List.of(title(b.id() + " " + b.plugin().version())));
         out.addAll(common(b));
-        Button open = new Button(t("detail.open"));
-        open.setStyle("-fx-background-color: #2980b9; -fx-text-fill: white; -fx-font-weight: bold; -fx-cursor: hand;");
+        Button open = button(t("detail.open"), "#2980b9");
         open.setOnAction(e -> {
             tabs.getSelectionModel().select(1 + List.of("agent", "system", "tool").indexOf(b.type()));
             lists.get(b.type()).getSelectionModel().select(b);
@@ -263,10 +265,90 @@ public class Builder extends Application {
                 : v.missing() ? t("keys.missing") : v.vault() ? t("keys.vault") : t("keys.unset")));
         table.getColumns().add(column(t("keys.plugins"), 230, v -> String.join(", ", v.plugins())));
         table.getColumns().add(column(t("keys.about"), 380, BuilderModel.Variable::about));
-        VBox page = page();
+        VBox page = page(), form = new VBox(8);
         VBox.setVgrow(table, Priority.ALWAYS);
-        page.getChildren().addAll(note(t("keys.note", model.name)), table);
+        form.setMinHeight(150);
+        form.getChildren().add(note(t("keys.choose")));
+        table.getSelectionModel().selectedItemProperty().addListener((o, was, v) -> { if (v != null) form.getChildren().setAll(form(v)); });
+        page.getChildren().addAll(note(t("keys.note")), table, form);
+        variables = table;
         return page;
+    }
+
+    /** One key or variable: its value (a secret's is never shown), test, save and remove. */
+    private List<Node> form(BuilderModel.Variable v) {
+        List<Node> out = new ArrayList<>(List.of(styled(v.key(), "-fx-font-weight: bold; -fx-font-size: 14px; -fx-text-fill: #34495e;")));
+        if (!v.about().isBlank()) out.add(note(v.about()));
+        if (!v.editable()) {
+            out.add(note(v.personal() ? t("keys.personal", model.name) : t("keys.system")));
+            return out;
+        }
+        TextField field = v.secret() ? new PasswordField() : new TextField(model.value(v));
+        field.setPromptText(v.secret() && v.source() != null ? t("keys.stored") : t("keys.type"));
+        HBox.setHgrow(field, Priority.ALWAYS);
+        Label result = styled("", "");
+        HBox row = new HBox(10, field);
+        if (v.llmUrl() != null) {
+            Button test = button(t("keys.test"), "#2980b9");
+            test.setOnAction(e -> test(v, field.getText().isBlank() ? model.value(v) : field.getText().strip(), test, result));
+            row.getChildren().add(test);
+        }
+        Button save = button(t("keys.save"), "#27ae60");
+        save.setOnAction(e -> save(v, field.getText(), result));
+        row.getChildren().add(save);
+        if (v.source() != null) {
+            Button remove = button(t("keys.remove"), "#e74c3c");
+            remove.setOnAction(e -> {
+                Alert ask = new Alert(Alert.AlertType.CONFIRMATION, t("keys.remove.ask", v.key()), ButtonType.OK, ButtonType.CANCEL);
+                ask.setHeaderText(null);
+                ask.initOwner(tabs.getScene().getWindow());
+                if (ask.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK) save(v, null, result);
+            });
+            row.getChildren().add(remove);
+        }
+        out.addAll(List.of(row, result));
+        outcome = result;
+        return out;
+    }
+
+    /** Saves (null removes), then reads the application again: what is missing changes on the map too. */
+    private void save(BuilderModel.Variable v, String value, Label result) {
+        try {
+            model.save(v, value);
+            model = BuilderModel.load(app);
+        } catch (BuilderModel.Refused e) {
+            say(result, false, switch (e.code) { case "empty" -> t("refused.empty"); case "characters" -> t("refused.characters"); default -> t("refused.fixed"); });
+            return;
+        } catch (Exception e) { say(result, false, t("keys.error", String.valueOf(e.getMessage()))); return; }
+        view(language);
+        variables.getItems().stream().filter(n -> n.key().equals(v.key())).findFirst().ifPresent(n -> {
+            variables.getSelectionModel().select(n);
+            variables.scrollTo(n);
+        });
+        say(outcome, true, value == null ? t("keys.removed") : t("keys.saved"));
+    }
+
+    /** Asks the provider, off the window's thread. */
+    private void test(BuilderModel.Variable v, String key, Button test, Label result) {
+        if (key.isBlank()) { say(result, false, t("refused.empty")); return; }
+        test.setDisable(true);
+        result.setStyle("");
+        result.setText(t("keys.testing"));
+        Thread.startVirtualThread(() -> {
+            int status = 0;
+            try { status = Onboard.probeLlmKey(v.llmUrl(), key); } catch (Exception unreachable) { }
+            int s = status;
+            Platform.runLater(() -> {
+                test.setDisable(false);
+                if (s >= 200 && s < 300) say(result, true, t("keys.accepted", v.llmUrl()));
+                else say(result, false, s == 401 || s == 403 ? t("keys.refused", v.llmUrl()) : s == 0 ? t("keys.unreachable", v.llmUrl()) : t("keys.answer", v.llmUrl(), String.valueOf(s)));
+            });
+        });
+    }
+
+    private static void say(Label l, boolean good, String text) {
+        l.setStyle("-fx-font-weight: bold; -fx-text-fill: " + (good ? "#27ae60;" : "#e74c3c;"));
+        l.setText(text);
     }
 
     private Node about() {
@@ -313,6 +395,13 @@ public class Builder extends Application {
         s.setFitToWidth(true);
         s.setStyle("-fx-background-color: transparent; -fx-background: #f4f4f4;");
         return s;
+    }
+
+    private static Button button(String text, String color) {
+        Button b = new Button(text);
+        b.setMinWidth(Region.USE_PREF_SIZE);
+        b.setStyle("-fx-background-color: " + color + "; -fx-text-fill: white; -fx-font-weight: bold; -fx-cursor: hand;");
+        return b;
     }
 
     private static Label styled(String text, String style) {
