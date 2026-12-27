@@ -1,0 +1,339 @@
+///usr/bin/env jbang "$0" "$@" ; exit $?
+//JAVA 26+
+//DEPS org.openjfx:javafx-controls:26
+//SOURCES ../agent/Agent.java
+//SOURCES Onboard.java
+//SOURCES BuilderModel.java
+//FILES i18n/builder_en_US.properties=i18n/builder_en_US.properties
+//FILES i18n/builder_pt_BR.properties=i18n/builder_pt_BR.properties
+//RUNTIME_OPTIONS --enable-native-access=javafx.graphics
+
+import java.nio.file.Path;
+import java.text.MessageFormat;
+import java.util.*;
+import java.util.function.Function;
+import javafx.application.Application;
+import javafx.application.Platform;
+import javafx.beans.property.SimpleStringProperty;
+import javafx.geometry.*;
+import javafx.scene.Node;
+import javafx.scene.Scene;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
+import javafx.scene.paint.Color;
+import javafx.scene.shape.CubicCurve;
+import javafx.stage.Stage;
+
+/**
+ * MK8Builder — an MK8 application in a window: its plugins as boxes and what each one uses, the
+ * agents with their models and prompts, the system plugins' options, the tools and the keys.
+ *
+ *   jbang mk8 builder <app>
+ *
+ * It reads the application's files (BuilderModel), running or not, and changes nothing in it. The
+ * texts are in i18n/ (en-US and pt-BR); what a plugin says of itself is shown as its author wrote it.
+ * A process of its own: the other mk8 commands do not load JavaFX.
+ */
+public class Builder extends Application {
+
+    static Path app;
+
+    private final TabPane tabs = new TabPane();
+    private final Map<String, ListView<BuilderModel.Box>> lists = new HashMap<>();   // by plugin type
+    private BuilderModel model;
+    private ResourceBundle texts;
+    private String language;
+
+    public static void main(String[] args) {
+        Path root = App.mk8Root(Path.of(System.getProperty("user.dir")));
+        if (root == null) { System.err.println("mk8 builder: run inside the MK8 folder"); System.exit(2); }
+        try { app = App.dir(root, args); }
+        catch (IllegalArgumentException e) { System.err.println("mk8 builder: " + e.getMessage()); System.exit(2); }
+        try { launch(args); }
+        catch (RuntimeException e) {
+            for (Throwable t = e; t != null; t = t.getCause())
+                if (t instanceof UnsupportedOperationException) {        // JavaFX: no display on this machine
+                    System.err.println("mk8 builder: this machine has no screen (" + t.getMessage() + "); use jbang mk8 onboard and jbang mk8 health");
+                    System.exit(1);
+                }
+            throw e;
+        }
+    }
+
+    @Override public void start(Stage stage) throws Exception {
+        model = BuilderModel.load(app);
+        stage.setTitle("MK8Builder — " + model.name);
+        stage.setScene(new Scene(view(BuilderModel.language(BuilderModel.savedLanguage(BuilderModel.preferences()), Locale.getDefault())), 1100, 700));
+        stage.show();
+    }
+
+    /** The whole window in one language; the open tab stays open when the language changes. */
+    TabPane view(String chosen) {
+        language = chosen;
+        texts = ResourceBundle.getBundle("i18n.builder", Locale.forLanguageTag(chosen), ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES));
+        int open = Math.max(0, tabs.getSelectionModel().getSelectedIndex());
+        tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        tabs.getTabs().setAll(tab(t("tab.map"), map()), tab(t("tab.agents"), plugins("agent")), tab(t("tab.system"), plugins("system")),
+                tab(t("tab.tools"), plugins("tool")), tab(t("tab.keys"), keys()), tab(t("tab.about"), about()));
+        tabs.getSelectionModel().select(open);
+        return tabs;
+    }
+
+    private String t(String key, Object... values) {
+        return values.length == 0 ? texts.getString(key) : new MessageFormat(texts.getString(key), Locale.forLanguageTag(language)).format(values);
+    }
+
+    // ── Map ──────────────────────────────────────────────────────────────────
+
+    private Node map() {
+        Map<String, Button> buttons = new LinkedHashMap<>();
+        Pane lines = new Pane();
+        VBox side = page();
+        side.setPrefWidth(320); side.setMinWidth(320);
+        side.getChildren().add(note(t("map.hint")));
+
+        VBox rows = page();
+        rows.getChildren().add(note(t("map.count", model.boxes.size(), count("agent"), count("system"), count("tool"))));
+        if (!model.problems.isEmpty()) rows.getChildren().add(styled(t("map.problems", String.join("; ", model.problems)), "-fx-text-fill: #e74c3c;"));
+        String[] selected = {null};
+        Runnable draw = () -> draw(lines, buttons, selected[0]);
+        for (String type : List.of("agent", "system", "tool")) {
+            FlowPane row = new FlowPane(10, 10);
+            for (BuilderModel.Box b : of(type)) {
+                Button button = box(b);
+                button.setOnAction(e -> {
+                    selected[0] = b.id();
+                    side.getChildren().setAll(summary(b));
+                    draw.run();
+                });
+                buttons.put(b.id(), button);
+                row.getChildren().add(button);
+            }
+            rows.getChildren().addAll(title(typeName(type)), row);
+        }
+        rows.setSpacing(12);
+        rows.setStyle("");
+        StackPane canvas = new StackPane(lines, rows);                                          // the lines pass behind the boxes
+        canvas.layoutBoundsProperty().addListener((o, was, is) -> Platform.runLater(draw));      // the boxes moved
+        BorderPane pane = new BorderPane(scroll(canvas));
+        pane.setRight(scroll(side));
+        return pane;
+    }
+
+    private Button box(BuilderModel.Box b) {
+        boolean ready = b.missing().isEmpty();
+        Label state = styled("● " + (ready ? t("box.ready") : t("box.missing")), "-fx-font-size: 11px; -fx-text-fill: " + (ready ? "#27ae60;" : "#e74c3c;"));
+        VBox content = new VBox(2, styled(b.id(), "-fx-font-weight: bold; -fx-text-fill: #2c3e50;"),
+                styled(b.plugin().version(), "-fx-font-size: 11px; -fx-text-fill: #555555;"), state);
+        content.getChildren().forEach(l -> ((Label) l).setWrapText(false));      // one line each: every box the same height
+        Button button = new Button(null, content);
+        button.setPrefWidth(132);
+        button.setAlignment(Pos.CENTER_LEFT);
+        button.setAccessibleText(b.id() + ", " + state.getText());
+        button.setStyle(boxStyle(b.type(), false));
+        return button;
+    }
+
+    private static String boxStyle(String type, boolean selected) {
+        String fill = switch (type) { case "agent" -> "#e8f4f8"; case "system" -> "#fef9e7"; default -> "#ffffff"; };
+        String border = selected ? "#2980b9" : switch (type) { case "agent" -> "#baddf0"; case "system" -> "#f5e1a4"; default -> "#cfd6da"; };
+        return "-fx-background-color: " + fill + "; -fx-border-color: " + border + "; -fx-border-width: " + (selected ? 2 : 1)
+                + "; -fx-border-radius: 5; -fx-background-radius: 5; -fx-cursor: hand;";
+    }
+
+    /** The lines from the selected box to the ones it uses; the others fade. */
+    private void draw(Pane lines, Map<String, Button> buttons, String selected) {
+        lines.getChildren().clear();
+        if (selected == null) return;
+        Set<String> uses = model.uses(model.box(selected));
+        buttons.forEach((id, b) -> {
+            b.setOpacity(id.equals(selected) || uses.contains(id) ? 1 : 0.35);
+            b.setStyle(boxStyle(model.box(id).type(), id.equals(selected)));
+        });
+        Bounds from = lines.sceneToLocal(buttons.get(selected).localToScene(buttons.get(selected).getBoundsInLocal()));
+        for (String id : uses) {
+            Bounds to = lines.sceneToLocal(buttons.get(id).localToScene(buttons.get(id).getBoundsInLocal()));
+            boolean below = to.getMinY() >= from.getMaxY(), above = to.getMaxY() <= from.getMinY();
+            double y1 = below ? from.getMaxY() : from.getMinY(), y2 = above ? to.getMaxY() : to.getMinY();
+            double bend = below ? 30 : -30, end = above ? 30 : -30;               // same row: an arc over the boxes
+            CubicCurve c = new CubicCurve(from.getCenterX(), y1, from.getCenterX(), y1 + bend, to.getCenterX(), y2 + end, to.getCenterX(), y2);
+            c.setFill(null);
+            c.setStroke(Color.web("#2980b9", 0.55));
+            c.setStrokeWidth(1.5);
+            lines.getChildren().add(c);
+        }
+    }
+
+    private List<Node> summary(BuilderModel.Box b) {
+        List<Node> out = new ArrayList<>(List.of(title(b.id() + " " + b.plugin().version())));
+        out.addAll(common(b));
+        Button open = new Button(t("detail.open"));
+        open.setStyle("-fx-background-color: #2980b9; -fx-text-fill: white; -fx-font-weight: bold; -fx-cursor: hand;");
+        open.setOnAction(e -> {
+            tabs.getSelectionModel().select(1 + List.of("agent", "system", "tool").indexOf(b.type()));
+            lists.get(b.type()).getSelectionModel().select(b);
+            lists.get(b.type()).scrollTo(b);
+        });
+        out.add(open);
+        return out;
+    }
+
+    // ── Agents, system, tools ────────────────────────────────────────────────
+
+    private Node plugins(String type) {
+        ListView<BuilderModel.Box> list = new ListView<>();
+        list.getItems().setAll(of(type));
+        list.setPrefWidth(220);
+        list.setCellFactory(v -> new ListCell<>() {
+            @Override protected void updateItem(BuilderModel.Box b, boolean empty) {
+                super.updateItem(b, empty);
+                setText(empty || b == null ? null : b.id());
+            }
+        });
+        lists.put(type, list);
+        VBox detail = page();
+        detail.getChildren().add(note(t("detail.choose")));
+        list.getSelectionModel().selectedItemProperty().addListener((o, was, b) -> { if (b != null) detail.getChildren().setAll(detail(b)); });
+        BorderPane pane = new BorderPane(scroll(detail));
+        pane.setLeft(list);
+        return pane;
+    }
+
+    private List<Node> detail(BuilderModel.Box b) {
+        List<Node> out = new ArrayList<>(List.of(title(b.id() + " " + b.plugin().version())));
+        if ("agent".equals(b.type())) out.addAll(agent(b));
+        out.addAll(common(b));
+        if ("system".equals(b.type())) out.addAll(options(b));
+        return out;
+    }
+
+    /** What every plugin has: description, what is not set, what it uses, who uses it, its capabilities. */
+    private List<Node> common(BuilderModel.Box b) {
+        List<Node> out = new ArrayList<>();
+        if (!b.missing().isEmpty()) out.add(field(t("detail.missing"), String.join(", ", b.missing()), "-fx-text-fill: #e74c3c;"));
+        out.add(field(t("detail.description"), b.plugin().manifest().path("description").asText(""), ""));
+        out.add(field(t("detail.uses"), names(model.uses(b)), ""));
+        out.add(field(t("detail.usedBy"), names(model.boxes.stream().filter(o -> model.uses(o).contains(b.id())).map(BuilderModel.Box::id).toList()), ""));
+        List<String> capabilities = new ArrayList<>();
+        b.plugin().manifest().path("capabilities").forEach(c -> capabilities.add(c.path("name").asText("")));
+        out.add(field(t("detail.capabilities"), names(capabilities), ""));
+        return out;
+    }
+
+    private String names(Collection<String> all) { return all.isEmpty() ? t("detail.none") : String.join(", ", all); }
+
+    private List<Node> agent(BuilderModel.Box b) {
+        AgentConfig c = BuilderModel.config(b);
+        List<Node> out = new ArrayList<>();
+        if (c.llm() != null) {
+            List<String> fallbacks = new ArrayList<>();
+            b.plugin().manifest().path("llm").path("fallbacks").forEach(f -> fallbacks.add(f.path("model").asText("")));
+            out.add(field(t("agent.model"), c.llm().modelOrDefault(), ""));
+            out.add(field(t("agent.fallbacks"), names(fallbacks), ""));
+            out.add(field(t("agent.tokens"), String.valueOf(c.plugin().llmMaxTokens()), ""));
+        }
+        if (c.agent() != null) out.add(field(t("agent.limits"), t("agent.limits.value", c.agent().maxRoundsOrDefault(),
+                c.agent().maxToolCallsOrDefault(), c.agent().maxDelegationsOrDefault()), ""));
+        TextArea prompt = new TextArea();
+        prompt.setEditable(false);
+        prompt.setWrapText(true);
+        prompt.setPrefRowCount(18);
+        prompt.setStyle("-fx-font-family: 'Consolas', 'Menlo', 'monospace'; -fx-font-size: 13px;");
+        try { prompt.setText(BuilderModel.prompt(b)); }
+        catch (Exception e) { prompt.setText(t("agent.prompt.error", String.valueOf(e.getMessage()))); }
+        out.add(new VBox(4, styled(t("agent.prompt"), "-fx-font-weight: bold;"), note(t("agent.prompt.note")), prompt));
+        return out;
+    }
+
+    private List<Node> options(BuilderModel.Box b) {
+        List<Map.Entry<String, String>> options = List.copyOf(BuilderModel.options(b).entrySet());
+        if (options.isEmpty()) return List.of(note(t("options.none")));
+        TableView<Map.Entry<String, String>> table = table(options);
+        table.getColumns().add(column(t("options.name"), 280, Map.Entry::getKey));
+        table.getColumns().add(column(t("options.value"), 480, Map.Entry::getValue));
+        return List.of(styled(t("options.title"), "-fx-font-weight: bold;"), table);
+    }
+
+    // ── Keys, about ──────────────────────────────────────────────────────────
+
+    private Node keys() {
+        TableView<BuilderModel.Variable> table = table(model.variables);
+        table.getColumns().add(column(t("keys.name"), 230, BuilderModel.Variable::key));
+        table.getColumns().add(column(t("keys.state"), 200, v -> v.source() != null ? v.source()
+                : v.missing() ? t("keys.missing") : v.vault() ? t("keys.vault") : t("keys.unset")));
+        table.getColumns().add(column(t("keys.plugins"), 230, v -> String.join(", ", v.plugins())));
+        table.getColumns().add(column(t("keys.about"), 380, BuilderModel.Variable::about));
+        VBox page = page();
+        VBox.setVgrow(table, Priority.ALWAYS);
+        page.getChildren().addAll(note(t("keys.note", model.name)), table);
+        return page;
+    }
+
+    private Node about() {
+        VBox page = page();
+        ToggleGroup group = new ToggleGroup();
+        HBox choice = new HBox(15, styled(t("about.language"), "-fx-font-weight: bold;"));
+        Label problem = styled("", "-fx-text-fill: #e74c3c;");
+        for (String l : BuilderModel.LANGUAGES) {
+            Locale locale = Locale.forLanguageTag(l);
+            String name = locale.getDisplayLanguage(locale);
+            RadioButton r = new RadioButton(name.substring(0, 1).toUpperCase(locale) + name.substring(1));
+            r.setToggleGroup(group);
+            r.setSelected(l.equals(language));
+            r.setOnAction(e -> {
+                if (l.equals(language)) return;
+                try { BuilderModel.saveLanguage(BuilderModel.preferences(), l); }
+                catch (Exception x) { problem.setText(t("about.language.error", String.valueOf(x.getMessage()))); return; }
+                view(l);
+            });
+            choice.getChildren().add(r);
+        }
+        page.getChildren().addAll(styled("MK8Builder", "-fx-font-size: 24px; -fx-font-weight: bold; -fx-text-fill: #2c3e50;"),
+                styled(t("about.text"), ""), note(t("about.stage")), new Separator(), choice, problem);
+        return page;
+    }
+
+    // ── Pieces ───────────────────────────────────────────────────────────────
+
+    private List<BuilderModel.Box> of(String type) { return model.boxes.stream().filter(b -> b.type().equals(type)).toList(); }
+    private int count(String type) { return of(type).size(); }
+    private String typeName(String type) { return switch (type) { case "agent" -> t("tab.agents"); case "system" -> t("tab.system"); default -> t("tab.tools"); }; }
+
+    private static Tab tab(String name, Node content) { return new Tab(name, content); }
+
+    private static VBox page() {
+        VBox page = new VBox(10);
+        page.setPadding(new Insets(20));
+        page.setStyle("-fx-background-color: #f4f4f4;");
+        return page;
+    }
+
+    private static ScrollPane scroll(Region content) {
+        ScrollPane s = new ScrollPane(content);
+        s.setFitToWidth(true);
+        s.setStyle("-fx-background-color: transparent; -fx-background: #f4f4f4;");
+        return s;
+    }
+
+    private static Label styled(String text, String style) {
+        Label l = new Label(text);
+        l.setWrapText(true);
+        l.setStyle(style);
+        return l;
+    }
+    private static Label title(String text) { return styled(text, "-fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #2c3e50;"); }
+    private static Label note(String text)  { return styled(text, "-fx-text-fill: #555555; -fx-font-size: 12px;"); }
+    private static Node field(String name, String value, String style) { return new VBox(2, styled(name, "-fx-font-weight: bold;"), styled(value, style)); }
+
+    private static <T> TableView<T> table(List<T> rows) {
+        TableView<T> table = new TableView<>();
+        table.getItems().setAll(rows);
+        return table;
+    }
+    private static <T> TableColumn<T, String> column(String name, double width, Function<T, String> value) {
+        TableColumn<T, String> c = new TableColumn<>(name);
+        c.setPrefWidth(width);
+        c.setCellValueFactory(row -> new SimpleStringProperty(value.apply(row.getValue())));
+        return c;
+    }
+}

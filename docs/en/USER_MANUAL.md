@@ -533,6 +533,11 @@ ignored.
   (`/?token=…` or `Authorization: Bearer …`).
 - **Health check** — `jbang mk8 health kiwi`: environment variables, kernel,
   registered capabilities, workspace.
+- **MK8Builder** — `jbang mk8 builder kiwi` opens the application in a window, whether Kiwi is running
+  or not. The **Map** shows the plugins as boxes; click one to see the ones it uses. The other tabs have
+  the agents (model and prompt), the system plugins (options), the tools and the keys (where each is,
+  never its value). It only shows, it changes nothing. It opens in English or Portuguese, as the
+  system; change it in **About**. It needs a screen: on a server, use `onboard` and `health`.
 - **Command line** (with Kiwi running):
   ```bash
   jbang mk8 dev kiwi --prompt "qual a capital do Peru?"     # ask the assistant

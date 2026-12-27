@@ -542,6 +542,11 @@ está definida é ignorado.
   ou `Authorization: Bearer …`).
 - **Health check**: `jbang mk8 health kiwi` verifica variáveis de ambiente,
   kernel, capacidades registradas e workspace.
+- **MK8Builder**: `jbang mk8 builder kiwi` abre a aplicação em uma janela, com o Kiwi ligado ou não.
+  O **Mapa** mostra os plugins em caixas; clique em um para ver os que ele usa. As outras abas trazem
+  os agentes (modelo e prompt), os system (opções), as tools e as chaves (onde está cada uma, nunca o
+  valor). Só mostra, não altera nada. Abre em português ou inglês, conforme o sistema; troque em
+  **Sobre**. Precisa de tela: em um servidor, use `onboard` e `health`.
 - **Linha de comando** (com o Kiwi no ar):
   ```bash
   jbang mk8 dev kiwi --prompt "qual a capital do Peru?"     # pergunta ao assistant
