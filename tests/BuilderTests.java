@@ -3,6 +3,7 @@
 //SOURCES ../agent/Agent.java
 //SOURCES ../launcher/Onboard.java
 //SOURCES ../launcher/BuilderModel.java
+//SOURCES ../launcher/Overrides.java
 
 import java.nio.file.*;
 import java.util.*;
@@ -36,6 +37,9 @@ public class BuilderTests {
         test("save: only that line changes, a new one is added, taking it out keeps the rest; the key is no longer missing", BuilderTests::save);
         test("save: refused — empty, a line break, a personal key, one set in the system", BuilderTests::saveRefused);
         test("an LLM key against a provider: accepted, refused, unreachable", BuilderTests::llmKey);
+        test("model: only what changed is written and recorded; the author's own value again is no change", BuilderTests::model);
+        test("model: refused — no name, a space in it, a limit that is no number", BuilderTests::modelRefused);
+        test("model: an update takes the choice; reapplied over the new version, then the new original restored", BuilderTests::modelUpdate);
         test("prompt: persona first, the other files, the shared ones; an agent without files", BuilderTests::prompt);
         test("options: the plugin's own, flattened; the common fields left out", BuilderTests::options);
         test("an empty application has no plugins and no problems", BuilderTests::empty);
@@ -174,6 +178,83 @@ public class BuilderTests {
         server.stop(0);
         try { Onboard.probeLlmKey(url, "good"); } catch (Exception expected) { return; }
         throw new AssertionError("a provider that is down answered");
+    }
+
+    static final String LLM = "\"provider\":\"openrouter\",\"temperature\":0.3,\"model\":\"%s\",\"fallbacks\":[{\"model\":\"r1\",\"provider\":\"groq\"},{\"model\":\"r2\"}]";
+    static void writer(Path app, String model) throws Exception {
+        plugin(app, "agents", "writer", "agent", ",\"llm\":{" + LLM.formatted(model) + "},\"agent\":{\"skillsDir\":\".\"},\"note\":\"ação\"");
+    }
+    static BuilderModel.Box writer(BuilderModel m) { return m.box("writer"); }
+    static com.fasterxml.jackson.databind.JsonNode llm(BuilderModel m) { return writer(m).plugin().manifest().path("llm"); }
+
+    static void model() throws Exception {
+        Path app = app();
+        try {
+            writer(app, "a");
+            var before = KernelEvent.MAPPER.readTree(app.resolve("agents/writer/plugin.json").toFile());
+            BuilderModel m = BuilderModel.load(app);
+            m.saveModel(writer(m), "a", "r1, r2", "4096");
+            check(!Files.exists(app.resolve("config")), "nothing changed, nothing recorded");
+            m.saveModel(writer(m), " b ", "r3, r1", "900");
+            m = BuilderModel.load(app);
+            same("b", llm(m).path("model").asText());
+            same("https://openrouter.ai/api/v1", BuilderModel.provider(writer(m)));
+            same("[{\"model\":\"r3\"},{\"model\":\"r1\",\"provider\":\"groq\"}]", llm(m).path("fallbacks").toString());
+            same(900, BuilderModel.config(writer(m)).plugin().llmMaxTokens());
+            same("ação", writer(m).plugin().manifest().path("note").asText());
+            same(List.of("/llm/model", "/llm/fallbacks", "/llm/maxTokens"), writer(m).changes().stream().map(Overrides.Change::field).toList());
+            check(!writer(m).lost() && Overrides.lost(app).isEmpty(), "in place");
+            m.saveModel(writer(m), "c", "", "900");
+            m = BuilderModel.load(app);
+            same("a", writer(m).changes().get(0).original().asText());
+            same(List.of(), BuilderModel.fallbacks(writer(m)));
+            m.saveModel(writer(m), "a", "", "900");
+            m = BuilderModel.load(app);
+            same(2, writer(m).changes().size());
+            m.restore(writer(m));
+            same(before, KernelEvent.MAPPER.readTree(app.resolve("agents/writer/plugin.json").toFile()));
+            check(!Files.exists(app.resolve("config/writer.json")), "no record left");
+            try (var left = Files.list(app.resolve("agents/writer"))) { same(1L, left.count()); }
+        } finally { delete(app); }
+    }
+
+    static void modelRefused() throws Exception {
+        Path app = app();
+        try {
+            writer(app, "a");
+            BuilderModel m = BuilderModel.load(app);
+            for (String[] c : new String[][] {{"", "", "10", "model"}, {"a b", "", "10", "model"}, {"a", "x y", "10", "model"},
+                    {"a", "", "0", "tokens"}, {"a", "", "many", "tokens"}, {"a", "", "99999999999", "tokens"}})
+                try { m.saveModel(writer(m), c[0], c[1], c[2]); check(false, "accepted: " + List.of(c)); }
+                catch (BuilderModel.Refused e) { same(c[3], e.code); }
+            check(!Files.exists(app.resolve("config")), "nothing written");
+        } finally { delete(app); }
+    }
+
+    static void modelUpdate() throws Exception {
+        Path app = app();
+        try {
+            writer(app, "a");
+            BuilderModel m = BuilderModel.load(app);
+            m.saveModel(writer(m), "mine", "r1,r2", "4096");
+            writer(app, "a2");                                             // the update: the author's new folder
+            same(Map.of("writer", List.of("llm.model")), Overrides.lost(app));
+            m = BuilderModel.load(app);
+            check(writer(m).lost(), "lost");
+            m.saveModel(writer(m), "a2", "r1,r2", "777");                  // another field: the lost one is still to be decided
+            same(Map.of("writer", List.of("llm.model")), Overrides.lost(app));
+            m = BuilderModel.load(app);
+            m.reapply(writer(m));
+            m = BuilderModel.load(app);
+            same("mine", llm(m).path("model").asText());
+            same("a2", writer(m).changes().get(0).original().asText());
+            check(Overrides.lost(app).isEmpty(), "back in place");
+            writer(app, "a3");                                             // updated while the window shows a2
+            m.restore(writer(m));                                          // the owner keeps the author's
+            m = BuilderModel.load(app);
+            same("a3", llm(m).path("model").asText());
+            check(!llm(m).has("maxTokens") && writer(m).changes().isEmpty(), "nothing of the owner's left");
+        } finally { delete(app); }
     }
 
     static void prompt() throws Exception {

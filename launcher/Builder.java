@@ -4,10 +4,12 @@
 //SOURCES ../agent/Agent.java
 //SOURCES Onboard.java
 //SOURCES BuilderModel.java
+//SOURCES Overrides.java
 //FILES i18n/builder_en_US.properties=i18n/builder_en_US.properties
 //FILES i18n/builder_pt_BR.properties=i18n/builder_pt_BR.properties
 //RUNTIME_OPTIONS --enable-native-access=javafx.graphics
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.file.Path;
 import java.text.MessageFormat;
 import java.util.*;
@@ -31,7 +33,8 @@ import javafx.stage.Stage;
  *   jbang mk8 builder <app>
  *
  * It reads the application's files (BuilderModel), running or not. What it changes: the keys and
- * variables of the application's .env, which count when the application starts again. The texts
+ * variables of the application's .env and the agents' models (Overrides), which count when the
+ * application starts again. The texts
  * are in i18n/ (en-US and pt-BR); what a plugin says of itself is shown as its author wrote it.
  * A process of its own: the other mk8 commands do not load JavaFX.
  */
@@ -43,6 +46,7 @@ public class Builder extends Application {
     private final Map<String, ListView<BuilderModel.Box>> lists = new HashMap<>();   // by plugin type
     private TableView<BuilderModel.Variable> variables;                              // the table of the Keys tab
     private Label outcome;                                                          // what the last save or test there said
+    private Label changed;                                                          // the same, of the open agent
     private BuilderModel model;
     private ResourceBundle texts;
     private String language;
@@ -124,8 +128,8 @@ public class Builder extends Application {
     }
 
     private Button box(BuilderModel.Box b) {
-        boolean ready = b.missing().isEmpty();
-        Label state = styled("● " + (ready ? t("box.ready") : t("box.missing")), "-fx-font-size: 11px; -fx-text-fill: " + (ready ? "#27ae60;" : "#e74c3c;"));
+        boolean ready = b.missing().isEmpty() && !b.lost();
+        Label state = styled("● " + (ready ? t("box.ready") : b.lost() ? t("box.lost") : t("box.missing")), "-fx-font-size: 11px; -fx-text-fill: " + (ready ? "#27ae60;" : "#e74c3c;"));
         VBox content = new VBox(2, styled(b.id(), "-fx-font-weight: bold; -fx-text-fill: #2c3e50;"),
                 styled(b.plugin().version(), "-fx-font-size: 11px; -fx-text-fill: #555555;"), state);
         content.getChildren().forEach(l -> ((Label) l).setWrapText(false));      // one line each: every box the same height
@@ -228,11 +232,7 @@ public class Builder extends Application {
         AgentConfig c = BuilderModel.config(b);
         List<Node> out = new ArrayList<>();
         if (c.llm() != null) {
-            List<String> fallbacks = new ArrayList<>();
-            b.plugin().manifest().path("llm").path("fallbacks").forEach(f -> fallbacks.add(f.path("model").asText("")));
-            out.add(field(t("agent.model"), c.llm().modelOrDefault(), ""));
-            out.add(field(t("agent.fallbacks"), names(fallbacks), ""));
-            out.add(field(t("agent.tokens"), String.valueOf(c.plugin().llmMaxTokens()), ""));
+            out.addAll(modelForm(b, c));
         }
         if (c.agent() != null) out.add(field(t("agent.limits"), t("agent.limits.value", c.agent().maxRoundsOrDefault(),
                 c.agent().maxToolCallsOrDefault(), c.agent().maxDelegationsOrDefault()), ""));
@@ -245,6 +245,71 @@ public class Builder extends Application {
         catch (Exception e) { prompt.setText(t("agent.prompt.error", String.valueOf(e.getMessage()))); }
         out.add(new VBox(4, styled(t("agent.prompt"), "-fx-font-weight: bold;"), note(t("agent.prompt.note")), prompt));
         return out;
+    }
+
+    /** The model, its fallbacks and the token limit: save, back to the author's, and reapply what an update replaced. */
+    private List<Node> modelForm(BuilderModel.Box b, AgentConfig c) {
+        TextField name = new TextField(c.llm().modelOrDefault()), fallbacks = new TextField(String.join(", ", BuilderModel.fallbacks(b))),
+                tokens = new TextField(String.valueOf(c.plugin().llmMaxTokens()));
+        tokens.setMaxWidth(120);
+        Label result = styled("", "");
+        changed = result;
+        List<Node> out = new ArrayList<>();
+        if (b.lost()) {
+            String lost = String.join("\n", b.changes().stream().filter(Overrides.Change::lost).map(x -> fieldName(x.field()) + ": " + shown(x.chosen())).toList());
+            Button again = button(t("agent.reapply"), "#2980b9");
+            again.setOnAction(e -> change(b, () -> model.reapply(b), t("agent.saved"), result));
+            VBox box = new VBox(6, styled(t("agent.lost"), "-fx-font-weight: bold; -fx-text-fill: #e74c3c;"), styled(lost, ""), note(t("agent.lost.note")), again);
+            box.setStyle("-fx-border-color: #e74c3c; -fx-border-radius: 5; -fx-padding: 10;");
+            out.add(box);
+        }
+        Button save = button(t("agent.save"), "#27ae60");
+        save.setOnAction(e -> change(b, () -> model.saveModel(b, name.getText(), fallbacks.getText(), tokens.getText()), t("agent.saved"), result));
+        HBox buttons = new HBox(10, save);
+        if (!b.changes().isEmpty()) {
+            Button restore = button(t("agent.restore"), "#e74c3c");
+            restore.setOnAction(e -> change(b, () -> model.restore(b), t("agent.restored"), result));
+            buttons.getChildren().add(restore);
+        }
+        out.addAll(List.of(input(b, "/llm/model", name), input(b, "/llm/fallbacks", fallbacks), input(b, "/llm/maxTokens", tokens),
+                note(t("agent.model.note", BuilderModel.provider(b))), buttons, result));
+        return out;
+    }
+
+    /** A field with its name and, when the owner changed it, the author's value. */
+    private Node input(BuilderModel.Box b, String field, TextField value) {
+        VBox box = new VBox(2, styled(fieldName(field), "-fx-font-weight: bold;"), value);
+        b.changes().stream().filter(c -> c.field().equals(field) && !c.lost()).forEach(c -> box.getChildren().add(note(t("agent.original", shown(c.original())))));
+        return box;
+    }
+
+    private String fieldName(String field) {
+        return switch (field) { case "/llm/model" -> t("agent.model"); case "/llm/fallbacks" -> t("agent.fallbacks"); default -> t("agent.tokens"); };
+    }
+
+    private String shown(JsonNode value) {
+        if (value == null) return t("agent.default");
+        if (!value.isArray()) return value.asText();
+        List<String> names = new ArrayList<>();
+        value.forEach(f -> names.add(f.path("model").asText("")));
+        return names(names);
+    }
+
+    interface Change { void run() throws Exception; }
+
+    /** Changes the plugin, then reads the application again and says how it went, with the same plugin open. */
+    private void change(BuilderModel.Box b, Change change, String done, Label result) {
+        try {
+            change.run();
+            model = BuilderModel.load(app);
+        } catch (BuilderModel.Refused e) {
+            say(result, false, "tokens".equals(e.code) ? t("refused.tokens") : t("refused.model"));
+            return;
+        } catch (Exception e) { say(result, false, t("agent.error", String.valueOf(e.getMessage()))); return; }
+        view(language);
+        lists.get(b.type()).getSelectionModel().select(model.box(b.id()));
+        lists.get(b.type()).scrollTo(model.box(b.id()));
+        say(changed, true, done);
     }
 
     private List<Node> options(BuilderModel.Box b) {

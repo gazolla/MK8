@@ -10,15 +10,16 @@ import java.util.*;
 /**
  * BuilderModel — what MK8Builder shows of an application, read from its files: the plugins, how they
  * are connected, the agents' prompts, the options and the keys. No window here. What it writes: the
- * application's .env, one key or variable at a time (save).
+ * application's .env, one key or variable at a time (save), and an agent's model (saveModel, by Overrides).
  *
  * It only puts together what the platform already knows how to read: the plugins (helpers/Plugins),
  * the keys and variables (Onboard) and the agents' tools and prompt (agent/SkillLoader).
  */
 final class BuilderModel {
 
-    /** A plugin on the map. {@code missing}: the keys and variables it needs and does not have. */
-    record Box(Plugins.Local plugin, List<String> missing) {
+    /** A plugin on the map. {@code missing}: the keys and variables it needs and does not have. {@code changes}: what the owner changed in it. */
+    record Box(Plugins.Local plugin, List<String> missing, List<Overrides.Change> changes) {
+        boolean lost() { return changes.stream().anyMatch(Overrides.Change::lost); }
         String id()   { return plugin.id(); }
         String type() { return plugin.type(); }
     }
@@ -54,8 +55,10 @@ final class BuilderModel {
         Onboard.Plan plan = Onboard.discover(app);
         List<Variable> variables = variables(plan, Onboard.keys(app, dotEnv), dotEnv);
         List<Plugins.Local> installed = Plugins.installed(app);
-        List<Box> boxes = installed.stream().map(p -> new Box(p, variables.stream()
-                .filter(v -> v.missing() && v.plugins().contains(p.id())).map(Variable::key).toList())).toList();
+        List<Box> boxes = new ArrayList<>();
+        for (Plugins.Local p : installed)
+            boxes.add(new Box(p, variables.stream().filter(v -> v.missing() && v.plugins().contains(p.id())).map(Variable::key).toList(),
+                    Overrides.of(app, p)));
         return new BuilderModel(app, boxes, variables, plan.problems(), catalog(installed));
     }
 
@@ -108,6 +111,47 @@ final class BuilderModel {
         }
         BootHelper.updateDotEnv(app.resolve(".env"), Collections.singletonMap(v.key(), value));
     }
+
+    // ── An agent's model ─────────────────────────────────────────────────────
+
+    /** The names of an agent's fallback models, in the order they are tried. */
+    static List<String> fallbacks(Box b) {
+        List<String> out = new ArrayList<>();
+        b.plugin().manifest().path("llm").path("fallbacks").forEach(f -> out.add(f.path("model").asText("")));
+        return out;
+    }
+
+    /** The address of the provider an agent's model is asked from. */
+    static String provider(Box b) {
+        return LlmEndpoints.endpoints(b.plugin().manifest().path("llm"), new PluginConfig(b.plugin().manifest())).get(0).baseUrl();
+    }
+
+    /** Changes the model, the fallbacks (names separated by commas; none: empty) and the token limit of an agent. */
+    void saveModel(Box b, String model, String fallbacks, String tokens) throws Exception {
+        String name = model.strip();
+        if (!name.matches("\\S+")) throw new Refused("model");
+        if (!tokens.strip().matches("[1-9]\\d{0,8}")) throw new Refused("tokens");
+        List<String> names = Arrays.stream(fallbacks.split(",")).map(String::strip).filter(f -> !f.isEmpty()).toList();
+        if (names.stream().anyMatch(f -> !f.matches("\\S+"))) throw new Refused("model");
+        Map<String, JsonNode> values = new LinkedHashMap<>();
+        AgentConfig c = config(b);
+        if (!name.equals(c.llm().modelOrDefault())) values.put("/llm/model", KernelEvent.MAPPER.valueToTree(name));
+        if (!names.equals(fallbacks(b))) {
+            ArrayNode list = KernelEvent.MAPPER.createArrayNode();
+            for (String f : names) {                          // one that was there keeps its provider and limits
+                JsonNode same = null;
+                for (JsonNode o : b.plugin().manifest().path("llm").path("fallbacks")) if (f.equals(o.path("model").asText())) same = o;
+                list.add(same != null ? same : KernelEvent.MAPPER.createObjectNode().put("model", f));
+            }
+            values.put("/llm/fallbacks", list);
+        }
+        int limit = Integer.parseInt(tokens.strip());
+        if (limit != c.plugin().llmMaxTokens()) values.put("/llm/maxTokens", KernelEvent.MAPPER.valueToTree(limit));
+        Overrides.set(app, b.plugin(), values);
+    }
+
+    void reapply(Box b) throws Exception { Overrides.reapply(app, b.plugin()); }
+    void restore(Box b) throws Exception { Overrides.restore(app, b.plugin()); }
 
     // ── Connections ──────────────────────────────────────────────────────────
 
