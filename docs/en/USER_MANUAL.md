@@ -539,9 +539,11 @@ ignored.
   never its value). In **Keys** you test the LLM key, and save or remove a key or variable of `.env`;
   in **Agents** you change the model, the fallback models and the token limit of each agent, and
   edit the files of its prompt (`persona.md` and the others), compared with the author's version; you
-  can restore the original. If an update replaces your choice, Kiwi says so when it starts and the window
-  shows the **Reapply** button. It all counts when Kiwi starts again. The rest is only shown. It opens in English or Portuguese, as the
-  system; change it in **About**. It needs a screen: on a server, use `onboard` and `health`.
+  can restore the original. In **System** you change the options of each plugin, with its README beside
+  them; a value of another type (a text in place of a number, for example) is not saved. The window checks
+  the type, not whether the value makes sense: that is in the README. If an update replaces your choice,
+  Kiwi says so when it starts and the window shows the **Reapply** button. It all counts when Kiwi starts
+  again. The rest is only shown. It opens in English or Portuguese, as the system; change it in **About**. It needs a screen: on a server, use `onboard` and `health`.
 - **Command line** (with Kiwi running):
   ```bash
   jbang mk8 dev kiwi --prompt "qual a capital do Peru?"     # ask the assistant

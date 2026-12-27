@@ -548,9 +548,11 @@ está definida é ignorado.
   valor). Em **Chaves** você testa a chave da LLM, salva ou remove uma chave ou variável do `.env`;
   em **Agentes** você troca o modelo, os modelos reserva e o limite de tokens de cada agente, e
   edita os arquivos do prompt (`persona.md` e os outros), comparando com a versão do autor; você pode
-  restaurar o original. Se uma atualização trocar a sua escolha, o Kiwi avisa ao iniciar e a janela
-  mostra o botão **Reaplicar**. Tudo vale quando o Kiwi iniciar de novo. O resto só é mostrado. Abre em português ou inglês, conforme o sistema; troque em
-  **Sobre**. Precisa de tela: em um servidor, use `onboard` e `health`.
+  restaurar o original. Em **System** você altera as opções de cada plugin, com o README dele ao lado;
+  um valor de outro tipo (texto no lugar de número, por exemplo) não é salvo. A janela confere o tipo,
+  não se o valor faz sentido: isso está no README. Se uma atualização trocar a sua escolha, o Kiwi avisa
+  ao iniciar e a janela mostra o botão **Reaplicar**. Tudo vale quando o Kiwi iniciar de novo. O resto só
+  é mostrado. Abre em português ou inglês, conforme o sistema; troque em **Sobre**. Precisa de tela: em um servidor, use `onboard` e `health`.
 - **Linha de comando** (com o Kiwi no ar):
   ```bash
   jbang mk8 dev kiwi --prompt "qual a capital do Peru?"     # pergunta ao assistant

@@ -43,7 +43,10 @@ public class BuilderTests {
         test("files: the prompt's first, README left out; saved with its line breaks, compared, restored alone", BuilderTests::files);
         test("files: an update that leaves the file as it was, one that changes it, and one that takes it away", BuilderTests::filesUpdate);
         test("prompt: persona first, the other files, the shared ones; an agent without files", BuilderTests::prompt);
-        test("options: the plugin's own, flattened; the common fields left out", BuilderTests::options);
+        test("options: the plugin's own, by their type; the common fields left out", BuilderTests::options);
+        test("options: saved with their types, only what changed; restored to the author's", BuilderTests::optionsSaved);
+        test("options: refused — another type than the author's; nothing is saved, not even the good ones", BuilderTests::optionsRefused);
+        test("options: an update takes the choice; reapplied, unless the author changed its type", BuilderTests::optionsUpdate);
         test("an empty application has no plugins and no problems", BuilderTests::empty);
         test("language: the saved one, else the system's; an unknown or unreadable choice is ignored", BuilderTests::language);
         test("texts: the same keys and parameters in both languages, none empty, every one used exists", BuilderTests::texts);
@@ -342,10 +345,92 @@ public class BuilderTests {
 
     static void options() throws Exception {
         Path app = app();
-        BuilderModel m = BuilderModel.load(app);
-        same(Map.of("clock.every", "900", "clock.on", "true", "clock.days", "[1,2]", "clock.none", "{}"), BuilderModel.options(m.box("clock")));
-        same(Map.of(), BuilderModel.options(m.box("files")));
-        delete(app);
+        try {
+            plugin(app, "system", "guard", "system", ",\"accessPolicy\":true,\"top\":1");
+            Files.writeString(app.resolve("system/clock/README.md"), "# Clock\r\nações");
+            BuilderModel m = BuilderModel.load(app);
+            same("{/clock/every=900, /clock/on=true, /clock/days=[1,2]}", BuilderModel.options(m.box("clock")).toString());
+            same(List.of("integer", "boolean", "list"), BuilderModel.options(m.box("clock")).keySet().stream().map(f -> BuilderModel.kind(m.box("clock"), f)).toList());
+            same(Map.of(), BuilderModel.options(m.box("files")));
+            same(Set.of("/top"), BuilderModel.options(m.box("guard")).keySet());      // accessPolicy says what the plugin is, it is no option
+            same("# Clock\nações", BuilderModel.readme(m.box("clock")));
+            same("", BuilderModel.readme(m.box("files")));
+        } finally { delete(app); }
+    }
+
+    static final String TIMER = ",\"timer\":{\"every\":900,\"on\":true,\"rate\":0.5,\"text\":\"a\\nb\",\"names\":[\"x\"],\"empty\":[],\"free\":{},\"in\":{\"a/b.c\":%s}},\"top\":7";
+    static void timer(Path app, String inner) throws Exception { plugin(app, "system", "timer", "system", TIMER.formatted(inner)); }
+    static com.fasterxml.jackson.databind.JsonNode timer(Path app) throws Exception { return KernelEvent.MAPPER.readTree(app.resolve("system/timer/plugin.json").toFile()); }
+
+    static void optionsSaved() throws Exception {
+        Path app = app();
+        try {
+            timer(app, "1");
+            var before = timer(app);
+            BuilderModel m = BuilderModel.load(app);
+            Map<String, String> typed = new LinkedHashMap<>();
+            BuilderModel.options(m.box("timer")).forEach((f, v) -> typed.put(f, BuilderModel.typed(v)));
+            m.saveOptions(m.box("timer"), typed);
+            check(!Files.exists(app.resolve("config")), "what is shown, saved as it is, changes nothing");
+            m.saveOptions(m.box("timer"), Map.of("/timer/every", " 30 ", "/timer/on", "false", "/timer/rate", "2", "/timer/text", "", "/timer/names",
+                    "[ \"ação\",\n \"y\" ]", "/timer/empty", "[1]", "/timer/in/a~1b.c", "2", "/top", "-8"));
+            same("{\"every\":30,\"on\":false,\"rate\":2,\"text\":\"\",\"names\":[\"ação\",\"y\"],\"empty\":[1],\"free\":{},\"in\":{\"a/b.c\":2}}", timer(app).path("timer").toString());
+            same(-8, timer(app).path("top").asInt());
+            m = BuilderModel.load(app);
+            same(8, m.box("timer").fields().size());
+            m.saveOptions(m.box("timer"), Map.of("/timer/rate", "0.25", "/timer/names", "[]"));     // the type is the author's, not the last choice's
+            m = BuilderModel.load(app);
+            m.saveOptions(m.box("timer"), Map.of("/timer/names", "[\"z\"]", "/timer/every", "900"));
+            m = BuilderModel.load(app);
+            same(7, m.box("timer").fields().size());                       // every: the author's own value again
+            m.restore(m.box("timer"), names(m.box("timer")));
+            same(before, timer(app));
+            check(!Files.exists(app.resolve("config/timer.json")), "no record left");
+        } finally { delete(app); }
+    }
+
+    static void optionsRefused() throws Exception {
+        Path app = app();
+        try {
+            timer(app, "1");
+            BuilderModel m = BuilderModel.load(app);
+            String before = Files.readString(app.resolve("system/timer/plugin.json"));
+            for (String[] c : new String[][] {{"every", "", "integer"}, {"every", "abc", "integer"}, {"every", "1.5", "integer"}, {"every", "5 6", "integer"},
+                    {"every", "\"5\"", "integer"}, {"every", "15m", "integer"}, {"rate", "x", "number"}, {"on", "yes", "boolean"}, {"names", "x, y", "list"},
+                    {"names", "[\"x\"", "list"}, {"names", "[1]", "list"}, {"names", "[\"x\", 1]", "list"}, {"names", "{}", "list"}})
+                try {
+                    Map<String, String> typed = new LinkedHashMap<>(Map.of("/top", "8"));
+                    typed.put("/timer/" + c[0], c[1]);
+                    m.saveOptions(m.box("timer"), typed);
+                    check(false, "accepted: " + List.of(c));
+                } catch (BuilderModel.Refused e) { same(c[2], e.code); same("/timer/" + c[0], e.field); }
+            same(before, Files.readString(app.resolve("system/timer/plugin.json")));
+            check(!Files.exists(app.resolve("config")), "nothing written");
+        } finally { delete(app); }
+    }
+
+    static void optionsUpdate() throws Exception {
+        Path app = app();
+        try {
+            timer(app, "1");
+            BuilderModel m = BuilderModel.load(app);
+            m.saveOptions(m.box("timer"), Map.of("/timer/in/a~1b.c", "5", "/timer/every", "30"));
+            timer(app, "2");                                               // the update: the author's new folder
+            m = BuilderModel.load(app);
+            check(m.box("timer").lost(), "lost");
+            m.reapply(m.box("timer"), names(m.box("timer")));
+            same(List.of(5, 30), List.of(timer(app).at("/timer/in/a~1b.c").asInt(), timer(app).at("/timer/every").asInt()));
+            timer(app, "\"2m\"");                                          // now a text
+            m = BuilderModel.load(app);
+            same("text", BuilderModel.kind(m.box("timer"), "/timer/in/a~1b.c"));
+            try { m.reapply(m.box("timer"), names(m.box("timer"))); check(false, "a number over a text"); }
+            catch (BuilderModel.Refused e) { same("retyped", e.code); same("/timer/in/a~1b.c", e.field); }
+            same(900, timer(app).at("/timer/every").asInt());
+            m.restore(m.box("timer"), List.of("/timer/in/a~1b.c"));           // the author's for this one, and the other goes back
+            m = BuilderModel.load(app);
+            m.reapply(m.box("timer"), names(m.box("timer")));
+            same("2m30", timer(app).at("/timer/in/a~1b.c").asText() + timer(app).at("/timer/every").asText());
+        } finally { delete(app); }
     }
 
     static void empty() throws Exception {

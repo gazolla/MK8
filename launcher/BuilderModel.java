@@ -1,5 +1,7 @@
 // Shared file — included via //SOURCES by Builder.java and tests/BuilderTests.java. No JBang header.
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -10,8 +12,8 @@ import java.util.*;
 /**
  * BuilderModel — what MK8Builder shows of an application, read from its files: the plugins, how they
  * are connected, the agents' prompts, the options and the keys. No window here. What it writes: the
- * application's .env, one key or variable at a time (save), and an agent's model and prompt files
- * (saveModel, saveFile, by Overrides).
+ * application's .env, one key or variable at a time (save), and, by Overrides, an agent's model and
+ * prompt files (saveModel, saveFile) and a system plugin's options (saveOptions).
  *
  * It only puts together what the platform already knows how to read: the plugins (helpers/Plugins),
  * the keys and variables (Onboard) and the agents' tools and prompt (agent/SkillLoader).
@@ -41,7 +43,7 @@ final class BuilderModel {
 
     /** The fields of plugin.json every plugin has; what is left is the plugin's own options. */
     static final Set<String> COMMON = Set.of("id", "type", "version", "core", "requires", "description", "lifecycle", "launch",
-            "subscribes", "wildcardSubscribes", "observe", "publishes", "eventSchemas", "envFrom", "envMeta", "capabilities", "secrets", "setup");
+            "subscribes", "wildcardSubscribes", "observe", "publishes", "eventSchemas", "envFrom", "envMeta", "capabilities", "secrets", "setup", "accessPolicy");
 
     final String name;
     private final Path app;
@@ -99,8 +101,12 @@ final class BuilderModel {
         return root == null ? BootHelper.loadDotEnv(app) : BootHelper.loadDotEnv(root, app);
     }
 
-    /** Why a value cannot be saved. The code names the text the window shows. */
-    static final class Refused extends Exception { final String code; Refused(String code) { super(code); this.code = code; } }
+    /** Why a value cannot be saved. The code names the text the window shows; {@code field}: the option, when it is one. */
+    static final class Refused extends Exception {
+        final String code, field;
+        Refused(String code) { this(code, null); }
+        Refused(String code, String field) { super(code); this.code = code; this.field = field; }
+    }
 
     /**
      * Writes one key or variable to the application's .env (BootHelper.updateDotEnv: the other lines
@@ -155,7 +161,12 @@ final class BuilderModel {
         Overrides.set(app, b.plugin(), values);
     }
 
-    void reapply(Box b, Collection<String> fields) throws Exception { Overrides.reapply(app, b.plugin(), fields); }
+    /** Refused when the author changed the type of one of them: the plugin would not read the old choice. */
+    void reapply(Box b, Collection<String> fields) throws Exception {
+        for (Overrides.Change c : b.changes())
+            if (c.lost() && c.now() != null && fields.contains(c.field()) && !fits(c.now(), c.chosen())) throw new Refused("retyped", c.field());
+        Overrides.reapply(app, b.plugin(), fields);
+    }
     void restore(Box b, Collection<String> fields) throws Exception { Overrides.restore(app, b.plugin(), fields); }
 
     // ── An agent's prompt files ──────────────────────────────────────────────
@@ -257,17 +268,64 @@ final class BuilderModel {
         return SkillLoader.loadSystemPrompt(b.plugin().dir().resolve(dir).normalize().toString(), c);
     }
 
-    /** The plugin's own options, one per line: "heartbeat.intervalSeconds" → "900". A list is one value. */
-    static Map<String, String> options(Box b) {
-        Map<String, String> out = new LinkedHashMap<>();
-        b.plugin().manifest().properties().forEach(f -> { if (!COMMON.contains(f.getKey())) flatten(f.getKey(), f.getValue(), out); });
+    // ── A system plugin's options ────────────────────────────────────────────
+
+    /** The plugin's own options by their place in plugin.json: "/heartbeat/intervalSeconds" → 900. A list is one value; an empty object has nothing to choose. */
+    static Map<String, JsonNode> options(Box b) {
+        Map<String, JsonNode> out = new LinkedHashMap<>();
+        b.plugin().manifest().properties().forEach(f -> { if (!COMMON.contains(f.getKey())) flatten("/" + escaped(f.getKey()), f.getValue(), out); });
         return out;
     }
 
-    private static void flatten(String path, JsonNode n, Map<String, String> out) {
-        if (n.isObject() && !n.isEmpty()) n.properties().forEach(f -> flatten(path + "." + f.getKey(), f.getValue(), out));
-        else out.put(path, n.isValueNode() ? n.asText() : n.toString());
+    private static void flatten(String path, JsonNode n, Map<String, JsonNode> out) {
+        if (n.isObject()) n.properties().forEach(f -> flatten(path + "/" + escaped(f.getKey()), f.getValue(), out));
+        else if (!n.isNull()) out.put(path, n);
     }
+
+    private static String escaped(String name) { return name.replace("~", "~0").replace("/", "~1"); }
+
+    /** The author's value, which gives the option its type; the one there now when no choice of the owner's is in its place. */
+    private static JsonNode model(Box b, String field) {
+        Overrides.Change c = b.file(field);
+        return c == null || c.lost() || c.original() == null ? b.plugin().manifest().at(field) : c.original();
+    }
+
+    /** What the option is: integer, number, boolean, text or list. */
+    static String kind(Box b, String field) { return kind(model(b, field)); }
+
+    private static String kind(JsonNode n) {
+        return n.isIntegralNumber() ? "integer" : n.isNumber() ? "number" : n.isBoolean() ? "boolean" : n.isTextual() ? "text" : n.isArray() ? "list" : "object";
+    }
+
+    /** Whether a value has the type of another; a list, also that of its items. */
+    private static boolean fits(JsonNode type, JsonNode value) {
+        if (type.isArray() && value.isArray() && !type.isEmpty()) {
+            for (JsonNode item : value) if (!fits(type.get(0), item)) return false;
+            return true;
+        }
+        return kind(type).equals(kind(value)) || "number".equals(kind(type)) && value.isNumber();
+    }
+
+    /** A value as it is typed in the window: a text as it is, the others in JSON. */
+    static String typed(JsonNode value) { return value.isTextual() ? value.asText() : value.toString(); }
+
+    /** Saves the options typed, all or none: each has to be of the author's type. */
+    void saveOptions(Box b, Map<String, String> typed) throws Exception {
+        Map<String, JsonNode> values = new LinkedHashMap<>();
+        for (var t : typed.entrySet()) {
+            JsonNode type = model(b, t.getKey()), value;
+            try {
+                value = type.isTextual() ? Overrides.text(t.getValue())
+                        : KernelEvent.MAPPER.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(t.getValue());
+            } catch (JsonProcessingException e) { throw new Refused(kind(type), t.getKey()); }
+            if (!fits(type, value)) throw new Refused(kind(type), t.getKey());
+            if (!value.equals(b.plugin().manifest().at(t.getKey()))) values.put(t.getKey(), value);
+        }
+        Overrides.set(app, b.plugin(), values);
+    }
+
+    /** What the author says of the plugin, options included; "" without a README. */
+    static String readme(Box b) throws Exception { return text(b, SkillLoader.README_FILE); }
 
     // ── Language ─────────────────────────────────────────────────────────────
 

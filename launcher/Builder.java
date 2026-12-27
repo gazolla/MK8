@@ -13,7 +13,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.file.Path;
 import java.text.MessageFormat;
 import java.util.*;
-import java.util.function.Function;
+import java.util.function.*;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.beans.property.SimpleStringProperty;
@@ -33,8 +33,8 @@ import javafx.stage.Stage;
  *   jbang mk8 builder <app>
  *
  * It reads the application's files (BuilderModel), running or not. What it changes: the keys and
- * variables of the application's .env and the agents' models and prompt files (Overrides), which
- * count when the application starts again. The texts
+ * variables of the application's .env and, by Overrides, the agents' models and prompt files and the
+ * system plugins' options, which count when the application starts again. The texts
  * are in i18n/ (en-US and pt-BR); what a plugin says of itself is shown as its author wrote it.
  * A process of its own: the other mk8 commands do not load JavaFX.
  */
@@ -47,7 +47,7 @@ public class Builder extends Application {
     private final Map<String, ScrollPane> scrolls = new HashMap<>();                // the details beside each list
     private TableView<BuilderModel.Variable> variables;                              // the table of the Keys tab
     private Label outcome;                                                          // what the last save or test there said
-    private Label changed;                                                          // the same, of the open agent's model
+    private Label changed;                                                          // the same, of the open agent's model or system plugin's options
     private Label fileChanged;                                                      // and of its open file
     private final Map<String, String> openFiles = new HashMap<>(), drafts = new HashMap<>();   // the prompt file open by agent; what was typed and not saved, by agent/file
     private BuilderModel model;
@@ -203,11 +203,15 @@ public class Builder extends Application {
         lists.put(type, list);
         VBox detail = page();
         detail.getChildren().add(note(t("detail.choose")));
-        list.getSelectionModel().selectedItemProperty().addListener((o, was, b) -> { if (b != null) detail.getChildren().setAll(detail(b)); });
         ScrollPane scroll = scroll(detail);
         scrolls.put(type, scroll);
         BorderPane pane = new BorderPane(scroll);
         pane.setLeft(list);
+        list.getSelectionModel().selectedItemProperty().addListener((o, was, b) -> {
+            if (b == null) return;
+            detail.getChildren().setAll(detail(b));
+            if ("system".equals(type)) pane.setRight(readme(b));          // what each option is, beside it
+        });
         return pane;
     }
 
@@ -361,40 +365,51 @@ public class Builder extends Application {
         Label result = styled("", "");
         changed = result;
         List<Node> out = new ArrayList<>();
-        List<String> fields = b.fields().stream().map(Overrides.Change::field).toList();
-        if (b.fields().stream().anyMatch(Overrides.Change::lost)) {
-            String lost = String.join("\n", b.fields().stream().filter(Overrides.Change::lost).map(x -> fieldName(x.field()) + ": " + shown(x.chosen())).toList());
-            Button again = button(t("agent.reapply"), "#2980b9");
-            again.setOnAction(e -> change(b, () -> model.reapply(b, fields), t("agent.saved"), result));
-            out.add(lostBox(lost, again));
-        }
+        out.addAll(lostFields(b, result));
         Button save = button(t("agent.save"), "#27ae60");
         save.setOnAction(e -> change(b, () -> model.saveModel(b, name.getText(), fallbacks.getText(), tokens.getText()), t("agent.saved"), result));
-        HBox buttons = new HBox(10, save);
-        if (!fields.isEmpty()) {
-            Button restore = button(t("agent.restore"), "#e74c3c");
-            restore.setOnAction(e -> change(b, () -> model.restore(b, fields), t("agent.restored"), result));
-            buttons.getChildren().add(restore);
-        }
+        HBox buttons = buttons(b, save, result);
         out.addAll(List.of(input(b, "/llm/model", name), input(b, "/llm/fallbacks", fallbacks), input(b, "/llm/maxTokens", tokens),
                 note(t("agent.model.note", BuilderModel.provider(b))), buttons, result));
         return out;
     }
 
+    /** The fields an update replaced, with the button that reapplies them; nothing when there is none. */
+    private List<Node> lostFields(BuilderModel.Box b, Label result) {
+        List<Overrides.Change> lost = b.fields().stream().filter(Overrides.Change::lost).toList();
+        if (lost.isEmpty()) return List.of();
+        Button again = button(t("agent.reapply"), "#2980b9");
+        again.setOnAction(e -> change(b, () -> model.reapply(b, lost.stream().map(Overrides.Change::field).toList()), t("agent.saved"), result));
+        return List.of(lostBox(String.join("\n", lost.stream().map(c -> fieldName(c.field()) + ": " + shown(c.field(), c.chosen())).toList()), again));
+    }
+
+    /** Save and, when the owner changed a field, back to the author's values. */
+    private HBox buttons(BuilderModel.Box b, Button save, Label result) {
+        HBox buttons = new HBox(10, save);
+        List<String> fields = b.fields().stream().map(Overrides.Change::field).toList();
+        if (fields.isEmpty()) return buttons;
+        Button restore = button(t("agent.restore"), "#e74c3c");
+        restore.setOnAction(e -> change(b, () -> model.restore(b, fields), t("agent.restored"), result));
+        buttons.getChildren().add(restore);
+        return buttons;
+    }
+
     /** A field with its name and, when the owner changed it, the author's value. */
-    private Node input(BuilderModel.Box b, String field, TextField value) {
+    private Node input(BuilderModel.Box b, String field, Node value) {
         VBox box = new VBox(2, styled(fieldName(field), "-fx-font-weight: bold;"), value);
-        b.changes().stream().filter(c -> c.field().equals(field) && !c.lost()).forEach(c -> box.getChildren().add(note(t("agent.original", shown(c.original())))));
+        b.changes().stream().filter(c -> c.field().equals(field) && !c.lost()).forEach(c -> box.getChildren().add(note(t("agent.original", shown(field, c.original())))));
         return box;
     }
 
     private String fieldName(String field) {
-        return switch (field) { case "/llm/model" -> t("agent.model"); case "/llm/fallbacks" -> t("agent.fallbacks"); default -> t("agent.tokens"); };
+        return switch (field) { case "/llm/model" -> t("agent.model"); case "/llm/fallbacks" -> t("agent.fallbacks"); case "/llm/maxTokens" -> t("agent.tokens");
+            default -> field.substring(1).replace('/', '.'); };
     }
 
-    private String shown(JsonNode value) {
+    private String shown(String field, JsonNode value) {
         if (value == null) return t("agent.default");
-        if (!value.isArray()) return value.asText();
+        if (value.isBoolean()) return value.asBoolean() ? t("options.yes") : t("options.no");
+        if (!field.equals("/llm/fallbacks")) return BuilderModel.typed(value);
         List<String> names = new ArrayList<>();
         value.forEach(f -> names.add(f.path("model").asText("")));
         return names(names);
@@ -409,25 +424,81 @@ public class Builder extends Application {
             change.run();
             model = BuilderModel.load(app);
         } catch (BuilderModel.Refused e) {
-            say(result, false, switch (e.code) { case "tokens" -> t("refused.tokens"); case "blank" -> t("refused.blank"); default -> t("refused.model"); });
+            say(result, false, switch (e.code) { case "tokens" -> t("refused.tokens"); case "blank" -> t("refused.blank");
+                case "integer" -> t("refused.integer", fieldName(e.field)); case "number" -> t("refused.number", fieldName(e.field));
+                case "list" -> t("refused.list", fieldName(e.field)); case "retyped" -> t("refused.retyped", fieldName(e.field)); default -> t("refused.model"); });
+            inSight(b.type(), result);
             return;
-        } catch (Exception e) { say(result, false, t("agent.error", String.valueOf(e.getMessage()))); return; }
+        } catch (Exception e) { say(result, false, t("agent.error", String.valueOf(e.getMessage()))); inSight(b.type(), result); return; }
         double at = scrolls.get(b.type()).getVvalue();
         view(language);
         lists.get(b.type()).getSelectionModel().select(model.box(b.id()));
         lists.get(b.type()).scrollTo(model.box(b.id()));
-        say(ofFile ? fileChanged : changed, true, done);
+        Label now = ofFile ? fileChanged : changed;
+        say(now, true, done);
         lists.get(b.type()).requestFocus();                              // else the first field takes it, and the page goes to the top
-        Platform.runLater(() -> scrolls.get(b.type()).setVvalue(at));    // where the button was
+        Platform.runLater(() -> { scrolls.get(b.type()).setVvalue(at); inSight(b.type(), now); });    // where the button was
     }
 
+    /** Goes to the message when it is out of sight: Reapply is above a long form, its answer below. */
+    private void inSight(String type, Label message) {
+        ScrollPane page = scrolls.get(type);
+        page.applyCss();
+        page.layout();
+        double seen = page.getViewportBounds().getHeight(), hidden = page.getContent().getBoundsInLocal().getHeight() - seen;
+        Bounds at = page.getContent().sceneToLocal(message.localToScene(message.getBoundsInLocal()));
+        double top = page.getVvalue() * hidden;
+        if (hidden > 0 && (at.getMinY() < top || at.getMaxY() > top + seen)) page.setVvalue(Math.clamp((at.getMaxY() + 20 - seen) / hidden, 0, 1));
+    }
+
+    // ── A system plugin's options ────────────────────────────────────────────
+
+    /** A field for each option, by its type: save, back to the author's, and reapply what an update replaced. */
     private List<Node> options(BuilderModel.Box b) {
-        List<Map.Entry<String, String>> options = List.copyOf(BuilderModel.options(b).entrySet());
-        if (options.isEmpty()) return List.of(note(t("options.none")));
-        TableView<Map.Entry<String, String>> table = table(options);
-        table.getColumns().add(column(t("options.name"), 280, Map.Entry::getKey));
-        table.getColumns().add(column(t("options.value"), 480, Map.Entry::getValue));
-        return List.of(styled(t("options.title"), "-fx-font-weight: bold;"), table);
+        Map<String, JsonNode> options = BuilderModel.options(b);
+        Label result = styled("", "");
+        changed = result;
+        List<Node> out = new ArrayList<>(List.of(styled(t("options.title"), "-fx-font-weight: bold; -fx-font-size: 14px; -fx-text-fill: #34495e;")));
+        out.addAll(lostFields(b, result));
+        if (options.isEmpty() && b.fields().isEmpty()) { out.add(note(t("options.none"))); return out; }
+        Map<String, Supplier<String>> typed = new LinkedHashMap<>();
+        options.forEach((field, value) -> {
+            String kind = BuilderModel.kind(b, field), text = BuilderModel.typed(value);
+            if ("boolean".equals(kind)) {
+                CheckBox box = new CheckBox(t("options.yes"));
+                box.setSelected(value.asBoolean());
+                typed.put(field, () -> String.valueOf(box.isSelected()));
+                out.add(input(b, field, box));
+                return;
+            }
+            boolean list = "list".equals(kind), line = !list && !text.contains("\n");
+            TextInputControl input = line ? new TextField(text) : area(text);
+            if (input instanceof TextArea area) area.setPrefRowCount(list ? 2 : 4);
+            if (line && !"text".equals(kind)) input.setMaxWidth(120);
+            typed.put(field, input::getText);
+            out.add(input(b, field, input));
+        });
+        Button save = button(t("options.save"), "#27ae60");
+        save.setOnAction(e -> {
+            Map<String, String> now = new LinkedHashMap<>();
+            typed.forEach((field, text) -> now.put(field, text.get()));
+            change(b, () -> model.saveOptions(b, now), t("agent.saved"), result);
+        });
+        out.addAll(List.of(note(t("options.note")), buttons(b, save, result), result));
+        return out;
+    }
+
+    private Node readme(BuilderModel.Box b) {
+        String text;
+        try { text = BuilderModel.readme(b); }
+        catch (Exception e) { text = String.valueOf(e.getMessage()); }
+        TextArea area = area(text.isBlank() ? t("options.readme.none") : text);
+        area.setEditable(false);
+        VBox.setVgrow(area, Priority.ALWAYS);
+        VBox page = page();
+        page.setPrefWidth(400);
+        page.getChildren().addAll(styled("README", "-fx-font-weight: bold;"), area);
+        return page;
     }
 
     // ── Keys, about ──────────────────────────────────────────────────────────
