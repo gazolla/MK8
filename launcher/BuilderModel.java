@@ -96,17 +96,15 @@ final class BuilderModel {
 
     /**
      * Writes one key or variable to the application's .env (BootHelper.updateDotEnv: the other lines
-     * stay as they are); null takes it out. Refused: one the environment or the vault decides, and a
-     * value the .env would not give back as it was typed.
+     * stay as they are); null takes it out. Refused: one the environment or the vault decides, no value,
+     * and a line break.
      */
     void save(Variable v, String value) throws Exception {
         if (!v.editable()) throw new Refused("fixed");
         if (value != null) {
             value = value.strip();
             if (value.isEmpty()) throw new Refused("empty");
-            boolean quoted = !BootHelper.dotEnvValue(value).equals(value);
-            if (value.chars().anyMatch(Character::isISOControl) || quoted && (value.contains("\\") || value.contains("\"")))
-                throw new Refused("characters");
+            if (value.chars().anyMatch(Character::isISOControl)) throw new Refused("characters");     // a line break would be another variable
         }
         BootHelper.updateDotEnv(app.resolve(".env"), Collections.singletonMap(v.key(), value));
     }

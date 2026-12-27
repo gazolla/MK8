@@ -34,7 +34,7 @@ public class BuilderTests {
         test("connections: an agent's tools by its tags, internal ones left out, and what a plugin requires", BuilderTests::connections);
         test("keys: what is missing, on the plugin that needs it; no value is kept", BuilderTests::keys);
         test("save: only that line changes, a new one is added, taking it out keeps the rest; the key is no longer missing", BuilderTests::save);
-        test("save: refused — empty, a line break, what the .env would change, a personal key, one set in the system", BuilderTests::saveRefused);
+        test("save: refused — empty, a line break, a personal key, one set in the system", BuilderTests::saveRefused);
         test("an LLM key against a provider: accepted, refused, unreachable", BuilderTests::llmKey);
         test("prompt: persona first, the other files, the shared ones; an agent without files", BuilderTests::prompt);
         test("options: the plugin's own, flattened; the common fields left out", BuilderTests::options);
@@ -134,8 +134,8 @@ public class BuilderTests {
         same(List.of("# mine", "OTHER=\"a b\"", "T_BUILDER_LLM=new-key", "LAST=1"), Files.readAllLines(env));
         same(List.of("T_BUILDER_ZONE"), BuilderModel.load(app).box("clock").missing());
         Files.delete(env);
-        m.save(variable(m, "T_BUILDER_PORT"), "C:\\data");                          // no .env yet; a backslash alone is fine
-        same("C:\\data", m.value(variable(m, "T_BUILDER_PORT")));
+        m.save(variable(m, "T_BUILDER_PORT"), "C:\\my data\\\"x\"");                  // no .env yet
+        same("C:\\my data\\\"x\"", m.value(variable(m, "T_BUILDER_PORT")));
         delete(app);
     }
 
@@ -147,8 +147,6 @@ public class BuilderTests {
         Map<String, String> bad = new LinkedHashMap<>();
         bad.put(" ", "empty");
         bad.put("a\nKEEP=2", "characters");
-        bad.put("C:\\my data", "characters");
-        bad.put("say \"hi\"", "characters");
         for (var e : bad.entrySet()) refused(e.getValue(), m, "T_BUILDER_ZONE", e.getKey());
         refused("fixed", m, "T_BUILDER_MAIL", "x");
         refused("fixed", m, "PATH", "x");
