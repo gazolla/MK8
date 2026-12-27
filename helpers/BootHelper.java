@@ -91,10 +91,10 @@ class BootHelper {
         restrictToOwner(envFile);
     }
 
-    /** A .env value: quoted when it holds a space, a tab, '#' or a quote (parseDotEnv reads it back). */
+    /** A .env value: in double quotes when it holds a space, a tab, '#' or a quote. As it is inside them: parseDotEnv only takes the outer pair off. */
     static String dotEnvValue(String val) {
         boolean quote = val.contains(" ") || val.contains("\t") || val.contains("#") || val.contains("\"") || val.contains("'");
-        return quote ? "\"" + val.replace("\\", "\\\\").replace("\"", "\\\"") + "\"" : val;
+        return quote ? "\"" + val + "\"" : val;
     }
 
     /** Owner-only: POSIX 600, else an ACL with the owner alone (Windows). Best effort. */

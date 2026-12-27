@@ -46,6 +46,10 @@ public class TelegramSetupTests {
         List<String> lines = Files.readAllLines(env);
         check(lines.equals(List.of("# keys", "A=1", "TELEGRAM_BOT_TOKEN=\"new token\"", "# TELEGRAM_ALLOWED_USERS=example", "TELEGRAM_ALLOWED_USERS=42")), "lines: " + lines);
         check(BootHelper.parseDotEnv(env).equals(Map.of("A", "1", "TELEGRAM_BOT_TOKEN", "new token", "TELEGRAM_ALLOWED_USERS", "42")), "reads back");
+        for (String v : List.of("C:\\my data\\kiwi", "C:\\data", "say \"hi\" #1", "\"quoted\"", "it's", "'single'", "ends with \\ ".strip())) {
+            BootHelper.updateDotEnv(env, Map.of("A", v));
+            check(v.equals(BootHelper.parseDotEnv(env).get("A")), "comes back as it was saved: " + v + " -> " + BootHelper.parseDotEnv(env).get("A"));
+        }
         try { BootHelper.updateDotEnv(env, Map.of("not ok", "x")); check(false, "a bad name is refused"); }
         catch (IllegalArgumentException expected) {}
     }
