@@ -370,16 +370,20 @@ public class Onboard {
 
     static String testLlmKey(String baseUrl, String apiKey, Ui ui) {
         try {
-            HttpResponse<Void> res = HTTP.send(HttpRequest.newBuilder(URI.create(probeUrl(baseUrl)))
-                    .timeout(Duration.ofSeconds(8)).header("Authorization", "Bearer " + apiKey).GET().build(),
-                    HttpResponse.BodyHandlers.discarding());
-            int s = res.statusCode();
+            int s = probeLlmKey(baseUrl, apiKey);
             if (s >= 200 && s < 300) return ui.ok("✓ Key accepted by ") + baseUrl;
             if (s == 401 || s == 403) return ui.err("✗ The provider refused the key (HTTP " + s + ") — check it before starting");
             return ui.warn("? The provider answered HTTP " + s + " (kept anyway)");
         } catch (Exception e) {
             return ui.muted("? Could not reach " + baseUrl + " (" + e.getClass().getSimpleName() + ") — kept");
         }
+    }
+
+    /** The provider's HTTP status for this key: 2xx accepted, 401 or 403 refused. Throws when it cannot be reached. */
+    static int probeLlmKey(String baseUrl, String apiKey) throws Exception {
+        return HTTP.send(HttpRequest.newBuilder(URI.create(probeUrl(baseUrl)))
+                .timeout(Duration.ofSeconds(8)).header("Authorization", "Bearer " + apiKey).GET().build(),
+                HttpResponse.BodyHandlers.discarding()).statusCode();
     }
 
     /**

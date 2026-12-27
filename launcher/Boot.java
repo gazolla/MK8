@@ -8,6 +8,8 @@
 //SOURCES ../kernel/interceptors/plugin/PluginEnv.java
 //SOURCES ../agent/LlmEndpoints.java
 //SOURCES App.java
+//SOURCES ../helpers/Plugins.java
+//SOURCES Overrides.java
 
 import com.fasterxml.jackson.databind.*;
 import java.io.*;
@@ -205,6 +207,8 @@ public class Boot {
             if (!updated.isEmpty()) System.out.println("[BOOT] Platform helpers brought up to date: " + String.join(", ", updated));
         } catch (IOException e) { System.err.println("[BOOT] WARNING: could not update the platform helpers: " + e.getMessage()); }
         dotEnv          = BootHelper.loadDotEnv(root, projectDir);
+        Overrides.lost(projectDir).forEach((id, fields) -> System.out.println("[BOOT] WARNING: an update of " + id + " replaced your choice of "
+                + String.join(", ", fields) + ". To reapply it: jbang mk8 builder " + appName));
 
         Map<String, String> env = new HashMap<>(System.getenv());
         env.putAll(dotEnv);

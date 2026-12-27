@@ -542,6 +542,20 @@ está definida é ignorado.
   ou `Authorization: Bearer …`).
 - **Health check**: `jbang mk8 health kiwi` verifica variáveis de ambiente,
   kernel, capacidades registradas e workspace.
+- **MK8Builder**: `jbang mk8 builder kiwi` abre a aplicação em uma janela, com o Kiwi ligado ou não.
+  O **Mapa** mostra os plugins em caixas; clique em um para ver os que ele usa. As outras abas trazem
+  os agentes (modelo e prompt), os system (opções), as tools e as chaves (onde está cada uma, nunca o
+  valor). Em **Chaves** você testa a chave da LLM, salva ou remove uma chave ou variável do `.env`;
+  em **Agentes** você troca o modelo, os modelos reserva e o limite de tokens de cada agente, e
+  edita os arquivos do prompt (`persona.md` e os outros), comparando com a versão do autor; você pode
+  restaurar o original. Em **System** você altera as opções de cada plugin, com o README dele ao lado;
+  um valor de outro tipo (texto no lugar de número, por exemplo) não é salvo. A janela confere o tipo,
+  não se o valor faz sentido: isso está no README. Se uma atualização trocar a sua escolha, o Kiwi avisa
+  ao iniciar e a janela mostra o botão **Reaplicar**. Tudo vale quando o Kiwi iniciar de novo.
+  Em **Instalar**, com o Kiwi parado, você busca plugins no mk8.tools e instala, atualiza ou remove. O pacote
+  é conferido (SHA-256), compilado e testado em uma cópia da aplicação, e só então a pasta é trocada; se algo
+  falhar, nada muda. Os dados do plugin e as suas escolhas ficam guardados, mesmo ao remover. Plugins do núcleo,
+  ou de que outro precisa, não são removidos. Abre em português ou inglês, conforme o sistema; troque em **Sobre**. Precisa de tela: em um servidor, use `onboard` e `health`.
 - **Linha de comando** (com o Kiwi no ar):
   ```bash
   jbang mk8 dev kiwi --prompt "qual a capital do Peru?"     # pergunta ao assistant
