@@ -5,6 +5,8 @@
 //SOURCES Onboard.java
 //SOURCES BuilderModel.java
 //SOURCES Overrides.java
+//SOURCES New.java
+//SOURCES PluginSwap.java
 //FILES i18n/builder_en_US.properties=i18n/builder_en_US.properties
 //FILES i18n/builder_pt_BR.properties=i18n/builder_pt_BR.properties
 //RUNTIME_OPTIONS --enable-native-access=javafx.graphics
@@ -34,7 +36,8 @@ import javafx.stage.Stage;
  *
  * It reads the application's files (BuilderModel), running or not. What it changes: the keys and
  * variables of the application's .env and, by Overrides, the agents' models and prompt files and the
- * system plugins' options, which count when the application starts again. The texts
+ * system plugins' options, which count when the application starts again. With the application
+ * stopped, it also installs, updates and removes plugins of mk8.tools (PluginSwap). The texts
  * are in i18n/ (en-US and pt-BR); what a plugin says of itself is shown as its author wrote it.
  * A process of its own: the other mk8 commands do not load JavaFX.
  */
@@ -50,6 +53,11 @@ public class Builder extends Application {
     private Label changed;                                                          // the same, of the open agent's model or system plugin's options
     private Label fileChanged;                                                      // and of its open file
     private final Map<String, String> openFiles = new HashMap<>(), drafts = new HashMap<>();   // the prompt file open by agent; what was typed and not saved, by agent/file
+    private JsonNode catalog;                                                       // of mk8.tools; null until the tab is opened
+    private String sought = "";                                                     // the search in it
+    private TableView<BuilderModel.Offer> offers;                                   // its table
+    private Label swapped;                                                          // and what the last installation or removal said
+    private boolean working;                                                        // one is being done
     private BuilderModel model;
     private ResourceBundle texts;
     private String language;
@@ -74,7 +82,10 @@ public class Builder extends Application {
         model = BuilderModel.load(app);
         stage.setTitle("MK8Builder — " + model.name);
         stage.setScene(new Scene(view(BuilderModel.language(BuilderModel.savedLanguage(BuilderModel.preferences()), Locale.getDefault())), 1100, 700));
-        stage.setOnCloseRequest(e -> { if (!drafts.isEmpty() && !confirm(t("file.close", String.join(", ", drafts.keySet())))) e.consume(); });
+        stage.setOnCloseRequest(e -> {
+            if (working) { say(swapped, false, t("store.wait")); e.consume(); return; }      // a copy is being tested
+            if (!drafts.isEmpty() && !confirm(t("file.close", String.join(", ", drafts.keySet())))) e.consume();
+        });
         stage.show();
     }
 
@@ -83,9 +94,11 @@ public class Builder extends Application {
         language = chosen;
         texts = ResourceBundle.getBundle("i18n.builder", Locale.forLanguageTag(chosen), ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES));
         int open = Math.max(0, tabs.getSelectionModel().getSelectedIndex());
+        Tab store = tab(t("tab.store"), store());
+        store.selectedProperty().addListener((o, was, is) -> { if (is && catalog == null) read(offers, swapped); });      // mk8.tools is asked only when it is opened
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         tabs.getTabs().setAll(tab(t("tab.map"), map()), tab(t("tab.agents"), plugins("agent")), tab(t("tab.system"), plugins("system")),
-                tab(t("tab.tools"), plugins("tool")), tab(t("tab.keys"), keys()), tab(t("tab.about"), about()));
+                tab(t("tab.tools"), plugins("tool")), store, tab(t("tab.keys"), keys()), tab(t("tab.about"), about()));
         tabs.getSelectionModel().select(open);
         return tabs;
     }
@@ -499,6 +512,131 @@ public class Builder extends Application {
         page.setPrefWidth(400);
         page.getChildren().addAll(styled("README", "-fx-font-weight: bold;"), area);
         return page;
+    }
+
+    // ── Install ──────────────────────────────────────────────────────────────
+
+    /** The plugins of mk8.tools and the ones installed: search, install, update and remove. */
+    private Node store() {
+        TableView<BuilderModel.Offer> table = table(List.of());
+        table.getColumns().add(column(t("keys.name"), 170, BuilderModel.Offer::id));
+        table.getColumns().add(column(t("store.type"), 70, BuilderModel.Offer::type));
+        table.getColumns().add(column(t("store.state"), 230, this::state));
+        table.getColumns().add(column(t("keys.about"), 560, BuilderModel.Offer::about));
+        VBox page = page(), form = new VBox(8);
+        form.setMinHeight(190);
+        TextField search = new TextField(sought);
+        search.setPromptText(t("store.search"));
+        search.textProperty().addListener((o, was, is) -> { sought = is; listOffers(table); });
+        table.getSelectionModel().selectedItemProperty().addListener((o, was, p) -> { if (p != null) form.getChildren().setAll(offer(p)); });
+        VBox.setVgrow(table, Priority.ALWAYS);
+        Label result = styled("", "");
+        form.getChildren().addAll(note(t("store.choose")), result);
+        page.getChildren().addAll(note(t("store.note", model.name)), search, table, form);
+        offers = table;
+        swapped = result;
+        listOffers(table);
+        return page;
+    }
+
+    private void listOffers(TableView<BuilderModel.Offer> table) {
+        table.getItems().setAll(model.offers(catalog == null ? KernelEvent.MAPPER.createArrayNode() : catalog, sought));
+    }
+
+    private String state(BuilderModel.Offer p) {
+        return p.installed() == null ? t("store.available", p.latest()) : p.newer() ? t("store.newer", p.installed(), p.latest()) : t("store.here", p.installed());
+    }
+
+    /** Asks mk8.tools for its plugins, off the window's thread; without it, the installed ones can still be removed. */
+    private void read(TableView<BuilderModel.Offer> table, Label result) {
+        result.setText(t("store.reading"));
+        Thread.startVirtualThread(() -> {
+            try {
+                JsonNode all = PluginSwap.catalog();
+                Platform.runLater(() -> { catalog = all; result.setText(""); listOffers(table); });
+            } catch (Exception e) { Platform.runLater(() -> say(result, false, t("store.unreachable", String.valueOf(e.getMessage())))); }
+        });
+    }
+
+    private List<Node> offer(BuilderModel.Offer p) {
+        ProgressBar bar = new ProgressBar();
+        bar.setMaxWidth(Double.MAX_VALUE);
+        bar.setVisible(false);
+        Label result = styled("", "");
+        HBox buttons = new HBox(10);
+        Path root = App.mk8Root(app);
+        if (p.latest() != null && (p.installed() == null || p.newer())) {
+            boolean update = p.installed() != null;
+            Button go = button(update ? t("store.update", p.latest()) : t("store.install"), "#27ae60");
+            go.setOnAction(e -> {
+                if (update && !confirm(t("store.update.ask", p.id()))) return;
+                swap(p, buttons, bar, result, () -> PluginSwap.install(root, app, p.id(), () -> Platform.runLater(() -> result.setText(t("store.testing"))), true));
+            });
+            buttons.getChildren().add(go);
+        }
+        if (p.installed() != null && !p.core()) {
+            Button remove = button(t("store.remove"), "#e74c3c");
+            String users = names(model.boxes.stream().filter(b -> model.uses(b).contains(p.id())).map(BuilderModel.Box::id).toList());
+            remove.setOnAction(e -> {
+                if (confirm(t("store.remove.ask", p.id(), users))) swap(p, buttons, bar, result, () -> { PluginSwap.remove(app, p.id()); return List.of(); });
+            });
+            buttons.getChildren().add(remove);
+        }
+        swapped = result;
+        List<Node> out = new ArrayList<>(List.of(styled(p.id(), "-fx-font-weight: bold; -fx-font-size: 14px; -fx-text-fill: #34495e;"),
+                note(p.author().isEmpty() ? p.about() : t("store.author", p.author()) + " " + p.about())));
+        if (p.core()) out.add(note(t("store.core")));
+        out.addAll(List.of(buttons, bar, result));
+        return out;
+    }
+
+    interface Swap { List<String> run() throws Exception; }
+
+    /** Installs or removes off the window's thread; until it ends, nothing else can be changed. */
+    private void swap(BuilderModel.Offer p, HBox buttons, ProgressBar bar, Label result, Swap swap) {
+        working(true, buttons, bar);
+        result.setStyle("");
+        result.setText(t("store.checking"));
+        Thread.startVirtualThread(() -> {
+            try {
+                List<String> done = swap.run();
+                BuilderModel now = BuilderModel.load(app);
+                Platform.runLater(() -> {
+                    working(false, buttons, bar);
+                    model = now;
+                    if (done.isEmpty()) drafts.keySet().removeIf(d -> d.startsWith(p.id() + "/"));
+                    view(language);
+                    offers.getItems().stream().filter(o -> o.id().equals(p.id())).findFirst().ifPresent(o -> { offers.getSelectionModel().select(o); offers.scrollTo(o); });
+                    say(swapped, true, done.isEmpty() ? t("store.removed", p.id()) : installed(done));
+                });
+            } catch (Exception e) {
+                String why = !(e instanceof BuilderModel.Refused r) ? t("store.failed", String.valueOf(e.getMessage())) : switch (r.code) {
+                    case "running" -> t("store.running", model.name); case "needed" -> t("store.needed", r.field);
+                    case "account" -> t("store.account", r.field); case "core" -> t("store.core"); default -> t("store.latest", r.field); };
+                Platform.runLater(() -> { working(false, buttons, bar); say(result, false, why); });
+            }
+        });
+    }
+
+    /** What was installed, and what is left for the owner: a key, the setup, a choice to reapply. */
+    private String installed(List<String> ids) {
+        List<String> out = new ArrayList<>(List.of(t("store.installed", String.join(", ", ids))));
+        for (String id : ids) {
+            BuilderModel.Box b = model.box(id);
+            if (!b.missing().isEmpty()) out.add(t("store.missing", id, String.join(", ", b.missing())));
+            if (b.plugin().manifest().path("setup").isObject()) out.add(t("store.setup", id, model.name));
+            if (b.lost()) out.add(t("store.lost", id));
+        }
+        return String.join("\n", out);
+    }
+
+    private void working(boolean now, HBox buttons, ProgressBar bar) {
+        working = now;
+        Tab here = tabs.getSelectionModel().getSelectedItem();
+        tabs.getTabs().stream().filter(o -> o != here).forEach(o -> o.setDisable(now));
+        offers.setDisable(now);
+        buttons.setDisable(now);
+        bar.setVisible(now);
     }
 
     // ── Keys, about ──────────────────────────────────────────────────────────

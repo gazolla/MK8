@@ -543,7 +543,10 @@ ignored.
   them; a value of another type (a text in place of a number, for example) is not saved. The window checks
   the type, not whether the value makes sense: that is in the README. If an update replaces your choice,
   Kiwi says so when it starts and the window shows the **Reapply** button. It all counts when Kiwi starts
-  again. The rest is only shown. It opens in English or Portuguese, as the system; change it in **About**. It needs a screen: on a server, use `onboard` and `health`.
+  again. In **Install**, with Kiwi stopped, you search the plugins of mk8.tools and install, update or remove
+  them. The package is checked (SHA-256), compiled and tested in a copy of the application, and only then the
+  folder is replaced; if anything fails, nothing changes. The plugin's data and your choices are kept, also when
+  it is removed. Core plugins, and one that another needs, are not removed. It opens in English or Portuguese, as the system; change it in **About**. It needs a screen: on a server, use `onboard` and `health`.
 - **Command line** (with Kiwi running):
   ```bash
   jbang mk8 dev kiwi --prompt "qual a capital do Peru?"     # ask the assistant

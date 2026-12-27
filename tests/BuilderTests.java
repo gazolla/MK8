@@ -4,6 +4,8 @@
 //SOURCES ../launcher/Onboard.java
 //SOURCES ../launcher/BuilderModel.java
 //SOURCES ../launcher/Overrides.java
+//SOURCES ../launcher/New.java
+//SOURCES ../launcher/PluginSwap.java
 
 import java.nio.file.*;
 import java.util.*;
@@ -31,6 +33,7 @@ public class BuilderTests {
     static final Path LAUNCHER = Path.of(System.getProperty("user.dir"), "launcher");
 
     public static void main(String[] args) throws Exception {
+        System.setProperty("mk8.socket", Files.createTempDirectory("mk8b").resolve("k.sock").toString());      // its own: a Kiwi may be running
         test("plugins: every one with its type; staging ignored; a broken plugin.json is reported", BuilderTests::plugins);
         test("connections: an agent's tools by its tags, internal ones left out, and what a plugin requires", BuilderTests::connections);
         test("keys: what is missing, on the plugin that needs it; no value is kept", BuilderTests::keys);
@@ -47,6 +50,11 @@ public class BuilderTests {
         test("options: saved with their types, only what changed; restored to the author's", BuilderTests::optionsSaved);
         test("options: refused — another type than the author's; nothing is saved, not even the good ones", BuilderTests::optionsRefused);
         test("options: an update takes the choice; reapplied, unless the author changed its type", BuilderTests::optionsUpdate);
+        test("offers: the catalog and what is installed, by words; which have an update", BuilderTests::offers);
+        test("install: with what it requires, in the folder of its type, app.json; the rest as it was", BuilderTests::install);
+        test("update: the new files, the owner's choice kept to be reapplied; removed, its data and choices stay", BuilderTests::updateAndRemove);
+        test("swap: refused — running, core, required by another, another account for a key, no newer version", BuilderTests::swapRefused);
+        test("swap: a bad checksum, code that does not compile, a file in the way — nothing changes", BuilderTests::swapFails);
         test("an empty application has no plugins and no problems", BuilderTests::empty);
         test("language: the saved one, else the system's; an unknown or unreadable choice is ignored", BuilderTests::language);
         test("texts: the same keys and parameters in both languages, none empty, every one used exists", BuilderTests::texts);
@@ -430,6 +438,183 @@ public class BuilderTests {
             m = BuilderModel.load(app);
             m.reapply(m.box("timer"), names(m.box("timer")));
             same("2m30", timer(app).at("/timer/in/a~1b.c").asText() + timer(app).at("/timer/every").asText());
+        } finally { delete(app); }
+    }
+
+    // ── Plugins from a local registry ────────────────────────────────────────
+
+    static byte[] zip(String... files) throws Exception {
+        var out = new java.io.ByteArrayOutputStream();
+        try (var z = new java.util.zip.ZipOutputStream(out)) {
+            for (int i = 0; i < files.length; i += 2) {
+                z.putNextEntry(new java.util.zip.ZipEntry(files[i]));
+                z.write(files[i + 1].getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+        }
+        return out.toByteArray();
+    }
+
+    /** x-tool 2.0.0 (requires x-base, which is there too), and what each test changes in it. */
+    static com.sun.net.httpserver.HttpServer registry(String more, String code, boolean lies) throws Exception {
+        Map<String, byte[]> zips = new HashMap<>();
+        for (String[] p : new String[][] {{"x-tool", ",\"requires\":{\"plugins\":[\"x-base\"]},\"timer\":{\"every\":60}" + more}, {"x-base", ""}})
+            zips.put(p[0], zip("plugin.json", "{\"id\":\"" + p[0] + "\",\"type\":\"tool\",\"version\":\"2.0.0\",\"description\":\"new\",\"launch\":{\"command\":[\"jbang\",\"X.java\"]},"
+                    + "\"capabilities\":[{\"name\":\"" + p[0] + ".do\"}]" + p[1] + "}", "X.java", code));
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/plugins/", x -> {
+            String[] path = x.getRequestURI().getPath().split("/");
+            byte[] zip = zips.get(path[3]), body;
+            try {
+                if (zip == null) body = null;
+                else if (path[path.length - 1].equals("download")) body = zip;
+                else {
+                    String sha = RegistryClient.sha256(lies ? new byte[1] : zip);
+                    var manifest = KernelEvent.MAPPER.readTree(path[3].equals("x-tool") ? "{\"requires\":{\"plugins\":[\"x-base\"]}}" : "{}");
+                    body = ("{\"id\":\"" + path[3] + "\",\"latestVersion\":\"2.0.0\",\"author\":{\"username\":\"ana\"},\"version\":{\"version\":\"2.0.0\",\"sha256\":\"" + sha + "\",\"manifest\":" + manifest + "}}").getBytes();
+                }
+            } catch (Exception e) { throw new java.io.IOException(e); }
+            x.sendResponseHeaders(body == null ? 404 : 200, body == null ? -1 : body.length);
+            if (body != null) x.getResponseBody().write(body);
+            x.close();
+        });
+        server.start();
+        RegistryClient.base = "http://127.0.0.1:" + server.getAddress().getPort();
+        RegistryClient.cacheOverride = Files.createTempDirectory("mk8-builder-cache");
+        return server;
+    }
+
+    static final Path ROOT = Path.of(System.getProperty("user.dir"));
+    static List<String> swap(Path app, String id) throws Exception { return PluginSwap.install(ROOT, app, id, () -> { }, false); }
+
+    /** Every file of the application with its text. */
+    static Map<String, String> snapshot(Path app) throws Exception {
+        Map<String, String> out = new TreeMap<>();
+        try (var s = Files.walk(app)) { for (Path f : s.filter(Files::isRegularFile).toList()) out.put(app.relativize(f).toString(), Files.readString(f)); }
+        try (var s = Files.walk(app)) { s.filter(f -> f.getFileName().toString().startsWith("_") && !f.endsWith("_staging")).forEach(f -> out.put("left: " + f, "")); }
+        return out;
+    }
+
+    static void swapRefusal(String code, String field, Path app, Body body) throws Exception {
+        var before = snapshot(app);
+        try { body.run(); }
+        catch (BuilderModel.Refused e) { same(code, e.code); check(field == null || e.field.contains(field), "says which: " + e.field); same(before, snapshot(app)); return; }
+        throw new AssertionError(code + " was accepted");
+    }
+
+    static void offers() throws Exception {
+        Path app = app();
+        try {
+            BuilderModel m = BuilderModel.load(app);
+            var catalog = KernelEvent.MAPPER.readTree("[{\"id\":\"clock\",\"type\":\"system\",\"latestVersion\":\"1.10.0\",\"capabilities\":[]},{\"id\":\"files\",\"type\":\"tool\",\"latestVersion\":\"1.0.0\"},"
+                    + "{\"id\":\"x-mail\",\"type\":\"tool\",\"latestVersion\":\"1.0.0\",\"description\":\"Sends letters\",\"author\":{\"username\":\"ana\"},\"tags\":[\"post\"],\"capabilities\":[\"mail.send\"]}]");
+            same(List.of("boss", "clerk", "clock", "files", "secretive", "x-mail"), m.offers(catalog, "").stream().map(BuilderModel.Offer::id).toList());
+            same(List.of("clock"), m.offers(catalog, " ").stream().filter(BuilderModel.Offer::newer).map(BuilderModel.Offer::id).toList());
+            for (String words : List.of("LETTERS", "mail.send post", "ana tool")) same(List.of("x-mail"), m.offers(catalog, words).stream().map(BuilderModel.Offer::id).toList());
+            var mail = m.offers(catalog, "x-mail").get(0);
+            check(mail.installed() == null && "1.0.0".equals(mail.latest()) && "ana".equals(mail.author()), "not installed: " + mail);
+            same(null, m.offers(catalog, "boss").get(0).latest());             // made here
+            same(5, m.offers(KernelEvent.MAPPER.createArrayNode(), "").size());        // no connection: what is installed
+        } finally { delete(app); }
+    }
+
+    static void install() throws Exception {
+        Path app = app();
+        var server = registry("", "class X {}", false);
+        try {
+            Files.writeString(app.resolve("app.json"), "{\"name\":\"mine\",\"kernel\":{\"interceptors\":[\"I\"]},\"plugins\":{\"files\":{\"version\":\"1.0.0\"}}}");
+            var before = snapshot(app);
+            same(Set.of("x-tool", "x-base"), Set.copyOf(swap(app, "x-tool")));
+            check(Files.isRegularFile(app.resolve("tools/x-tool/X.java")) && Files.isRegularFile(app.resolve("tools/x-base/plugin.json")), "both in tools/");
+            var meta = KernelEvent.MAPPER.readTree(app.resolve("app.json").toFile());
+            same("I1.0.0", meta.at("/kernel/interceptors/0").asText() + meta.at("/plugins/files/version").asText());
+            same("2.0.0 ana mk8.tools", meta.at("/plugins/x-tool/version").asText() + " " + meta.at("/plugins/x-tool/author").asText() + " " + meta.at("/plugins/x-tool/origin").asText());
+            check(meta.at("/plugins/x-tool/sha256").asText().length() == 64 && meta.at("/plugins/x-base/dependency").asBoolean(), "sha256, dependency");
+            var after = snapshot(app);
+            after.keySet().removeIf(f -> f.contains("x-tool") || f.contains("x-base"));
+            before.put("app.json", after.get("app.json"));
+            same(before, after);
+        } finally { server.stop(0); delete(app); }
+    }
+
+    static void updateAndRemove() throws Exception {
+        Path app = app();
+        var server = registry("", "class X {}", false);
+        try {
+            plugin(app, "tools", "x-base", "tool", "");
+            plugin(app, "tools", "x-tool", "tool", ",\"timer\":{\"every\":900}");
+            Files.writeString(app.resolve("tools/x-tool/Old.java"), "class Old {}");
+            Files.writeString(Files.createDirectories(app.resolve("data")).resolve("x-tool.json"), "{}");
+            BuilderModel m = BuilderModel.load(app);
+            m.saveOptions(m.box("x-tool"), Map.of("/timer/every", "5"));
+            same(List.of("x-tool"), swap(app, "x-tool"));                      // x-base is there: it stays as it is
+            check(!Files.exists(app.resolve("tools/x-tool/Old.java")), "the author's folder, whole");
+            m = BuilderModel.load(app);
+            same("2.0.0", m.box("x-tool").plugin().version());
+            check(m.box("x-tool").lost(), "to be reapplied");
+            m.reapply(m.box("x-tool"), names(m.box("x-tool")));
+            same(5, BuilderModel.load(app).box("x-tool").plugin().manifest().at("/timer/every").asInt());
+            PluginSwap.remove(app, "x-tool");
+            same(null, BuilderModel.load(app).box("x-tool"));
+            check(!Files.exists(app.resolve("tools/x-tool")) && Files.exists(app.resolve("data/x-tool.json")) && Files.exists(app.resolve("config/x-tool.json")), "only the plugin");
+            check(!KernelEvent.MAPPER.readTree(app.resolve("app.json").toFile()).at("/plugins").has("x-tool"), "out of app.json");
+            check(snapshot(app).keySet().stream().noneMatch(f -> f.startsWith("left")), "nothing left aside");
+        } finally { server.stop(0); delete(app); }
+    }
+
+    static void swapRefused() throws Exception {
+        Path app = app();
+        var server = registry(",\"secrets\":[{\"key\":\"T_X\",\"account\":[\"pessoal\"]}]", "class X {}", false);
+        try {
+            plugin(app, "system", "heart", "system", ",\"core\":true");
+            swapRefusal("core", "heart", app, () -> PluginSwap.remove(app, "heart"));
+            swapRefusal("needed", "clerk → clock", app, () -> PluginSwap.remove(app, "clock"));
+            swapRefusal("needed", "clock → files.read", app, () -> PluginSwap.remove(app, "files"));
+            plugin(app, "tools", "other", "tool", ",\"secrets\":[{\"key\":\"T_X\"}]");
+            swapRefusal("account", "T_X", app, () -> swap(app, "x-tool"));
+            delete(app.resolve("tools/other"));
+            plugin(app, "tools", "x-tool", "tool", ",\"capabilities\":[{\"name\":\"old.do\"}]");
+            plugin(app, "tools", "user", "tool", ",\"requires\":{\"capabilities\":[\"old.do\"]}");
+            swapRefusal("needed", "user → old.do", app, () -> swap(app, "x-tool"));         // the new version no longer offers it
+            delete(app.resolve("tools/user"));
+            swap(app, "x-tool");
+            swapRefusal("latest", "x-tool", app, () -> swap(app, "x-tool"));
+            Path socket = Path.of(KernelSocket.PATH);
+            try (var kernel = java.nio.channels.ServerSocketChannel.open(java.net.StandardProtocolFamily.UNIX)) {
+                kernel.bind(java.net.UnixDomainSocketAddress.of(socket));
+                swapRefusal("running", null, app, () -> PluginSwap.remove(app, "x-tool"));
+                swapRefusal("running", null, app, () -> swap(app, "x-base"));
+            } finally { Files.deleteIfExists(socket); }
+        } finally { server.stop(0); delete(app); }
+    }
+
+    static void swapFails() throws Exception {
+        Path app = ROOT.resolve("projects/zz-builder-swap");                       // under projects/: its copy is compiled there
+        if (Files.exists(app)) delete(app);
+        plugin(app, "tools", "x-tool", "tool", "");
+        plugin(app, "tools", "x-base", "tool", "");
+        Files.writeString(app.resolve(".env"), "KEY=never-copied");
+        try {
+            for (boolean lies : new boolean[] {true, false}) {
+                var server = registry("", "class X { this does not compile }", lies);
+                try {
+                    var before = snapshot(app);
+                    try { PluginSwap.install(ROOT, app, "x-tool", () -> { }, true); check(false, "installed"); }
+                    catch (New.Problem e) { check(e.getMessage().contains(lies ? "checksum" : "does not compile"), e.getMessage()); }
+                    same(before, snapshot(app));
+                    check(!Files.exists(ROOT.resolve("projects/_new-zz-builder-swap")), "no copy left");
+                } finally { server.stop(0); }
+            }
+            var server = registry("", "class X {}", false);
+            try {
+                Files.createDirectories(app.resolve("app.json/full"));             // app.json cannot be written: the last step fails
+                var before = snapshot(app);
+                try { swap(app, "x-tool"); check(false, "installed"); } catch (java.io.IOException expected) { }
+                same(before, snapshot(app));
+                delete(app.resolve("app.json"));
+                delete(app.resolve("tools/x-base"));
+                Files.createDirectories(app.resolve("tools/x-base"));               // a folder that is no plugin
+                try { swap(app, "x-tool"); check(false, "installed"); } catch (New.Problem e) { check(e.getMessage().contains("x-base"), e.getMessage()); }
+            } finally { server.stop(0); }
         } finally { delete(app); }
     }
 

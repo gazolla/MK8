@@ -173,7 +173,7 @@ public class New {
         String label = recipe.path("recipe").asText() + "@" + recipe.path("version").asText();
         System.out.println("Recipe " + label + " (" + source + "): " + wanted.size() + " plugins" + (offline ? " (offline: from the cache)" : ""));
 
-        List<Part> parts = fetch(wanted, platform, offline);
+        List<Part> parts = fetch(wanted, platform, offline, Set.of(), Set.of());
         String front = recipe.path("frontDoor").asText("");
         if (!front.isEmpty() && parts.stream().noneMatch(p -> p.id().equals(front) && p.type().equals("agent")))
             throw new Problem("the front door '" + front + "' is not an agent of the recipe");
@@ -206,11 +206,13 @@ public class New {
 
     // ── 2. plugins ────────────────────────────────────────────────────────────
 
-    static List<Part> fetch(Map<String, String> wanted, String platform, boolean offline) throws Exception {
+    /** The wanted plugins and what their requires add to the ones already there ({@code installed}, {@code offered}). */
+    static List<Part> fetch(Map<String, String> wanted, String platform, boolean offline, Set<String> installed, Set<String> offered) throws Exception {
         List<Part> parts = new ArrayList<>();
         for (var e : wanted.entrySet()) parts.add(part(e.getKey(), e.getValue(), offline, false));
 
-        Set<String> ids = new HashSet<>(wanted.keySet()), caps = new HashSet<>();
+        Set<String> ids = new HashSet<>(wanted.keySet()), caps = new HashSet<>(offered);
+        ids.addAll(installed);
         parts.forEach(p -> p.manifest().path("capabilities").forEach(c -> caps.add(c.path("name").asText())));
         List<String> missing = new ArrayList<>();
         Set<String> extra = new LinkedHashSet<>();
@@ -223,11 +225,11 @@ public class New {
             missing.addAll(deps.app());
             extra.addAll(deps.fetch());
         }
-        if (!missing.isEmpty()) throw new Problem("the recipe cannot work here:\n  - " + String.join("\n  - ", new LinkedHashSet<>(missing)));
+        if (!missing.isEmpty()) throw new Problem("it cannot work here:\n  - " + String.join("\n  - ", new LinkedHashSet<>(missing)));
         for (String id : extra) {
             JsonNode d = RegistryClient.detail(id);
             parts.add(part(id, d.path("latestVersion").asText(), false, true));
-            System.out.println("  + " + id + " (needed by the recipe's plugins)");
+            System.out.println("  + " + id + " (needed by the others)");
         }
         return parts;
     }
@@ -271,16 +273,21 @@ public class New {
         ObjectNode plugins = meta.putObject("plugins");
         for (Part p : parts) {
             RegistryClient.unpack(p.zip(), p.id(), tmp.resolve(folder(p.type())).resolve(p.id()));
-            ObjectNode o = plugins.putObject(p.id());
-            o.put("version", p.version());
-            o.put("type", p.type());
-            if (!p.author().isEmpty()) o.put("author", p.author());
-            o.put("sha256", p.sha256());
-            o.put("origin", "mk8.tools");
-            if (p.dependency()) o.put("dependency", true);
+            record(plugins, p);
         }
         Files.writeString(tmp.resolve("app.json"), KernelEvent.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(meta) + "\n");
         System.out.println("Assembled in " + root.relativize(tmp));
+    }
+
+    /** Where a plugin came from, in app.json. */
+    static void record(ObjectNode plugins, Part p) {
+        ObjectNode o = plugins.putObject(p.id());
+        o.put("version", p.version());
+        o.put("type", p.type());
+        if (!p.author().isEmpty()) o.put("author", p.author());
+        o.put("sha256", p.sha256());
+        o.put("origin", "mk8.tools");
+        if (p.dependency()) o.put("dependency", true);
     }
 
     static String folder(String type) {

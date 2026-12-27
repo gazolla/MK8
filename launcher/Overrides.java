@@ -140,9 +140,9 @@ final class Overrides {
     private static final ObjectWriter PRETTY = KernelEvent.MAPPER.writer(new DefaultPrettyPrinter()
             .withSeparators(Separators.createDefaultInstance().withObjectFieldValueSpacing(Separators.Spacing.AFTER)));
 
-    private static String pretty(JsonNode json) throws Exception { return PRETTY.writeValueAsString(json) + "\n"; }
+    static String pretty(JsonNode json) throws Exception { return PRETTY.writeValueAsString(json) + "\n"; }
 
-    private static void replace(Path file, String text) throws Exception {
+    static void replace(Path file, String text) throws Exception {
         Files.createDirectories(file.getParent());
         Path tmp = Files.createTempFile(file.getParent(), ".", ".tmp");
         try {

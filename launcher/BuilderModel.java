@@ -327,6 +327,35 @@ final class BuilderModel {
     /** What the author says of the plugin, options included; "" without a README. */
     static String readme(Box b) throws Exception { return text(b, SkillLoader.README_FILE); }
 
+    // ── The plugins on mk8.tools ─────────────────────────────────────────────
+
+    /** A plugin to install, update or remove. {@code latest}: on mk8.tools (null: not there); {@code installed}: here (null: not installed). */
+    record Offer(String id, String type, String latest, String installed, String author, String about, boolean core) {
+        boolean newer() { return latest != null && installed != null && Plugins.compareVersions(latest, installed) > 0; }
+    }
+
+    /** The plugins of the catalog and the ones installed, by id, that have every word of {@code search}. */
+    List<Offer> offers(JsonNode catalog, String search) {
+        Map<String, Offer> all = new TreeMap<>();
+        Map<String, String> words = new HashMap<>();
+        for (Box b : boxes) {
+            all.put(b.id(), new Offer(b.id(), b.type(), null, b.plugin().version(), "", b.plugin().manifest().path("description").asText(""), b.plugin().core()));
+            words.put(b.id(), b.plugin().manifest().path("capabilities").toString());
+        }
+        for (JsonNode p : catalog) {
+            String id = p.path("id").asText("");
+            Offer here = all.get(id);
+            all.put(id, new Offer(id, p.path("type").asText(""), p.path("latestVersion").asText(""), here == null ? null : here.installed(),
+                    p.path("author").path("username").asText(""), p.path("description").asText(""), here != null && here.core()));
+            words.merge(id, p.path("tags") + " " + p.path("capabilities"), String::concat);
+        }
+        String[] wanted = search.strip().toLowerCase(Locale.ROOT).split("\\s+");
+        return all.values().stream().filter(o -> {
+            String text = (o.id() + " " + o.type() + " " + o.author() + " " + o.about() + " " + words.get(o.id())).toLowerCase(Locale.ROOT);
+            return Arrays.stream(wanted).allMatch(text::contains);
+        }).toList();
+    }
+
     // ── Language ─────────────────────────────────────────────────────────────
 
     static final List<String> LANGUAGES = List.of("en-US", "pt-BR");
