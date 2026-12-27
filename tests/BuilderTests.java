@@ -40,6 +40,8 @@ public class BuilderTests {
         test("model: only what changed is written and recorded; the author's own value again is no change", BuilderTests::model);
         test("model: refused — no name, a space in it, a limit that is no number", BuilderTests::modelRefused);
         test("model: an update takes the choice; reapplied over the new version, then the new original restored", BuilderTests::modelUpdate);
+        test("files: the prompt's first, README left out; saved with its line breaks, compared, restored alone", BuilderTests::files);
+        test("files: an update that leaves the file as it was, one that changes it, and one that takes it away", BuilderTests::filesUpdate);
         test("prompt: persona first, the other files, the shared ones; an agent without files", BuilderTests::prompt);
         test("options: the plugin's own, flattened; the common fields left out", BuilderTests::options);
         test("an empty application has no plugins and no problems", BuilderTests::empty);
@@ -184,6 +186,7 @@ public class BuilderTests {
     static void writer(Path app, String model) throws Exception {
         plugin(app, "agents", "writer", "agent", ",\"llm\":{" + LLM.formatted(model) + "},\"agent\":{\"skillsDir\":\".\"},\"note\":\"ação\"");
     }
+    static List<String> names(BuilderModel.Box b) { return b.changes().stream().map(Overrides.Change::field).toList(); }
     static BuilderModel.Box writer(BuilderModel m) { return m.box("writer"); }
     static com.fasterxml.jackson.databind.JsonNode llm(BuilderModel m) { return writer(m).plugin().manifest().path("llm"); }
 
@@ -211,7 +214,7 @@ public class BuilderTests {
             m.saveModel(writer(m), "a", "", "900");
             m = BuilderModel.load(app);
             same(2, writer(m).changes().size());
-            m.restore(writer(m));
+            m.restore(writer(m), names(writer(m)));
             same(before, KernelEvent.MAPPER.readTree(app.resolve("agents/writer/plugin.json").toFile()));
             check(!Files.exists(app.resolve("config/writer.json")), "no record left");
             try (var left = Files.list(app.resolve("agents/writer"))) { same(1L, left.count()); }
@@ -244,16 +247,82 @@ public class BuilderTests {
             m.saveModel(writer(m), "a2", "r1,r2", "777");                  // another field: the lost one is still to be decided
             same(Map.of("writer", List.of("llm.model")), Overrides.lost(app));
             m = BuilderModel.load(app);
-            m.reapply(writer(m));
+            m.reapply(writer(m), names(writer(m)));
             m = BuilderModel.load(app);
             same("mine", llm(m).path("model").asText());
             same("a2", writer(m).changes().get(0).original().asText());
             check(Overrides.lost(app).isEmpty(), "back in place");
             writer(app, "a3");                                             // updated while the window shows a2
-            m.restore(writer(m));                                          // the owner keeps the author's
+            m.restore(writer(m), names(writer(m)));                                          // the owner keeps the author's
             m = BuilderModel.load(app);
             same("a3", llm(m).path("model").asText());
             check(!llm(m).has("maxTokens") && writer(m).changes().isEmpty(), "nothing of the owner's left");
+        } finally { delete(app); }
+    }
+
+    static void files() throws Exception {
+        Path app = app(), dir = app.resolve("agents/writer");
+        try {
+            writer(app, "a");
+            Files.writeString(dir.resolve("persona.md"), "# Eu\r\num\r\ndois\r\n");
+            Files.writeString(dir.resolve("a-guide.md"), "guide\n");
+            Files.writeString(dir.resolve("README.md"), "for people");
+            Files.writeString(Files.createDirectories(dir.resolve("Refs")).resolve("a.md"), "ref");
+            BuilderModel m = BuilderModel.load(app);
+            same(List.of("persona.md", "a-guide.md", "Refs/a.md"), BuilderModel.files(writer(m)));
+            same("# Eu\num\ndois\n", BuilderModel.text(writer(m), "persona.md"));
+            m.saveFile(writer(m), "persona.md", "# Eu\num\ndois\n");
+            check(!Files.exists(app.resolve("config")), "the same text is no change");
+            try { m.saveFile(writer(m), "persona.md", " \n"); check(false, "blank accepted"); }
+            catch (BuilderModel.Refused e) { same("blank", e.code); }
+            m.saveFile(writer(m), "persona.md", "# Eu\nação\ndois\n");
+            m.saveFile(writer(m), "Refs/a.md", "mine");
+            m.saveModel(writer(m), "b", "r1,r2", "4096");
+            same("# Eu\r\nação\r\ndois\r\n", Files.readString(dir.resolve("persona.md")));
+            m = BuilderModel.load(app);
+            check(BuilderModel.prompt(writer(m)).contains("ação"), "in the agent's prompt");
+            same(1, writer(m).fields().size());
+            same(List.of(" # Eu", "-um", "+ação", " dois", " "),
+                    BuilderModel.compare(writer(m).file("persona.md").original().asText(), BuilderModel.text(writer(m), "persona.md")));
+            same(List.of("…", " 3", " 4", "+x", " 5", " 6", "…"), BuilderModel.compare("1\n2\n3\n4\n5\n6\n7\n8", "1\n2\n3\n4\nx\n5\n6\n7\n8"));
+            m.restore(writer(m), List.of("persona.md"));
+            m = BuilderModel.load(app);
+            same("# Eu\r\num\r\ndois\r\n", Files.readString(dir.resolve("persona.md")));
+            same(List.of("/llm/model", "Refs/a.md"), names(writer(m)));
+            same("b", llm(m).path("model").asText());
+        } finally { delete(app); }
+    }
+
+    static void filesUpdate() throws Exception {
+        Path app = app(), persona = app.resolve("agents/writer/persona.md");
+        try {
+            writer(app, "a");
+            Files.writeString(persona, "one");
+            BuilderModel m = BuilderModel.load(app);
+            m.saveFile(writer(m), "persona.md", "mine");
+            Files.writeString(persona, "one");                             // updated, this file the same
+            same(Map.of("writer", List.of("persona.md")), Overrides.lost(app));
+            m = BuilderModel.load(app);
+            m.reapply(writer(m), List.of("persona.md"));
+            same("mine", Files.readString(persona));
+            Files.writeString(persona, "two");                             // the author changed it too
+            m = BuilderModel.load(app);
+            var c = writer(m).file("persona.md");
+            same(List.of("one", "mine", "two"), List.of(c.original().asText(), c.chosen().asText(), c.now().asText()));
+            m.saveFile(writer(m), "persona.md", "two and mine");           // the owner joins both
+            m = BuilderModel.load(app);
+            check(!writer(m).lost(), "decided");
+            same("two", writer(m).file("persona.md").original().asText());
+            Files.delete(persona);
+            m = BuilderModel.load(app);
+            check(writer(m).lost(), "the author no longer has it");
+            same(List.of("persona.md"), BuilderModel.files(writer(m)));
+            same("", BuilderModel.text(writer(m), "persona.md"));
+            m.reapply(writer(m), List.of("persona.md"));
+            m = BuilderModel.load(app);
+            same("two and mine", Files.readString(persona));
+            m.restore(writer(m), List.of("persona.md"));
+            check(!Files.exists(persona) && !Files.exists(app.resolve("config/writer.json")), "gone, as the author left it");
         } finally { delete(app); }
     }
 

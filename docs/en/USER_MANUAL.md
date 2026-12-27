@@ -538,7 +538,8 @@ ignored.
   the agents (model and prompt), the system plugins (options), the tools and the keys (where each is,
   never its value). In **Keys** you test the LLM key, and save or remove a key or variable of `.env`;
   in **Agents** you change the model, the fallback models and the token limit of each agent, and
-  restore the original. If an update replaces your choice, Kiwi says so when it starts and the window
+  edit the files of its prompt (`persona.md` and the others), compared with the author's version; you
+  can restore the original. If an update replaces your choice, Kiwi says so when it starts and the window
   shows the **Reapply** button. It all counts when Kiwi starts again. The rest is only shown. It opens in English or Portuguese, as the
   system; change it in **About**. It needs a screen: on a server, use `onboard` and `health`.
 - **Command line** (with Kiwi running):

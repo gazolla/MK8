@@ -10,7 +10,8 @@ import java.util.*;
 /**
  * BuilderModel — what MK8Builder shows of an application, read from its files: the plugins, how they
  * are connected, the agents' prompts, the options and the keys. No window here. What it writes: the
- * application's .env, one key or variable at a time (save), and an agent's model (saveModel, by Overrides).
+ * application's .env, one key or variable at a time (save), and an agent's model and prompt files
+ * (saveModel, saveFile, by Overrides).
  *
  * It only puts together what the platform already knows how to read: the plugins (helpers/Plugins),
  * the keys and variables (Onboard) and the agents' tools and prompt (agent/SkillLoader).
@@ -19,6 +20,10 @@ final class BuilderModel {
 
     /** A plugin on the map. {@code missing}: the keys and variables it needs and does not have. {@code changes}: what the owner changed in it. */
     record Box(Plugins.Local plugin, List<String> missing, List<Overrides.Change> changes) {
+        /** The changes in plugin.json, not in the files. */
+        List<Overrides.Change> fields() { return changes.stream().filter(c -> !c.file()).toList(); }
+        /** The change in this file, or null. */
+        Overrides.Change file(String name) { return changes.stream().filter(c -> c.field().equals(name)).findFirst().orElse(null); }
         boolean lost() { return changes.stream().anyMatch(Overrides.Change::lost); }
         String id()   { return plugin.id(); }
         String type() { return plugin.type(); }
@@ -150,8 +155,58 @@ final class BuilderModel {
         Overrides.set(app, b.plugin(), values);
     }
 
-    void reapply(Box b) throws Exception { Overrides.reapply(app, b.plugin()); }
-    void restore(Box b) throws Exception { Overrides.restore(app, b.plugin()); }
+    void reapply(Box b, Collection<String> fields) throws Exception { Overrides.reapply(app, b.plugin(), fields); }
+    void restore(Box b, Collection<String> fields) throws Exception { Overrides.restore(app, b.plugin(), fields); }
+
+    // ── An agent's prompt files ──────────────────────────────────────────────
+
+    /** The agent's .md files, README.md aside: persona.md, the others of the prompt, then those in subfolders (shared, or read when needed). */
+    static List<String> files(Box b) throws Exception {
+        Path dir = b.plugin().dir();
+        try (var all = Files.walk(dir)) {
+            var changed = b.changes().stream().filter(Overrides.Change::file).map(Overrides.Change::field);     // even one an update took away
+            return java.util.stream.Stream.concat(changed, all.filter(Files::isRegularFile).map(f -> dir.relativize(f).toString().replace('\\', '/'))
+                    .filter(f -> f.endsWith(".md") && !f.equals(SkillLoader.README_FILE))).distinct()
+                    .sorted(Comparator.comparing((String f) -> !f.equals(SkillLoader.PERSONA_FILE)).thenComparing(f -> f.contains("/")).thenComparing(f -> f)).toList();
+        }
+    }
+
+    /** A file's text, with plain line breaks; "" when an update took it away. */
+    static String text(Box b, String file) throws Exception { return plain(raw(b, file)); }
+
+    private static String raw(Box b, String file) throws Exception {
+        Path f = b.plugin().dir().resolve(file);
+        return Files.isRegularFile(f) ? Files.readString(f) : "";
+    }
+
+    static String plain(String text) { return text.replace("\r\n", "\n"); }
+
+    /** Saves a file of the agent, with the line breaks it already uses. */
+    void saveFile(Box b, String file, String text) throws Exception {
+        if (text.isBlank()) throw new Refused("blank");
+        boolean windows = raw(b, file).contains("\r\n");
+        Overrides.set(app, b.plugin(), Map.of(file, Overrides.text(windows ? plain(text).replace("\n", "\r\n") : text)));
+    }
+
+    /** Two texts line by line: '-' only in the first, '+' only in the second, ' ' in both — of these, the two around each difference; "…" where others were left out. */
+    static List<String> compare(String first, String second) {
+        String[] a = plain(first).split("\n", -1), b = plain(second).split("\n", -1);
+        int[][] same = new int[a.length + 1][b.length + 1];                          // lines in common from i, j on
+        for (int i = a.length - 1; i >= 0; i--)
+            for (int j = b.length - 1; j >= 0; j--)
+                same[i][j] = a[i].equals(b[j]) ? same[i + 1][j + 1] + 1 : Math.max(same[i + 1][j], same[i][j + 1]);
+        List<String> out = new ArrayList<>();
+        int i = 0, j = 0;
+        while (i < a.length || j < b.length)
+            if (i < a.length && j < b.length && a[i].equals(b[j])) { out.add(" " + a[i++]); j++; }
+            else if (j == b.length || i < a.length && same[i + 1][j] >= same[i][j + 1]) out.add("-" + a[i++]);
+            else out.add("+" + b[j++]);
+        List<String> near = new ArrayList<>();
+        for (int n = 0; n < out.size(); n++)
+            if (out.subList(Math.max(0, n - 2), Math.min(out.size(), n + 3)).stream().anyMatch(l -> l.charAt(0) != ' ')) near.add(out.get(n));
+            else if (near.isEmpty() || !near.getLast().equals("…")) near.add("…");
+        return near;
+    }
 
     // ── Connections ──────────────────────────────────────────────────────────
 

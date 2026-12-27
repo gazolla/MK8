@@ -547,7 +547,8 @@ está definida é ignorado.
   os agentes (modelo e prompt), os system (opções), as tools e as chaves (onde está cada uma, nunca o
   valor). Em **Chaves** você testa a chave da LLM, salva ou remove uma chave ou variável do `.env`;
   em **Agentes** você troca o modelo, os modelos reserva e o limite de tokens de cada agente, e
-  restaura o original. Se uma atualização trocar a sua escolha, o Kiwi avisa ao iniciar e a janela
+  edita os arquivos do prompt (`persona.md` e os outros), comparando com a versão do autor; você pode
+  restaurar o original. Se uma atualização trocar a sua escolha, o Kiwi avisa ao iniciar e a janela
   mostra o botão **Reaplicar**. Tudo vale quando o Kiwi iniciar de novo. O resto só é mostrado. Abre em português ou inglês, conforme o sistema; troque em
   **Sobre**. Precisa de tela: em um servidor, use `onboard` e `health`.
 - **Linha de comando** (com o Kiwi no ar):

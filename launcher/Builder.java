@@ -33,8 +33,8 @@ import javafx.stage.Stage;
  *   jbang mk8 builder <app>
  *
  * It reads the application's files (BuilderModel), running or not. What it changes: the keys and
- * variables of the application's .env and the agents' models (Overrides), which count when the
- * application starts again. The texts
+ * variables of the application's .env and the agents' models and prompt files (Overrides), which
+ * count when the application starts again. The texts
  * are in i18n/ (en-US and pt-BR); what a plugin says of itself is shown as its author wrote it.
  * A process of its own: the other mk8 commands do not load JavaFX.
  */
@@ -44,9 +44,12 @@ public class Builder extends Application {
 
     private final TabPane tabs = new TabPane();
     private final Map<String, ListView<BuilderModel.Box>> lists = new HashMap<>();   // by plugin type
+    private final Map<String, ScrollPane> scrolls = new HashMap<>();                // the details beside each list
     private TableView<BuilderModel.Variable> variables;                              // the table of the Keys tab
     private Label outcome;                                                          // what the last save or test there said
-    private Label changed;                                                          // the same, of the open agent
+    private Label changed;                                                          // the same, of the open agent's model
+    private Label fileChanged;                                                      // and of its open file
+    private final Map<String, String> openFiles = new HashMap<>(), drafts = new HashMap<>();   // the prompt file open by agent; what was typed and not saved, by agent/file
     private BuilderModel model;
     private ResourceBundle texts;
     private String language;
@@ -71,6 +74,7 @@ public class Builder extends Application {
         model = BuilderModel.load(app);
         stage.setTitle("MK8Builder — " + model.name);
         stage.setScene(new Scene(view(BuilderModel.language(BuilderModel.savedLanguage(BuilderModel.preferences()), Locale.getDefault())), 1100, 700));
+        stage.setOnCloseRequest(e -> { if (!drafts.isEmpty() && !confirm(t("file.close", String.join(", ", drafts.keySet())))) e.consume(); });
         stage.show();
     }
 
@@ -200,7 +204,9 @@ public class Builder extends Application {
         VBox detail = page();
         detail.getChildren().add(note(t("detail.choose")));
         list.getSelectionModel().selectedItemProperty().addListener((o, was, b) -> { if (b != null) detail.getChildren().setAll(detail(b)); });
-        BorderPane pane = new BorderPane(scroll(detail));
+        ScrollPane scroll = scroll(detail);
+        scrolls.put(type, scroll);
+        BorderPane pane = new BorderPane(scroll);
         pane.setLeft(list);
         return pane;
     }
@@ -236,16 +242,116 @@ public class Builder extends Application {
         }
         if (c.agent() != null) out.add(field(t("agent.limits"), t("agent.limits.value", c.agent().maxRoundsOrDefault(),
                 c.agent().maxToolCallsOrDefault(), c.agent().maxDelegationsOrDefault()), ""));
-        TextArea prompt = new TextArea();
-        prompt.setEditable(false);
-        prompt.setWrapText(true);
-        prompt.setPrefRowCount(18);
-        prompt.setStyle("-fx-font-family: 'Consolas', 'Menlo', 'monospace'; -fx-font-size: 13px;");
-        try { prompt.setText(BuilderModel.prompt(b)); }
-        catch (Exception e) { prompt.setText(t("agent.prompt.error", String.valueOf(e.getMessage()))); }
-        out.add(new VBox(4, styled(t("agent.prompt"), "-fx-font-weight: bold;"), note(t("agent.prompt.note")), prompt));
+        out.add(prompt(b));
         return out;
     }
+
+    // ── An agent's prompt ────────────────────────────────────────────────────
+
+    /** The whole prompt to read, or one of its files to edit. */
+    private Node prompt(BuilderModel.Box b) {
+        ComboBox<String> files = new ComboBox<>();
+        VBox editor = new VBox(8);
+        files.getItems().add("");                                         // the whole prompt
+        try { files.getItems().addAll(BuilderModel.files(b)); }
+        catch (Exception e) { return note(t("agent.prompt.error", String.valueOf(e.getMessage()))); }
+        files.setCellFactory(v -> fileCell(b));
+        files.setButtonCell(fileCell(b));
+        files.valueProperty().addListener((o, was, file) -> {
+            openFiles.put(b.id(), file);
+            try { editor.getChildren().setAll(file.isEmpty() ? whole(b) : editor(b, file)); }
+            catch (Exception e) { editor.getChildren().setAll(note(t("agent.prompt.error", String.valueOf(e.getMessage())))); }
+        });
+        String open = openFiles.getOrDefault(b.id(), "");
+        files.setValue(files.getItems().contains(open) ? open : "");
+        return new VBox(8, styled(t("agent.prompt"), "-fx-font-weight: bold;"), files, editor);
+    }
+
+    private ListCell<String> fileCell(BuilderModel.Box b) {
+        return new ListCell<>() {
+            @Override protected void updateItem(String file, boolean empty) {
+                super.updateItem(file, empty);
+                Overrides.Change c = empty || file == null ? null : b.file(file);
+                setText(empty || file == null ? null : file.isEmpty() ? t("file.whole")
+                        : file + (c == null ? "" : " — " + (c.lost() ? t("box.lost") : t("file.changed"))));
+            }
+        };
+    }
+
+    private List<Node> whole(BuilderModel.Box b) throws Exception {
+        TextArea text = area(BuilderModel.prompt(b));
+        text.setEditable(false);
+        return List.of(note(t("agent.prompt.note")), text);
+    }
+
+    /** One file: save, back to the author's, and the comparison; when an update replaced it, the two versions and reapply. */
+    private List<Node> editor(BuilderModel.Box b, String file) throws Exception {
+        String saved = BuilderModel.text(b, file), key = b.id() + "/" + file;
+        Overrides.Change c = b.file(file);
+        TextArea text = area(drafts.getOrDefault(key, saved));
+        Label result = styled("", "");
+        fileChanged = result;
+        if (drafts.containsKey(key)) say(result, false, t("file.draft"));
+        text.textProperty().addListener((o, was, is) -> {                // kept while the window is open
+            if (is.equals(saved)) drafts.remove(key); else drafts.put(key, is);
+            if (is.equals(saved)) result.setText(""); else say(result, false, t("file.draft"));
+        });
+        Button save = button(t("file.save"), "#27ae60");
+        save.setOnAction(e -> change(b, () -> { model.saveFile(b, file, text.getText()); drafts.remove(key); }, t("file.saved"), result));
+        HBox buttons = new HBox(10, save);
+        List<Node> out = new ArrayList<>();
+        if (c != null) {
+            Button restore = button(t("agent.restore"), "#e74c3c");
+            restore.setOnAction(e -> change(b, () -> { model.restore(b, List.of(file)); drafts.remove(key); }, t("agent.restored"), result));
+            buttons.getChildren().add(restore);
+        }
+        if (c != null && c.lost()) {
+            Button again = button(t("agent.reapply"), "#2980b9");
+            again.setOnAction(e -> change(b, () -> { model.reapply(b, List.of(file)); drafts.remove(key); }, t("file.saved"), result));
+            boolean same = Objects.equals(c.original(), c.now());
+            out.add(lostBox(same ? t("file.lost.same") : t("file.lost.changed"), again));
+        }
+        out.addAll(List.of(note(t("file.note")), text, buttons, result));
+        if (c != null) {
+            JsonNode author = c.lost() ? c.now() : c.original();
+            out.add(styled(t("file.compare"), "-fx-font-weight: bold;"));
+            out.add(note(t("file.compare.note")));
+            out.add(comparison(BuilderModel.compare(author == null ? "" : author.asText(), c.chosen().asText())));
+        }
+        return out;
+    }
+
+    /** The author's lines in red, the owner's in green, the common ones plain. */
+    private static Node comparison(List<String> lines) {
+        VBox box = new VBox();
+        for (String line : lines) {
+            String colors = switch (line.charAt(0)) { case '-' -> "-fx-background-color: #fdecea; -fx-text-fill: #c0392b;"; case '+' -> "-fx-background-color: #e9f7ef; -fx-text-fill: #1e8449;"; default -> "-fx-text-fill: #555555;"; };
+            Label l = styled(line.equals("…") ? line : line.charAt(0) + " " + line.substring(1), MONOSPACE + colors);
+            l.setMaxWidth(Double.MAX_VALUE);
+            box.getChildren().add(l);
+        }
+        box.setStyle("-fx-border-color: #cfd6da; -fx-background-color: white; -fx-padding: 6;");
+        return box;
+    }
+
+    private static final String MONOSPACE = "-fx-font-family: 'Consolas', 'Menlo', 'monospace'; -fx-font-size: 13px;";
+
+    private static TextArea area(String text) {
+        TextArea area = new TextArea(text);
+        area.setWrapText(true);
+        area.setPrefRowCount(18);
+        area.setStyle(MONOSPACE);
+        return area;
+    }
+
+    /** What an update replaced, and the button that writes it again. */
+    private VBox lostBox(String what, Button again) {
+        VBox box = new VBox(6, styled(t("agent.lost"), "-fx-font-weight: bold; -fx-text-fill: #e74c3c;"), styled(what, ""), note(t("agent.lost.note")), again);
+        box.setStyle("-fx-border-color: #e74c3c; -fx-border-radius: 5; -fx-padding: 10;");
+        return box;
+    }
+
+    // ── An agent's model ─────────────────────────────────────────────────────
 
     /** The model, its fallbacks and the token limit: save, back to the author's, and reapply what an update replaced. */
     private List<Node> modelForm(BuilderModel.Box b, AgentConfig c) {
@@ -255,20 +361,19 @@ public class Builder extends Application {
         Label result = styled("", "");
         changed = result;
         List<Node> out = new ArrayList<>();
-        if (b.lost()) {
-            String lost = String.join("\n", b.changes().stream().filter(Overrides.Change::lost).map(x -> fieldName(x.field()) + ": " + shown(x.chosen())).toList());
+        List<String> fields = b.fields().stream().map(Overrides.Change::field).toList();
+        if (b.fields().stream().anyMatch(Overrides.Change::lost)) {
+            String lost = String.join("\n", b.fields().stream().filter(Overrides.Change::lost).map(x -> fieldName(x.field()) + ": " + shown(x.chosen())).toList());
             Button again = button(t("agent.reapply"), "#2980b9");
-            again.setOnAction(e -> change(b, () -> model.reapply(b), t("agent.saved"), result));
-            VBox box = new VBox(6, styled(t("agent.lost"), "-fx-font-weight: bold; -fx-text-fill: #e74c3c;"), styled(lost, ""), note(t("agent.lost.note")), again);
-            box.setStyle("-fx-border-color: #e74c3c; -fx-border-radius: 5; -fx-padding: 10;");
-            out.add(box);
+            again.setOnAction(e -> change(b, () -> model.reapply(b, fields), t("agent.saved"), result));
+            out.add(lostBox(lost, again));
         }
         Button save = button(t("agent.save"), "#27ae60");
         save.setOnAction(e -> change(b, () -> model.saveModel(b, name.getText(), fallbacks.getText(), tokens.getText()), t("agent.saved"), result));
         HBox buttons = new HBox(10, save);
-        if (!b.changes().isEmpty()) {
+        if (!fields.isEmpty()) {
             Button restore = button(t("agent.restore"), "#e74c3c");
-            restore.setOnAction(e -> change(b, () -> model.restore(b), t("agent.restored"), result));
+            restore.setOnAction(e -> change(b, () -> model.restore(b, fields), t("agent.restored"), result));
             buttons.getChildren().add(restore);
         }
         out.addAll(List.of(input(b, "/llm/model", name), input(b, "/llm/fallbacks", fallbacks), input(b, "/llm/maxTokens", tokens),
@@ -299,17 +404,22 @@ public class Builder extends Application {
 
     /** Changes the plugin, then reads the application again and says how it went, with the same plugin open. */
     private void change(BuilderModel.Box b, Change change, String done, Label result) {
+        boolean ofFile = result == fileChanged;
         try {
             change.run();
             model = BuilderModel.load(app);
         } catch (BuilderModel.Refused e) {
-            say(result, false, "tokens".equals(e.code) ? t("refused.tokens") : t("refused.model"));
+            say(result, false, switch (e.code) { case "tokens" -> t("refused.tokens"); case "blank" -> t("refused.blank"); default -> t("refused.model"); });
             return;
         } catch (Exception e) { say(result, false, t("agent.error", String.valueOf(e.getMessage()))); return; }
+        double at = scrolls.get(b.type()).getVvalue();
         view(language);
         lists.get(b.type()).getSelectionModel().select(model.box(b.id()));
         lists.get(b.type()).scrollTo(model.box(b.id()));
-        say(changed, true, done);
+        say(ofFile ? fileChanged : changed, true, done);
+        tabs.applyCss();
+        tabs.layout();
+        scrolls.get(b.type()).setVvalue(at);                             // where the button was
     }
 
     private List<Node> options(BuilderModel.Box b) {
@@ -364,10 +474,7 @@ public class Builder extends Application {
         if (v.source() != null) {
             Button remove = button(t("keys.remove"), "#e74c3c");
             remove.setOnAction(e -> {
-                Alert ask = new Alert(Alert.AlertType.CONFIRMATION, t("keys.remove.ask", v.key()), ButtonType.OK, ButtonType.CANCEL);
-                ask.setHeaderText(null);
-                ask.initOwner(tabs.getScene().getWindow());
-                if (ask.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK) save(v, null, result);
+                if (confirm(t("keys.remove.ask", v.key()))) save(v, null, result);
             });
             row.getChildren().add(remove);
         }
@@ -409,6 +516,13 @@ public class Builder extends Application {
                 else say(result, false, s == 401 || s == 403 ? t("keys.refused", v.llmUrl()) : s == 0 ? t("keys.unreachable", v.llmUrl()) : t("keys.answer", v.llmUrl(), String.valueOf(s)));
             });
         });
+    }
+
+    private boolean confirm(String question) {
+        Alert ask = new Alert(Alert.AlertType.CONFIRMATION, question, ButtonType.OK, ButtonType.CANCEL);
+        ask.setHeaderText(null);
+        ask.initOwner(tabs.getScene().getWindow());
+        return ask.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK;
     }
 
     private static void say(Label l, boolean good, String text) {
