@@ -234,7 +234,9 @@ What each part does:
 - `capabilities[0].name` is the public name callers use; `triggerEvent` is the event the kernel
   sends you for each invoke, so it **must** be in `subscribes`.
 - `description` and `inputSchema` are what agents read to decide when and how to call you:
-  write them for a reader who has never seen your code.
+  write them for a reader who has never seen your code. A `"type": "object"` field reaches you as an
+  object: text that is not a JSON object goes back to the model before the call. To also take the text
+  as it was written, declare `"type": ["object", "string"]`.
 - `"idempotent": true` — equal inputs give equal answers, so the kernel may share one execution
   between callers and cache it (5 min). Only for read-only, stable answers.
 - `tags` — agents filter tools by tag (`toolTags`).

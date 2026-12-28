@@ -18,8 +18,9 @@ import java.util.stream.Stream;
 public class SkillLoader {
 
     /** background: the capabilities whose catalog tags include "background" (slow work the callee runs as a background task). */
-    public record DiscoveredTools(List<ToolSpecification> specs, Map<String, String> toolToCapability, Set<String> background) {
-        public DiscoveredTools(List<ToolSpecification> specs, Map<String, String> toolToCapability) { this(specs, toolToCapability, Set.of()); }
+    public record DiscoveredTools(List<ToolSpecification> specs, Map<String, String> toolToCapability, Set<String> background,
+                                  Map<String, Set<String>> objects) {
+        public DiscoveredTools(List<ToolSpecification> specs, Map<String, String> toolToCapability) { this(specs, toolToCapability, Set.of(), Map.of()); }
     }
 
     /** Where an agent's team card starts in its capability description (see teamSection). */
@@ -182,11 +183,12 @@ public class SkillLoader {
         List<ToolSpecification> list = new ArrayList<>();
         Map<String, String> localMap = new LinkedHashMap<>();
         Set<String> background = new HashSet<>();
-        if (catalogJson == null || catalogJson.isBlank()) return new DiscoveredTools(list, localMap, background);
+        Map<String, Set<String>> objects = new HashMap<>();       // capability → its fields for CapabilityRouter.objectArgs
+        if (catalogJson == null || catalogJson.isBlank()) return new DiscoveredTools(list, localMap, background, objects);
 
         try {
             JsonNode catalog = KernelEvent.MAPPER.readTree(catalogJson);
-            if (!catalog.isArray()) return new DiscoveredTools(list, localMap, background);
+            if (!catalog.isArray()) return new DiscoveredTools(list, localMap, background, objects);
 
             boolean canSeeInternal = selfConfig != null
                     && selfConfig.agent() != null
@@ -216,6 +218,12 @@ public class SkillLoader {
                 String toolName = capName.replace(".", "_");
                 if (localMap.putIfAbsent(toolName, capName) != null) continue;
                 for (JsonNode t : cap.path("tags")) if ("background".equals(t.asText())) background.add(capName);
+                Set<String> only = new LinkedHashSet<>();            // a type list with "string" takes the text as written
+                cap.path("inputSchema").path("properties").fields().forEachRemaining(f -> {
+                    if ("object".equals(f.getValue().path("type").asText())) only.add(f.getKey());
+                    if ("object".equals(f.getValue().path("items").path("type").asText())) only.add(f.getKey() + "[]");
+                });
+                if (!only.isEmpty()) objects.put(capName, only);
 
                 try {
                     list.add(ToolSpecification.builder()
@@ -232,13 +240,13 @@ public class SkillLoader {
             System.err.println("[SKILLLOADER] Error discovering tools: " + e.getMessage());
         }
 
-        return new DiscoveredTools(list, localMap, background);
+        return new DiscoveredTools(list, localMap, background, objects);
     }
 
     /**
      * One parameter's schema. An array always says what its items are (providers reject an array
      * without items): its declared "items", or text when none is declared. Anything else that is
-     * not a number, boolean or enum — objects included — is text (JSON the capability parses).
+     * not a number, boolean or enum — objects included — is text (CapabilityRouter.objectArgs reads it).
      */
     private static JsonSchemaElement element(JsonNode prop) {
         String type = prop.path("type").asText("string");

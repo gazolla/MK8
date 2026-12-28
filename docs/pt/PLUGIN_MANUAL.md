@@ -239,7 +239,9 @@ O que cada parte faz:
 - `capabilities[0].name` é o nome público que quem chama usa; `triggerEvent` é o evento que o
   kernel envia a você a cada invocação, então ele **precisa** estar em `subscribes`.
 - `description` e `inputSchema` são o que os agentes leem para decidir quando e como chamar você:
-  escreva para um leitor que nunca viu o seu código.
+  escreva para um leitor que nunca viu o seu código. Um campo `"type": "object"` chega a você como
+  objeto: o texto que não for um objeto JSON volta ao modelo antes da chamada. Para receber também o
+  texto como foi escrito, declare `"type": ["object", "string"]`.
 - `"idempotent": true`: entradas iguais dão respostas iguais, então o kernel pode compartilhar
   uma execução entre chamadores e guardá-la em cache (5 min). Só para respostas estáveis e de
   leitura.
