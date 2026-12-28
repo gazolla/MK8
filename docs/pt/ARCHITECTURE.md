@@ -84,7 +84,7 @@ argumentos posicionais da linha de comando, sem registro nem configuração.
 **Métodos principais:**
 - `start(interceptors)`: reivindica o caminho do socket (`KernelSocket.claim`: recusa com `IllegalStateException` se um kernel vivo já escuta ali, remove um arquivo velho deixado por uma queda), faz o bind e entra no laço de accept. O `main` transforma a recusa em código de saída 1.
 - `handleClient(channel)`: uma virtual thread por plugin; lê frames, carimba `event.source()` com o `pluginId` autenticado da conexão e chama `route()`.
-- `register(event, channel)`: valida `pluginId` (recusando `"kernel"`, caracteres de caminho e ids vazios; opcionalmente `--strict-ids` / `MK8_KERNEL_TOKEN`), cria uma `Connection` e registra as rotas.
+- `register(event, channel)`: valida `pluginId` (recusando `"kernel"`, caracteres de caminho e ids vazios; opcionalmente `--strict-ids`), cria uma `Connection` e registra as rotas.
 - `unregister(connection)`: remove todas as rotas de uma conexão perdida e anuncia `system.plugin.disconnected` pelo caminho normal de roteamento (sem nomear ouvinte), deixando qualquer interceptor reagir à perda. Usa `byPluginId.remove(id, conn)`: se o plugin já reconectou com o mesmo id, a conexão nova continua roteável e a queda velha **não** é anunciada (senão dispararia um auto-reinício indevido).
 - `route(event, json, source)`: encaminha eventos não privados (`--private-prefixes`, padrão `secret.`) aos observers, roda a cadeia de interceptors (contendo exceções em eventos de comando) e, se ninguém consumiu, faz o broadcast.
 - `findProjectRoot()`: sobe a partir de `user.dir` procurando uma pasta `kernel` ou um arquivo `Start.java` para achar a raiz do projeto.

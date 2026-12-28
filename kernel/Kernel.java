@@ -392,16 +392,6 @@ public class Kernel {
             try { channel.close(); } catch (IOException ignored) {}
             return null;
         }
-        String requiredToken = System.getenv("MK8_KERNEL_TOKEN");
-        if (requiredToken != null && !requiredToken.isBlank()) {
-            String supplied = cfg.path("token").asText("");
-            if (!java.security.MessageDigest.isEqual(
-                    requiredToken.getBytes(UTF8), supplied.getBytes(UTF8))) {
-                log(LogLevel.WARN, "[KERNEL] Rejected plugin.register with invalid token for " + pluginId);
-                try { channel.close(); } catch (IOException ignored) {}
-                return null;
-            }
-        }
         Connection conn = new Connection(pluginId, channel);
         if (strictIds) {
             Connection prev = byPluginId.putIfAbsent(pluginId, conn);

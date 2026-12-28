@@ -77,7 +77,7 @@ The UDS server and connection manager. Accepts plugin connections, runs the inte
 **Key methods:**
 - `start(interceptors)` — claims the socket path (`KernelSocket.claim`: refuses with `IllegalStateException` if a live kernel already listens there, removes a stale file left by a crash), binds it and enters the accept loop. `main` turns the refusal into exit code 1.
 - `handleClient(channel)` — one virtual thread per plugin; reads frames, enforces `event.source()` from the connection's authenticated `pluginId`, and calls `route()`.
-- `register(event, channel)` — validates `pluginId` (rejecting `"kernel"`, path characters, and empty IDs; optionally `--strict-ids` / `MK8_KERNEL_TOKEN`), creates a `Connection`, and registers routes.
+- `register(event, channel)` — validates `pluginId` (rejecting `"kernel"`, path characters, and empty IDs; optionally `--strict-ids`), creates a `Connection`, and registers routes.
 - `unregister(connection)` — removes all routes for a dropped connection and announces `system.plugin.disconnected` through the normal routing path (naming no listener), letting any interceptor react to the loss. Uses `byPluginId.remove(id, conn)`: if the plugin already reconnected under the same id, the new connection stays routable and the stale drop is **not** announced (it would otherwise trigger a spurious auto-restart).
 - `route(event, json, source)` — forwards non-private events (`--private-prefixes`, default `secret.`) to observers, runs the interceptor chain (containing command/control exceptions), then broadcasts if not consumed.
 - `findProjectRoot()` — walks up from `user.dir` looking for a folder named `kernel` or a file named `Start.java` to locate the project root.

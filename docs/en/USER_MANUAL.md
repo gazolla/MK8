@@ -595,7 +595,7 @@ Back up `mind/`, `data/` and `~/.kiwi/` to keep Kiwi's memory.
 | `MK8_DASHBOARD_HOST` / `MK8_DASHBOARD_PORT` | Dashboard address (default `127.0.0.1:8080`) |
 | `MK8_DASHBOARD_AUTH` / `MK8_DASHBOARD_CORS` | Dashboard auth mode (`required`\|`none`, auto-required when exposed beyond loopback) and explicit allowed CORS origin |
 | `MK8_ENV_GRANT` | Gives a plugin a variable its `plugin.json` does not declare: `plugin:NAME`, separated by commas; `*:NAME` for every plugin. Without it a plugin gets only what it declares (`--inherit-env` at start turns that off) |
-| `MK8_KERNEL_TOKEN` / `MK8_BOOTSTRAP_SHA256` | Optional shared UDS registration token; optional SHA-256 checksum for remote repo bootstrap zip |
+| `MK8_BOOTSTRAP_SHA256` | Optional SHA-256 checksum for remote repo bootstrap zip |
 | `MK8_EXTRA_SOURCES` / `MK8_EXTRA_INTERCEPTORS` / `MK8_STRICT_INTERCEPTORS` | Extra kernel interceptors, and `true` to refuse to boot when one does not load ([how](CREATE_INTERCEPTOR.md#loading-it-without-editing-the-platform)) |
 | `MK8_AUDIT_FILE` | Where the optional `AuditInterceptor` writes (default `<logs>/audit.jsonl`) |
 | `MK8_REGISTRY_URL` / `MK8_REGISTRY_TOKEN` | Another registry instead of `https://mk8.tools`, and the token that a private one asks for |
