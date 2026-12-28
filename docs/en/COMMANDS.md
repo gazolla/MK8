@@ -84,7 +84,7 @@ jbang mk8 recipes finance   # only those with the word
 
 ```bash
 jbang mk8 new kiwi kiwi              # the kiwi recipe, in the application "kiwi"
-jbang mk8 new kiwi@1.1.26 kiwi       # an exact version of the recipe
+jbang mk8 new kiwi@1.1.27 kiwi       # an exact version of the recipe
 jbang mk8 new kiwi-base trial --offline --no-onboard
 ```
 
