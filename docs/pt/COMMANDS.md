@@ -7,7 +7,7 @@ do Kiwi no dia a dia está no [Manual de Uso](USER_MANUAL.md); o que pedir a ele
 [Exemplos de Pedidos](PROMPTS.md); como as capacidades se combinam, no
 [Mapa de Capacidades](CAPABILITY_MAP.md).
 
-Conferido no MK8 1.3.1. Nos exemplos, `kiwi` é o nome da sua aplicação em `projects/`.
+Conferido no MK8 1.3.2. Nos exemplos, `kiwi` é o nome da sua aplicação em `projects/`.
 
 | Eu quero… | Seção |
 |---|---|
