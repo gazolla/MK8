@@ -1278,7 +1278,7 @@ subir.
 |---|---|---|
 | `capability.invoke` | quem chama → kernel | `{name, input}` |
 | `<triggerEvent>` / `message.<id>` | kernel → provedor | a invocação |
-| `capability.result` / `capability.error` | provedor → quem chama | `{result}` / `{reason}` |
+| `capability.result` / `capability.error` | provedor → quem chama | `{result}` / `{reason}`; com `"outcome": "unknown"` quando o provedor caiu antes de responder |
 | `capability.bid.request` / `.response` | leilão (respondido pelo `PluginBase`) | |
 | `capability.register` / `.unregister` | plugin → kernel | registro em runtime (com o seu contrato) |
 | `plugin.ready` | plugin → todos | um plugin se conectou |

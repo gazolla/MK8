@@ -236,7 +236,9 @@ Request #2 (duplicate) ──┘  (collapsed, waits)         ► same result
 Request #3 (later)     ──── cache hit ─────────────────► result in < 1ms
 ```
 
-An in-flight request that never gets an outcome (provider crashed) expires after a timeout (default 10 min): all waiting callers receive a `capability.error` and the key is released.
+If the provider drops after receiving the call, the caller gets the error at once, with `"outcome": "unknown"`: the work may or may not have been done. A plugin with an open call is not considered idle.
+
+An in-flight request that never gets an outcome (provider hung) expires after a timeout (default 10 min): all waiting callers receive a `capability.error` and the key is released.
 
 The collapsing logic uses an atomic `compute()` block on a `ConcurrentHashMap` to close the race window between a cache miss and an in-flight registration — no explicit locks required.
 

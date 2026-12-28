@@ -38,6 +38,7 @@ public class WorkflowTests {
         test("recovery: interrupted non-idempotent task fails, nothing re-run", WorkflowTests::interruptedTaskFails);
         test("recovery: idempotent task re-run, DONE outputs kept",            WorkflowTests::idempotentTaskResumes);
         test("recovery: onFailure retryTask re-runs a non-idempotent task",    WorkflowTests::retryTaskResumes);
+        test("retry: an outcome unknown repeats only idempotent work",        WorkflowTests::unknownOutcome);
         test("cancel: system.workflow.cancel skips pending tasks",            WorkflowTests::cancelCapability);
         test("status: survives a restart",                                    WorkflowTests::statusSurvivesRestart);
         test("voice: agent-submitted DAG is announced to the agent, not the chat", WorkflowTests::agentOriginNoChat);
@@ -110,6 +111,36 @@ public class WorkflowTests {
 
         var after = restart(cap -> false);
         check(invokeOf(after, "tool.mail") != null, "t2 re-dispatched because the DAG allows retries");
+    }
+
+    /** The provider fell with the e-mail in hand: maybe sent. Only a capability safe to repeat is repeated. */
+    static void unknownOutcome() throws Exception {
+        String retry = CHAIN.formatted(",\"onFailure\":{\"action\":\"retryTask\",\"maxAttempts\":2}");
+        for (boolean safe : new boolean[]{false, true}) {
+            var bus = freshEngine();
+            WorkflowEngine.idempotent = () -> cap -> safe;
+            String wf = submit(retry, bus);
+            answer(invokeOf(bus, "tool.fetch"), "fetched", bus);
+            String first = invokeOf(bus, "tool.mail").path("correlationId").asText();
+            fail(first, "{\"reason\":\"provider mail disconnected before answering\",\"outcome\":\"unknown\"}", bus);
+            boolean again = !invokeOf(bus, "tool.mail").path("correlationId").asText().equals(first);
+            check(again == safe, "repeated=" + again + " for idempotent=" + safe);
+            if (!safe) {
+                check(!status(wf).equals("RUNNING"), "the workflow ends, got " + status(wf));
+                check(published(bus, "workflow.dag.error").contains("before answering"), "and says why");
+            }
+        }
+        var bus = freshEngine();                                 // an ordinary error is retried as before
+        WorkflowEngine.idempotent = () -> cap -> false;
+        submit(retry, bus);
+        answer(invokeOf(bus, "tool.fetch"), "fetched", bus);
+        String first = invokeOf(bus, "tool.mail").path("correlationId").asText();
+        fail(first, "{\"reason\":\"smtp refused\"}", bus);
+        check(!invokeOf(bus, "tool.mail").path("correlationId").asText().equals(first), "a known failure is retried");
+    }
+
+    static void fail(String corrId, String payload, ByteArrayOutputStream bus) throws Exception {
+        WorkflowEngine.handle(json(KernelEvent.withCorrelation("capability.error", payload, "kernel", corrId, "s1")), bus);
     }
 
     static void cancelCapability() throws Exception {
