@@ -34,6 +34,8 @@ They work in the console and in Telegram ([manual section 5](USER_MANUAL.md#5-ta
 | `/cancel` | Gives up typing a secret asked for with 🔐 |
 | `/quit` | Exits and stops Kiwi (console only) |
 
+The console has others, such as `/status` and `/budget`: see the [Command Manual](COMMANDS.md#4-commands-inside-the-conversation).
+
 ## 2. Setup and preferences
 
 | Request | What happens |
