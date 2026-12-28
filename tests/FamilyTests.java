@@ -1,5 +1,6 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 26+
+//JAVA_OPTIONS -Duser.language=pt
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
 //DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
 //SOURCES ../kernel/Kernel.java
@@ -431,7 +432,7 @@ public class FamilyTests {
         ch.handle(KernelEvent.MAPPER.readValue(policy.toString(), KernelEvent.class));
         check(!ch.allowed("77") && ch.allowed("42"), "refused at once, no restart");
         ch.inbound("77", "77", "oi", null);
-        check(rec.last().startsWith("text:77:Access denied"), "shown: " + rec.shown);
+        check(rec.last().startsWith("text:77:Access denied") || rec.last().startsWith("text:77:Acesso negado"), "shown: " + rec.shown);
     }
 
     static void v8ResetSamePerson() throws Exception {
