@@ -2,7 +2,8 @@
 
 **Estado: etapa 1 concluída e no ar desde 2026-12-27 (mk8-tools `46b311a`). Etapa 2 concluída na
 `main` em 2026-12-27, com o plugin `workflow` 1.1.3 publicado; chega aos usuários no próximo lançamento do MK8. Etapa 3 implementada, testada
-e levada à `main` em 2026-12-28; também chega aos usuários no próximo lançamento. Etapas 4 e 5 não implementadas**, à espera de aprovação. Data da análise: 2026-12-27, no MK8 1.3.0
+e levada à `main` em 2026-12-28; também chega aos usuários no próximo lançamento. Etapa 4 implementada, testada
+e levada à `main` em 2026-12-28, para o mesmo lançamento. Etapa 5 não implementada**, à espera de aprovação. Data da análise: 2026-12-27, no MK8 1.3.0
 (`dc1df8a`), mk8-plugins `71f1f02` e mk8-tools `c6eaf77`.
 
 ## Em resumo
@@ -131,6 +132,10 @@ A variável promete uma proteção que não se consegue usar: nenhum programa da
 **Recomendo retirá-la dos manuais e do kernel.** Completar o recurso exigiria distribuir o segredo a cada
 plugin, o que é função nova e está fora deste plano. A retirada toca em `Kernel.java` e precisa da sua
 autorização; se preferir não tocar nele, basta a documentação dizer que ela não é usável.
+
+**Implementada em 2026-12-28**, com a autorização para o `Kernel.java`: saíram o bloco que conferia o token e as
+menções nos manuais. Provado com um kernel real: com a variável definida, ele recusava até o `mk8 dev`; agora ela é
+ignorada. O acesso ao socket continua limitado pelas permissões do arquivo no Linux e no macOS (0600, pasta 0700).
 
 ### Etapa 5 — Documentação em dia
 
