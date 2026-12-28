@@ -49,6 +49,7 @@ public class Setup {
         if (Files.exists(app)) RegistryClient.deleteTree(app);
         New.build(root, recipe, "the union of " + String.join(" and ", RECIPES), APP, offline, false);
         shareHelper(app, "PqTls.java");
+        shareHelper(app, "JsonFile.java");
         return "✓ projects/" + APP + " built from " + label(recipe) + " (" + String.join(" + ", RECIPES) + ")";
     }
 
