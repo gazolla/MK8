@@ -146,6 +146,10 @@ Para o sistema do `MK8_SOCKET` atual, com todos os processos dele. **Atenção:*
 máquina, se você não mudar `MK8_SOCKET`. O comando para o que estiver rodando nele, mesmo que você
 escreva o nome de outra aplicação.
 
+Funciona também quando o programa que iniciou o sistema caiu e o resto continuou rodando. Só encerra o que
+é comprovadamente deste socket: se houver dúvida sobre qual processo é o kernel, não encerra nada, diz os
+candidatos e sai com 1.
+
 ### `health`: está tudo de pé?
 
 ```bash
@@ -153,7 +157,7 @@ jbang mk8 health kiwi
 ```
 
 Mostra as chaves definidas (sem o valor), se o kernel responde, as capacidades ativas e os arquivos do
-workspace. Hoje sai com código 0 mesmo com o kernel parado: num script, leia o texto.
+workspace. Sai com 1 quando o kernel não responde.
 
 ### `report`: como o time trabalhou
 
@@ -193,7 +197,8 @@ no fim. `--wait-ready` só espera.
 | `--timeout <s>` | espera máxima: 600 s em `--prompt` e `--invoke`, 60 s nas outras |
 | `--clean` | limpa os logs antes |
 
-`--invoke` sai com 1 quando a capacidade responde com erro, por exemplo `no provider for: nao.existe`.
+Sai com 1 quando o tempo acaba sem resposta, quando não há assistente para o `--prompt` ou quando a capacidade
+responde com erro, por exemplo `no provider for: nao.existe`. Uma opção sem o valor dela mostra o uso e sai com 2.
 No PowerShell, mantenha o JSON entre aspas simples.
 
 ## 4. Comandos dentro da conversa

@@ -114,7 +114,7 @@ The single rule for the socket path and its state, shared by the kernel, the SDK
 - **`isAlive(path)`** — tells a kernel that accepts connections from a stale socket file.
 - **`claim(path)`** — refuses a live kernel, removes a stale file. Every starter calls it before launching a kernel.
 - **`awaitAlive(path, timeout)`** — waits until a kernel accepts connections.
-- **`pidFile(path)`** — `<socket>.pid`, where a launcher records its own pid so a stop tool ends exactly the system on that socket (Kiwi's `Boot` / `jbang mk8 stop`); without it (or with Boot already dead) `Stop` matches Kiwi entry points in command lines, which on Windows it reads from WMI because the JDK cannot.
+- **`pidFile(path)`** — `<socket>.pid`, where a launcher records its own pid so a stop tool ends exactly the system on that socket (Kiwi's `Boot` / `jbang mk8 stop`); without it (or with Boot already dead) `Stop` ends the kernel listening on that socket and the plugins it names; when it cannot tell for sure which process is the kernel, it ends nothing. On Windows it reads command lines from WMI because the JDK cannot.
 
 #### `ProcessTree`
 Stops a process **with its descendants**: polite `destroy()` on the whole tree, a grace period, then `destroyForcibly()` on survivors. Launch commands go through a shim (`jbang`, or `jbang.cmd` → `cmd.exe` on Windows) that starts the real JVM as a child; stopping only the shim would orphan the JVM. Used by the `PluginInterceptor` (idle stop, `system.plugin.stop`, restart), the Kiwi `Boot` and every project launcher. On Windows `destroy()` is already forcible.

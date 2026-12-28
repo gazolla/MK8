@@ -1,7 +1,8 @@
 # Plano de fortalecimento do MK8
 
 **Estado: etapa 1 concluída e no ar desde 2026-12-27 (mk8-tools `46b311a`). Etapa 2 concluída na
-`main` em 2026-12-27, com o plugin `workflow` 1.1.3 publicado; chega aos usuários no próximo lançamento do MK8. Etapas 3 a 5 não implementadas**, à espera de aprovação. Data da análise: 2026-12-27, no MK8 1.3.0
+`main` em 2026-12-27, com o plugin `workflow` 1.1.3 publicado; chega aos usuários no próximo lançamento do MK8. Etapa 3 implementada, testada
+e levada à `main` em 2026-12-28; também chega aos usuários no próximo lançamento. Etapas 4 e 5 não implementadas**, à espera de aprovação. Data da análise: 2026-12-27, no MK8 1.3.0
 (`dc1df8a`), mk8-plugins `71f1f02` e mk8-tools `c6eaf77`.
 
 ## Em resumo
@@ -108,6 +109,17 @@ bancada e Smoke.
 | 3.4 | `dev` sai com 1 no tempo esgotado; `health` sai com 1 com o kernel parado | `launcher/Dev.java`, `launcher/Health.java` |
 | 3.5 | Opção sem valor mostra o uso correto | `Dev`, `New`, `TeamReport` |
 | 3.6 | Mensagens que ainda mandam rodar `jbang Start.java` passam a dizer `jbang mk8 start <app>` | `launcher/Health.java` |
+
+**Implementada em 2026-12-28.** Dois pontos saíram diferentes do plano:
+
+- **3.1 não precisou mudar o `Boot`.** O arquivo do pid já tem a hora em que foi gravado: um processo que começou
+  depois dela não é o Boot que o gravou. Vale também para um sistema iniciado pela versão anterior.
+- **3.2 ficou mais restrita do que o `stop` de antes.** Sem o arquivo, ele encerrava qualquer processo da máquina
+  que citasse `Kernel.java`, `Agent.java` ou `Start.java`. Agora encerra o kernel que abriu este socket e os plugins que
+  esse kernel informa; em dúvida, nada. Medido com a aplicação de teste: dos 48 processos que sobram quando só o Boot morre,
+  não resta nenhum.
+- **Limite que fica.** Se o Boot e o kernel morrerem os dois, não há mais a quem perguntar: um plugin que mantém um
+  servidor aberto (o painel, na medição) pode continuar rodando, e o `stop` não o encontra. Os outros saem sozinhos.
 
 **Testes:** novos casos em `DevTests` e um teste do `stop` com um processo próprio.
 **Risco:** a 3.4 muda o código de saída; um script que hoje ignora a falha passará a notá-la. É o objetivo,

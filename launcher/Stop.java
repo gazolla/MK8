@@ -1,9 +1,11 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
 //JAVA 26+
 //DEPS com.fasterxml.jackson.core:jackson-databind:2.17.2
-//SOURCES ../kernel/KernelSocket.java
+//DEPS com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.17.2
+//SOURCES ../kernel/KernelEvent.java
 //SOURCES ../kernel/ProcessTree.java
 //SOURCES App.java
+//SOURCES DevClient.java
 
 import com.fasterxml.jackson.databind.*;
 import java.nio.file.*;
@@ -14,26 +16,32 @@ import java.util.*;
  *
  * Primary path: Boot records its pid next to the socket (KernelSocket.pidFile); Stop ends that
  * process with its whole tree (kernel, plugins, on-demand children) — only that system, on any OS.
- * Fallback (no pid file, or Boot already dead with its plugins still running): kill processes whose
- * command line names an entry point of the application, discovered from the plugin.json "launch" blocks. Windows
- * hides command lines from the JDK, so there they are read from WMI.
+ * The file outlives a crash, and the system reuses pids: a process that started after the file was
+ * written is not the Boot that wrote it, and is left alone.
  *
- * Usage: jbang mk8 stop [<app>] — acts on the system of the current MK8_SOCKET.
- * Usage: jbang Stop.java
+ * Fallback (no pid file, or Boot dead with the rest still running): the kernel listening on this
+ * socket, and the plugins that kernel names. The kernel is the one that started just before the
+ * socket file was made; when that does not point to exactly one process, nothing is stopped.
+ *
+ * Usage: jbang mk8 stop — acts on the system of the current MK8_SOCKET, whatever its application.
  */
 public class Stop {
 
     static final ObjectMapper MAPPER = new ObjectMapper();
     static final Path SOCKET = Path.of(KernelSocket.PATH);
 
-    static String[] stopArgs = new String[0];
+    /** From a kernel's start to its socket: a second or two, more on a slow machine. */
+    static final long KERNEL_START_MS = 10_000;
+    /** How finely the clocks compared here agree (Linux counts process starts in ticks since boot). */
+    static final long CLOCK_MS = 2_000;
 
     public static void main(String[] args) throws Exception {
-        stopArgs = args;
+        System.setProperty("mk8.logging.redirected", "true");     // a command for people: no log timestamps
         System.out.println("[STOP] Stopping the system on " + SOCKET + "...");
 
         Path pidFile = KernelSocket.pidFile(SOCKET);
-        long killed = Files.exists(pidFile) ? stopBootTree(pidFile) : stopByCommandLine();
+        long killed = Files.exists(pidFile) ? stopBootTree(pidFile) : 0;
+        if (killed == 0 && KernelSocket.isAlive(SOCKET)) killed = stopKernelOn(SOCKET, KERNEL_START_MS);
 
         if (KernelSocket.isAlive(SOCKET)) {
             System.out.println("[STOP] A kernel is still listening at " + SOCKET + " — socket left in place.");
@@ -48,34 +56,76 @@ public class Stop {
             System.out.println("[STOP] Stopped " + killed + " process(es). Done.");
     }
 
-    /** Ends the recorded Boot process and all its descendants. */
+    /** Ends the recorded Boot process and all its descendants; 0 when that Boot is gone. */
     static long stopBootTree(Path pidFile) throws Exception {
-        long pid = Long.parseLong(Files.readString(pidFile).strip());
+        String recorded = Files.readString(pidFile).strip();
+        long writtenMs = Files.getLastModifiedTime(pidFile).toMillis();
         Files.deleteIfExists(pidFile);
-        var boot = ProcessHandle.of(pid).filter(ProcessHandle::isAlive);
+        var boot = recorded.matches("\\d{1,18}")
+                ? ProcessHandle.of(Long.parseLong(recorded)).filter(ProcessHandle::isAlive).filter(p -> startedBy(p, writtenMs))
+                : Optional.<ProcessHandle>empty();
         if (boot.isEmpty()) {
-            System.out.println("[STOP] Boot pid " + pid + " is not running (stale pid file removed).");
+            System.out.println("[STOP] Boot pid " + recorded + " is not running (stale pid file removed).");
             return 0;
         }
         long count = 1 + boot.get().descendants().count();
-        System.out.println("[STOP] Stopping Boot pid=" + pid + " and " + (count - 1) + " descendant process(es)...");
+        System.out.println("[STOP] Stopping Boot pid=" + recorded + " and " + (count - 1) + " descendant process(es)...");
         ProcessTree.stop(boot.get(), 5_000);
         return count;
     }
 
-    static long stopByCommandLine() {
-        Path root = projectRoot();
-        Set<String> patterns = discoverPatterns(root);
-        Map<Long, String> windows = windowsCommandLines();
-        long self = ProcessHandle.current().pid();
+    /** Whether the process already ran at {@code whenMs}; false when the system does not say (not ours). */
+    static boolean startedBy(ProcessHandle p, long whenMs) {
+        return p.info().startInstant().map(i -> i.toEpochMilli() <= whenMs + CLOCK_MS).orElse(false);
+    }
 
-        return ProcessHandle.allProcesses()
-            .filter(p -> p.pid() != self)
-            .map(p -> Map.entry(p, commandLine(p, windows)))
-            .filter(e -> patterns.stream().anyMatch(e.getValue()::contains))
-            .peek(e -> System.out.printf("[STOP] Killing pid=%-6d  %s%n", e.getKey().pid(), shortCmd(e.getValue(), patterns)))
-            .peek(e -> e.getKey().destroyForcibly())
-            .count();
+    /** Ends the kernel listening on {@code socket} and the plugins connected to it. */
+    static long stopKernelOn(Path socket, long startMs) throws Exception {
+        long boundMs = Files.getLastModifiedTime(socket).toMillis();
+        Map<Long, String> windows = windowsCommandLines();
+        List<ProcessHandle> kernels = ProcessHandle.allProcesses()
+                .filter(p -> isKernel(p, commandLine(p, windows)))
+                .filter(p -> startedBy(p, boundMs) && !startedBy(p, boundMs - startMs - CLOCK_MS))
+                .toList();
+        if (kernels.size() != 1) {
+            System.out.println("[STOP] A kernel answers, but its process could not be told for sure"
+                    + (kernels.isEmpty() ? "" : " (candidates: pid " + String.join(", ", kernels.stream().map(p -> "" + p.pid()).toList()) + ")")
+                    + ": nothing was stopped. End it where it was started.");
+            return 0;
+        }
+        // The kernel goes first: it would restart the plugins. Most leave with it; one that keeps a
+        // server open (the dashboard) does not.
+        Set<String> entries = discoverPatterns(projects());
+        List<ProcessHandle> all = new ArrayList<>(kernels);
+        for (long pid : connectedPlugins())
+            ProcessHandle.of(pid).filter(p -> entries.stream().anyMatch(commandLine(p, windows)::contains)).ifPresent(all::add);
+        System.out.println("[STOP] No launcher to stop: ending the kernel, pid=" + kernels.getFirst().pid() + " and " + (all.size() - 1) + " plugin(s)...");
+        ProcessTree.stop(kernels.getFirst(), 3_000);
+        ProcessTree.stopAll(all, 5_000);
+        return all.size();
+    }
+
+    /** The JVM running Kernel.java — not a program that has the name among its arguments. */
+    static boolean isKernel(ProcessHandle p, String commandLine) {
+        String exe = p.info().command().orElse("").replace('\\', '/');
+        exe = exe.substring(exe.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+        return (exe.equals("java") || exe.equals("java.exe")) && commandLine.contains("Kernel.jar");
+    }
+
+    /** The pids the kernel knows (system.plugin.list); empty when it does not answer. */
+    static List<Long> connectedPlugins() {
+        String corr = UUID.randomUUID().toString();
+        List<Long> pids = new ArrayList<>();
+        try (DevClient c = DevClient.connect("mk8-stop", List.of())) {
+            KernelEvent ev = c.request(KernelEvent.withCorrelation("capability.invoke", "{\"name\":\"system.plugin.list\"}", "mk8-stop", corr, null),
+                    5_000, e -> corr.equals(e.correlationId()));
+            if (ev != null && ev.type().equals("capability.result"))
+                for (JsonNode p : MAPPER.readTree(MAPPER.readTree(ev.payload()).path("result").asText()))
+                    if (p.path("alive").asBoolean()) pids.add(p.path("pid").asLong());
+        } catch (Exception e) {
+            System.out.println("[STOP] The kernel did not list its plugins: " + e.getMessage());
+        }
+        return pids;
     }
 
     /** A process's command line: from the JDK where the OS gives it, else from WMI (Windows), else command + args. */
@@ -88,8 +138,8 @@ public class Stop {
     }
 
     /**
-     * Windows hides other processes' command lines from the JDK, so an orphaned application (its Boot died,
-     * no pid file) would go unseen; WMI has them. Empty map elsewhere or if WMI cannot be read.
+     * Windows hides other processes' command lines from the JDK, so a kernel whose Boot died would go
+     * unseen; WMI has them. Empty map elsewhere or if WMI cannot be read.
      */
     static Map<Long, String> windowsCommandLines() {
         Map<Long, String> lines = new HashMap<>();
@@ -111,16 +161,10 @@ public class Stop {
         return lines;
     }
 
-    /** Reads all plugin.json "launch.command" arrays and collects .java filenames. */
+    /** The entry points of the plugins under {@code root}, from every plugin.json "launch.command". */
     static Set<String> discoverPatterns(Path root) {
         Set<String> patterns = new LinkedHashSet<>();
-        patterns.add("Kernel.java"); // always present — no plugin.json boot entry
-        patterns.add("Kernel.jar");
-        patterns.add("Agent.java");  // structural agent runtime (shared, launched per persona)
-        patterns.add("Boot.java");   // the launcher — not a plugin (jbang Boot.java --dev)
-        patterns.add("Boot.jar");
-        patterns.add("Start.java");  // interactive entry point (thin wrapper over Boot)
-        patterns.add("Start.jar");
+        patterns.add("Agent.jar");  // the agents' shared runtime
         try {
             Files.walk(root)
                 .filter(p -> p.getFileName().toString().equals("plugin.json"))
@@ -135,7 +179,6 @@ public class Stop {
                             String s = arg.asText();
                             if (s.endsWith(".java")) {
                                 String name = Path.of(s).getFileName().toString();
-                                patterns.add(name);
                                 patterns.add(name.replace(".java", ".jar"));
                             }
                         }
@@ -145,18 +188,9 @@ public class Stop {
         return patterns;
     }
 
-    static String shortCmd(String cmd, Set<String> patterns) {
-        return patterns.stream().filter(cmd::contains).findFirst().orElse(
-            cmd.length() > 60 ? cmd.substring(0, 60) + "…" : cmd);
-    }
-
-    /**
-     * Where to look for entry points when Boot's pid is gone: the named application (--app, or the
-     * one the current directory is in), else every application under projects/.
-     */
-    static Path projectRoot() {
-        Path root = App.mk8Root(Path.of(System.getProperty("user.dir")));
-        if (root == null) return Path.of(System.getProperty("user.dir"));
-        try { return App.dir(root, stopArgs); } catch (IllegalArgumentException e) { return root.resolve("projects"); }
+    /** The applications of this MK8 (their plugins' entry points tell a plugin from a reused pid). */
+    static Path projects() {
+        Path here = Path.of(System.getProperty("user.dir")), root = App.mk8Root(here);
+        return root == null ? here : root.resolve("projects");
     }
 }

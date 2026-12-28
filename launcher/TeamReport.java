@@ -37,8 +37,13 @@ public class TeamReport {
     public static void main(String[] args) throws Exception {
         Path logs = null; String since = "";
         for (int i = 0; i < args.length; i++) {
-            if (args[i].equals("--logs"))  logs  = Path.of(args[++i]);
-            if (args[i].equals("--since")) since = args[++i];
+            try {
+                if (args[i].equals("--logs"))       logs  = Path.of(App.value(args, i++));
+                else if (args[i].equals("--since")) since = App.value(args, i++);
+            } catch (IllegalArgumentException e) {
+                System.err.println("mk8 report: " + e.getMessage() + "\nusage: jbang mk8 report <app> [--since YYYY-MM-DD] [--logs <folder>]");
+                System.exit(2);
+            }
         }
         if (logs == null) {
             Path root = App.mk8Root(Path.of(System.getProperty("user.dir")));

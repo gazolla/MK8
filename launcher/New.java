@@ -52,6 +52,7 @@ public class New {
         "MK8_BUDGET_FILE", "MK8_WORKFLOW_DB", "MK8_TRIAGE_FILE", "MK8_SESSIONS_DIR", "MK8_MCP_CONFIG");
     static final List<String> GUARANTEED = List.of("KernelClient", "SecretClient", "Net", "Workspace");
     static final int BOOT_TIMEOUT_SEC = 240;
+    static final String USAGE = "usage: jbang mk8 new <recipe>[@version] <name> [--recipe-file f] [--offline] [--no-onboard]";
     static final boolean PQ_TLS = PqTls.enable();              // before RegistryClient makes its HttpClient
 
     /** One plugin of the application: where it comes from and what it declares. */
@@ -64,7 +65,10 @@ public class New {
         boolean offline = false, verify = true, onboard = true;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
-                case "--recipe-file" -> recipeFile = args[++i];
+                case "--recipe-file" -> {
+                    if (i + 1 >= args.length || args[i + 1].startsWith("--")) fail("--recipe-file needs a value\n" + USAGE);
+                    recipeFile = args[++i];
+                }
                 case "--offline"     -> offline = true;
                 case "--no-verify"   -> verify = false;
                 case "--no-onboard"  -> onboard = false;
@@ -76,7 +80,7 @@ public class New {
             }
         }
         if (pos.size() != 2 && !(pos.size() == 1 && recipeFile != null))
-            fail("usage: jbang mk8 new <recipe>[@version] <name> [--recipe-file f] [--offline] [--no-onboard]");
+            fail(USAGE);
         Path root = App.mk8Root(Path.of(System.getProperty("user.dir")));
         if (root == null) fail("run inside the MK8 folder");
         String name = pos.get(pos.size() - 1);
