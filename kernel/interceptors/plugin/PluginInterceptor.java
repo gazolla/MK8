@@ -29,6 +29,7 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
     private static final String EVT_SPAWNED         = "system.plugin.spawned";
     private static final String EVT_DIED            = "system.plugin.died";
     private static final String EVT_STOPPED         = "system.plugin.stopped";
+    private static final String EVT_IDLE            = "system.plugin.idle";
 
     // ── Eventos que subscreve ─────────────────────────────────────────────────
     private static final String EVT_PLUGIN_SPAWN    = "system.plugin.spawn";
@@ -126,7 +127,7 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
 
     @Override public Set<String> publishes() {
         return Set.of(EVT_CATALOG_ENTRY, EVT_CATALOG_READY,
-                      EVT_SPAWNED, EVT_DIED, EVT_STOPPED, EVT_CRASHED);
+                      EVT_SPAWNED, EVT_DIED, EVT_STOPPED, EVT_CRASHED, EVT_IDLE);
     }
 
     @Override public Set<String> subscribes() {
@@ -293,6 +294,8 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
         JsonNode p = KernelEvent.MAPPER.readTree(event.payload());
         String capName = p.path(F_CAP_NAME).asText(null);
         if (capName != null) trackUsage(capName);
+        String pluginId = p.path(F_PLUGIN_ID).asText("");      // the answer to system.plugin.idle: still working
+        lastUsed.computeIfPresent(pluginId, (k, v) -> System.currentTimeMillis());
     }
 
     private void handleListRequest(KernelEvent event) throws Exception {
@@ -383,14 +386,14 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
             Process process = startProcess(command, pluginDir, pluginId);
 
             long pid = process.pid();
-            managed.put(pluginId, new ManagedProcess(pluginId, pid, pluginDir, process));
+            ManagedProcess mine = new ManagedProcess(pluginId, pid, pluginDir, process);
+            managed.put(pluginId, mine);
             lastUsed.put(pluginId, System.currentTimeMillis());
             System.out.println("[PLUGIN-MGR] On-demand spawn: " + pluginId + " pid=" + pid + " for " + capName);
             publishSpawned(pluginId, pid, capName);
 
             process.onExit().thenAccept(p2 -> {
-                if (!managed.containsKey(pluginId)) return;
-                managed.remove(pluginId);
+                if (!managed.remove(pluginId, mine)) return;   // stopped on purpose, or a newer process took its place
                 lastUsed.remove(pluginId);
                 int exitCode = p2.exitValue();
                 System.out.println("[PLUGIN-MGR] Plugin died unexpectedly: " + pluginId + " exitCode=" + exitCode);
@@ -411,13 +414,26 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
             int     timeoutSec = entries.stream().mapToInt(CatalogEntry::idleTimeoutSeconds).max().orElse(0);
             boolean onDemand   = entries.stream().anyMatch(CatalogEntry::onDemand);
             if (timeoutSec <= 0 || !onDemand) continue;
+            long limitMs = (long) timeoutSec * 1000;
+            if (now - lastUsed.getOrDefault(pluginId, 0L) <= limitMs) continue;
+            askIfInUse(pluginId);                               // a long call counts as use: lastUsed moves
             long idleMs = now - lastUsed.getOrDefault(pluginId, 0L);
-            if (idleMs > (long) timeoutSec * 1000) {
+            if (idleMs > limitMs) {
                 System.out.println("[PLUGIN-MGR] Idle timeout: killing " + pluginId
                         + " (idle " + idleMs / 1000 + "s, limit " + timeoutSec + "s)");
                 try { terminatePlugin(pluginId, "idle-timeout"); } catch (Exception ignored) {}
             }
         }
+    }
+
+    /**
+     * system.plugin.idle {pluginId} — whoever knows of a call still open for the plugin answers with
+     * system.plugin.usage {pluginId}. route() returns after the interceptors ran, so the answer is already in.
+     */
+    private void askIfInUse(String pluginId) {
+        try {
+            bus.route(KernelEvent.of(EVT_IDLE, KernelEvent.MAPPER.writeValueAsString(Map.of(F_PLUGIN_ID, pluginId)), SOURCE));
+        } catch (Exception ignored) {}
     }
 
     // ── Publish helpers ───────────────────────────────────────────────────────

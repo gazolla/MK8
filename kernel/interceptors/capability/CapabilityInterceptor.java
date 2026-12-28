@@ -22,6 +22,11 @@ interface BuiltInHandler {
  * zero direct dependency on PluginInterceptor. Communicates via events only:
  *   system.catalog.entry/ready → received, builds localCatalog
  *   system.plugin.spawn/usage  → published, PluginInterceptor handles
+ *
+ * Every invoke delivered to a provider stays an "open call" until it is answered
+ * (capability.result/error here, or system.call.answered from IdempotencyInterceptor, which
+ * consumes the answers it tracks). If the provider's connection drops first, the caller gets a
+ * capability.error with "outcome": "unknown": the work may or may not have been done.
  */
 class CapabilityInterceptor implements EventInterceptor {
 
@@ -43,6 +48,9 @@ class CapabilityInterceptor implements EventInterceptor {
     private static final String EVT_CATALOG_READY  = "system.catalog.ready";
     private static final String EVT_PLUGIN_DIED    = "system.plugin.died";
     private static final String EVT_PLUGIN_STOPPED = "system.plugin.stopped";
+    private static final String EVT_DISCONNECTED   = "system.plugin.disconnected";
+    private static final String EVT_PLUGIN_IDLE    = "system.plugin.idle";
+    private static final String EVT_CALL_ANSWERED  = "system.call.answered";
 
     // ── Internos de roteamento ────────────────────────────────────────────────
     private static final String CAP_PREFIX = "capability.";
@@ -80,6 +88,9 @@ class CapabilityInterceptor implements EventInterceptor {
     // Generous by default: a first `jbang` run may compile and download dependencies.
     private static final long   ON_DEMAND_TIMEOUT_MS =
             Long.getLong("mk8.onDemandTimeoutSeconds", 120) * 1000;
+    // The same limit IdempotencyInterceptor gives an answer: past it, a call no longer counts as open.
+    private static final long   IN_FLIGHT_TTL_MS   =
+            Long.getLong("mk8.idempotency.inFlightSeconds", 600) * 1000;
     private static final String SOURCE_KERNEL      = "kernel";
 
     // ── Inner types ───────────────────────────────────────────────────────────
@@ -91,6 +102,9 @@ class CapabilityInterceptor implements EventInterceptor {
     record BidEntry(String agentId, double score, double load) {
         double effective() { return score * (1.0 - load); }
     }
+
+    /** An invoke delivered to a provider and not answered yet. */
+    private record OpenCall(String pluginId, KernelEvent invoke, long sinceMs) {}
 
     private record RegisterPayload(String name, String pluginId, String trigger, double bidWeight, JsonNode contract) {}
 
@@ -125,10 +139,13 @@ class CapabilityInterceptor implements EventInterceptor {
     private final Map<String, List<Registration>> registrations  = new ConcurrentHashMap<>();
     private final Map<String, List<KernelEvent>>  pendingInvokes = new ConcurrentHashMap<>();
     private final Map<String, AuctionContext>      auctions       = new ConcurrentHashMap<>();
+    // correlationId → the delivered invoke waiting for its answer
+    private final Map<String, OpenCall>            openCalls      = new ConcurrentHashMap<>();
     // Scanned catalog: staged on system.catalog.entry, swapped in on system.catalog.ready.
     private final CatalogView<CatalogEntry>        localCatalog   = new CatalogView<>();
     private final CompletableFuture<Void>          catalogReady   = new CompletableFuture<>();
     private final long                             onDemandTimeoutMs;
+    private final long                             inFlightTtlMs;
 
     // ── Construction ──────────────────────────────────────────────────────────
 
@@ -138,8 +155,13 @@ class CapabilityInterceptor implements EventInterceptor {
 
     /** Explicit on-demand timeout — used by tests to keep it short. */
     CapabilityInterceptor(KernelBus bus, long onDemandTimeoutMs) {
+        this(bus, onDemandTimeoutMs, IN_FLIGHT_TTL_MS);
+    }
+
+    CapabilityInterceptor(KernelBus bus, long onDemandTimeoutMs, long inFlightTtlMs) {
         this.bus               = bus;
         this.onDemandTimeoutMs = onDemandTimeoutMs;
+        this.inFlightTtlMs     = inFlightTtlMs;
         this.builtins          = Map.of(CAP_LIST, e -> buildCapabilityList());
     }
 
@@ -151,7 +173,8 @@ class CapabilityInterceptor implements EventInterceptor {
     @Override public Set<String> subscribes() {
         return Set.of(EVT_INVOKE, EVT_REGISTER, EVT_UNREGISTER, EVT_BID_RESPONSE,
                       EVT_QUERY, EVT_CATALOG_ENTRY,
-                      EVT_CATALOG_READY, EVT_PLUGIN_DIED, EVT_PLUGIN_STOPPED);
+                      EVT_CATALOG_READY, EVT_PLUGIN_DIED, EVT_PLUGIN_STOPPED,
+                      EVT_DISCONNECTED, EVT_PLUGIN_IDLE, EVT_CALL_ANSWERED);
     }
 
     // ── EventInterceptor ──────────────────────────────────────────────────────
@@ -162,7 +185,10 @@ class CapabilityInterceptor implements EventInterceptor {
             || type.equals(EVT_CATALOG_ENTRY)
             || type.equals(EVT_CATALOG_READY)
             || type.equals(EVT_PLUGIN_DIED)
-            || type.equals(EVT_PLUGIN_STOPPED);
+            || type.equals(EVT_PLUGIN_STOPPED)
+            || type.equals(EVT_DISCONNECTED)
+            || type.equals(EVT_PLUGIN_IDLE)
+            || type.equals(EVT_CALL_ANSWERED);
     }
 
     @Override
@@ -177,6 +203,9 @@ class CapabilityInterceptor implements EventInterceptor {
             case EVT_CATALOG_ENTRY                     -> { handleCatalogEntry(event);    yield false; }
             case EVT_CATALOG_READY                     -> { handleCatalogReady();         yield false; }
             case EVT_PLUGIN_DIED, EVT_PLUGIN_STOPPED   -> { handlePluginDied(event);      yield false; }
+            case EVT_DISCONNECTED                      -> { handleDisconnected(event);    yield false; }
+            case EVT_PLUGIN_IDLE                       -> { handlePluginIdle(event);      yield true;  }
+            case EVT_CALL_ANSWERED                     -> { handleCallAnswered(event);    yield true;  }
             default                                    ->                                       false;
         };
     }
@@ -244,8 +273,13 @@ class CapabilityInterceptor implements EventInterceptor {
             return;
         }
 
-        registrations.computeIfAbsent(r.name(), k -> new CopyOnWriteArrayList<>())
-                .add(new Registration(r.pluginId(), r.trigger(), r.bidWeight(), r.contract()));
+        // A plugin that comes back takes its own place: a second entry would send every call to an auction.
+        registrations.compute(r.name(), (k, old) -> {
+            var list = new CopyOnWriteArrayList<Registration>(old != null ? old : List.of());
+            list.removeIf(reg -> reg.pluginId().equals(r.pluginId()));
+            list.add(new Registration(r.pluginId(), r.trigger(), r.bidWeight(), r.contract()));
+            return list;
+        });
 
         System.out.println("[CAP-IDX] Registered: " + r.name() + " → " + r.pluginId()
                 + (r.trigger() != null ? " trigger=" + r.trigger() : " (agent)") + " weight=" + r.bidWeight());
@@ -284,12 +318,14 @@ class CapabilityInterceptor implements EventInterceptor {
     // ── Invoke routing ────────────────────────────────────────────────────────
 
     void handleInvoke(KernelEvent event) throws Exception {
-        String capName = parseCapabilityName(event);
-        if (capName == null) { publishError(event, "missing capability name"); return; }
-
         String corrId = event.correlationId();
         if (corrId != null && event.source() != null)
-            bus.addPendingRoute(corrId, event.source());
+            bus.addPendingRoute(corrId, event.source());     // before any refusal: the error needs the way back
+
+        String capName;
+        try { capName = parseCapabilityName(event); }
+        catch (Exception e) { publishError(event, "malformed invoke: the payload is not JSON"); return; }
+        if (capName == null) { publishError(event, "missing capability name"); return; }
 
         trackUsage(capName);
         if (handleBuiltIn(capName, event)) return;
@@ -339,7 +375,7 @@ class CapabilityInterceptor implements EventInterceptor {
     }
 
     private void routePersistent(CatalogEntry entry, KernelEvent event) throws Exception {
-        bus.route(forwardAs(event, entry.triggerEvent()));
+        deliver(entry.pluginId(), entry.triggerEvent(), event);
         System.out.println("[CAP-IDX] Catalog route (persistent) → " + entry.triggerEvent());
     }
 
@@ -440,6 +476,7 @@ class CapabilityInterceptor implements EventInterceptor {
     void handleResult(KernelEvent event, String json) {
         String corrId = event.correlationId();
         if (corrId == null) return;
+        openCalls.remove(corrId);
         String targetPluginId = bus.removePendingRoute(corrId);
         if (targetPluginId != null) {
             System.out.println("[CAP-IDX] route " + event.type() + " corrId=" + corrId + " → " + targetPluginId);
@@ -453,9 +490,20 @@ class CapabilityInterceptor implements EventInterceptor {
 
     void routeToProvider(Registration reg, KernelEvent invokeEvent) throws Exception {
         String type = reg.triggerEvent() != null ? reg.triggerEvent() : MSG_PREFIX + reg.pluginId();
-        bus.route(forwardAs(invokeEvent, type));
+        deliver(reg.pluginId(), type, invokeEvent);
         System.out.println("[CAP-IDX] Route → " + type);
     }
+
+    /** Hands the invoke to its provider and keeps it as an open call until the answer. */
+    private void deliver(String pluginId, String type, KernelEvent invoke) throws Exception {
+        if (invoke.correlationId() != null) {
+            openCalls.values().removeIf(this::expired);
+            openCalls.put(invoke.correlationId(), new OpenCall(pluginId, invoke, System.currentTimeMillis()));
+        }
+        bus.route(forwardAs(invoke, type));
+    }
+
+    private boolean expired(OpenCall c) { return System.currentTimeMillis() - c.sinceMs() > inFlightTtlMs; }
 
     /** The invoke as delivered to its provider: same payload and correlation, the caller kept as source. */
     private KernelEvent forwardAs(KernelEvent origin, String type) {
@@ -522,16 +570,51 @@ class CapabilityInterceptor implements EventInterceptor {
 
     // ── Plugin died/stopped ───────────────────────────────────────────────────
 
-    void handlePluginDied(KernelEvent event) throws Exception {
-        JsonNode p        = KernelEvent.MAPPER.readTree(event.payload());
-        String   pluginId = p.path(F_PLUGIN_ID).asText(p.path(F_AGENT_ID).asText(null));
-        if (pluginId == null || pluginId.isBlank()) return;
+    /**
+     * The kernel lost the plugin's connection: nothing sent to it will be answered any more. The
+     * connection is read in order, so an answer given just before leaving was already delivered.
+     */
+    private void handleDisconnected(KernelEvent event) throws Exception {
+        if (!SOURCE_KERNEL.equals(event.source())) return;       // only the kernel knows its connections
+        String pluginId = KernelEvent.MAPPER.readTree(event.payload()).path("id").asText("");
+        if (pluginId.isBlank()) return;
+        removeRegistrations(pluginId);
+        openCalls.forEach((corrId, call) -> {
+            if (!call.pluginId().equals(pluginId) || !openCalls.remove(corrId, call)) return;
+            System.out.println("[CAP-IDX] " + pluginId + " left with an open call corrId=" + corrId + " → error to the caller");
+            publishError(call.invoke(), Map.of("outcome", "unknown", "reason", "provider " + pluginId
+                    + " disconnected before answering: the work may or may not have been done"));
+        });
+    }
 
+    /** PluginInterceptor is about to stop an idle plugin: say it is in use while it has an open call. */
+    private void handlePluginIdle(KernelEvent event) throws Exception {
+        String pluginId = KernelEvent.MAPPER.readTree(event.payload()).path(F_PLUGIN_ID).asText("");
+        openCalls.values().removeIf(this::expired);
+        if (openCalls.values().stream().noneMatch(c -> c.pluginId().equals(pluginId))) return;
+        bus.route(KernelEvent.of(EVT_PLUGIN_USAGE,
+                KernelEvent.MAPPER.writeValueAsString(Map.of(F_PLUGIN_ID, pluginId)), SOURCE_KERNEL));
+    }
+
+    /** IdempotencyInterceptor answered the callers itself (or gave up waiting). */
+    private void handleCallAnswered(KernelEvent event) {
+        if (SOURCE_KERNEL.equals(event.source()) && event.correlationId() != null)
+            openCalls.remove(event.correlationId());
+    }
+
+    private void removeRegistrations(String pluginId) {
         boolean removed = registrations.values().stream()
                 .mapToInt(list -> { int b = list.size(); list.removeIf(r -> r.pluginId().equals(pluginId)); return b - list.size(); })
                 .sum() > 0;
         if (removed)
             System.out.println("[CAP-IDX] Cleaned registrations for dead plugin: " + pluginId);
+    }
+
+    void handlePluginDied(KernelEvent event) throws Exception {
+        JsonNode p        = KernelEvent.MAPPER.readTree(event.payload());
+        String   pluginId = p.path(F_PLUGIN_ID).asText(p.path(F_AGENT_ID).asText(null));
+        if (pluginId == null || pluginId.isBlank()) return;
+        removeRegistrations(pluginId);
 
         // Invokes still queued for a capability this plugin was spawned to serve will never be answered.
         String reason = "provider " + pluginId + " exited before registering"
@@ -560,9 +643,11 @@ class CapabilityInterceptor implements EventInterceptor {
                 SOURCE_KERNEL, event.correlationId(), event.sessionId()));
     }
 
-    void publishError(KernelEvent origin, String reason) {
+    void publishError(KernelEvent origin, String reason) { publishError(origin, Map.of("reason", reason)); }
+
+    private void publishError(KernelEvent origin, Map<String, String> error) {
         try {
-            String payload = KernelEvent.MAPPER.writeValueAsString(Map.of("reason", reason));
+            String payload = KernelEvent.MAPPER.writeValueAsString(error);
             bus.route(KernelEvent.withCorrelation(EVT_ERROR, payload,
                     SOURCE_KERNEL, origin.correlationId(), origin.sessionId()));
         } catch (Exception e) {

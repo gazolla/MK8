@@ -244,7 +244,8 @@ Sits at position 0 in the chain. Eliminates redundant processing with three mech
 
 - **Sliding-window cache** — stores `capability.result` events by idempotency key. Results expire after a TTL (5 minutes, or the capability's `idempotentTtlSeconds`) managed by a daemon scheduler. `capability.error` events are delivered to every waiting caller but **not cached**, so a retry gets a fresh attempt.
 - **Single-flight collapsing** — if an identical request arrives while the first is still in-flight, the duplicate is added to the in-flight callers list. When the single result arrives, all callers receive it simultaneously.
-- **In-flight expiry** — if no outcome arrives within the in-flight timeout (default 600 s, `-Dmk8.idempotency.inFlightSeconds`), every waiting caller receives a `capability.error` and the key is released. A crashed provider can no longer leave a request collapsed forever.
+- **In-flight expiry** — if no outcome arrives within the in-flight timeout (default 600 s, `-Dmk8.idempotency.inFlightSeconds`), every waiting caller receives a `capability.error` and the key is released. A hung provider cannot leave a request collapsed forever; one that crashes is noticed at once (`openCalls`, below).
+- **End of a call** — since the answers stop here, the interceptor publishes `system.call.answered` (just the `correlationId`) so `CapabilityInterceptor` closes the open call.
 
 **Idempotency key** — decided in the kernel, with no protocol change:
 
@@ -262,6 +263,7 @@ Sits at position 1. Maintains the live capability registry and coordinates routi
 - **`registrations`** — `ConcurrentHashMap<String, CopyOnWriteArrayList<Registration>>`: maps capability names to live provider registrations. A `Registration` holds `pluginId`, `triggerEvent` (null for agents — the invoke then goes to `message.<pluginId>`), `bidWeight`, and the registration payload itself as its `contract`.
 - **`builtins`** — `Map<String, BuiltInHandler>`: built-in capability handlers resolved before the live registry. Currently contains `"system.capability.list"` → `buildCapabilityList()`: one item per provider with `capability`, `provider`, `bidWeight`, `live` and — from the scanned catalog — the capability's public contract `type` (tool/agent/system), `description`, `inputSchema`, `tags`, `internal`, `idempotent`. A capability no scanned `plugin.json` declares — registered at runtime, e.g. bridged from an external tool server — is described by its own registration (`type`, `description`, `inputSchema`, `tags`, `internal`); a declared contract is never overridden by a registration. It is how agents and observers discover capabilities; nobody else reads `plugin.json` files.
 - **`pendingInvokes`** — queues `capability.invoke` events while an on-demand plugin is starting up. Drained when the plugin registers. A queued invoke never waits forever: it fails with `capability.error` when the provider reports `system.plugin.died` before registering (spawn failure, early exit), or after the on-demand timeout (default 120 s, `-Dmk8.onDemandTimeoutSeconds`).
+- **`openCalls`** — every invoke delivered to a provider, until its answer. If the provider's connection drops first (`system.plugin.disconnected`), the caller gets at once a `capability.error` with `"outcome": "unknown"`: the work may or may not have been done, so only what is `idempotent` is worth repeating. A call older than the in-flight timeout no longer counts.
 - **`localCatalog`** — local copy of the `PluginInterceptor` catalog. `system.catalog.entry` events fill a staging map that is swapped in on `system.catalog.ready`, so a refresh never exposes a half-built catalog and removed plugins disappear. Zero direct coupling to `PluginInterceptor`.
 - **`auctions`** — tracks in-flight bidding auctions. Resolved after a 500ms window or when all candidates have bid.
 - **`catalogReady`** — a `CompletableFuture<Void>` completed on `system.catalog.ready`. Used to wait briefly before declaring a capability unavailable.
@@ -283,7 +285,7 @@ Sits at position 2. Single source of truth for plugin discovery and process life
 
 - **`byCapName`** / **`byPluginId`** — indexes built into fresh maps during each directory scan and swapped in at the end (no half-cleared window). A capability may list several providers; `system.plugin.spawn` starts **every** on-demand provider of the capability so they can compete in an auction. A failed spawn publishes `system.plugin.died` with a `reason`.
 - **`managed`** — `Map<String, ManagedProcess>`: tracks running child processes with their PID and `Process` handle.
-- **`lastUsed`** — `Map<String, Long>`: timestamps updated on every `system.plugin.usage` event.
+- **`lastUsed`** — `Map<String, Long>`: timestamps updated on every `system.plugin.usage` event. Before stopping an idle plugin the interceptor publishes `system.plugin.idle {pluginId}`; if a call is open, `CapabilityInterceptor` answers with `system.plugin.usage {pluginId}` and the plugin stays.
 - **`spawning`** — `ConcurrentHashMap.newKeySet()`: guards against concurrent double-spawn of the same plugin. `spawning.add(pluginId)` is atomic; the entry is always removed in a `finally` block.
 - **Scheduler** — daemon `ScheduledExecutorService` running `checkIdlePlugins()` every 60 seconds.
 

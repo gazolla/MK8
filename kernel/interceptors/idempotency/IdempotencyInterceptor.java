@@ -39,6 +39,8 @@ class IdempotencyInterceptor implements EventInterceptor {
     private static final String EVT_ERROR         = "capability.error";
     private static final String EVT_CATALOG_ENTRY = "system.catalog.entry";
     private static final String EVT_CATALOG_READY = "system.catalog.ready";
+    // ── Evento que publica: a chamada terminou (este interceptor consome a resposta) ─
+    private static final String EVT_CALL_ANSWERED = "system.call.answered";
     private static final Set<String> SUBSCRIBED   =
             Set.of(EVT_INVOKE, EVT_RESULT, EVT_ERROR, EVT_CATALOG_ENTRY, EVT_CATALOG_READY);
 
@@ -98,7 +100,7 @@ class IdempotencyInterceptor implements EventInterceptor {
         this.privatePrefixes = Kernel.parsePrefixes(System.getProperty("mk8.privatePrefixes", "secret."));
     }
 
-    @Override public Set<String> publishes()  { return Set.of(); }
+    @Override public Set<String> publishes()  { return Set.of(EVT_CALL_ANSWERED); }
     @Override public Set<String> subscribes() { return SUBSCRIBED; }
 
     // ── EventInterceptor ──────────────────────────────────────────────────────
@@ -146,7 +148,9 @@ class IdempotencyInterceptor implements EventInterceptor {
         String corrId = event.correlationId();
         if (corrId == null) return false; // can't answer a caller without correlationId
 
-        JsonNode p     = KernelEvent.MAPPER.readTree(event.payload());
+        JsonNode p;
+        try { p = KernelEvent.MAPPER.readTree(event.payload()); }
+        catch (Exception e) { return false; }     // not JSON: CapabilityInterceptor tells the caller
         String   name  = p.path("name").asText("");
         if (isSensitiveOrPrivate(name)) return false;
 
@@ -193,6 +197,7 @@ class IdempotencyInterceptor implements EventInterceptor {
         String corrId = origin.correlationId();
         corrIdToKey.remove(corrId, key);
         log("In-flight timeout for " + label(key, corrId) + " → error to " + flight.waiters().size() + " caller(s)");
+        publishAnswered(origin);
         try {
             String payload = KernelEvent.MAPPER.writeValueAsString(
                     Map.of("reason", "timeout: no result within " + inFlightTtlMs + "ms"));
@@ -200,6 +205,15 @@ class IdempotencyInterceptor implements EventInterceptor {
                     flight.waiters());
         } catch (Exception ignored) {}
         bus.removePendingRoute(corrId);
+    }
+
+    /** Tells who keeps open calls that this one is over: its answer stops here and nobody else sees it. */
+    private void publishAnswered(KernelEvent call) {
+        try {
+            bus.route(KernelEvent.withCorrelation(EVT_CALL_ANSWERED, "{}", SOURCE_KERNEL, call.correlationId(), call.sessionId()));
+        } catch (Exception e) {
+            System.err.println("[IDEMPOTENCY] could not announce the end of a call: " + e.getMessage());
+        }
     }
 
     // ── Result / Error caching and delivery ──────────────────────────────────
@@ -230,6 +244,7 @@ class IdempotencyInterceptor implements EventInterceptor {
             scheduler.schedule(() -> { if (cache.remove(key, event)) log("Expired cache entry " + label(key, corrId)); },
                     ttl, TimeUnit.MILLISECONDS);
         }
+        publishAnswered(event);          // before the delivery: a caller may ask again with the same correlationId
         deliver(event, flight.waiters());
 
         // Clean up the return-routing table to prevent memory leak.

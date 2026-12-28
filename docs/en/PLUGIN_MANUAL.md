@@ -1257,7 +1257,7 @@ starts.
 |---|---|---|
 | `capability.invoke` | caller → kernel | `{name, input}` |
 | `<triggerEvent>` / `message.<id>` | kernel → provider | the invoke |
-| `capability.result` / `capability.error` | provider → caller | `{result}` / `{reason}` |
+| `capability.result` / `capability.error` | provider → caller | `{result}` / `{reason}`; with `"outcome": "unknown"` when the provider dropped before answering |
 | `capability.bid.request` / `.response` | auction (answered by `PluginBase`) | |
 | `capability.register` / `.unregister` | plugin → kernel | runtime registration (with its contract) |
 | `plugin.ready` | plugin → all | a plugin connected |

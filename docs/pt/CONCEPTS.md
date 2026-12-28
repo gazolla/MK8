@@ -250,6 +250,9 @@ Se o provedor não consegue iniciar (`launch.command` errado, queda antes de reg
 registra dentro do timeout de on-demand (padrão 120 s), quem estava na fila recebe um
 `capability.error` em vez de esperar para sempre.
 
+Se ele cai depois de receber a chamada, quem chamou recebe o erro na hora, com `"outcome": "unknown"`:
+o trabalho pode ter sido feito ou não. Um plugin com chamada em aberto não é considerado ocioso.
+
 Isso economiza memória e CPU para tools pouco usadas. A verificação de ociosidade roda a cada 60
 segundos.
 

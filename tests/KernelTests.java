@@ -49,6 +49,12 @@ public class KernelTests {
         test("idempotency: per-capability TTL respected",           KernelTests::perCapabilityTtl);
         test("capability: on-demand invoke times out with error",   KernelTests::onDemandTimesOut);
         test("capability: provider death fails queued invokes",     KernelTests::providerDeathFailsPending);
+        test("capability: registering again replaces, never duplicates", KernelTests::registeringAgainReplaces);
+        test("kernel: a provider that drops mid-call answers the caller, outcome unknown", KernelTests::dropMidCallAnswersCaller);
+        test("kernel: a malformed invoke is answered with an error", KernelTests::malformedInvokeAnswered);
+        test("lifecycle: an old process' exit leaves the new one alone", KernelTests::oldExitKeepsNewProcess);
+        test("lifecycle: a plugin with an open call is not idle",   KernelTests::openCallIsNotIdle);
+        test("lifecycle: an open call stops counting at the in-flight limit", KernelTests::openCallExpires);
         test("errors: log.error becomes system.error, once",        KernelTests::logErrorBecomesSystemError);
         test("capability: catalog refresh drops removed plugins",   KernelTests::catalogRefreshSwaps);
         test("catalog: a stopped plugin's capability is listed offline", KernelTests::stoppedPluginStaysListed);
@@ -232,6 +238,166 @@ public class KernelTests {
         check(bus.routed("system.error") == 1, "one system.error: " + bus.routed("system.error"));
         var p = KernelEvent.MAPPER.readTree(bus.routed.stream().filter(e -> e.type().equals("system.error")).findFirst().orElseThrow().payload());
         check(p.path("source").asText().equals("TELEGRAM") && p.path("message").asText().startsWith("token refused"), "the line's own prefix is dropped: " + p);
+    }
+
+    // ── Plugin life: registration, crash, idle (docs/plano-fortalecimento.md, step 2) ────
+
+    static final List<String> CHAIN = List.of("SecurityInterceptor", "AccessInterceptor", "IdempotencyInterceptor",
+            "CapabilityInterceptor", "PluginInterceptor");
+
+    static void registerWiki(Client c) throws Exception {
+        c.send(KernelEvent.of("capability.register",
+                "{\"name\":\"tool.wiki.lookup\",\"pluginId\":\"wiki\",\"triggerEvent\":\"capability.tool.wiki.lookup\"}", "wiki"));
+        Thread.sleep(150);
+    }
+
+    static KernelEvent askWiki(String corrId, String caller) {
+        return KernelEvent.withCorrelation("capability.invoke",
+                "{\"name\":\"tool.wiki.lookup\",\"input\":{\"q\":\"java\"}}", caller, corrId, null);
+    }
+
+    static void registeringAgainReplaces() throws Exception {
+        var bus = new FakeBus();
+        var ix  = new CapabilityInterceptor(bus, 60_000);
+        catalog(ix);
+        for (String plugin : List.of("px", "px", "py"))
+            ix.intercept(KernelEvent.of("capability.register",
+                    "{\"name\":\"tool.x\",\"pluginId\":\"" + plugin + "\",\"triggerEvent\":\"capability.tool.x\"}", plugin), null);
+        ix.intercept(KernelEvent.withCorrelation("capability.query", "tool.x", "caller", "q", null), null);
+        String providers = KernelEvent.MAPPER.readTree(bus.routedPayload("capability.query.result", "q")).path("providers").toString();
+        check(providers.equals("[\"px\",\"py\"]"), "px once, and py still beside it: " + providers);
+    }
+
+    static void dropMidCallAnswersCaller() throws Exception {
+        Path scan = Files.createTempDirectory("mk8scan");
+        Files.writeString(Files.createDirectories(scan.resolve("wiki")).resolve("plugin.json"), """
+                {"id":"wiki","type":"tool","capabilities":[{"name":"tool.wiki.lookup",
+                 "triggerEvent":"capability.tool.wiki.lookup","idempotent":true,"idempotentTtlSeconds":60}]}
+                """);
+        try (var k = TestKernel.start(CHAIN, scan)) {
+            var a = k.connect("assistant");
+            var b = k.connect("writer");
+            var p = k.connect("wiki", "capability.tool.wiki.lookup");
+            registerWiki(p);
+            a.send(askWiki("c1", "assistant"));
+            check(p.await("capability.tool.wiki.lookup", 3_000) != null, "delivered");
+            b.send(KernelEvent.of("system.plugin.disconnected", "{\"id\":\"wiki\"}", "writer"));
+            check(a.await("capability.error", 400) == null, "another plugin cannot announce the drop");
+            p.close();
+            KernelEvent e = a.await("capability.error", 3_000);
+            check(e != null && "c1".equals(e.correlationId()), "the caller is told at once");
+            JsonNode why = KernelEvent.MAPPER.readTree(e.payload());
+            check(why.path("outcome").asText().equals("unknown") && why.path("reason").asText().contains("wiki"),
+                    "the work may have been done, and the error says so: " + why);
+
+            var p2 = k.connect("wiki", "capability.tool.wiki.lookup");
+            registerWiki(p2);
+            b.send(askWiki("c2", "writer"));
+            KernelEvent work = p2.await("capability.tool.wiki.lookup", 3_000);
+            check(work != null, "an equal call reaches the new process instead of joining the lost one");
+            p2.send(KernelEvent.withCorrelation("capability.result", "{\"result\":\"ok\"}", "wiki", work.correlationId(), null));
+            p2.close();                                         // answers and leaves: not a lost call
+            check(b.await("capability.result", 3_000) != null, "answered");
+            check(b.await("capability.error", 500) == null, "no error after the answer");
+        }
+    }
+
+    static void malformedInvokeAnswered() throws Exception {
+        try (var k = TestKernel.start(CHAIN)) {
+            var c = k.connect("assistant");
+            for (String bad : List.of("not json", "[1]", "{}")) {
+                c.send(KernelEvent.withCorrelation("capability.invoke", bad, "assistant", "bad-" + bad.length(), null));
+                KernelEvent e = c.await("capability.error", 2_000);
+                check(e != null && ("bad-" + bad.length()).equals(e.correlationId()), "answered: " + bad);
+            }
+        }
+    }
+
+    /** scan root with one on-demand agent whose process only sleeps; the tests connect in its place. */
+    static Path sleeperScan(int idleSeconds) throws Exception {
+        Path scan = Files.createTempDirectory("mk8scan"), dir = Files.createDirectories(scan.resolve("slow"));
+        Files.writeString(dir.resolve("Sleeper.java"),
+                "class Sleeper { public static void main(String[] a) throws Exception { Thread.sleep(60_000); } }");
+        String java = Path.of(System.getProperty("java.home"), "bin", "java").toString().replace('\\', '/');
+        Files.writeString(dir.resolve("plugin.json"), """
+                {"id":"slow","type":"agent","lifecycle":{"mode":"on-demand","idleTimeoutSeconds":%d},
+                 "launch":{"command":["%s","Sleeper.java"]},"capabilities":[{"name":"agent.slow"}]}
+                """.formatted(idleSeconds, java));
+        return scan;
+    }
+
+    @SuppressWarnings("unchecked")
+    static Map<String, PluginInterceptor.ManagedProcess> managed(PluginInterceptor ix) throws Exception {
+        var f = PluginInterceptor.class.getDeclaredField("managed");
+        f.setAccessible(true);
+        return (Map<String, PluginInterceptor.ManagedProcess>) f.get(ix);
+    }
+
+    static void oldExitKeepsNewProcess() throws Exception {
+        Path scan = sleeperScan(600);
+        var bus = new FakeBus();
+        var ix  = new PluginInterceptor(bus, new KernelConfig(scan, scan.resolve("logs")));
+        ix.scan();
+        var spawn = KernelEvent.of("system.plugin.spawn", "{\"capabilityName\":\"agent.slow\"}", "kernel");
+        Process first = null, second = null;
+        try {
+            ix.intercept(spawn, null);
+            first = managed(ix).remove("slow").process();       // what a stop does before the old process is gone
+            ix.intercept(spawn, null);
+            second = managed(ix).get("slow").process();
+            first.destroyForcibly().waitFor();
+            Thread.sleep(300);
+            check(managed(ix).containsKey("slow"), "the new process is still managed");
+            check(bus.routed("system.plugin.died") == 0, "and not reported dead");
+            second.destroyForcibly().waitFor();
+            Thread.sleep(300);
+            check(!managed(ix).containsKey("slow") && bus.routed("system.plugin.died") == 1, "its own exit is reported");
+        } finally {
+            if (first  != null) first.destroyForcibly();
+            if (second != null) second.destroyForcibly();
+        }
+    }
+
+    static void openCallIsNotIdle() throws Exception {
+        try (var k = TestKernel.start(CHAIN, sleeperScan(1))) {
+            var ix = (PluginInterceptor) k.kernel.interceptors.stream()
+                    .filter(i -> i instanceof PluginInterceptor).findFirst().orElseThrow();
+            var caller = k.connect("assistant");
+            try {
+                caller.send(invokeCap("long", "assistant", "agent.slow"));
+                Thread.sleep(500);
+                check(managed(ix).containsKey("slow"), "started on demand");
+                var slow = k.connect("slow");
+                slow.send(KernelEvent.of("capability.register", "{\"name\":\"agent.slow\",\"pluginId\":\"slow\"}", "slow"));
+                KernelEvent work = slow.await("message.slow", 3_000);
+                check(work != null, "the call was delivered");
+                Thread.sleep(1_300);                            // longer than the idle limit, still working
+                ix.checkIdlePlugins();
+                check(managed(ix).containsKey("slow"), "kept while the call is open");
+                slow.send(KernelEvent.withCorrelation("capability.result", "{\"result\":\"ok\"}", "slow", work.correlationId(), null));
+                check(caller.await("capability.result", 3_000) != null, "the long answer arrives");
+                Thread.sleep(1_300);
+                ix.checkIdlePlugins();
+                check(!managed(ix).containsKey("slow"), "stopped once really idle");
+            } finally {
+                managed(ix).values().forEach(m -> m.process().destroyForcibly());
+            }
+        }
+    }
+
+    static void openCallExpires() throws Exception {
+        var bus = new FakeBus();
+        var ix  = new CapabilityInterceptor(bus, 60_000, 300);
+        catalog(ix);
+        ix.intercept(KernelEvent.of("capability.register", "{\"name\":\"tool.x\",\"pluginId\":\"px\"}", "px"), null);
+        ix.intercept(invokeCap("c", "caller", "tool.x"), null);
+        var idle = KernelEvent.of("system.plugin.idle", "{\"pluginId\":\"px\"}", "plugin-lifecycle");
+        long before = bus.routed("system.plugin.usage");
+        ix.intercept(idle, null);
+        check(bus.routed("system.plugin.usage") == before + 1, "in use while the call is open");
+        Thread.sleep(400);
+        ix.intercept(idle, null);
+        check(bus.routed("system.plugin.usage") == before + 1, "a call never answered does not hold the plugin forever");
     }
 
     static void providerDeathFailsPending() throws Exception {
