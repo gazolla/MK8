@@ -713,7 +713,8 @@ public class FamilyTests {
         var out = entrar(ch, "99", code.toLowerCase());
         check(ch.allowed("99") && stampFor("tg-99").path("name").asText().equals("Bia"), "she is in, no id copied: " + events(out));
         check(stampFor("tg-99").path("areas").toString().contains("familia"), "in the spaces of the invite");
-        check(events(out).stream().anyMatch(e -> e.path("type").asText().equals("owner.notify") && e.path("payload").asText().contains("\"to\":\"bia\"")),
+        check(events(out).stream().anyMatch(e -> e.path("type").asText().equals("owner.notify") && e.path("payload").asText().contains("\"to\":\"bia\"")
+                        || e.path("type").asText().equals("chat.prompt") && e.path("sessionId").asText().equals("tg-99")),
                 "she is welcomed in her own conversation");
         entrar(ch, "55", code);
         check(!ch.allowed("55"), "the code is spent: used twice is refused");

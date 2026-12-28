@@ -123,6 +123,7 @@ public class TelegramTests {
         TelegramPlugin.token = "T";
         TelegramPlugin.botUsername = "KiwiTestBot";
         TelegramPlugin.state = "connected";
+        TelegramPlugin.configure(KernelEvent.MAPPER.readTree(java.nio.file.Path.of("projects/t-kiwi/system/telegram/plugin.json").toFile()).path("config"));
         TelegramPlugin.pt = true;
         bus = new java.io.ByteArrayOutputStream();
         TelegramPlugin.globalOut = bus;
