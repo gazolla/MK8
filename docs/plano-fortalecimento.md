@@ -73,8 +73,8 @@ usado em 2.3 é a perda da conexão, que o kernel já anunciava, e não o fim do
 logo antes de sair nunca vira erro. E foi preciso mexer também no `IdempotencyInterceptor`, com autorização à
 parte, porque ele consome as respostas antes do `CapabilityInterceptor` e era onde o pedido malformado se perdia.
 
-**Ordem de saída:** o `workflow` 1.1.3 foi publicado antes do merge no MK8. As receitas do mk8.tools ainda
-instalam o 1.1.2: precisam ser publicadas com o 1.1.3 antes do lançamento do MK8 1.3.1. Com o workflow antigo, o novo aviso
+**Ordem de saída:** o `workflow` 1.1.3 foi publicado antes do merge no MK8. As sete receitas do mk8.tools já
+instalam o 1.1.3; quem tem um Kiwi instalado deve atualizar o `workflow` antes do MK8 1.3.1. Com o workflow antigo, o novo aviso
 de queda faria uma tarefa `retryTask` repetir na hora um trabalho que talvez já tenha sido feito.
 
 | Passo | Mudança | Arquivo |
