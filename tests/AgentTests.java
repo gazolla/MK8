@@ -3,6 +3,7 @@
 //SOURCES ../agent/Agent.java
 //SOURCES ../launcher/TeamReport.java
 
+import com.fasterxml.jackson.databind.JsonNode;
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.model.chat.request.json.*;
 import java.nio.file.Files;
@@ -52,6 +53,9 @@ public class AgentTests {
         test("prompt: agent.include files shared by agents are appended", AgentTests::promptInclude);
         test("briefing: asked about the task, its content joins the prompt", AgentTests::briefing);
         test("background: a delegation becomes a one-task workflow",      AgentTests::backgroundDag);
+        test("arguments: an object the model wrote as text reaches the capability as an object", AgentTests::objectArguments);
+        test("arguments: a broken object is told to the model, nothing is called", AgentTests::brokenObjectArguments);
+        test("arguments: in a mission, the broken call stays here and the corrected one goes", AgentTests::objectArgumentsInAMission);
         test("team: one [TEAM] line per delegation, outcome classified",  AgentTests::teamLine);
         test("case journal: one flat line per delegation, last N kept",    AgentTests::caseJournal);
         test("blackboard: a stored text comes back unquoted",             AgentTests::blackboardValue);
@@ -222,11 +226,15 @@ public class AgentTests {
     interface CoreBody { void run(AgentCore core) throws Exception; }
 
     /** A real AgentCore in an empty project, its LLM a local HTTP server that always answers "pong". */
-    static void withChatAgent(CoreBody body) throws Exception {
+    static void withChatAgent(CoreBody body) throws Exception { withChatAgent(CATALOG, List.of(), body); }
+
+    /** The same, answering {@code first} in order before the "pong"s. */
+    static void withChatAgent(String catalog, List<String> first, CoreBody body) throws Exception {
+        var answers = new java.util.concurrent.ConcurrentLinkedQueue<>(first);
         var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", ex -> {
             ex.getRequestBody().readAllBytes();
-            byte[] answer = CHAT_OK.getBytes();
+            byte[] answer = java.util.Objects.requireNonNullElse(answers.poll(), CHAT_OK).getBytes();
             ex.getResponseHeaders().add("Content-Type", "application/json");
             ex.sendResponseHeaders(200, answer.length);
             ex.getResponseBody().write(answer);
@@ -242,7 +250,7 @@ public class AgentTests {
                     + "\"llm\":{\"baseUrl\":\"http://127.0.0.1:" + server.getAddress().getPort() + "/v1\",\"apiKeyEnv\":\"\",\"model\":\"m\"}}");
             core = new AgentCore(new String[]{ dir.toString() });
             check(core.store != null, "the project was not found from " + dir);
-            core.skillLoader.refresh(CATALOG);                                   // as the kernel would: a turn waits for it
+            core.skillLoader.refresh(catalog);                                   // as the kernel would: a turn waits for it
             core.store.open();
             body.run(core);
         } finally {
@@ -538,6 +546,69 @@ public class AgentTests {
         check(KernelEvent.MAPPER.readTree(CapabilityRouter.backgroundDag("agent.create", "{\"input\":{\"spec\":\"x\"}}"))
                 .path("dag").path("tasks").get(0).path("input").path("spec").asText().equals("x"), "an {input:…} wrapper is unwrapped, as in a delegation");
         check(config("{\"id\":\"t\",\"type\":\"agent\",\"agent\":{\"background\":[\"agent.create\"]}}").agent().backgroundOrEmpty().equals(List.of("agent.create")), "config");
+    }
+
+    static final String OBJECTS = """
+            [{"capability":"tool.form","provider":"f","type":"tool","inputSchema":{"properties":{
+                "name":{"type":"string"},"values":{"type":"object"},"spec":{"type":["object","string"]},"tags":{"type":"array"},"links":{"type":"array","items":{"type":"object"}}}}},
+             {"capability":"tool.plain","provider":"p","type":"tool","inputSchema":{"properties":{"code":{"type":"string"}}}}]""";
+
+    /** Object parameters are offered to the model as text (SkillLoader.element): the text is read before the call. */
+    static void objectArguments() throws Exception {
+        var objects = SkillLoader.discoverTools(null, OBJECTS).objects();
+        check(objects.equals(Map.of("tool.form", java.util.Set.of("values", "links[]"))), "only what takes nothing but an object: " + objects);
+        var fields = objects.get("tool.form");
+        var in = KernelEvent.MAPPER.readTree(CapabilityRouter.objectArgs(
+                "{\"name\":\"{\\\"a\\\":1}\",\"values\":\"{\\\"CEP\\\": \\\"01310-100\\\"}\",\"spec\":\"{\\\"a\\\":1}\"}", fields));
+        check(in.path("values").path("CEP").asText().equals("01310-100"), "read: " + in);
+        check(in.path("name").isTextual() && in.path("spec").isTextual(), "a text field, and one that takes text too, stay as written: " + in);
+        var wrapped = KernelEvent.MAPPER.readTree(CapabilityRouter.objectArgs("{\"input\":{\"values\":\"{\\\"a\\\":1}\"}}", fields));
+        check(wrapped.path("input").path("values").path("a").asInt() == 1, "inside an {input:…} wrapper too: " + wrapped);
+        var links = KernelEvent.MAPPER.readTree(CapabilityRouter.objectArgs(
+                "{\"links\":[\"{\\\"url\\\":\\\"https://a.b\\\"}\",{\"url\":\"https://c.d\"}],\"tags\":[\"{}\"]}", fields)).path("links");
+        check(links.size() == 2 && links.get(0).path("url").asText().equals("https://a.b") && links.get(1).path("url").asText().equals("https://c.d"), "a list of objects: " + links);
+        for (String same : List.of("{\"links\":\"https://a.b\"}", "{\"values\":{\"a\":1}}", "{\"values\":\"\"}", "{\"values\":null}", "{\"name\":\"x\"}", "{}", "not json", "{\"a\":\"\\$0\"}"))
+            check(CapabilityRouter.objectArgs(same, fields).equals(same), "nothing to read, nothing changed: " + same);
+    }
+
+    static void objectArgumentsInAMission() throws Exception {
+        String call = CHAT_OK.replace("\"content\":\"pong\"", "\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"tool_form\",\"arguments\":\"ARGS\"}}]")
+                .replace("\"stop\"", "\"tool_calls\"");
+        String broken = call.replace("ARGS", "{\\\"values\\\":\\\"{oops\\\"}"), good = call.replace("ARGS", "{\\\"values\\\":\\\"{}\\\"}");
+        withChatAgent(OBJECTS, List.of(broken, good), core -> {
+            var out = new java.io.ByteArrayOutputStream();
+            var calls = new java.util.ArrayList<JsonNode>();
+            var kernel = new java.io.OutputStream() {                        // answers the call, as the kernel would
+                public void write(int b) { write(new byte[]{(byte) b}, 0, 1); }
+                public void write(byte[] b, int off, int len) {
+                    out.write(b, off, len);
+                    try {
+                        var in = new java.io.ByteArrayInputStream(out.toByteArray());
+                        var seen = new java.util.ArrayList<KernelEvent>();
+                        for (String f; in.available() > 0 && (f = KernelEvent.readFrame(in)) != null; ) seen.add(KernelEvent.MAPPER.readValue(f, KernelEvent.class));
+                        for (var ev : seen.stream().filter(e -> e.type().equals("capability.invoke")).skip(calls.size()).toList()) {
+                            calls.add(KernelEvent.MAPPER.readTree(ev.payload()));
+                            core.router.resolveInvocation(KernelEvent.withCorrelation("capability.result", "{\"result\":\"ok\"}", "f", ev.correlationId(), null));
+                        }
+                    } catch (Exception partialFrame) { }
+                }
+            };
+            core.handleChatPrompt(KernelEvent.withCorrelation("chat.prompt", "{\"text\":\"fill\"}", "gateway", "x1", "s9"), kernel);
+            check(calls.size() == 1, "the broken one never left the agent: " + calls);
+            check(calls.get(0).path("input").path("values").isObject(), "the corrected one arrived as an object: " + calls);
+        });
+    }
+
+    static void brokenObjectArguments() throws Exception {
+        for (String bad : List.of("{\"values\":\"{\\\"a\\\": \\\"x\"}", "{\"values\":\"[1]\"}", "{\"values\":\"CEP=1\"}")) {
+            String said = null;
+            try { CapabilityRouter.objectArgs(bad, java.util.Set.of("values")); } catch (IllegalArgumentException e) { said = e.getMessage(); }
+            check(said != null && said.contains("\"values\"") && said.contains("othing was called"), bad + " → " + said);
+        }
+        String where = null;
+        try { CapabilityRouter.objectArgs("{\"values\":\"{\\\"first\\\":1, \\\"q\\\":\\\"say \\\"hi\\\" now\\\"}\"}", java.util.Set.of("values")); }
+        catch (IllegalArgumentException e) { where = e.getMessage(); }
+        check(where != null && where.contains("say \"h"), "the place is shown: " + where);
     }
 
     static void briefing() throws Exception {

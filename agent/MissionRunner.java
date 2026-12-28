@@ -47,6 +47,7 @@ public class MissionRunner {
     private boolean hadSuccessfulTool = false;
     private Map<String, Integer> toolCallCounts = new HashMap<>();
     private Map<String, String>  localToolMap   = Map.of();
+    private Map<String, Set<String>> localObjects = Map.of();  // capability → the fields that take only an object
     private Set<String>          localBackground = Set.of();   // capabilities that declare the tag "background"
     private boolean respond = true;   // false: compute the answer, publish nothing (silent turn)
 
@@ -91,6 +92,7 @@ public class MissionRunner {
         List<ToolSpecification> allTools = dt.specs();
         localToolMap = dt.toolToCapability();
         localBackground = dt.background();
+        localObjects    = dt.objects();
 
         for (int round = 1; round <= maxRounds; round++) {
             // Fix 2: stop offering tools once tool budget is exhausted — forces text answer.
@@ -250,9 +252,14 @@ public class MissionRunner {
                     boolean background = shared && ((localBackground.contains(originalCap) && receivesBackgroundResults())
                             || (core.config.agent() != null && core.config.agent().backgroundOrEmpty().contains(originalCap)));
                     long started = System.currentTimeMillis();
-                    result = background
-                            ? router.invokeInBackground(originalCap, req.arguments(), originalSession, out)
-                            : router.invokeCapability(originalCap, req.arguments(), originalSession, out);
+                    try {
+                        String args = CapabilityRouter.objectArgs(req.arguments(), localObjects.getOrDefault(originalCap, Set.of()));
+                        result = background
+                                ? router.invokeInBackground(originalCap, args, originalSession, out)
+                                : router.invokeCapability(originalCap, args, originalSession, out);
+                    } catch (IllegalArgumentException e) {
+                        result = "Error: " + e.getMessage();
+                    }
                     if (isDelegation) core.log(teamLine(core.config.id(), originalCap,
                             System.currentTimeMillis() - started, result, background, chatMode));
                     if (shared) blackboard.appendCaseJournal(originalSession,

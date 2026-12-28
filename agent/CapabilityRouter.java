@@ -1,6 +1,9 @@
 // Shared file — included via //SOURCES in Agent.java
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.OutputStream;
 import java.util.*;
 import java.util.concurrent.*;
@@ -23,6 +26,7 @@ public class CapabilityRouter {
     // ── Tuning ──────────────────────────────────────────────────────────────────
     static final String PREFIX_AGENT_CAPABILITY = "agent.";   // sub-agent capabilities (long missions)
     static final long   TOOL_TIMEOUT_SECONDS    = 90;
+    static final String NOT_CALLED = ". Nothing was called: correct it and call again.";
 
     private final AgentConfig config;
     private final AgentCore core;
@@ -67,6 +71,44 @@ public class CapabilityRouter {
             f.complete("Error: " + (p.has("reason") ? p.get("reason").asText() : event.payload()));
         } catch (Exception e) {
             f.complete("Error: " + event.payload());
+        }
+    }
+
+    /**
+     * The model is offered objects as text (SkillLoader.element): {@code objects}, the fields that take
+     * nothing but an object ("field[]": a list of them), are read here, so a capability gets what its
+     * schema declares. One that is not an object is refused before the call, with the place, for the
+     * model to correct.
+     */
+    static String objectArgs(String argsJson, Set<String> objects) {
+        if (objects.isEmpty() || argsJson == null) return argsJson;
+        JsonNode args;
+        try { args = KernelEvent.MAPPER.readTree(argsJson); } catch (Exception e) { return argsJson; }   // said by the call itself
+        if (!((args.path("input").isObject() ? args.get("input") : args) instanceof ObjectNode input)) return argsJson;
+        boolean read = false;
+        for (String field : objects) {
+            if (field.endsWith("[]")) {
+                if (!(input.get(field.substring(0, field.length() - 2)) instanceof ArrayNode list)) continue;
+                for (int i = 0; i < list.size(); i++) if (isText(list.get(i))) { list.set(i, object(field, list.get(i).asText())); read = true; }
+            } else if (isText(input.get(field))) {
+                input.set(field, object(field, input.get(field).asText()));
+                read = true;
+            }
+        }
+        return read ? args.toString() : argsJson;
+    }
+
+    private static boolean isText(JsonNode n) { return n != null && n.isTextual() && !n.asText().isBlank(); }
+
+    private static JsonNode object(String field, String text) {
+        try {
+            JsonNode value = KernelEvent.MAPPER.readTree(text);
+            if (value.isObject()) return value;
+            throw new IllegalArgumentException("\"" + field + "\" must be a JSON object" + NOT_CALLED);
+        } catch (JsonProcessingException e) {
+            int at = e.getLocation() == null ? text.length() : (int) Math.clamp(e.getLocation().getCharOffset(), 0, text.length());
+            throw new IllegalArgumentException("\"" + field + "\" is not valid JSON near «"
+                    + text.substring(Math.max(0, at - 30), Math.min(text.length(), at + 10)) + "»: " + e.getOriginalMessage() + NOT_CALLED);
         }
     }
 
