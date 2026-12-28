@@ -6,7 +6,7 @@ Every command of the MK8 ecosystem: what it does, its options and an example to 
 Kiwi is in the [User Manual](USER_MANUAL.md); what to ask it, in the [Request Examples](PROMPTS.md); how
 its capabilities combine, in the [Capability Map](CAPABILITY_MAP.md).
 
-Checked on MK8 1.3.1. In the examples, `kiwi` is the name of your application under `projects/`.
+Checked on MK8 1.3.2. In the examples, `kiwi` is the name of your application under `projects/`.
 
 | I want to… | Section |
 |---|---|

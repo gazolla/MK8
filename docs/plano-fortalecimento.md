@@ -3,7 +3,7 @@
 **Estado: etapa 1 concluída e no ar desde 2026-12-27 (mk8-tools `46b311a`). Etapa 2 concluída na
 `main` em 2026-12-27, com o plugin `workflow` 1.1.3 publicado; chega aos usuários no próximo lançamento do MK8. Etapa 3 implementada, testada
 e levada à `main` em 2026-12-28; também chega aos usuários no próximo lançamento. Etapa 4 implementada, testada
-e levada à `main` em 2026-12-28, para o mesmo lançamento. Etapa 5 levada à `main` no mesmo dia: o plano está concluído, e falta lançar o MK8 1.3.1.** Data da análise: 2026-12-27, no MK8 1.3.0
+e levada à `main` em 2026-12-28, para o mesmo lançamento. Etapa 5 levada à `main` no mesmo dia: o plano está concluído e saiu no MK8 1.3.1, em 2026-12-28.** Data da análise: 2026-12-27, no MK8 1.3.0
 (`dc1df8a`), mk8-plugins `71f1f02` e mk8-tools `c6eaf77`.
 
 ## Em resumo
