@@ -35,6 +35,13 @@ final class App {
         return null;
     }
 
+    /** The value after the flag at {@code i}; a flag at the end, or followed by another one, has none. */
+    static String value(String[] args, int i) {
+        if (i + 1 >= args.length || args[i + 1].startsWith("--"))
+            throw new IllegalArgumentException(args[i] + " needs a value");
+        return args[i + 1];
+    }
+
     /** The arguments without --app and its value (what the command itself reads). */
     static String[] withoutApp(String[] args) {
         List<String> out = new ArrayList<>();

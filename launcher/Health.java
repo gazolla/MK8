@@ -22,7 +22,7 @@ import java.util.*;
  *   4. workspace/ contents
  *
  * Usage: jbang mk8 health <app> (or launcher/Health.java --app <app>, or from inside the application).
- * Usage: jbang Health.java
+ * Exits with 1 when no kernel answers, so a script can tell.
  */
 public class Health {
 
@@ -40,7 +40,7 @@ public class Health {
         showKeys(root);
         System.out.println();
 
-        boolean kernelUp = checkKernel();
+        boolean kernelUp = checkKernel(root);
         System.out.println();
 
         if (kernelUp) {
@@ -50,6 +50,7 @@ public class Health {
 
         showWorkspace(root);
         System.out.println(B + "────────────────────────────────────────────────" + X);
+        if (!kernelUp) System.exit(1);
     }
 
     // ── Environment ───────────────────────────────────────────────────────────
@@ -73,9 +74,9 @@ public class Health {
 
     // ── Kernel ────────────────────────────────────────────────────────────────
 
-    static boolean checkKernel() {
+    static boolean checkKernel(Path root) {
         if (!KernelSocket.isAlive(SOCKET)) {
-            System.out.println(R + "✗ Kernel" + X + "  socket not found — run: jbang Start.java");
+            System.out.println(R + "✗ Kernel" + X + "  socket not found — run: jbang mk8 start " + root.getFileName());
             return false;
         }
         try (DevClient c = DevClient.connect(CLIENT_ID, List.of())) {

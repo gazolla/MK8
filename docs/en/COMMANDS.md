@@ -145,6 +145,10 @@ Stops the system of the current `MK8_SOCKET`, with all its processes. **Mind thi
 per machine unless you change `MK8_SOCKET`. The command stops whatever is running on it, even if you
 write the name of another application.
 
+It also works when the program that started the system crashed and the rest kept running. It ends only what
+is known to belong to this socket: when in doubt about which process is the kernel, it ends nothing, names
+the candidates and exits with 1.
+
 ### `health`: is everything up?
 
 ```bash
@@ -152,7 +156,7 @@ jbang mk8 health kiwi
 ```
 
 Shows which keys are set (not their value), whether the kernel answers, the live capabilities and the
-workspace files. Today it exits with 0 even with the kernel down: in a script, read the text.
+workspace files. It exits with 1 when the kernel does not answer.
 
 ### `report`: how the team worked
 
@@ -192,7 +196,9 @@ at the end. `--wait-ready` only waits.
 | `--timeout <s>` | longest wait: 600 s for `--prompt` and `--invoke`, 60 s for the others |
 | `--clean` | clears the logs first |
 
-`--invoke` exits with 1 when the capability answers with an error, such as `no provider for: nao.existe`.
+It exits with 1 when time runs out with no answer, when there is no assistant for `--prompt`, or when the
+capability answers with an error, such as `no provider for: nao.existe`. A flag without its value shows the
+usage and exits with 2.
 In PowerShell, keep the JSON in single quotes.
 
 ## 4. Commands inside the conversation

@@ -9,6 +9,9 @@ import java.nio.channels.Channels;
 import java.nio.channels.SocketChannel;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 
 /**
@@ -34,11 +37,24 @@ public class DevClient implements AutoCloseable {
     private final OutputStream  out;
     public  final String        clientId;
 
+    /** Frames as they arrive: a wait on the queue can end at its deadline, a read on the socket cannot. */
+    private final BlockingQueue<String> frames = new LinkedBlockingQueue<>();
+    private static final String EOF = new String("eof");           // compared by identity
+    private volatile boolean ended;
+
     private DevClient(SocketChannel channel, String clientId) {
         this.channel  = channel;
         this.in       = Channels.newInputStream(channel);
         this.out      = Channels.newOutputStream(channel);
         this.clientId = clientId;
+        Thread.ofPlatform().daemon().name("dev-client-reader").start(this::read);
+    }
+
+    private void read() {
+        try { for (String json; (json = KernelEvent.readFrame(in)) != null; ) frames.add(json); }
+        catch (Exception closed) { /* the end of the connection, as below */ }
+        ended = true;
+        frames.add(EOF);
     }
 
     /** Open the kernel UDS and register as a transient client routed the given subscribes. */
@@ -77,22 +93,26 @@ public class DevClient implements AutoCloseable {
 
     /** Read the next frame and parse it, or return null on EOF. */
     public KernelEvent receive() throws Exception {
-        String json = KernelEvent.readFrame(in);
-        return json == null ? null : KernelEvent.MAPPER.readValue(json, KernelEvent.class);
+        return next(Long.MAX_VALUE);
+    }
+
+    /** The next event within {@code waitMs}; null on EOF or when the time is up. */
+    private KernelEvent next(long waitMs) throws Exception {
+        if (ended && frames.peek() == EOF) return null;
+        String json = frames.poll(Math.max(0, waitMs), TimeUnit.MILLISECONDS);
+        if (json == EOF) frames.add(EOF);                          // the next call sees the end too
+        return json == null || json == EOF ? null : KernelEvent.MAPPER.readValue(json, KernelEvent.class);
     }
 
     /**
-     * Read frames until {@code match} accepts one or the timeout elapses.
-     * Note: like the MK7 dev tools, the deadline is checked between frames — it relies on the
-     * kernel's normal event traffic to wake the loop. Returns the matching event, or null.
+     * Read frames until {@code match} accepts one, the connection ends or the timeout elapses —
+     * also when the kernel sends nothing at all. Returns the matching event, or null.
      */
     public KernelEvent await(long timeoutMs, Predicate<KernelEvent> match) throws Exception {
         long deadline = System.currentTimeMillis() + timeoutMs;
         KernelEvent ev;
-        while ((ev = receive()) != null) {
+        while ((ev = next(deadline - System.currentTimeMillis())) != null)
             if (match.test(ev)) return ev;
-            if (System.currentTimeMillis() > deadline) return null;
-        }
         return null;
     }
 

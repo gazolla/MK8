@@ -43,6 +43,8 @@ import java.util.*;
  *   Global flags:
  *     --clean       clear logs before booting (only when Dev boots the system)
  *     --timeout N   override timeout in seconds (default: 600 for prompt/invoke, 60 for wait/assert)
+ *
+ * Exits with 1 when it gives up waiting or the capability answers with an error, 2 on a wrong flag.
  */
 public class Dev {
 
@@ -50,6 +52,9 @@ public class Dev {
     static final int  DEFAULT_TIMEOUT_PROMPT = 600;
     static final int  DEFAULT_TIMEOUT_WAIT   = 60;
     static final String CLIENT_ID            = "dev-client";
+
+    static final String USAGE = "usage: jbang mk8 dev <app> [--clean] [--timeout <seconds>] [--wait-ready]"
+            + " [--prompt \"<message>\"] [--invoke <capability> ['<json>']] [--assert-capability <capability>]";
 
     static String[] appArgs = new String[0];
 
@@ -64,7 +69,9 @@ public class Dev {
     public static void main(String[] args) throws Exception {
         String app = App.named(args);
         appArgs = app == null ? new String[0] : new String[]{"--app=" + app};
-        Args a = Args.parse(App.withoutApp(args));
+        Args a;
+        try { a = Args.parse(App.withoutApp(args)); }
+        catch (IllegalArgumentException e) { System.err.println("mk8 dev: " + e.getMessage() + "\n" + USAGE); System.exit(2); return; }
 
         // Boot the system via Boot if it isn't already up. With actions, boot headless in the
         // background and then drive it as a client; without actions, just boot headless and block.
@@ -122,14 +129,14 @@ public class Dev {
         // A chat.prompt is a plain event: sent before the assistant is up, nobody hears it.
         if (providerOf("chat.respond", DEFAULT_TIMEOUT_WAIT) == null) {
             System.out.println("[DEV] No assistant (chat.respond) registered — prompt not sent.");
-            return;
+            System.exit(1);
         }
         try (DevClient c = DevClient.connect(CLIENT_ID, List.of("chat.response"))) {
             KernelEvent req = KernelEvent.withSession("chat.prompt",
                     KernelEvent.MAPPER.writeValueAsString(Map.of("message", message)), CLIENT_ID, sessionId);
             KernelEvent resp = c.request(req, timeoutSec * 1000L,
                     ev -> "chat.response".equals(ev.type()) && sessionId.equals(ev.sessionId()));
-            if (resp == null) { System.out.println("[DEV] Timeout."); return; }
+            if (resp == null) { System.out.println("[DEV] Timeout."); System.exit(1); }
             printResponse(resp.payload());
         }
     }
@@ -151,7 +158,7 @@ public class Dev {
             KernelEvent ev = c.request(req, timeoutSec * 1000L,
                     e -> corrId.equals(e.correlationId())
                          && ("capability.result".equals(e.type()) || "capability.error".equals(e.type())));
-            if (ev == null) { System.out.println("[DEV] Timeout."); return; }
+            if (ev == null) { System.out.println("[DEV] Timeout."); System.exit(1); }
             JsonNode r = KernelEvent.MAPPER.readTree(ev.payload());
             if ("capability.error".equals(ev.type())) {
                 System.out.println("\n[ERROR] " + r.path("reason").asText(ev.payload()));
@@ -233,16 +240,21 @@ public class Dev {
                 switch (args[i]) {
                     case "--clean"             -> a.clean = true;
                     case "--wait-ready"        -> a.waitReady = true;
-                    case "--prompt"            -> a.prompt = args[++i];
-                    case "--assert-capability" -> a.assertCap = args[++i];
-                    case "--timeout"           -> a.timeoutOverride = Integer.parseInt(args[++i]);
+                    case "--prompt"            -> a.prompt = App.value(args, i++);
+                    case "--assert-capability" -> a.assertCap = App.value(args, i++);
+                    case "--timeout"           -> a.timeoutOverride = seconds(App.value(args, i++));
                     case "--invoke" -> {
-                        a.invokeCap = args[++i];
+                        a.invokeCap = App.value(args, i++);
                         if (i + 1 < args.length && !args[i + 1].startsWith("--")) a.invokeInput = args[++i];
                     }
                 }
             }
             return a;
+        }
+
+        static int seconds(String v) {
+            try { return Integer.parseInt(v); }
+            catch (NumberFormatException e) { throw new IllegalArgumentException("--timeout takes a number of seconds, not '" + v + "'"); }
         }
     }
 }
