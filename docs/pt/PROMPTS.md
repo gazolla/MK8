@@ -33,6 +33,8 @@ Valem no console e no Telegram ([seção 5 do manual](USER_MANUAL.md#5-conversar
 | `/cancel` | Desiste de digitar um segredo pedido com 🔐 |
 | `/quit` | Sai e para o Kiwi (só no console) |
 
+O console tem outros, como `/status` e `/budget`: veja o [Manual de Comandos](COMMANDS.md#4-comandos-dentro-da-conversa).
+
 ## 2. Configuração e preferências
 
 | Pedido | O que acontece |

@@ -108,10 +108,11 @@ Recipes and packages are kept in `~/.mk8/cache`, so the next time `--offline` bu
 network. `--recipe-file <file>` uses a recipe of your own; a recipe not on mk8.tools yet falls back
 to the repository's copy (`recipes/<recipe>.json`).
 
-The official recipes: `kiwi` (the whole team, mail, calendar and the tools), `family` (Kiwi for a
+The official recipes: `kiwi` (the whole team, mail and the tools), `family` (Kiwi for a
 household) and `kiwi-base` (a clean Kiwi: the assistant and the researcher, web search, Telegram,
 the vault and the plugin installer — everything else is installed from the chat when needed). Each
-has its manual beside it, `recipes/<recipe>.md`.
+has its manual beside it, `recipes/<recipe>.md`. Google Calendar comes in none of them: ask in the chat
+"Install the google-calendar plugin" and then "Connect my calendar".
 
 ### The onboarding
 
@@ -197,7 +198,10 @@ Kiwi has two **channels**. Both follow the same rules: each conversation has its
 | `/cancel` | Cancel a pending secret capture |
 | `/quit` | Exit (and stop Kiwi) |
 
-Any other text starting with `/` goes to the assistant as a normal message.
+These are the most used. The others, such as `/status`, `/budget`, `/history` and `/dashboard`, are in the
+[Command Manual](COMMANDS.md#in-the-console).
+
+Text that starts with `/` and is not a command goes to the assistant as a normal message.
 
 ### Telegram
 

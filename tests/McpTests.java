@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * McpTests — the MCP bridge (system/mcp) against a fake MCP server (tests/fixtures/FakeMcpServer.java,
@@ -156,12 +157,16 @@ public class McpTests {
 
     static JsonNode invoke(String cap, String input) throws Exception {
         var out = new ByteArrayOutputStream();
+        // The bridge logs what a server prints on the same connection, at any time: also before the answer.
+        KernelEvent.writeFrame(out, KernelEvent.MAPPER.writeValueAsString(KernelEvent.of("log.info", "{}", "mcp")));
         McpBridge.handle(KernelEvent.MAPPER.writeValueAsString(KernelEvent.withCorrelation("message.mcp",
                 "{\"name\":\"" + cap + "\",\"input\":" + input + "}", "assistant", "c1", "s1")), out);
-        var replies = new ArrayList<JsonNode>();
         var in = new ByteArrayInputStream(out.toByteArray());
-        for (String f; (f = KernelEvent.readFrame(in)) != null; ) replies.add(KernelEvent.MAPPER.readTree(f));
-        return replies.isEmpty() ? KernelEvent.MAPPER.createObjectNode() : replies.get(0);
+        for (String f; (f = KernelEvent.readFrame(in)) != null; ) {
+            JsonNode e = KernelEvent.MAPPER.readTree(f);
+            if (Set.of("capability.result", "capability.error").contains(e.path("type").asText())) return e;
+        }
+        return KernelEvent.MAPPER.createObjectNode();
     }
 
     static List<JsonNode> events(ByteArrayOutputStream out, String type) throws Exception {

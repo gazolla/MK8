@@ -111,10 +111,11 @@ As receitas e os pacotes ficam em `~/.mk8/cache`, então da próxima vez o `--of
 `--recipe-file <arquivo>` usa uma receita sua; uma receita que ainda não está no mk8.tools usa a
 cópia do repositório (`recipes/<receita>.json`).
 
-As receitas oficiais: `kiwi` (o time todo, e-mail, agenda e as ferramentas), `family` (o Kiwi para
-uma casa) e `kiwi-base` (um Kiwi limpo: o assistant e o researcher, busca na web, Telegram, o cofre
+As receitas oficiais: `kiwi` (o time todo, e-mail e as ferramentas), `family` (o Kiwi para uma
+casa) e `kiwi-base` (um Kiwi limpo: o assistant e o researcher, busca na web, Telegram, o cofre
 e o instalador de plugins — o resto se instala pela conversa, quando precisar). Cada uma tem o seu
-manual ao lado, `recipes/<receita>.md`.
+manual ao lado, `recipes/<receita>.md`. O Google Calendar não vem em nenhuma delas: peça na conversa
+"Instale o plugin google-calendar" e depois "Conecte minha agenda".
 
 ### O onboarding
 
@@ -200,7 +201,10 @@ seu histórico), e um canal só mostra as suas conversas.
 | `/cancel` | Cancela uma captura de segredo pendente |
 | `/quit` | Sai (e para o Kiwi) |
 
-Qualquer outro texto que comece com `/` vai para o assistant como mensagem normal.
+São os mais usados. Os outros, como `/status`, `/budget`, `/history` e `/dashboard`, estão no
+[Manual de Comandos](COMMANDS.md#no-console).
+
+Um texto que comece com `/` e não seja um comando vai para o assistant como mensagem normal.
 
 ### Telegram
 
