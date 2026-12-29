@@ -77,12 +77,25 @@ public class KernelTests {
         test("scan: skips '.'/'_' dirs and --scan-exclude names",   KernelTests::scanSkipsExcludedDirs);
         test("jbang: launches paced across processes (stamp file)", KernelTests::jbangPacesAcrossProcesses);
         test("cleanup: interceptor contracts, cached subscribes & lifecycle", KernelTests::cleanupContracts);
+        test("schedulers: kernel uses scheduleWithFixedDelay, never scheduleAtFixedRate", KernelTests::schedulersUseFixedDelay);
 
         System.out.println("\n" + passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
 
     // ── Unit tests ────────────────────────────────────────────────────────────
+
+    /** Kernel maintenance timers use scheduleWithFixedDelay so OS sleep never causes catch-up bursts. */
+    static void schedulersUseFixedDelay() throws Exception {
+        Path kernelDir = Files.isDirectory(Path.of("kernel")) ? Path.of("kernel") : Path.of("../kernel");
+        List<String> offenders = new ArrayList<>();
+        try (var s = Files.walk(kernelDir)) {
+            for (Path f : s.filter(p -> p.toString().endsWith(".java")).sorted().toList()) {
+                if (Files.readString(f).contains("scheduleAtFixedRate(")) offenders.add(kernelDir.relativize(f).toString());
+            }
+        }
+        check(offenders.isEmpty(), "use scheduleWithFixedDelay instead of scheduleAtFixedRate in: " + offenders);
+    }
 
     /** A jbang start recorded by another process (the stamp) delays this one; a future stamp does not. */
     static void jbangPacesAcrossProcesses() throws Exception {

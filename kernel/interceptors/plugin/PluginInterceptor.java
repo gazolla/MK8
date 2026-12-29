@@ -118,7 +118,7 @@ class PluginInterceptor implements EventInterceptor, InterceptorLifecycle {
                 t.setDaemon(true);
                 return t;
             });
-            scheduler.scheduleAtFixedRate(this::checkIdlePlugins, 60, 60, TimeUnit.SECONDS);
+            scheduler.scheduleWithFixedDelay(this::checkIdlePlugins, 60, 60, TimeUnit.SECONDS);
             // Suppress auto-restart while the kernel is tearing down, so we don't spawn orphans.
             Runtime.getRuntime().addShutdownHook(new Thread(() -> shuttingDown = true));
         }
