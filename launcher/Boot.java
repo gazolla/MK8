@@ -13,7 +13,10 @@
 
 import com.fasterxml.jackson.databind.*;
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.*;
 
 /**
@@ -55,6 +58,15 @@ public class Boot {
     static volatile Process interactiveProcess;  // the Console; its exit ends the boot (exit 0)
     static volatile Map<String, String> dotEnv = Map.of();
     static volatile String appName = "app";
+    static volatile Path mk8RootDir;
+    static volatile Path appProjectDir;
+    static volatile String controlToken;
+    static volatile Path controlPath;
+    static final int  MAX_RAPID_RESTARTS = 3;
+    static final long RAPID_WINDOW_MS    = 60_000;
+    static final Deque<Long> restartTimes = new ArrayDeque<>();
+
+    record ControlRequest(String action, String source, String sessionId) {}
 
     /**
      * The interceptor stack, passed to the Kernel as launch args. AccessInterceptor (who may call a
@@ -202,6 +214,9 @@ public class Boot {
         try { projectDir = App.dir(root, args); }
         catch (IllegalArgumentException e) { System.err.println("[BOOT] ERROR: " + e.getMessage()); System.exit(2); return; }
         appName         = projectDir.getFileName().toString();
+        mk8RootDir      = root.toAbsolutePath().normalize();
+        appProjectDir   = projectDir.toAbsolutePath().normalize();
+        controlPath     = controlFile(SOCKET);
         try {
             List<String> updated = App.syncHelpers(root, projectDir);
             if (!updated.isEmpty()) System.out.println("[BOOT] Platform helpers brought up to date: " + String.join(", ", updated));
@@ -264,81 +279,130 @@ public class Boot {
         Files.writeString(KernelSocket.pidFile(SOCKET), Long.toString(ProcessHandle.current().pid()));
 
         dotEnv = maybeRunOnboard(argList, dev, root, projectDir, dotEnv);
-        Map<String, List<String>> missingKeys = missingLlmKeys(projectDir, dotEnv);
-        logMissingLlmKeys(logsDir.toPath(), missingKeys);       // before the kernel writes there: the triage reads it back
 
-        // ── Kernel (receives default + declarative/env interceptor stack as args) ─
-        KernelExtensions ext = resolveKernelExtensions(kernelDir.toPath(), projectDir, env);
-        List<String> kernelCmd = new ArrayList<>(List.of(
-                "jbang", "-R=-Dmk8.idempotency.inFlightSeconds=" + KERNEL_IN_FLIGHT_SECONDS));
-        for (String src : ext.extraSources()) kernelCmd.add("--sources=" + src);
-        kernelCmd.addAll(List.of("Kernel.java",
-                "--logs=" + logsDir.getAbsolutePath(),
-                "--scan=" + projectDir.toFile().getAbsolutePath(),
-                "--scan-exclude=" + String.join(",", SCAN_EXCLUDE)));
-        if (strictInterceptors || "true".equalsIgnoreCase(env.get("MK8_STRICT_INTERCEPTORS"))) {
-            kernelCmd.add("--strict-interceptors");
-        }
-        if (inheritEnv) kernelCmd.add("--inherit-env");
-        kernelCmd.addAll(ext.interceptors());
-        kernelProcess = spawn("Kernel", null, kernelDir, logsDir, false, kernelCmd.toArray(new String[0]));
-        if (!KernelSocket.awaitAlive(SOCKET, KERNEL_READY_MS)) {
-            System.err.println("[BOOT] ERROR: kernel did not open " + SOCKET + " — see logs/Kernel.log");
-            System.exit(1);
-        }
-
-        // ── Everything else — discovered from plugin.json "launch" blocks ────────
-        List<Plugin> plugins = discover(projectDir);
-        int[] tiers = plugins.stream().mapToInt(Plugin::order).distinct().sorted().toArray();
-
-        for (int tier : tiers) {
-            List<Plugin> group = plugins.stream().filter(p -> p.order == tier).toList();
-
-            // Build every entry script of the tier one at a time BEFORE spawning it: concurrent
-            // `jbang` compilations (e.g. right after an SDK change) collide on JBang's cache and
-            // the losers never start. A cached build is a no-op, so this is cheap on later boots.
-            Set<Path> built = new LinkedHashSet<>();
-            for (Plugin p : group) {
-                Path src = p.prebuild != null ? p.dir.resolve(p.prebuild) : entryScript(p);
-                if (src != null && built.add(src.normalize())) prebuild(src.normalize(), logsDir);
-            }
-            Map<Plugin, Process> started = new LinkedHashMap<>();
-            for (Plugin p : group) {
-                if (p.interactive) continue;
-                started.put(p, spawn(p.name, p.dir, p.dir.toFile(), logsDir, false, p.command));
-                sleep(p.delayAfterMs);                            // spacing between jbang runs: Jbang.cmd() paces
-            }
-            relaunchEarlyFailures(started, logsDir);
-        }
-
-        warnMissingLlmKeys(missingKeys);
-        showPluginErrors(logsDir, logSizesAtStart);
-
-        // Interactive plugins (Console) last — only in interactive mode.
-        if (!dev) {
-            plugins.stream().filter(Plugin::interactive)
-                    .sorted(Comparator.comparingInt(Plugin::order))
-                    .forEach(p -> {
-                        try { interactiveProcess = spawn(p.name, p.dir, p.dir.toFile(), logsDir, true, p.command); }
-                        catch (Exception e) { System.err.println("[BOOT] ERROR spawning " + p.name + ": " + e); }
-                    });
-        }
-
-        System.out.println("[BOOT] All components started."
-                + (dev ? " Waiting for Ctrl+C..." : " Ctrl+C to stop."));
-
-        // Other plugins may die and come back — the kernel's PluginInterceptor supervises and
-        // restarts them (the new process is not our child). Only the kernel and the Console end the boot.
+        boolean firstBoot = true;
         while (true) {
-            if (!kernelProcess.isAlive()) {
-                System.err.println("[BOOT] Kernel exited unexpectedly. Shutting down.");
+            if (!firstBoot) {
+                dotEnv = BootHelper.loadDotEnv(root, projectDir);
+                Overrides.lost(projectDir).forEach((id, fields) -> System.out.println("[BOOT] WARNING: an update of " + id + " replaced your choice of "
+                        + String.join(", ", fields) + ". To reapply it: jbang mk8 builder " + appName));
+                env = new HashMap<>(System.getenv());
+                env.putAll(dotEnv);
+                logSizesAtStart = logSizes(logsDir);
+                KernelSocket.claim(SOCKET);
+                Files.writeString(KernelSocket.pidFile(SOCKET), Long.toString(ProcessHandle.current().pid()));
+            }
+            firstBoot = false;
+            controlToken = newToken();
+            try { Files.deleteIfExists(controlPath); } catch (Exception ignored) {}
+
+            Map<String, List<String>> missingKeys = missingLlmKeys(projectDir, dotEnv);
+            logMissingLlmKeys(logsDir.toPath(), missingKeys);       // before the kernel writes there: the triage reads it back
+
+            // ── Kernel (receives default + declarative/env interceptor stack as args) ─
+            KernelExtensions ext = resolveKernelExtensions(kernelDir.toPath(), projectDir, env);
+            List<String> kernelCmd = new ArrayList<>(List.of(
+                    "jbang", "-R=-Dmk8.idempotency.inFlightSeconds=" + KERNEL_IN_FLIGHT_SECONDS));
+            for (String src : ext.extraSources()) kernelCmd.add("--sources=" + src);
+            kernelCmd.addAll(List.of("Kernel.java",
+                    "--logs=" + logsDir.getAbsolutePath(),
+                    "--scan=" + projectDir.toFile().getAbsolutePath(),
+                    "--scan-exclude=" + String.join(",", SCAN_EXCLUDE)));
+            if (strictInterceptors || "true".equalsIgnoreCase(env.get("MK8_STRICT_INTERCEPTORS"))) {
+                kernelCmd.add("--strict-interceptors");
+            }
+            if (inheritEnv) kernelCmd.add("--inherit-env");
+            kernelCmd.addAll(ext.interceptors());
+            kernelProcess = spawn("Kernel", null, kernelDir, logsDir, false, kernelCmd.toArray(new String[0]));
+            if (!KernelSocket.awaitAlive(SOCKET, KERNEL_READY_MS)) {
+                System.err.println("[BOOT] ERROR: kernel did not open " + SOCKET + " — see logs/Kernel.log");
                 System.exit(1);
             }
-            if (interactiveProcess != null && !interactiveProcess.isAlive()) {
-                System.out.println("[BOOT] Console exited. Shutting down.");
-                System.exit(0);
+
+            // ── Everything else — discovered from plugin.json "launch" blocks ────────
+            List<Plugin> plugins = discover(projectDir);
+            int[] tiers = plugins.stream().mapToInt(Plugin::order).distinct().sorted().toArray();
+
+            for (int tier : tiers) {
+                List<Plugin> group = plugins.stream().filter(p -> p.order == tier).toList();
+
+                // Build every entry script of the tier one at a time BEFORE spawning it: concurrent
+                // `jbang` compilations (e.g. right after an SDK change) collide on JBang's cache and
+                // the losers never start. A cached build is a no-op, so this is cheap on later boots.
+                Set<Path> built = new LinkedHashSet<>();
+                for (Plugin p : group) {
+                    Path src = p.prebuild != null ? p.dir.resolve(p.prebuild) : entryScript(p);
+                    if (src != null && built.add(src.normalize())) prebuild(src.normalize(), logsDir);
+                }
+                Map<Plugin, Process> started = new LinkedHashMap<>();
+                for (Plugin p : group) {
+                    if (p.interactive) continue;
+                    started.put(p, spawn(p.name, p.dir, p.dir.toFile(), logsDir, false, p.command));
+                    sleep(p.delayAfterMs);                            // spacing between jbang runs: Jbang.cmd() paces
+                }
+                relaunchEarlyFailures(started, logsDir);
             }
-            sleep(1000);
+
+            warnMissingLlmKeys(missingKeys);
+            showPluginErrors(logsDir, logSizesAtStart);
+
+            // Interactive plugins (Console) last — only in interactive mode.
+            if (!dev) {
+                plugins.stream().filter(Plugin::interactive)
+                        .sorted(Comparator.comparingInt(Plugin::order))
+                        .forEach(p -> {
+                            try { interactiveProcess = spawn(p.name, p.dir, p.dir.toFile(), logsDir, true, p.command); }
+                            catch (Exception e) { System.err.println("[BOOT] ERROR spawning " + p.name + ": " + e); }
+                        });
+            }
+
+            System.out.println("[BOOT] All components started."
+                    + (dev ? " Waiting for Ctrl+C..." : " Ctrl+C to stop."));
+
+            // Other plugins may die and come back — the kernel's PluginInterceptor supervises and
+            // restarts them (the new process is not our child). Only the kernel, the Console, or an
+            // authenticated control request (restart/stop) end this cycle.
+            boolean restartRequested = false;
+            while (true) {
+                ControlRequest req = readControlRequest(controlPath, controlToken);
+                if (req != null) {
+                    if ("stop".equals(req.action())) {
+                        System.out.println("[BOOT] Stop requested" + (req.source().isEmpty() ? "" : " by " + req.source()) + ". Shutting down.");
+                        System.exit(0);
+                    }
+                    if ("restart".equals(req.action())) {
+                        if (!allowRestart(restartTimes, System.currentTimeMillis(), MAX_RAPID_RESTARTS, RAPID_WINDOW_MS)) {
+                            System.err.println("[BOOT] Restart refused: more than " + MAX_RAPID_RESTARTS
+                                    + " restarts in " + (RAPID_WINDOW_MS / 1000) + "s.");
+                        } else {
+                            System.out.println("[BOOT] Restart requested" + (req.source().isEmpty() ? "" : " by " + req.source()) + ". Restarting...");
+                            restartRequested = true;
+                            break;
+                        }
+                    }
+                }
+                if (!kernelProcess.isAlive()) {
+                    System.err.println("[BOOT] Kernel exited unexpectedly. Shutting down.");
+                    System.exit(1);
+                }
+                if (interactiveProcess != null && !interactiveProcess.isAlive()) {
+                    // Console may have exited right as a control request was written; check once more.
+                    ControlRequest late = readControlRequest(controlPath, controlToken);
+                    if (late != null && "restart".equals(late.action())
+                            && allowRestart(restartTimes, System.currentTimeMillis(), MAX_RAPID_RESTARTS, RAPID_WINDOW_MS)) {
+                        System.out.println("[BOOT] Restart requested. Restarting...");
+                        restartRequested = true;
+                        break;
+                    }
+                    System.out.println("[BOOT] Console exited. Shutting down.");
+                    System.exit(0);
+                }
+                sleep(500);
+            }
+            if (restartRequested) {
+                stopChildren(false);
+                sleep(500);
+            }
         }
     }
 
@@ -370,12 +434,77 @@ public class Boot {
 
     /** Plugins first (the kernel stays up while they disconnect), then the kernel. */
     static void shutdown() {
-        System.out.println("\n[BOOT] Shutting down...");
+        stopChildren(true);
+    }
+
+    static synchronized void stopChildren(boolean finalExit) {
+        if (finalExit) System.out.println("\n[BOOT] Shutting down...");
         ProcessTree.stopAll(children.stream().filter(p -> p != kernelProcess)
                 .map(Process::toHandle).toList(), PLUGIN_GRACE_MS);
         if (kernelProcess != null) ProcessTree.stop(kernelProcess, KERNEL_GRACE_MS);
+        children.clear();
+        kernelProcess = null;
+        interactiveProcess = null;
         try { Files.deleteIfExists(SOCKET); } catch (Exception ignored) {}
-        try { Files.deleteIfExists(KernelSocket.pidFile(SOCKET)); } catch (Exception ignored) {}
+        if (controlPath != null) try { Files.deleteIfExists(controlPath); } catch (Exception ignored) {}
+        if (finalExit) try { Files.deleteIfExists(KernelSocket.pidFile(SOCKET)); } catch (Exception ignored) {}
+    }
+
+    // ── Authenticated control channel (<socket>.ctrl) ────────────────────────
+
+    static Path controlFile(Path socket) {
+        return socket.resolveSibling(socket.getFileName() + ".ctrl");
+    }
+
+    static String newToken() {
+        byte[] b = new byte[32];
+        new SecureRandom().nextBytes(b);
+        return HexFormat.of().formatHex(b);
+    }
+
+    /**
+     * Reads and consumes a control file written by an authorized plugin (e.g. system/platform).
+     * Fail-closed: missing/corrupt file, missing/wrong token, or unknown action returns null.
+     */
+    static ControlRequest readControlRequest(Path ctrl, String expectedToken) {
+        if (ctrl == null || !Files.isRegularFile(ctrl)) return null;
+        String raw;
+        try {
+            raw = Files.readString(ctrl, StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return null;
+        } finally {
+            try { Files.deleteIfExists(ctrl); } catch (Exception ignored) {}
+        }
+        if (expectedToken == null || expectedToken.isBlank()) {
+            System.err.println("[BOOT] WARNING: ignoring control request (no control token active).");
+            return null;
+        }
+        try {
+            JsonNode j = MAPPER.readTree(raw);
+            String tok = j.path("token").asText("");
+            String action = j.path("action").asText("").strip().toLowerCase(Locale.ROOT);
+            if (!MessageDigest.isEqual(tok.getBytes(StandardCharsets.UTF_8), expectedToken.getBytes(StandardCharsets.UTF_8))) {
+                System.err.println("[BOOT] WARNING: ignoring control request with invalid token.");
+                return null;
+            }
+            if (!"restart".equals(action) && !"stop".equals(action)) {
+                System.err.println("[BOOT] WARNING: ignoring unknown control action: " + action);
+                return null;
+            }
+            return new ControlRequest(action, j.path("source").asText(""), j.path("sessionId").asText(""));
+        } catch (Exception e) {
+            System.err.println("[BOOT] WARNING: ignoring malformed control file: " + e.getMessage());
+            return null;
+        }
+    }
+
+    /** Rapid-restart guard: allows at most {@code max} restarts within {@code windowMs}. */
+    static boolean allowRestart(Deque<Long> history, long nowMs, int max, long windowMs) {
+        while (!history.isEmpty() && nowMs - history.peekFirst() > windowMs) history.pollFirst();
+        if (history.size() >= max) return false;
+        history.addLast(nowMs);
+        return true;
     }
 
     // ── Plugin discovery ─────────────────────────────────────────────────────
@@ -550,6 +679,10 @@ public class Boot {
         ProcessBuilder pb = new ProcessBuilder(Jbang.cmd(cmd)).directory(workDir);
         if (!dotEnv.isEmpty()) pb.environment().putAll(dotEnv);
         pb.environment().put("MK8_LOGS_DIR", logsDir.getAbsolutePath());   // where logs/system.log is (dashboard)
+        if (mk8RootDir != null) pb.environment().put("MK8_ROOT", mk8RootDir.toString());
+        if (appProjectDir != null) pb.environment().put("MK8_APP_DIR", appProjectDir.toString());
+        if (controlToken != null) pb.environment().put("MK8_CONTROL_TOKEN", controlToken);
+        if (controlPath != null) pb.environment().put("MK8_CONTROL_FILE", controlPath.toString());
         if (pluginDir != null) {
             Map<String, String> all = new HashMap<>(pb.environment());
             Map<String, String> own = PluginEnv.of(pluginDir, all, inheritEnv, logsDir.getAbsolutePath());
