@@ -65,7 +65,7 @@ class BlackboardInterceptor implements EventInterceptor, InterceptorLifecycle {
         if (started.compareAndSet(false, true)) {
             this.cleaner = Executors.newSingleThreadScheduledExecutor(
                     Thread.ofPlatform().name("blackboard-ttl").daemon(true).factory());
-            cleaner.scheduleAtFixedRate(this::cleanExpired, 60, 60, TimeUnit.SECONDS);
+            cleaner.scheduleWithFixedDelay(this::cleanExpired, 60, 60, TimeUnit.SECONDS);
         }
     }
 
