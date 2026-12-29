@@ -39,6 +39,7 @@ public class PluginEnvTests {
         run("the boot starts a process with the same variables as the kernel", PluginEnvTests::bootAndKernel);
         run("the kernel itself still gets everything",                   PluginEnvTests::kernelProcess);
         run("plugin-env.json has every variable the platform's code reads in a plugin, and an isolated instance's", PluginEnvTests::platformList);
+        run("boot control channel validates token, refuses invalid/corrupt, enforces rapid-restart guard and least-privilege env", PluginEnvTests::bootControlChannel);
         try (var s = Files.walk(dir)) { for (Path p : s.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(p); }
         System.out.println(passed + " passed, " + failed + " failed");
         System.exit(failed > 0 ? 1 : 0);
@@ -122,6 +123,66 @@ public class PluginEnvTests {
         read.addAll(Boot.INSTANCE_VARS);      // where an isolated instance keeps its data: never lost for want of a declaration
         read.removeAll(list);
         check(read.isEmpty(), "not in plugin-env.json: " + read);
+    }
+
+    static void bootControlChannel() throws Exception {
+        String tok = Boot.newToken();
+        check(tok != null && tok.length() == 64, "token length");
+        Path ctrl = Boot.controlFile(dir.resolve("test.sock"));
+        check(ctrl.getFileName().toString().equals("test.sock.ctrl"), ctrl);
+
+        // Missing file → null
+        check(Boot.readControlRequest(ctrl, tok) == null, "missing ctrl");
+
+        // Valid restart request → accepted and file consumed
+        Files.writeString(ctrl, "{\"action\":\"restart\",\"token\":\"" + tok + "\",\"source\":\"platform\",\"sessionId\":\"console-local\"}");
+        Boot.ControlRequest req = Boot.readControlRequest(ctrl, tok);
+        check(req != null && "restart".equals(req.action()) && "platform".equals(req.source()), req);
+        check(!Files.exists(ctrl), "ctrl file should be consumed");
+
+        // Valid stop request → accepted
+        Files.writeString(ctrl, "{\"action\":\"stop\",\"token\":\"" + tok + "\",\"source\":\"platform\"}");
+        Boot.ControlRequest stopReq = Boot.readControlRequest(ctrl, tok);
+        check(stopReq != null && "stop".equals(stopReq.action()), stopReq);
+
+        // Wrong token → refused (fail-closed) and consumed
+        Files.writeString(ctrl, "{\"action\":\"restart\",\"token\":\"wrong\",\"source\":\"evil\"}");
+        check(Boot.readControlRequest(ctrl, tok) == null && !Files.exists(ctrl), "wrong token refused");
+
+        // Blank expected token → refused (fail-closed)
+        Files.writeString(ctrl, "{\"action\":\"restart\",\"token\":\"" + tok + "\"}");
+        check(Boot.readControlRequest(ctrl, "") == null && !Files.exists(ctrl), "blank expected token refused");
+
+        // Unknown action → refused
+        Files.writeString(ctrl, "{\"action\":\"rm\",\"token\":\"" + tok + "\"}");
+        check(Boot.readControlRequest(ctrl, tok) == null, "unknown action refused");
+
+        // Corrupt JSON → refused
+        Files.writeString(ctrl, "{not-json");
+        check(Boot.readControlRequest(ctrl, tok) == null && !Files.exists(ctrl), "corrupt json refused");
+
+        // Rapid-restart guard: allows 3 in window, refuses 4th, allows again after window
+        Deque<Long> hist = new ArrayDeque<>();
+        check(Boot.allowRestart(hist, 1000, 3, 60_000), "r1");
+        check(Boot.allowRestart(hist, 2000, 3, 60_000), "r2");
+        check(Boot.allowRestart(hist, 3000, 3, 60_000), "r3");
+        check(!Boot.allowRestart(hist, 4000, 3, 60_000), "r4 blocked");
+        check(Boot.allowRestart(hist, 62_000, 3, 60_000), "r5 allowed after window");
+
+        // Least-privilege: MK8_CONTROL_TOKEN only reaches a plugin declaring it in envFrom
+        Boot.controlToken = tok;
+        Boot.controlPath = ctrl;
+        try {
+            Path unauth = plugin("no-ctrl", "{\"id\":\"no-ctrl\"}");
+            Path auth = plugin("with-ctrl", "{\"id\":\"with-ctrl\",\"envFrom\":[\"MK8_CONTROL_TOKEN\",\"MK8_CONTROL_FILE\"]}");
+            Set<String> unauthEnv = started(unauth, unauth);
+            Set<String> authEnv = started(auth, auth);
+            check(!unauthEnv.contains("MK8_CONTROL_TOKEN"), "undeclared plugin got MK8_CONTROL_TOKEN");
+            check(authEnv.contains("MK8_CONTROL_TOKEN") && authEnv.contains("MK8_CONTROL_FILE"), "declared plugin missed control vars");
+        } finally {
+            Boot.controlToken = null;
+            Boot.controlPath = null;
+        }
     }
 
     static Map<String, String> ALL_BUT_PATH() { Map<String, String> m = new HashMap<>(ALL); m.remove("PATH"); return m; }
