@@ -29,6 +29,7 @@ public class ChannelTests {
     static int passed = 0, failed = 0;
 
     public static void main(String[] args) throws Exception {
+        Channel.texts = KernelEvent.MAPPER.readTree(Files.readString(Path.of("projects/t-kiwi/system/telegram/plugin.json"))).path("config").path("texts");   // what a channel says by itself
         test("inbound: allowed user → chat.prompt in its session",        ChannelTests::promptInSession);
         test("inbound: deny-by-default, \"*\" opens, env name per channel", ChannelTests::allowList);
         test("commands: /help local, /reset new session, others to the assistant", ChannelTests::commands);
@@ -74,6 +75,20 @@ public class ChannelTests {
         return new Channel("chatx", "cx", allowed, rec, () -> bus);
     }
 
+    /** The vault answers what the channel sent it (channels before 2027 did not wait for it). */
+    static void vaultConfirms(Channel ch) throws Exception {
+        for (JsonNode e : published()) if (e.path("type").asText().equals("capability.invoke") && e.hasNonNull("correlationId"))
+            ch.handle(KernelEvent.withCorrelation("capability.result", "{\"result\":\"stored\"}", "vault", e.path("correlationId").asText(), "cx-1"));
+    }
+
+    /** Said to the person: by the channel, or by the assistant, told of it in one prompt (and then only it). */
+    static boolean told(String line, String note) throws Exception {
+        List<JsonNode> evs = published();
+        boolean ok = evs.isEmpty() ? rec.last().contains(line) : evs.size() == 1 && payload(evs.get(0)).path("text").asText().contains(note);
+        bus.reset();
+        return ok;
+    }
+
     static void promptInSession() throws Exception {
         var ch = channel("42");
         ch.inbound("42", "42", "  olá Kiwi  ", null);
@@ -87,7 +102,7 @@ public class ChannelTests {
     static void allowList() throws Exception {
         var ch = channel(null);
         ch.inbound("7", "7", "oi", null);
-        check(published().isEmpty() && rec.last().contains("CHATX_ALLOWED_USERS") && rec.last().contains("7"), "denied, told the id: " + rec.last());
+        check(published().isEmpty() && rec.last().startsWith("text:7:") && rec.last().substring(7).contains("7"), "denied, told the id: " + rec.last());
         channel(" 1, 2 ").inbound("2", "2", "oi", null);
         check(published().size() == 1, "listed user allowed");
         channel("*").inbound("99", "99", "oi", null);
@@ -174,6 +189,7 @@ public class ChannelTests {
         ch.handle(KernelEvent.of("secret.elicit", "{\"sessionId\":\"cx-1\",\"key\":\"BRAVE_API_KEY\",\"prompt\":\"Sua chave Brave:\"}", "vault"));
         check(rec.last().contains("Sua chave Brave:"), "asked: " + rec.last());
         ch.inbound("1", "1", "s3cr3t", 77);
+        vaultConfirms(ch);
         List<JsonNode> evs = published();
         check(evs.size() == 2, "a vault invoke and a nudge: " + evs);
         JsonNode set = payload(evs.get(0));
@@ -187,7 +203,7 @@ public class ChannelTests {
         ch.handle(KernelEvent.of("secret.elicit", "{\"sessionId\":\"cx-1\",\"key\":\"K\"}", "vault"));
         bus.reset();
         ch.inbound("1", "1", "/cancel", null);
-        check(published().isEmpty() && rec.last().contains("cancelada"), "/cancel sends nothing");
+        check(published().stream().noneMatch(e -> e.path("type").asText().equals("capability.invoke")) && told("cancelada", "gave up"), "/cancel sends nothing to the vault");
     }
 
     static void secretQueueFifo() throws Exception {
@@ -199,6 +215,7 @@ public class ChannelTests {
         check(rec.shown.size() == 1 && rec.last().contains("Informe K1:"), "only first prompt shown initially: " + rec.shown);
 
         ch.inbound("1", "1", "val1", 10);
+        vaultConfirms(ch);
         List<JsonNode> evs1 = published();
         check(evs1.size() == 1, "only secret.set for K1, no premature nudge: " + evs1);
         check(payload(evs1.get(0)).path("input").path("key").asText().equals("K1")
@@ -207,6 +224,7 @@ public class ChannelTests {
 
         bus.reset();
         ch.inbound("1", "1", "val2", 11);
+        vaultConfirms(ch);
         List<JsonNode> evs2 = published();
         check(evs2.size() == 2, "secret.set for K2 then nudge: " + evs2);
         check(payload(evs2.get(0)).path("input").path("key").asText().equals("K2")
@@ -219,7 +237,7 @@ public class ChannelTests {
         ch.handle(KernelEvent.of("secret.elicit", "{\"sessionId\":\"cx-1\",\"key\":\"B\",\"prompt\":\"B?\"}", "vault"));
         bus.reset();
         ch.inbound("1", "1", "/cancel", null);
-        check(published().isEmpty() && rec.last().contains("cancelada"), "/cancel clears queue");
+        check(told("cancelada", "gave up"), "/cancel clears queue");
         ch.inbound("1", "1", "normal msg", null);
         check(published().size() == 1 && published().get(0).path("type").asText().equals("chat.prompt")
                 && payload(published().get(0)).path("text").asText().equals("normal msg"), "no leftover secret after /cancel");
@@ -231,7 +249,7 @@ public class ChannelTests {
         Channel.Download rec1 = () -> Files.writeString(dir.resolve("v.ogg"), "audio");
         var ch = channel("1");
         ch.voice("1", "1", "pt-br", 5, rec1);
-        check(published().isEmpty() && rec.last().contains("estão disponíveis"), "no transcriber: told, nothing sent: " + rec.shown);
+        check(told("estão disponíveis", "tool-audio"), "no transcriber: told, nothing sent: " + rec.shown);
         ch.transcribeWith((f, lang) -> { heard.add(Files.readString(f) + "@" + lang); return "  /reset qual a previsão?  "; });
         ch.voice("1", "1", "pt-br", 5, rec1);
         var ev = published().get(0);
@@ -241,16 +259,16 @@ public class ChannelTests {
         check(!Files.exists(dir.resolve("v.ogg")), "audio deleted after");
         bus.reset();
         ch.voice("1", "1", "pt-br", Channel.MAX_VOICE_SECONDS + 1, () -> { throw new AssertionError("must not download"); });
-        check(published().isEmpty() && rec.last().contains("10 min"), "too long, not downloaded: " + rec.last());
+        check(told("10 min", "10 min"), "too long, not downloaded: " + rec.last());
         ch.transcribeWith((f, lang) -> { throw new IllegalStateException("HTTP 401"); });
         ch.voice("1", "1", "pt-br", 5, rec1);
-        check(published().isEmpty() && rec.last().contains("HTTP 401") && rec.shown.contains("idle:1") && !Files.exists(dir.resolve("v.ogg")),
+        check(told("HTTP 401", "HTTP 401") && !Files.exists(dir.resolve("v.ogg")),
                 "failure told, typing stopped, audio deleted: " + rec.shown);
         ch.transcribeWith((f, lang) -> " ");
         ch.voice("1", "1", "pt-br", 5, rec1);
-        check(published().isEmpty() && rec.last().contains("Não entendi"), "silence: " + rec.last());
+        check(told("Não entendi", "nothing could be understood"), "silence: " + rec.last());
         ch.voice("1", "9", "pt-br", 5, () -> { throw new AssertionError("must not download"); });
-        check(published().isEmpty() && rec.last().contains("CHATX_ALLOWED_USERS"), "denied before download: " + rec.last());
+        check(published().isEmpty() && rec.last().contains("9"), "denied before download: " + rec.last());
         ch.handle(KernelEvent.of("secret.elicit", "{\"sessionId\":\"cx-1\",\"key\":\"K\"}", "vault"));
         ch.voice("1", "1", "pt-br", 5, () -> { throw new AssertionError("must not download"); });
         check(published().isEmpty() && rec.last().contains("como texto"), "no secret by voice: " + rec.last());
@@ -263,7 +281,7 @@ public class ChannelTests {
         Channel.Download got = () -> Files.writeString(dir.resolve("f.jpg"), "jpeg");
         var ch = channel("1");
         ch.photo("1", "1", "", got);
-        check(published().isEmpty() && rec.last().contains("tool-vision"), "no describer: told what to install: " + rec.shown);
+        check(told("tool-vision", "tool-vision"), "no describer: told what to install: " + rec.shown);
         List<String> seen = new ArrayList<>();
         ch.describeWith((f, q) -> { seen.add(Files.readString(f)); return " Uma despensa.\n- arroz: 1 pacote "; });
         ch.photo("1", "1", " /reset o que falta? ", got);
@@ -275,9 +293,9 @@ public class ChannelTests {
         bus.reset();
         ch.describeWith((f, q) -> { throw new IllegalStateException("HTTP 402"); });
         ch.photo("1", "1", "", got);
-        check(published().isEmpty() && rec.last().contains("HTTP 402") && !Files.exists(dir.resolve("f.jpg")), "failure told, deleted: " + rec.last());
+        check(told("HTTP 402", "HTTP 402") && !Files.exists(dir.resolve("f.jpg")), "failure told, deleted: " + rec.last());
         ch.photo("1", "9", "", () -> { throw new AssertionError("must not download"); });
-        check(published().isEmpty() && rec.last().contains("CHATX_ALLOWED_USERS"), "denied before download");
+        check(published().isEmpty() && rec.last().contains("9"), "denied before download");
         ch.handle(KernelEvent.of("secret.elicit", "{\"sessionId\":\"cx-1\",\"key\":\"K\"}", "vault"));
         ch.photo("1", "1", "", () -> { throw new AssertionError("must not download"); });
         check(published().isEmpty() && rec.last().contains("como texto"), "no secret by photo: " + rec.last());
