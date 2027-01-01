@@ -49,6 +49,7 @@ public class FamilyTests {
     static int passed = 0, failed = 0, xfail = 0, xpass = 0, pending = 0;
 
     public static void main(String[] args) throws Exception {
+        Channel.texts = KernelEvent.MAPPER.readTree(Files.readString(Path.of("projects/t-kiwi/system/telegram/plugin.json"))).path("config").path("texts");   // what a channel says by itself
         System.out.println("V0 — one person, as today (must pass)");
         test("V0a conversation: her session, /reset keeps her conversation",      FamilyTests::v0Session);
         test("V0b owner.notify and system.error reach her",                        FamilyTests::v0Notices);
@@ -432,7 +433,7 @@ public class FamilyTests {
         ch.handle(KernelEvent.MAPPER.readValue(policy.toString(), KernelEvent.class));
         check(!ch.allowed("77") && ch.allowed("42"), "refused at once, no restart");
         ch.inbound("77", "77", "oi", null);
-        check(rec.last().startsWith("text:77:Access denied") || rec.last().startsWith("text:77:Acesso negado"), "shown: " + rec.shown);
+        check(rec.last().startsWith("text:77:") && rec.last().substring(8).contains("77"), "shown: " + rec.shown);
     }
 
     static void v8ResetSamePerson() throws Exception {

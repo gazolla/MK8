@@ -956,6 +956,7 @@ public class SecurityTests {
             check(!Net.isPublic(InetAddress.getByName(nonPublic)), "non-public IP allowed: " + nonPublic);
         }
 
+        Channel.texts = KernelEvent.MAPPER.readTree(Files.readString(Path.of("projects/t-kiwi/system/telegram/plugin.json"))).path("config").path("texts");   // what a channel says by itself
         // Channel ownerConversations & secret.elicit exclude group conversations ('-...')
         List<String> msgs = new ArrayList<>();
         Channel ch = new Channel("tg", "12345", (c, t) -> msgs.add(c + ":" + t), () -> null);
