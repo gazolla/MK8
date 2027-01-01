@@ -400,6 +400,45 @@ public class AgentTests {
         var dead = new LlmProviders.Failover(c, List.of(fake("a", 9), fake("b", 9)), () -> now[0], s -> {});
         try { dead.generate(msg); check(false, "all failed must throw"); }
         catch (RuntimeException e) { check(e.getMessage().contains("all 2 llm providers failed") && e.getMessage().contains("b down"), e.getMessage()); }
+
+        // 402 on openrouter/a must skip openrouter/b (same provider) and jump directly to gemini/c
+        var multi = chain("{\"provider\":\"openrouter\",\"model\":\"a\",\"fallbacks\":[{\"model\":\"b\"},{\"provider\":\"gemini\",\"model\":\"c\"}]}");
+        var hits = new java.util.ArrayList<String>();
+        long[] t402 = {10_000};
+        var f402 = new LlmProviders.Failover(multi, List.of(
+                m -> { hits.add("or-a"); throw new RuntimeException("{\"error\":{\"code\":402,\"metadata\":{\"reason\":\"in_flight_budget_exhausted\",\"headers\":{\"Retry-After\":\"120\"}}}}"); },
+                m -> { hits.add("or-b"); return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("should-skip")); },
+                m -> { hits.add("gem-c"); return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("ok-gemini")); }
+        ), () -> t402[0], s -> {});
+        check(f402.generate(msg).content().text().equals("ok-gemini") && hits.equals(List.of("or-a", "gem-c")),
+                "402 skips same provider openrouter/b -> gemini/c: " + hits);
+        // Within 120s Retry-After cooldown, both openrouter endpoints stay skipped
+        t402[0] += 90_000;
+        check(f402.generate(msg).content().text().equals("ok-gemini") && hits.equals(List.of("or-a", "gem-c", "gem-c")),
+                "Retry-After 120s keeps openrouter cooling at +90s: " + hits);
+
+        // 402 with only one provider fails fast in 1 call with friendly message
+        var singleProvHits = new java.util.ArrayList<String>();
+        var fSingle = new LlmProviders.Failover(c, List.of(
+                m -> { singleProvHits.add("a"); throw new RuntimeException("{\"error\":{\"code\":402,\"message\":\"Insufficient credits\"}}"); },
+                m -> { singleProvHits.add("b"); return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("never")); }
+        ), () -> now[0], s -> {});
+        try { fSingle.generate(msg); check(false, "402 single provider must throw"); }
+        catch (RuntimeException e) {
+            check(singleProvHits.equals(List.of("a")) && e.getMessage().contains("no available credits/quota (HTTP 402)"),
+                    "402 fails fast in 1 call with friendly message: calls=" + singleProvHits + " msg=" + e.getMessage());
+        }
+
+        // in_flight_budget_exhausted without alternate provider gives clear Retry-After message
+        var fInFlight = new LlmProviders.Failover(c, List.of(
+                m -> { throw new RuntimeException("{\"error\":{\"code\":402,\"metadata\":{\"reason\":\"in_flight_budget_exhausted\",\"headers\":{\"Retry-After\":\"120\"}}}}"); },
+                m -> dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("never"))
+        ), () -> now[0], s -> {});
+        try { fInFlight.generate(msg); check(false, "in_flight_budget must throw"); }
+        catch (RuntimeException e) {
+            check(e.getMessage().contains("in-flight credit limit") && e.getMessage().contains("120s"),
+                    "in-flight friendly message: " + e.getMessage());
+        }
     }
 
     static void llmFailoverOverHttp() throws Exception {

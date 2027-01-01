@@ -33,6 +33,56 @@ final class LlmProviders {
 
     static final String NO_KEY = "no-key";
     static final long COOLDOWN_MS = 60_000;
+    static final long MIN_RETRY_AFTER_MS = 10_000;
+    static final long MAX_RETRY_AFTER_MS = 600_000;
+
+    enum ErrorKind { IN_FLIGHT_BUDGET, CREDITS_EXHAUSTED, AUTH_REJECTED, OTHER }
+
+    private static final java.util.regex.Pattern P_IN_FLIGHT = java.util.regex.Pattern.compile(
+            "in_flight_budget_exhausted|in-flight credit limit", java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern P_CREDITS = java.util.regex.Pattern.compile(
+            "\\b402\\b|insufficient.?quota|exceed.*available credits|no available credits|out of credits|billing_hard_limit|credit balance is too low",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern P_AUTH = java.util.regex.Pattern.compile(
+            "\\b401\\b|unauthorized|invalid.?api.?key|incorrect api key", java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern P_RETRY_AFTER = java.util.regex.Pattern.compile(
+            "retry-after[\"']?\\s*[:=]\\s*[\"']?(\\d{1,4})", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    static ErrorKind classify(Throwable t) {
+        String msg = t == null || t.getMessage() == null ? "" : t.getMessage();
+        if (P_IN_FLIGHT.matcher(msg).find()) return ErrorKind.IN_FLIGHT_BUDGET;
+        if (P_CREDITS.matcher(msg).find()) return ErrorKind.CREDITS_EXHAUSTED;
+        if (P_AUTH.matcher(msg).find()) return ErrorKind.AUTH_REJECTED;
+        return ErrorKind.OTHER;
+    }
+
+    static long retryAfterMs(String msg) {
+        if (msg == null) return COOLDOWN_MS;
+        var m = P_RETRY_AFTER.matcher(msg);
+        if (!m.find()) return COOLDOWN_MS;
+        try {
+            long sec = Long.parseLong(m.group(1));
+            return Math.max(MIN_RETRY_AFTER_MS, Math.min(MAX_RETRY_AFTER_MS, sec * 1_000L));
+        } catch (NumberFormatException ignored) {
+            return COOLDOWN_MS;
+        }
+    }
+
+    static String providerKey(LlmEndpoints.Endpoint e) {
+        return e.provider() != null && !e.provider().isBlank()
+                ? e.provider().toLowerCase(Locale.ROOT)
+                : String.valueOf(e.baseUrl());
+    }
+
+    static String friendlyError(ErrorKind kind, String provider, long cooldownMs, int total, Throwable last) {
+        return switch (kind) {
+            case IN_FLIGHT_BUDGET -> "LLM provider " + provider + " reached its in-flight credit limit (HTTP 402; retry after ~"
+                    + (cooldownMs / 1_000L) + "s or add credits)";
+            case CREDITS_EXHAUSTED -> "LLM provider " + provider + " has no available credits/quota (HTTP 402): add credits or switch provider";
+            case AUTH_REJECTED -> "LLM provider " + provider + " rejected the API key (HTTP 401): check your API key";
+            case OTHER -> "all " + total + " llm providers failed; last: " + (last != null ? last.getMessage() : "?");
+        };
+    }
 
     /**
      * The model for a chain. Fallbacks without their key are dropped (logged); the primary is
@@ -104,7 +154,14 @@ final class LlmProviders {
             for (int i = 0; i < models.size(); i++) if (coolUntil.get(i) <= now) order.add(i);
             for (int i = 0; i < models.size(); i++) if (coolUntil.get(i) > now) order.add(i);   // all cooling: still try
             RuntimeException last = null;
-            for (int i : order) {
+            ErrorKind lastKind = ErrorKind.OTHER;
+            String lastProvider = "?";
+            long lastCooldown = COOLDOWN_MS;
+            Set<String> skippedProviders = new HashSet<>();
+            for (int idx = 0; idx < order.size(); idx++) {
+                int i = order.get(idx);
+                String pKey = providerKey(endpoints.get(i));
+                if (skippedProviders.contains(pKey)) continue;
                 try {
                     Response<AiMessage> r = request.apply(models.get(i));
                     coolUntil.set(i, 0L);
@@ -112,13 +169,28 @@ final class LlmProviders {
                     return r;
                 } catch (RuntimeException e) {
                     last = e;
-                    coolUntil.set(i, clock.getAsLong() + COOLDOWN_MS);
+                    lastKind = classify(e);
+                    lastProvider = pKey;
+                    lastCooldown = retryAfterMs(e.getMessage());
+                    long until = clock.getAsLong() + lastCooldown;
+                    if (lastKind != ErrorKind.OTHER) {
+                        skippedProviders.add(pKey);
+                        for (int j = 0; j < endpoints.size(); j++) {
+                            if (providerKey(endpoints.get(j)).equals(pKey)) coolUntil.set(j, until);
+                        }
+                    } else {
+                        coolUntil.set(i, until);
+                    }
+                    boolean hasNext = false;
+                    for (int k = idx + 1; k < order.size(); k++) {
+                        if (!skippedProviders.contains(providerKey(endpoints.get(order.get(k))))) { hasNext = true; break; }
+                    }
                     String err = e.getMessage() == null ? "?" : AgentCore.truncate(e.getMessage(), 200);
                     log.accept("llm " + endpoints.get(i).label() + " failed (" + err + ")"
-                            + (i == order.get(order.size() - 1) ? "" : " — trying the next provider"));
+                            + (hasNext ? " — trying the next provider" : ""));
                 }
             }
-            throw new RuntimeException("all " + models.size() + " llm providers failed; last: " + (last != null ? last.getMessage() : "?"), last);
+            throw new RuntimeException(friendlyError(lastKind, lastProvider, lastCooldown, models.size(), last), last);
         }
     }
 }
