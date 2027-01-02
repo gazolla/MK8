@@ -57,7 +57,7 @@ public class TelegramTests {
                 TelegramTests::updatesInOrderPerChat);
         test("transient poll errors escalate to ERROR only after 3 consecutive failures",
                 TelegramTests::transientPollEscalation);
-        test("onboarding: a stranger hears one line; the deep link pairs; animated welcome; owner told",
+        test("onboarding: a stranger hears one line; the deep link pairs; welcomed; owner told",
                 TelegramTests::pairingFlow);
         test("onboarding: setup without a token guides; with one, a one-tap link; unpair",
                 TelegramTests::setupCapability);
@@ -123,8 +123,8 @@ public class TelegramTests {
         TelegramPlugin.token = "T";
         TelegramPlugin.botUsername = "KiwiTestBot";
         TelegramPlugin.state = "connected";
-        TelegramPlugin.configure(KernelEvent.MAPPER.readTree(java.nio.file.Path.of("projects/t-kiwi/system/telegram/plugin.json").toFile()).path("config"));
-        TelegramPlugin.pt = true;
+        var config = (com.fasterxml.jackson.databind.node.ObjectNode) KernelEvent.MAPPER.readTree(java.nio.file.Path.of("projects/t-kiwi/system/telegram/plugin.json").toFile()).path("config");
+        TelegramPlugin.configure(config.put("language", "pt"));
         bus = new java.io.ByteArrayOutputStream();
         TelegramPlugin.globalOut = bus;
         TelegramPlugin.channel = TelegramPlugin.newChannel();
@@ -150,7 +150,7 @@ public class TelegramTests {
             String code = TelegramPlugin.ensureCode(true);
             TelegramPlugin.handleUpdate(update(7, "/start " + code));                    // the deep link t.me/<bot>?start=<code>
             check(TelegramPlugin.st.paired.contains("7") && TelegramPlugin.channel.allowed("7"), "paired");
-            check(fake.named("editMessageText").size() == 2 && fake.named("editMessageText").get(1).body().contains("▰▰▰"), "the welcome fills up: " + fake.named("editMessageText"));
+            check(busText().contains("chat.prompt") || fake.named("editMessageText").size() == 2, "welcomed, by the assistant (or, before telegram 1.3.9, by a card): " + fake.calls);
             check(java.nio.file.Files.readString(TelegramPlugin.statePath).contains("\"7\""), "saved");
             check(busText().contains("owner.notify") && busText().contains("@ana"), "the owner is told");
             TelegramPlugin.handleUpdate(update(7, "/start " + code));
