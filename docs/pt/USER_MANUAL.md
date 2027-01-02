@@ -214,8 +214,9 @@ Um texto que comece com `/` e não seja um comando vai para o assistant como men
    export TELEGRAM_BOT_TOKEN=123456:ABC...
    export TELEGRAM_ALLOWED_USERS=123456789        # ids separados por vírgula
    ```
-   Não sabe o seu id? Inicie sem `TELEGRAM_ALLOWED_USERS` e mande qualquer mensagem ao bot: ele
-   responde *Access denied* com o seu id. Acrescente-o e reinicie.
+   Não sabe o seu id? Inicie sem `TELEGRAM_ALLOWED_USERS` e diga ao Kiwi, no console, *"conectar o
+   Telegram"*: ele dá um link que vincula a sua conta, sem reiniciar. Ou mande qualquer mensagem ao
+   bot: ele responde 🔒 com o seu id, para você acrescentar à lista e reiniciar.
 3. Converse com o bot. Os mesmos `/help`, `/reset` e `/cancel` funcionam lá.
 
 O acesso é **negado por padrão**: só os ids listados chegam ao Kiwi. `TELEGRAM_ALLOWED_USERS=*`
@@ -633,7 +634,7 @@ Faça backup de `mind/`, `data/` e `~/.kiwi/` para preservar a memória do Kiwi.
 | Uma nota `⚠️ #N Precisa de você: …` | A triagem reconheceu o problema (`system/triage/runbook.json`) e diz o passo; "como está o #N?" mostra o que aconteceu |
 | A primeira resposta de um especialista é lenta | Ele é compilado e iniciado no primeiro uso; as chamadas seguintes são rápidas |
 | Um plugin falha ao iniciar no Windows logo após o boot | Colisão no cache do JBang; o Boot tenta de novo duas vezes. Se persistir, rode de novo com `--clean` |
-| Telegram: "Access denied" | Acrescente o id mostrado a `TELEGRAM_ALLOWED_USERS` e reinicie |
+| Telegram: o bot responde 🔒 que só conversa com quem foi liberado | Se a conta é sua: diga *"conectar o Telegram"* no console e use o link, ou acrescente o id mostrado a `TELEGRAM_ALLOWED_USERS` e reinicie |
 | O steward não faz nada | Objetivo pausado, nenhum objetivo ativo, ou o orçamento do dia acabou ("qual o orçamento de hoje?") |
 | Uma tool criada "already exists" | O Kiwi nunca substitui uma tool em silêncio; peça para *melhorá-la* ([seção 13](#13-capacidades-novas-e-melhoradas)) |
 | Ver o que aconteceu | `projects/kiwi/logs/system.log`, ou os rastros no dashboard |

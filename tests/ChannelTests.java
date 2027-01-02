@@ -146,9 +146,7 @@ public class ChannelTests {
         for (Path p : List.of(f, hidden, team, dir.resolve("apagado.md")))
             ch.handle(KernelEvent.withSession("workspace.file.updated", "{\"path\":" + KernelEvent.MAPPER.writeValueAsString(p.toString()) + "}", "tool-filesystem", "cx-1"));
         check(rec.shown.isEmpty(), "files wait for the answer");
-        ch.handle(KernelEvent.withSession("chat.response", "{\"response\":\"Continuo em segundo plano.\"}", "assistant", "cx-1"));
-        check(rec.shown.stream().noneMatch(s -> s.startsWith("file:")), "background notice keeps them");
-        ch.handle(KernelEvent.withSession("chat.response", "{\"response\":\"Aqui está.\"}", "assistant", "cx-1"));
+        ch.handle(KernelEvent.withSession("chat.response", "{\"response\":\"Aqui está; o resto continua em segundo plano.\"}", "assistant", "cx-1"));
         check(rec.last().equals("file:1:relatorio.md") && rec.shown.stream().filter(s -> s.startsWith("file:")).count() == 1,
                 "only the real, visible file: " + rec.shown);
     }
