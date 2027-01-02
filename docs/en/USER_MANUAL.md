@@ -211,8 +211,9 @@ Text that starts with `/` and is not a command goes to the assistant as a normal
    export TELEGRAM_BOT_TOKEN=123456:ABC...
    export TELEGRAM_ALLOWED_USERS=123456789        # comma-separated ids
    ```
-   Don't know your id? Start without `TELEGRAM_ALLOWED_USERS`, send the bot any message: it
-   answers *Access denied* with your id. Add it and restart.
+   Don't know your id? Start without `TELEGRAM_ALLOWED_USERS` and tell Kiwi, in the console,
+   *"connect Telegram"*: it gives you a link that links your account, with no restart. Or send the bot
+   any message: it answers 🔒 with your id, for you to add to the list and restart.
 3. Talk to the bot. The same `/help`, `/reset`, `/cancel` work there.
 
 Access is **deny-by-default**: only listed ids reach Kiwi. `TELEGRAM_ALLOWED_USERS=*` opens the
@@ -624,7 +625,7 @@ Back up `mind/`, `data/` and `~/.kiwi/` to keep Kiwi's memory.
 | A note `⚠️ #N Precisa de você: …` | The triage recognized the problem (`system/triage/runbook.json`) and gives the step; "como está o #N?" shows what happened |
 | First answer from a specialist is slow | It is compiled and started on first use; later calls are fast |
 | A plugin fails to start on Windows right after boot | JBang cache collision; Boot retries twice. If it persists, run again with `--clean` |
-| Telegram: "Access denied" | Add the id it shows to `TELEGRAM_ALLOWED_USERS` and restart |
+| Telegram: the bot answers 🔒 that it only talks to people who were let in | Your own account: say *"connect Telegram"* in the console and use the link, or add the id it shows to `TELEGRAM_ALLOWED_USERS` and restart |
 | The steward does nothing | Goal paused, no active goal, or today's budget is used up ("qual o orçamento de hoje?") |
 | A created tool "already exists" | Kiwi never overwrites a tool silently; ask to *improve* it instead ([section 13](#13-new-and-improved-capabilities)) |
 | See what happened | `projects/kiwi/logs/system.log`, or the dashboard's traces |
